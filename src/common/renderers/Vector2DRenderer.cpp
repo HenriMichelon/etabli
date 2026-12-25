@@ -203,7 +203,9 @@ namespace etabli {
                         commands.keepAlive(resources);
                         solidResourcesRetained = true;
                     }
-                    commands.pushConstants(resources, constants, solid);
+                    auto primitive = *solid;
+                    primitive.pixelSize = pixelSize;
+                    commands.pushConstants(resources, constants, &primitive);
                 } else {
                     const auto &quad = std::get<TexturedQuad>(draw);
                     if (boundPipeline != texturePipeline.get()) {

@@ -87,7 +87,7 @@ export namespace etabli {
     private:
         struct Primitive {
             Point2D origin, axisX, axisY;
-            float padding[2]{};
+            Point2D pixelSize{};
             Color color;
             float halfWidth, halfHeight, radius, border;
         };
