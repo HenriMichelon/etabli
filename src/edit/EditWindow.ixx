@@ -1,12 +1,10 @@
 export module etabli.edit.window;
 
 import std;
+import etabli.edit.main_tool_bar;
+import etabli.edit.status_bar;
 import etabli.event_subscriptions;
 import etabli.native_window;
-import etabli.ui.alignment;
-import etabli.ui.button;
-import etabli.ui.event;
-import etabli.ui.text;
 
 export namespace etabli::edit {
     class EditWindow {
@@ -15,14 +13,11 @@ export namespace etabli::edit {
             const NativeWindowConfiguration &configuration,
             std::function<void()> requestQuit)
             : window{configuration},
-              requestQuit{std::move(requestQuit)} {
-            const auto panel = window.createUiWindow({16.0f, 16.0f, 96.0f, 36.0f});
-            const auto quit = panel->create<ui::Button>(ui::Alignment::FILL);
-            quit->create<ui::Text>(ui::Alignment::CENTER, "Quit");
-            panel->show();
-
-            subscriptions.subscribe(ui::UIEvent::OnClick, quit->id, [this](const auto &) { this->requestQuit(); });
-
+              statusBar{window},
+              requestQuit{std::move(requestQuit)},
+              mainToolBar{
+                  window,
+                  this->requestQuit} {
             subscriptions.subscribe(KeyEvent::KEY_PRESSED, [this](const auto &event) {
                 if (event.windowId != window.id) return;
                 const auto &key = event.payload;
@@ -37,7 +32,9 @@ export namespace etabli::edit {
 
     private:
         NativeWindow window;
+        StatusBar statusBar;
         std::function<void()> requestQuit;
+        MainToolBar mainToolBar;
         EventSubscriptions subscriptions;
     };
 }

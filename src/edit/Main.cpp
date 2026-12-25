@@ -2,9 +2,13 @@ import std;
 import vireo;
 import etabli.context;
 import etabli.edit;
+import etabli.locale;
 import etabli.native_window;
 
 int etabliMain() try {
+    etabli::Locale::load("common");
+    etabli::Locale::load("edit");
+
     const etabli::ContextConfiguration contextConfiguration{
         .backendConfiguration = {.backend = vireo::Backend::VULKAN}};
     const etabli::NativeWindowConfiguration windowConfiguration{

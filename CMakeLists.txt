@@ -89,6 +89,18 @@ target_sources(etabli
 
 #######################################################
 set(EDIT_SRC_DIR "${CMAKE_CURRENT_SOURCE_DIR}/src/edit")
+set(EDIT_ICON_DIR "${CMAKE_CURRENT_BINARY_DIR}/icons")
+configure_file("${EDIT_SRC_DIR}/icons/cog-pencil.svg" "${EDIT_ICON_DIR}/cog-pencil.svg" COPYONLY)
+set(ETABLI_LOCALE_DIR "${CMAKE_CURRENT_BINARY_DIR}/locale")
+file(GLOB ETABLI_LOCALE_FILES CONFIGURE_DEPENDS
+        "${SRC_DIR}/locale/*.json"
+        "${EDIT_SRC_DIR}/locale/*.json")
+foreach(catalog IN LISTS ETABLI_LOCALE_FILES)
+    get_filename_component(catalogName "${catalog}" NAME)
+    configure_file("${catalog}" "${ETABLI_LOCALE_DIR}/${catalogName}" COPYONLY)
+endforeach()
+target_compile_definitions(etabli PRIVATE ETABLI_LOCALE_DIR="${ETABLI_LOCALE_DIR}")
+
 file(GLOB_RECURSE EDIT_SOURCES CONFIGURE_DEPENDS "${EDIT_SRC_DIR}/*.cpp")
 file(GLOB_RECURSE EDIT_MODULES CONFIGURE_DEPENDS "${EDIT_SRC_DIR}/*.ixx")
 
@@ -97,6 +109,50 @@ if(WIN32)
 else()
     add_executable(edit ${EDIT_SOURCES} "${SRC_DIR}/platform/posix/Main.cpp")
 endif()
-target_sources(edit PRIVATE FILE_SET CXX_MODULES FILES ${EDIT_MODULES})
+find_package(Git QUIET)
+set(editGitVersion "")
+if(GIT_FOUND AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/.git")
+    execute_process(
+            COMMAND "${GIT_EXECUTABLE}" describe --tags --dirty
+            WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+            OUTPUT_VARIABLE editGitVersion
+            OUTPUT_STRIP_TRAILING_WHITESPACE
+            ERROR_QUIET)
+    if(editGitVersion STREQUAL "")
+        execute_process(
+                COMMAND "${GIT_EXECUTABLE}" symbolic-ref --quiet --short HEAD
+                WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+                OUTPUT_VARIABLE editGitVersion
+                OUTPUT_STRIP_TRAILING_WHITESPACE
+                ERROR_QUIET)
+    endif()
+    if(editGitVersion STREQUAL "")
+        execute_process(
+                COMMAND "${GIT_EXECUTABLE}" rev-parse --short HEAD
+                WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+                OUTPUT_VARIABLE editGitVersion
+                OUTPUT_STRIP_TRAILING_WHITESPACE
+                ERROR_QUIET)
+    endif()
+endif()
+if(editGitVersion STREQUAL "")
+    set(editGitVersion "Unknown version")
+endif()
+string(REPLACE "\\" "\\\\" editGitVersion "${editGitVersion}")
+string(REPLACE "\"" "\\\"" editGitVersion "${editGitVersion}")
+set(EDIT_VERSION_MODULE "${CMAKE_CURRENT_BINARY_DIR}/EditVersion.ixx")
+file(CONFIGURE OUTPUT "${EDIT_VERSION_MODULE}" CONTENT [=[
+export module etabli.edit.version;
+
+export namespace etabli::edit {
+    inline constexpr char GIT_VERSION[] = "@editGitVersion@";
+}
+]=] @ONLY)
+
+target_sources(edit PRIVATE
+        FILE_SET CXX_MODULES FILES ${EDIT_MODULES}
+        FILE_SET edit_version_module TYPE CXX_MODULES
+        BASE_DIRS "${CMAKE_CURRENT_BINARY_DIR}" FILES "${EDIT_VERSION_MODULE}")
 vireo_compile_options(edit PRIVATE)
+target_compile_definitions(edit PRIVATE ETABLI_EDIT_ICON_DIR="${EDIT_ICON_DIR}")
 target_link_libraries(edit PRIVATE etabli)

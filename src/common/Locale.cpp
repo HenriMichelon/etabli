@@ -1,0 +1,73 @@
+module;
+#include <nlohmann/json.hpp>
+
+module etabli.locale;
+
+import std;
+import etabli.utils;
+
+namespace etabli {
+    std::string Locale::currentLocale;
+    std::vector<std::string> Locale::loadedFileNames;
+    std::map<std::string, std::set<std::string>> Locale::loadedFilesByLocale;
+    std::map<std::string, std::map<std::string, std::string>> Locale::translations;
+
+    std::string Locale::Translate::operator()(const std::string &key) const {
+        const auto catalog = translations.find(currentLocale);
+        if (catalog != translations.end()) {
+            const auto translation = catalog->second.find(key);
+            if (translation != catalog->second.end()) {
+                return translation->second;
+            }
+        }
+        return key;
+    }
+
+    void Locale::setLocale(const std::string &lang) {
+        currentLocale = lang;
+        const auto files = loadedFileNames;
+        for (const auto &file : files) {
+            load(file);
+        }
+    }
+
+    void Locale::load(const std::string &file) {
+        if (currentLocale.empty()) {
+            currentLocale = get_locale();
+            if (currentLocale.empty()) {
+                currentLocale = "en";
+            }
+        }
+        auto &loadedFiles = loadedFilesByLocale[currentLocale];
+        if (loadedFiles.contains(file)) {
+            return;
+        }
+
+        const auto locale = currentLocale.substr(0, currentLocale.find_first_of(".@"));
+        const auto language = locale.substr(0, locale.find_first_of("_-"));
+        const auto catalogPath = [&](const std::string &name) {
+            return std::filesystem::path{ETABLI_LOCALE_DIR} / (file + "_" + name + ".json");
+        };
+        auto path = catalogPath(locale);
+        if (!std::filesystem::exists(path)) {
+            path = catalogPath(language);
+        }
+        if (!std::filesystem::exists(path)) {
+            path = catalogPath("en");
+        }
+        std::ifstream stream{path};
+        if (!stream) {
+            throw std::runtime_error("Cannot open translation file " + path.string());
+        }
+        try {
+            auto catalog = nlohmann::json::parse(stream).get<std::map<std::string, std::string>>();
+            translations[currentLocale].merge(catalog);
+        } catch (const nlohmann::json::exception &error) {
+            throw std::runtime_error("Invalid translation file " + path.string() + ": " + error.what());
+        }
+        loadedFiles.insert(file);
+        if (std::ranges::find(loadedFileNames, file) == loadedFileNames.end()) {
+            loadedFileNames.push_back(file);
+        }
+    }
+}
