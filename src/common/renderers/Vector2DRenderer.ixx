@@ -1,0 +1,162 @@
+export module etabli.renderers.vector_2d;
+
+export import vireo;
+export import etabli.geometry_2d;
+import std;
+import etabli.event_handler_manager;
+import etabli.resources.font;
+import etabli.resources.image;
+import etabli.resources.svg;
+
+export namespace etabli {
+
+    constexpr float VECTOR_2D_SCREEN_SIZE{1000.0f};
+
+    // Coordinates span 0 to 1000 on each axis, with the origin at the bottom left.
+    // Widths, radii and borders use vertical units.
+    class Vector2DRenderer {
+    public:
+        Vector2DRenderer(
+            const vireo::Vireo &device,
+            vireo::ImageFormat outputFormat);
+
+        void resize(const vireo::Extent &extent);
+        float getAspectRatio() const { return aspectRatio; }
+        Point2D getPixelSize() const { return pixelSize; }
+
+        void setPenColor(Color color) { penColor = color; }
+        void setTranslate(Point2D offset) { translation = offset; }
+        void setTransparency(float alpha) { transparency = alpha; }
+
+        // Clears recorded primitives. Render can replay them until the next beginDraw.
+        void beginDraw();
+        EventId beginDraw(
+            EventId session,
+            std::uint32_t layer);
+        void replaySession(EventId session);
+        void clearSession(EventId session);
+        void endDraw() { recording = nullptr; }
+        void drawLine(
+            Point2D start,
+            Point2D end,
+            float width = 0);
+        void drawRect(const Rect &rect);
+        void drawRect(
+            float x,
+            float y,
+            float width,
+            float height) {
+            drawRect({x, y, width, height});
+        }
+        void drawImage(
+            const Rect &rect,
+            const Image &image);
+        void drawSVG(
+            const SVG &svg,
+            const Rect &rect,
+            float border = 0,
+            bool usePaint = false);
+        void drawText(
+            const std::string &text,
+            const Font &font,
+            float scale,
+            float x,
+            float y,
+            TextDirection direction = TextDirection::AUTO);
+        void drawText(
+            const std::string &text,
+            const Font &font,
+            float scale,
+            float x,
+            float y,
+            const Rect &clip,
+            TextDirection direction = TextDirection::AUTO);
+        void drawCircle(
+            Point2D center,
+            float radius,
+            float borderWidth = 0);
+        void drawRoundedRect(
+            const Rect &rect,
+            float cornerRadius,
+            float borderWidth = 0);
+
+        // Call inside an active color pass with the configured format and extent.
+        // Keep the renderer alive until all submissions using it have completed.
+        void render(vireo::CommandList &commands) const;
+
+    private:
+        struct Primitive {
+            Point2D origin, axisX, axisY;
+            float padding[2]{};
+            Color color;
+            float halfWidth, halfHeight, radius, border;
+        };
+        static_assert(sizeof(Primitive) == 64);
+        static constexpr vireo::PushConstantsDesc constants{.size = sizeof(Primitive)};
+
+        struct TextureConstants {
+            Point2D origin, size, uv0, uv1;
+            Color color;
+            Point2D distanceRange;
+            float threshold;
+            std::uint32_t glyph;
+        };
+        static_assert(sizeof(TextureConstants) == 64);
+        static constexpr vireo::PushConstantsDesc textureConstants{.size = sizeof(TextureConstants)};
+
+        struct TextureBinding {
+            std::shared_ptr<const vireo::Image> image;
+            std::shared_ptr<const vireo::DescriptorLayout> layout;
+            std::shared_ptr<const vireo::DescriptorSet> descriptor;
+        };
+
+        struct TexturedQuad {
+            TextureConstants constants;
+            std::shared_ptr<const TextureBinding> texture;
+        };
+        using Draw = std::variant<Primitive, TexturedQuad>;
+
+        struct Session {
+            std::uint32_t layer{};
+            std::vector<Draw> primitives;
+        };
+
+        std::shared_ptr<const vireo::Vireo> device;
+        std::shared_ptr<vireo::PipelineResources> resources;
+        std::shared_ptr<vireo::GraphicPipeline> pipeline;
+        std::shared_ptr<vireo::DescriptorLayout> imageLayout;
+        std::shared_ptr<vireo::DescriptorLayout> samplerLayout;
+        std::shared_ptr<vireo::Sampler> sampler;
+        std::shared_ptr<vireo::DescriptorSet> samplerSet;
+        std::shared_ptr<vireo::PipelineResources> textureResources;
+        std::shared_ptr<vireo::GraphicPipeline> texturePipeline;
+        std::map<EventId, std::weak_ptr<const TextureBinding>> bindings;
+        std::vector<Draw> primitives;
+        vireo::Extent extent{};
+        Point2D pixelSize{};
+        Point2D translation{};
+        Color penColor{};
+        float aspectRatio{1};
+        float transparency{};
+        std::map<EventId, Session> sessions;
+        std::vector<EventId> frameSessions;
+        EventId nextSession = 1;
+        Session *recording = nullptr;
+
+        void addTexturedQuad(
+            const Image &image,
+            const Rect &rect,
+            Point2D uv0,
+            Point2D uv1,
+            const FontParams *font = nullptr);
+
+        void addQuad(
+            Point2D origin,
+            Point2D axisX,
+            Point2D axisY,
+            float halfWidth,
+            float halfHeight,
+            float radius,
+            float border);
+    };
+}

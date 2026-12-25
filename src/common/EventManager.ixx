@@ -1,0 +1,98 @@
+export module etabli.event_manager;
+
+import std;
+export import etabli.event_handler_manager;
+
+export namespace etabli {
+    using EventCallback = std::function<void(void *)>;
+
+    template <typename Payload = void> struct Event final {
+        constexpr Event() = default;
+        Event(const Event &) = delete;
+        Event &operator=(const Event &) = delete;
+    };
+
+    class EventManager final : public EventHandlerManager<EventData, EventCallback> {
+    public:
+        EventManager(std::size_t reservedCapacity = 0);
+
+        template <typename Payload>
+        void push(
+            const Event<Payload> &type,
+            std::type_identity_t<Payload> payload,
+            const EventId target = INVALID_EVENT_ID) {
+            enqueue(&type, EventMessage<Payload>{{.id = target}, std::move(payload)});
+        }
+
+        void push(
+            const Event<> &type,
+            const EventId target = INVALID_EVENT_ID) {
+            enqueue(&type, EventMessage<void>{{.id = target}});
+        }
+
+        template <typename Payload>
+        void pushFrom(
+            EventId windowId,
+            const Event<Payload> &type,
+            std::type_identity_t<Payload> payload) {
+            enqueue(&type, EventMessage<Payload>{{.windowId = windowId}, std::move(payload)});
+        }
+
+        void pushFrom(
+            EventId windowId,
+            const Event<> &type) {
+            enqueue(&type, EventMessage<void>{{.windowId = windowId}});
+        }
+
+        template <
+            typename Payload,
+            typename Function>
+        EventId subscribe(
+            const Event<Payload> &type,
+            const EventId target,
+            Function function) {
+            return subscribe(type, std::vector{target}, std::move(function));
+        }
+
+        template <
+            typename Payload,
+            typename Function>
+        EventId subscribe(
+            const Event<Payload> &type,
+            const std::vector<EventId> &targets,
+            Function function) {
+            return add(&type, targets, eraseCallback<Payload>(std::move(function)));
+        }
+
+        template <
+            typename Payload,
+            typename Function>
+        EventId subscribe(
+            const Event<Payload> &type,
+            Function function) {
+            return subscribe(type, INVALID_EVENT_ID, std::move(function));
+        }
+
+        void process();
+
+        void cleanup();
+
+    private:
+        std::mutex queueMutex;
+        bool closed{false};
+        std::vector<std::function<void(const Handlers &)>> pending;
+        std::vector<std::function<void(const Handlers &)>> processing;
+
+        template <typename Payload>
+        void enqueue(
+            const void *type,
+            EventMessage<Payload> event) {
+            auto message = std::make_shared<EventMessage<Payload>>(std::move(event));
+            auto lock = std::lock_guard(queueMutex);
+            if (closed) return;
+            pending.emplace_back([type, message = std::move(message)](const Handlers &subscriptions) {
+                dispatch(subscriptions, type, *message, message.get());
+            });
+        }
+    };
+}

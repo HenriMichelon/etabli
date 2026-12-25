@@ -1,0 +1,83 @@
+module etabli.ui.modal_dialog;
+
+import etabli.utils;
+import etabli.renderers.vector_2d;
+import etabli.ui.core;
+import etabli.ui.event;
+
+namespace etabli::ui {
+
+    ModalDialog::ModalDialog(
+        const std::string &title,
+        const std::vector<std::string> &buttons,
+        const float width,
+        const float height,
+        const std::string &resource)
+        : Window{centered(
+              width,
+              height)},
+          buttonContents{DialogButton::fromLabels(buttons)},
+          title{title},
+          resource{resource} {
+        setModal(true);
+    }
+
+    Rect ModalDialog::centered(
+        const float width,
+        const float height) {
+        return {(VECTOR_2D_SCREEN_SIZE - width) / 2.0f, (VECTOR_2D_SCREEN_SIZE - height) / 2.0f, width, height};
+    }
+
+    void ModalDialog::add(const Widget &parent) { add(parent.getWindow()); }
+
+    void ModalDialog::add(const Window &parent) {
+        require(
+            [&] { return parent.isAttached(); },
+            "the Window opening a ModalDialog must be added to a native window");
+        inheritStyle(parent);
+        parent.getNativeWindow().addUiWindow(shared_from_this());
+        setVisible(false);
+    }
+
+    void ModalDialog::_eventAttach() {
+        Window::_eventAttach();
+        if (!closeButtonVisibilityOverridden) {
+            closeButtonVisible = getStyle().getOption("dialog_close_button_visible") == "true";
+        }
+        dialog = std::make_shared<DialogBox>(title, std::vector<std::string>{}, getWidth(), getHeight());
+        dialog->setButtons(buttonContents);
+        dialog->setButtonSize(buttonWidth, buttonHeight);
+        dialog->setCloseButtonVisible(closeButtonVisible);
+        subscribe(UIEvent::OnClose, dialog->id, [this](const EventMessage<void> &) {
+            const auto cancelButton = dialog->getCancelButton();
+            if (cancelButton >= 0 && cancelButton < dialog->getCount()) {
+                dialog->select(cancelButton);
+            } else {
+                close();
+            }
+        });
+        setWidget(dialog, resource, 0);
+    }
+
+    void ModalDialog::setButtons(const std::vector<DialogButton> &buttons) {
+        if (isAttached()) {
+            throw std::runtime_error("Dialog buttons must be configured before attachment.");
+        }
+        DialogButton::validate(buttons);
+        buttonContents = buttons;
+    }
+
+    void ModalDialog::setCloseButtonVisible(const bool visible) {
+        closeButtonVisibilityOverridden = true;
+        closeButtonVisible = visible;
+        if (dialog && isAttached()) {
+            dialog->setCloseButtonVisible(visible);
+        }
+    }
+
+    DialogBox &ModalDialog::getDialog() const {
+        require([&] { return dialog != nullptr; }, "ModalDialog must be opened before being filled");
+        return *dialog;
+    }
+
+}

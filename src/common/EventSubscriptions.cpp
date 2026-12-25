@@ -1,0 +1,56 @@
+module etabli.event_subscriptions;
+
+import std;
+import etabli.context;
+import etabli.event_handler_manager;
+
+namespace etabli {
+    EventSubscriptions::EventSubscriptions()
+        : EventSubscriptions{
+              ctx().events,
+              ctx().signals} {}
+
+    EventSubscriptions::EventSubscriptions(
+        EventManager &events,
+        SignalManager &signals)
+        : events{events},
+          signals{signals} {}
+
+    EventSubscriptions::~EventSubscriptions() { clear(); }
+
+    EventId EventSubscriptions::store(
+        const EventId id,
+        const bool signal) {
+        try {
+            handlers.push_back({id, signal});
+        } catch (...) {
+            remove({id, signal});
+            throw;
+        }
+        return id;
+    }
+
+    void EventSubscriptions::remove(const Subscription &subscription) {
+        if (subscription.signal) {
+            signals.unsubscribe(subscription.id);
+        } else {
+            events.unsubscribe(subscription.id);
+        }
+    }
+
+    void EventSubscriptions::unsubscribe(const EventId id) {
+        const auto handler = std::ranges::find(handlers, id, &Subscription::id);
+        if (handler == handlers.end()) {
+            return;
+        }
+        remove(*handler);
+        handlers.erase(handler);
+    }
+
+    void EventSubscriptions::clear() {
+        for (const auto &handler : handlers) {
+            remove(handler);
+        }
+        handlers.clear();
+    }
+}

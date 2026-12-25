@@ -1,0 +1,101 @@
+cmake_minimum_required(VERSION 3.29)
+
+#######################################################
+project(etabli)
+set(VIREO_RHI_PROJECT_DIR "${CMAKE_CURRENT_SOURCE_DIR}/external/vireo_rhi")
+foreach(dir VIREO_RHI)
+    if (NOT EXISTS "${${dir}_PROJECT_DIR}/CMakeLists.txt")
+        find_package(Git REQUIRED)
+        string(TOLOWER "${dir}" module)
+        set(module_path "external/${module}")
+        execute_process(
+                COMMAND "${GIT_EXECUTABLE}" ls-files --stage -- "${module_path}"
+                WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+                OUTPUT_VARIABLE module_index_entry
+                COMMAND_ERROR_IS_FATAL ANY
+        )
+        if (NOT module_index_entry MATCHES "^160000 ")
+            execute_process(
+                    COMMAND "${GIT_EXECUTABLE}" submodule add -f -b main
+                    "https://codeberg.org/LysaEngine/${module}.git" "${module_path}"
+                    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+                    COMMAND_ERROR_IS_FATAL ANY
+            )
+        endif()
+        execute_process(
+                COMMAND "${GIT_EXECUTABLE}" submodule update --init --recursive -- "${module_path}"
+                WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+                COMMAND_ERROR_IS_FATAL ANY
+        )
+        if (NOT EXISTS "${${dir}_PROJECT_DIR}/CMakeLists.txt")
+            message(FATAL_ERROR "${module_path}/CMakeLists.txt is missing after initializing the submodule")
+        endif()
+    endif()
+endforeach()
+
+#######################################################
+if(WIN32)
+    set(DIRECTX_BACKEND ON)
+    if(CMAKE_GENERATOR MATCHES "^Visual Studio")
+        list(APPEND CMAKE_VS_GLOBALS "EnableStdModules=false")
+    endif()
+endif ()
+
+#######################################################
+add_subdirectory(${VIREO_RHI_PROJECT_DIR} external_lib_build)
+set(SRC_DIR "${CMAKE_CURRENT_SOURCE_DIR}/src/common")
+set(SHADERS_SRC_DIR "${SRC_DIR}/shaders")
+set(SHADERS_BUILD_DIR "${CMAKE_CURRENT_BINARY_DIR}/shaders")
+
+include(cmake/shaders.cmake)
+
+#######################################################
+file(GLOB_RECURSE ETABLI_SOURCES CONFIGURE_DEPENDS "${SRC_DIR}/*.cpp")
+list(FILTER ETABLI_SOURCES EXCLUDE REGEX "/platform/[^/]+/Main[.]cpp$")
+list(FILTER ETABLI_SOURCES EXCLUDE REGEX "/ui/")
+file(GLOB_RECURSE ETABLI_MODULES CONFIGURE_DEPENDS "${SRC_DIR}/*.ixx")
+list(FILTER ETABLI_MODULES EXCLUDE REGEX "/platform/")
+list(FILTER ETABLI_MODULES EXCLUDE REGEX "/ui/")
+file(GLOB_RECURSE ETABLI_SHADERS CONFIGURE_DEPENDS "${SHADERS_SRC_DIR}/*.slang")
+add_shaders(etabli_shaders "${SHADERS_BUILD_DIR}" "${SHADERS_SRC_DIR}" ${ETABLI_SHADERS})
+
+add_library(etabli STATIC ${ETABLI_SOURCES})
+target_sources(etabli PUBLIC FILE_SET CXX_MODULES FILES ${ETABLI_MODULES})
+vireo_compile_options(etabli PUBLIC)
+target_compile_features(etabli PUBLIC cxx_std_23)
+include(cmake/libraries.cmake)
+find_package(PNG REQUIRED)
+target_link_libraries(etabli
+        PUBLIC vireo_rhi std-cxx-modules
+        PRIVATE harfbuzz ICU::uc PNG::PNG nlohmann_json::nlohmann_json)
+target_compile_definitions(etabli PRIVATE ETABLI_SHADER_DIR="${SHADERS_BUILD_DIR}")
+add_dependencies(etabli etabli_shaders)
+
+include(cmake/native_window.cmake)
+
+set(UI_SRC_DIR "${SRC_DIR}/ui")
+file(GLOB_RECURSE ETABLI_UI_SOURCES CONFIGURE_DEPENDS "${UI_SRC_DIR}/*.cpp")
+file(GLOB_RECURSE ETABLI_UI_MODULES CONFIGURE_DEPENDS "${UI_SRC_DIR}/*.ixx")
+if(WIN32)
+    target_link_libraries(etabli PRIVATE ole32 uuid advapi32)
+else()
+    list(FILTER ETABLI_UI_SOURCES EXCLUDE REGEX "/platform/win32/")
+endif()
+target_sources(etabli
+        PRIVATE ${ETABLI_UI_SOURCES}
+        PUBLIC FILE_SET ui_modules TYPE CXX_MODULES
+        BASE_DIRS "${UI_SRC_DIR}" FILES ${ETABLI_UI_MODULES})
+
+#######################################################
+set(EDIT_SRC_DIR "${CMAKE_CURRENT_SOURCE_DIR}/src/edit")
+file(GLOB_RECURSE EDIT_SOURCES CONFIGURE_DEPENDS "${EDIT_SRC_DIR}/*.cpp")
+file(GLOB_RECURSE EDIT_MODULES CONFIGURE_DEPENDS "${EDIT_SRC_DIR}/*.ixx")
+
+if(WIN32)
+    add_executable(edit WIN32 ${EDIT_SOURCES} "${SRC_DIR}/platform/win32/Main.cpp")
+else()
+    add_executable(edit ${EDIT_SOURCES} "${SRC_DIR}/platform/posix/Main.cpp")
+endif()
+target_sources(edit PRIVATE FILE_SET CXX_MODULES FILES ${EDIT_MODULES})
+vireo_compile_options(edit PRIVATE)
+target_link_libraries(edit PRIVATE etabli)

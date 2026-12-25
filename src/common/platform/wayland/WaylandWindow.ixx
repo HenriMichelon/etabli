@@ -1,0 +1,495 @@
+module;
+#include "xdg-shell-client-protocol.h"
+#include <cerrno>
+#include <linux/input-event-codes.h>
+#include <poll.h>
+#include <sys/mman.h>
+#include <unistd.h>
+#include <wayland-client.h>
+#include <wayland-cursor.h>
+#include <xkbcommon/xkbcommon.h>
+
+export module etabli.platform.wayland;
+
+import std;
+import etabli.window_backend;
+import etabli.window_handles;
+
+export namespace etabli {
+    class WaylandWindow final : public WindowBackend {
+    public:
+        WaylandWindow(
+            const std::string &title,
+            int width,
+            int height)
+            : width(width),
+              height(height),
+              pendingWidth(width),
+              pendingHeight(height) {
+            if (!display) {
+                throw std::runtime_error("Cannot connect to Wayland");
+            }
+            registry.reset(wl_display_get_registry(display.get()));
+            if (!registry) {
+                throw std::runtime_error("Cannot get Wayland registry");
+            }
+            static constexpr wl_registry_listener registryListener{onGlobal, onGlobalRemoved};
+            wl_registry_add_listener(registry.get(), &registryListener, this);
+            checkDispatch(wl_display_roundtrip(display.get()));
+            if (!compositor || !shell || !shm) {
+                throw std::runtime_error("Wayland compositor lacks wl_compositor, wl_shm or xdg_wm_base");
+            }
+            static constexpr xdg_wm_base_listener shellListener{
+                [](void *, xdg_wm_base *shell, uint32_t serial) { xdg_wm_base_pong(shell, serial); }};
+            xdg_wm_base_add_listener(shell.get(), &shellListener, this);
+            surface.reset(wl_compositor_create_surface(compositor.get()));
+            if (!surface) {
+                throw std::runtime_error("Cannot create Wayland surface");
+            }
+            shellSurface.reset(xdg_wm_base_get_xdg_surface(shell.get(), surface.get()));
+            if (!shellSurface) {
+                throw std::runtime_error("Cannot create xdg_surface");
+            }
+            toplevel.reset(xdg_surface_get_toplevel(shellSurface.get()));
+            if (!toplevel) {
+                throw std::runtime_error("Cannot create xdg_toplevel");
+            }
+            static constexpr xdg_surface_listener surfaceListener{onSurfaceConfigure};
+            static constexpr xdg_toplevel_listener toplevelListener{.configure = onToplevelConfigure, .close = onClose};
+            xdg_surface_add_listener(shellSurface.get(), &surfaceListener, this);
+            xdg_toplevel_add_listener(toplevel.get(), &toplevelListener, this);
+            xdg_toplevel_set_title(toplevel.get(), title.c_str());
+            wl_surface_commit(surface.get());
+            while (!configured && events.empty()) {
+                checkDispatch(wl_display_dispatch(display.get()));
+            }
+        }
+
+        std::optional<NativeWindowEvent> nextEvent(bool wait) override {
+            do {
+                checkDispatch(wl_display_dispatch_pending(display.get()));
+                if (auto event = takeEvent()) {
+                    return event;
+                }
+                readEvents(wait);
+                checkDispatch(wl_display_dispatch_pending(display.get()));
+            } while (wait && events.empty());
+            return takeEvent();
+        }
+
+        WindowHandles handles() const override { return {WindowSystem::wayland, display.get(), surface.get()}; }
+
+        void setMouseCursor(MouseCursor cursor) override {
+            mouseCursor = cursor;
+            if (!pointerSerial || !pointer) return;
+            if (!cursorTheme) cursorTheme.reset(wl_cursor_theme_load(nullptr, 24, shm.get()));
+            if (!cursorTheme) return;
+            const auto name = cursor == MouseCursor::resizeHorizontal ? "ew-resize" : "left_ptr";
+            auto *imageCursor = wl_cursor_theme_get_cursor(cursorTheme.get(), name);
+            if (!imageCursor && cursor == MouseCursor::resizeHorizontal) {
+                imageCursor = wl_cursor_theme_get_cursor(cursorTheme.get(), "sb_h_double_arrow");
+            }
+            if (!imageCursor || !imageCursor->image_count) return;
+            auto *image = imageCursor->images[0];
+            auto *buffer = wl_cursor_image_get_buffer(image);
+            if (!buffer) return;
+            if (!cursorSurface) cursorSurface.reset(wl_compositor_create_surface(compositor.get()));
+            if (!cursorSurface) return;
+            wl_pointer_set_cursor(
+                pointer.get(),
+                *pointerSerial,
+                cursorSurface.get(),
+                image->hotspot_x,
+                image->hotspot_y);
+            wl_surface_attach(cursorSurface.get(), buffer, 0, 0);
+            wl_surface_damage(cursorSurface.get(), 0, 0, image->width, image->height);
+            wl_surface_commit(cursorSurface.get());
+        }
+
+    private:
+        std::unique_ptr<wl_display, decltype(&wl_display_disconnect)> display{
+            wl_display_connect(nullptr), wl_display_disconnect};
+        std::unique_ptr<wl_registry, decltype(&wl_registry_destroy)> registry{nullptr, wl_registry_destroy};
+        std::unique_ptr<wl_compositor, decltype(&wl_compositor_destroy)> compositor{nullptr, wl_compositor_destroy};
+        std::unique_ptr<wl_shm, decltype(&wl_shm_destroy)> shm{nullptr, wl_shm_destroy};
+        std::unique_ptr<xdg_wm_base, decltype(&xdg_wm_base_destroy)> shell{nullptr, xdg_wm_base_destroy};
+        std::unique_ptr<wl_surface, decltype(&wl_surface_destroy)> surface{nullptr, wl_surface_destroy};
+        std::unique_ptr<xdg_surface, decltype(&xdg_surface_destroy)> shellSurface{nullptr, xdg_surface_destroy};
+        std::unique_ptr<xdg_toplevel, decltype(&xdg_toplevel_destroy)> toplevel{nullptr, xdg_toplevel_destroy};
+        std::exception_ptr callbackError;
+        int width;
+        int height;
+        int pendingWidth;
+        int pendingHeight;
+        bool configured = false;
+        std::unique_ptr<wl_seat, decltype(&wl_seat_destroy)> seat{nullptr, wl_seat_destroy};
+        std::unique_ptr<wl_keyboard, decltype(&wl_keyboard_destroy)> keyboard{nullptr, wl_keyboard_destroy};
+        std::unique_ptr<wl_pointer, decltype(&wl_pointer_destroy)> pointer{nullptr, wl_pointer_destroy};
+        std::unique_ptr<wl_cursor_theme, decltype(&wl_cursor_theme_destroy)> cursorTheme{
+            nullptr, wl_cursor_theme_destroy};
+        std::unique_ptr<wl_surface, decltype(&wl_surface_destroy)> cursorSurface{nullptr, wl_surface_destroy};
+        std::optional<uint32_t> pointerSerial;
+        MouseCursor mouseCursor = MouseCursor::arrow;
+        std::unique_ptr<xkb_context, decltype(&xkb_context_unref)> keyContext{
+            xkb_context_new(XKB_CONTEXT_NO_FLAGS), xkb_context_unref};
+        std::unique_ptr<xkb_state, decltype(&xkb_state_unref)> keyState{nullptr, xkb_state_unref};
+        double mouseX = 0;
+        double mouseY = 0;
+        uint32_t seatName = 0;
+
+        using Type = NativeWindowEvent::Type;
+
+        void queueInput(NativeWindowEvent event) noexcept {
+            try {
+                events.push(event);
+            } catch (...) {
+                callbackError = std::current_exception();
+            }
+        }
+
+        KeyModifiers modifiers() const {
+            const auto active = [this](const char *name) {
+                return keyState && xkb_state_mod_name_is_active(keyState.get(), name, XKB_STATE_MODS_EFFECTIVE) > 0;
+            };
+            return {
+                active(XKB_MOD_NAME_CTRL),
+                active(XKB_MOD_NAME_SHIFT),
+                active(XKB_MOD_NAME_ALT),
+                active(XKB_MOD_NAME_LOGO),
+                active(XKB_MOD_NAME_CAPS),
+                active(XKB_MOD_NAME_NUM)};
+        }
+
+        Mouse mouseEvent() const { return {mouseX, mouseY, modifiers()}; }
+
+        static void onKeymap(
+            void *context,
+            wl_keyboard *,
+            uint32_t format,
+            int32_t fd,
+            uint32_t size) {
+            auto &self = *static_cast<WaylandWindow *>(context);
+            self.keyState.reset();
+            if (format != WL_KEYBOARD_KEYMAP_FORMAT_XKB_V1 || !self.keyContext || !size) {
+                close(fd);
+                return;
+            }
+            const auto *mapping = static_cast<const char *>(mmap(nullptr, size, PROT_READ, MAP_PRIVATE, fd, 0));
+            close(fd);
+            if (mapping == MAP_FAILED) {
+                return;
+            }
+            std::unique_ptr<xkb_keymap, decltype(&xkb_keymap_unref)> keymap{
+                xkb_keymap_new_from_buffer(
+                    self.keyContext.get(),
+                    mapping,
+                    size - (mapping[size - 1] == '\0'),
+                    XKB_KEYMAP_FORMAT_TEXT_V1,
+                    XKB_KEYMAP_COMPILE_NO_FLAGS),
+                xkb_keymap_unref};
+            munmap(const_cast<char *>(mapping), size);
+            if (keymap) {
+                self.keyState.reset(xkb_state_new(keymap.get()));
+            }
+        }
+
+        static void onSeatCapabilities(
+            void *context,
+            wl_seat *seat,
+            uint32_t caps) {
+            auto &self = *static_cast<WaylandWindow *>(context);
+            if (!(caps & WL_SEAT_CAPABILITY_KEYBOARD)) {
+                self.keyboard.reset();
+                self.keyState.reset();
+            } else if (!self.keyboard) {
+                static constexpr wl_keyboard_listener listener{
+                    .keymap = onKeymap,
+                    .enter = [](void *, wl_keyboard *, uint32_t, wl_surface *, wl_array *) {},
+                    .leave =
+                        [](void *context, wl_keyboard *, uint32_t, wl_surface *) {
+                            auto &self = *static_cast<WaylandWindow *>(context);
+                            if (self.keyState) {
+                                auto *state = self.keyState.get();
+                                xkb_state_update_mask(
+                                    state,
+                                    0,
+                                    0,
+                                    xkb_state_serialize_mods(state, XKB_STATE_MODS_LOCKED),
+                                    0,
+                                    0,
+                                    xkb_state_serialize_layout(state, XKB_STATE_LAYOUT_EFFECTIVE));
+                            }
+                        },
+                    .key =
+                        [](void *context, wl_keyboard *, uint32_t, uint32_t, uint32_t key, uint32_t state) {
+                            auto &self = *static_cast<WaylandWindow *>(context);
+                            const auto type = state == WL_KEYBOARD_KEY_STATE_PRESSED ? Type::keyPressed
+                                                                                     : Type::keyReleased;
+                            const auto symbol = self.keyState
+                                                    ? xkb_keysym_to_utf32(
+                                                          xkb_state_key_get_one_sym(self.keyState.get(), key + 8))
+                                                    : 0;
+                            const auto modifiers = self.modifiers();
+                            self.queueInput({.type = type, .key = {static_cast<KeyCode>(key), modifiers, symbol}});
+                            if (type == Type::keyPressed && (!modifiers.ctrl || modifiers.alt) && !modifiers.super) {
+                                try {
+                                    self.queueTextInput(symbol);
+                                } catch (...) {
+                                    self.callbackError = std::current_exception();
+                                }
+                            }
+                        },
+                    .modifiers =
+                        [](void *context,
+                           wl_keyboard *,
+                           uint32_t,
+                           uint32_t depressed,
+                           uint32_t latched,
+                           uint32_t locked,
+                           uint32_t group) {
+                            auto &self = *static_cast<WaylandWindow *>(context);
+                            if (self.keyState) {
+                                xkb_state_update_mask(self.keyState.get(), depressed, latched, locked, 0, 0, group);
+                            }
+                        }};
+                self.keyboard.reset(wl_seat_get_keyboard(seat));
+                if (self.keyboard) {
+                    wl_keyboard_add_listener(self.keyboard.get(), &listener, &self);
+                }
+            }
+
+            if (!(caps & WL_SEAT_CAPABILITY_POINTER)) {
+                self.pointer.reset();
+            } else if (!self.pointer) {
+                static constexpr wl_pointer_listener listener{
+                    .enter =
+                        [](void *context, wl_pointer *, uint32_t serial, wl_surface *, wl_fixed_t x, wl_fixed_t y) {
+                            auto &self = *static_cast<WaylandWindow *>(context);
+                            self.pointerSerial = serial;
+                            self.setMouseCursor(self.mouseCursor);
+                            onPointerMotion(context, nullptr, 0, x, y);
+                        },
+                    .leave =
+                        [](void *context, wl_pointer *, uint32_t, wl_surface *) {
+                            static_cast<WaylandWindow *>(context)->pointerSerial.reset();
+                        },
+                    .motion = onPointerMotion,
+                    .button = onPointerButton,
+                    .axis =
+                        [](void *context, wl_pointer *, uint32_t, uint32_t axis, wl_fixed_t value) {
+                            auto &self = *static_cast<WaylandWindow *>(context);
+                            auto mouse = self.mouseEvent();
+                            const auto delta = wl_fixed_to_double(value) / 10.0;
+                            if (axis == WL_POINTER_AXIS_HORIZONTAL_SCROLL) {
+                                mouse.scrollX = delta;
+                            } else {
+                                mouse.scrollY = delta;
+                            }
+                            self.queueInput({.type = Type::mouseScrolled, .mouse = mouse});
+                        }};
+                self.pointer.reset(wl_seat_get_pointer(seat));
+                if (self.pointer) {
+                    wl_pointer_add_listener(self.pointer.get(), &listener, &self);
+                }
+            }
+        }
+
+        static void onPointerMotion(
+            void *context,
+            wl_pointer *,
+            uint32_t,
+            wl_fixed_t x,
+            wl_fixed_t y) {
+            auto &self = *static_cast<WaylandWindow *>(context);
+            self.mouseX = wl_fixed_to_double(x);
+            self.mouseY = wl_fixed_to_double(y);
+            self.queueInput({.type = Type::mouseMoved, .mouse = self.mouseEvent()});
+        }
+
+        static void onPointerButton(
+            void *context,
+            wl_pointer *,
+            uint32_t,
+            uint32_t,
+            uint32_t button,
+            uint32_t state) {
+            auto &self = *static_cast<WaylandWindow *>(context);
+            auto mouse = self.mouseEvent();
+            switch (button) {
+            case BTN_LEFT:
+                mouse.button = MouseButton::left;
+                break;
+            case BTN_MIDDLE:
+                mouse.button = MouseButton::middle;
+                break;
+            case BTN_RIGHT:
+                mouse.button = MouseButton::right;
+                break;
+            case BTN_SIDE:
+            case BTN_BACK:
+                mouse.button = MouseButton::back;
+                break;
+            case BTN_EXTRA:
+            case BTN_FORWARD:
+                mouse.button = MouseButton::forward;
+                break;
+            }
+            const auto type = state == WL_POINTER_BUTTON_STATE_PRESSED ? Type::mouseButtonPressed
+                                                                       : Type::mouseButtonReleased;
+            self.queueInput({.type = type, .mouse = mouse});
+        }
+
+        static void onGlobalRemoved(
+            void *context,
+            wl_registry *,
+            uint32_t name) {
+            auto &self = *static_cast<WaylandWindow *>(context);
+            if (self.seat && name == self.seatName) {
+                self.keyboard.reset();
+                self.pointer.reset();
+                self.keyState.reset();
+                self.seat.reset();
+            }
+        }
+
+        void readEvents(bool wait) {
+            if (wl_display_prepare_read(display.get()) != 0) {
+                return;
+            }
+            pollfd fd{wl_display_get_fd(display.get()), POLLIN, 0};
+            if (wl_display_flush(display.get()) < 0) {
+                if (errno != EAGAIN) {
+                    wl_display_cancel_read(display.get());
+                    throw std::runtime_error("Cannot flush Wayland connection");
+                }
+                fd.events |= POLLOUT;
+            }
+
+            const int ready = poll(&fd, 1, wait ? -1 : 0);
+            if (ready > 0 && (fd.revents & POLLIN)) {
+                checkDispatch(wl_display_read_events(display.get()));
+                return;
+            }
+            const int pollError = errno;
+            wl_display_cancel_read(display.get());
+            if ((ready < 0 && pollError != EINTR) || (fd.revents & (POLLERR | POLLHUP | POLLNVAL))) {
+                throw std::runtime_error("Wayland connection lost");
+            }
+            if ((fd.revents & POLLOUT) && wl_display_flush(display.get()) < 0 && errno != EAGAIN) {
+                throw std::runtime_error("Cannot flush Wayland connection");
+            }
+        }
+
+        void checkDispatch(int result) {
+            if (result < 0) {
+                throw std::runtime_error("Wayland connection lost");
+            }
+            if (callbackError) {
+                std::rethrow_exception(callbackError);
+            }
+        }
+
+        static void onGlobal(
+            void *context,
+            wl_registry *registry,
+            uint32_t name,
+            const char *type,
+            uint32_t) {
+            auto &self = *static_cast<WaylandWindow *>(context);
+            const std::string_view interfaceName(type);
+            // Bind version 1 so only version 1 events are delivered.
+            if (interfaceName == "wl_compositor" && !self.compositor) {
+                self.compositor.reset(
+                    static_cast<wl_compositor *>(wl_registry_bind(registry, name, &wl_compositor_interface, 1)));
+            } else if (interfaceName == "wl_shm" && !self.shm) {
+                self.shm.reset(static_cast<wl_shm *>(wl_registry_bind(registry, name, &wl_shm_interface, 1)));
+            } else if (interfaceName == "wl_seat" && !self.seat) {
+                static constexpr wl_seat_listener listener{.capabilities = onSeatCapabilities};
+                self.seat.reset(static_cast<wl_seat *>(wl_registry_bind(registry, name, &wl_seat_interface, 1)));
+                if (self.seat) {
+                    self.seatName = name;
+                    wl_seat_add_listener(self.seat.get(), &listener, &self);
+                }
+            } else if (interfaceName == "xdg_wm_base" && !self.shell) {
+                self.shell.reset(
+                    static_cast<xdg_wm_base *>(wl_registry_bind(registry, name, &xdg_wm_base_interface, 1)));
+            }
+        }
+
+        static void onToplevelConfigure(
+            void *context,
+            xdg_toplevel *,
+            int32_t width,
+            int32_t height,
+            wl_array *) {
+            auto &self = *static_cast<WaylandWindow *>(context);
+            self.pendingWidth = width > 0 ? width : self.width;
+            self.pendingHeight = height > 0 ? height : self.height;
+        }
+
+        static void onSurfaceConfigure(
+            void *context,
+            xdg_surface *surface,
+            uint32_t serial) {
+            auto &self = *static_cast<WaylandWindow *>(context);
+            xdg_surface_ack_configure(surface, serial);
+            try {
+                const bool resized = self.width != self.pendingWidth || self.height != self.pendingHeight;
+                if (!self.configured || resized) {
+                    self.width = self.pendingWidth;
+                    self.height = self.pendingHeight;
+                    self.attachBackground();
+                }
+                self.configured = true;
+                if (resized) {
+                    self.events.push({NativeWindowEvent::Type::resized, self.width, self.height});
+                }
+            } catch (...) {
+                self.callbackError = std::current_exception();
+            }
+        }
+
+        static void onClose(
+            void *context,
+            xdg_toplevel *) {
+            auto &self = *static_cast<WaylandWindow *>(context);
+            try {
+                self.events.push({NativeWindowEvent::Type::closeRequested});
+            } catch (...) {
+                self.callbackError = std::current_exception();
+            }
+        }
+
+        void attachBackground() {
+            const auto size = 4LL * width * height;
+            if (size > std::numeric_limits<int32_t>::max()) {
+                throw std::runtime_error("Wayland window exceeds the shared memory buffer size limit");
+            }
+            const int fd = memfd_create("etabli-window", MFD_CLOEXEC);
+            if (fd < 0) {
+                throw std::runtime_error("Cannot allocate Wayland window buffer");
+            }
+            if (ftruncate(fd, size) != 0) {
+                close(fd);
+                throw std::runtime_error("Cannot size Wayland window buffer");
+            }
+            auto *pool = wl_shm_create_pool(shm.get(), fd, static_cast<int32_t>(size));
+            close(fd);
+            if (!pool) {
+                throw std::runtime_error("Cannot create Wayland shared memory pool");
+            }
+            auto *buffer = wl_shm_pool_create_buffer(pool, 0, width, height, width * 4, WL_SHM_FORMAT_XRGB8888);
+            wl_shm_pool_destroy(pool);
+            if (!buffer) {
+                throw std::runtime_error("Cannot create Wayland window buffer");
+            }
+            wl_surface_attach(surface.get(), buffer, 0, 0);
+            wl_surface_damage(surface.get(), 0, 0, width, height);
+            wl_surface_commit(surface.get());
+            wl_buffer_destroy(buffer); // The backing store is never reused.
+            if (wl_display_flush(display.get()) < 0 && errno != EAGAIN) {
+                throw std::runtime_error("Cannot commit Wayland window buffer");
+            }
+        }
+    };
+}

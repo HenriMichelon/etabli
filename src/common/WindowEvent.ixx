@@ -1,0 +1,83 @@
+export module etabli.window_event;
+
+import std;
+import etabli.event_manager;
+
+export namespace etabli {
+    struct WindowSize {
+        int width;
+        int height;
+    };
+
+    struct KeyModifiers {
+        bool ctrl = false;
+        bool shift = false;
+        bool alt = false;
+        bool super = false;
+        bool capsLock = false;
+        bool numLock = false;
+    };
+
+    // Physical key codes use the Linux input-event numbering.
+    enum class KeyCode : unsigned int {
+        unknown = 0,
+        escape = 1,
+        backspace = 14,
+        tab = 15,
+        q = 16,
+        enter = 28,
+        a = 30,
+        x = 45,
+        c = 46,
+        v = 47,
+        keypadEnter = 96,
+        home = 102,
+        up = 103,
+        pageUp = 104,
+        left = 105,
+        right = 106,
+        end = 107,
+        down = 108,
+        pageDown = 109,
+        deleteKey = 111,
+    };
+
+    struct Key {
+        KeyCode code = KeyCode::unknown;
+        KeyModifiers modifiers;
+        // Unicode symbol for the key, or zero when it has no character.
+        char32_t symbol = 0;
+    };
+
+    enum class MouseButton { unknown = 0, left = 1, middle = 2, right = 4, back = 8, forward = 16, wheel = 32 };
+
+    enum class MouseCursor { arrow, resizeHorizontal };
+
+    struct Mouse {
+        double x = 0;
+        double y = 0;
+        KeyModifiers modifiers;
+        MouseButton button = MouseButton::unknown;
+        // Positive deltas scroll right and down.
+        double scrollX = 0;
+        double scrollY = 0;
+    };
+
+    struct WindowEvent {
+        inline static const Event<> CLOSE_REQUESTED;
+        inline static const Event<WindowSize> RESIZED;
+    };
+
+    struct KeyEvent {
+        inline static const Event<Key> KEY_PRESSED;
+        inline static const Event<Key> KEY_RELEASED;
+        inline static const Event<std::string> TEXT_INPUT;
+    };
+
+    struct MouseEvent {
+        inline static const Event<Mouse> MOUSE_MOVED;
+        inline static const Event<Mouse> MOUSE_BUTTON_PRESSED;
+        inline static const Event<Mouse> MOUSE_BUTTON_RELEASED;
+        inline static const Event<Mouse> MOUSE_SCROLLED;
+    };
+}

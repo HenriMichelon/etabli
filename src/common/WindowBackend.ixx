@@ -1,0 +1,65 @@
+export module etabli.window_backend;
+
+import std;
+export import etabli.window_event;
+import etabli.window_handles;
+
+export namespace etabli {
+    struct NativeWindowEvent {
+        enum class Type {
+            closeRequested,
+            resized,
+            keyPressed,
+            keyReleased,
+            textInput,
+            mouseMoved,
+            mouseButtonPressed,
+            mouseButtonReleased,
+            mouseScrolled
+        };
+        Type type;
+        int width = 0;
+        int height = 0;
+        Key key{};
+        Mouse mouse{};
+        std::string text;
+    };
+
+    class WindowBackend {
+    public:
+        virtual ~WindowBackend() = default;
+        virtual std::optional<NativeWindowEvent> nextEvent(bool wait) = 0;
+        virtual WindowHandles handles() const = 0;
+        virtual void setMouseCursor(MouseCursor cursor) = 0;
+
+    protected:
+        std::queue<NativeWindowEvent> events;
+
+        void queueTextInput(char32_t symbol) {
+            if (symbol < 0x20 || symbol == 0x7f || symbol > 0x10ffff || (symbol >= 0xd800 && symbol <= 0xdfff)) {
+                return;
+            }
+            std::string text;
+            if (symbol < 0x80) {
+                text.push_back(static_cast<char>(symbol));
+            } else {
+                const auto bytes = symbol <= 0x7ff ? 2 : symbol <= 0xffff ? 3 : 4;
+                constexpr char32_t prefix[]{0, 0, 0xc0, 0xe0, 0xf0};
+                text.push_back(static_cast<char>(prefix[bytes] | (symbol >> (6 * (bytes - 1)))));
+                for (auto index = bytes - 2; index >= 0; --index) {
+                    text.push_back(static_cast<char>(0x80 | ((symbol >> (6 * index)) & 0x3f)));
+                }
+            }
+            events.push({.type = NativeWindowEvent::Type::textInput, .text = std::move(text)});
+        }
+
+        std::optional<NativeWindowEvent> takeEvent() {
+            if (events.empty()) {
+                return std::nullopt;
+            }
+            const auto event = events.front();
+            events.pop();
+            return event;
+        }
+    };
+}

@@ -1,0 +1,30 @@
+export module etabli.resources.image_manager;
+
+import std;
+import vireo;
+export import etabli.resources.image;
+
+export namespace etabli {
+    class ImageManager {
+    public:
+        void setDevice(const vireo::Vireo &device);
+
+        const Image &load(const std::string &filename);
+
+        std::shared_ptr<const Image> create(
+            std::span<const char> png,
+            const std::string &name,
+            vireo::ImageFormat format);
+
+    private:
+        std::mutex mutex;
+        std::shared_ptr<const vireo::Vireo> device;
+        std::shared_ptr<vireo::SubmitQueue> uploadQueue;
+        std::map<std::filesystem::path, std::shared_ptr<const Image>> images;
+
+        std::shared_ptr<const Image> upload(
+            std::span<const char> png,
+            const std::string &name,
+            vireo::ImageFormat format);
+    };
+}
