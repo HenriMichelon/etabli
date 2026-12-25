@@ -1,0 +1,4 @@
+[submodule "external/vireo_rhi"]
+	path = external/vireo_rhi
+	url = https://codeberg.org/LysaEngine/vireo_rhi.git
+	branch = main
