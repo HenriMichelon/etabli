@@ -117,9 +117,10 @@ namespace etabli::ui {
         // Ensure neighboring entry rectangles do not overlap, including diagonals.
         for (std::size_t i = 0; i < entries.size(); ++i) {
             for (std::size_t j = i + 1; j < entries.size(); ++j) {
-                const auto delta = direction(i, entries.size()) - direction(j, entries.size());
-                const auto dx = std::abs(static_cast<float>(delta.x));
-                const auto dy = std::abs(static_cast<float>(delta.y));
+                const auto firstDirection = direction(i, entries.size());
+                const auto secondDirection = direction(j, entries.size());
+                const auto dx = std::abs(firstDirection.x - secondDirection.x);
+                const auto dy = std::abs(firstDirection.y - secondDirection.y);
                 const auto rx = dx > 1e-5f
                                     ? (static_cast<float>(entries[i].size.x + entries[j].size.x) * 0.5f + 8.0f) / dx
                                     : std::numeric_limits<float>::infinity();

@@ -115,7 +115,7 @@ namespace etabli::ui {
     bool RichTextArea::SpanStyle::operator==(const SpanStyle &other) const {
         return (bold == other.bold) && (italic == other.italic) && (underline == other.underline) &&
                (strike == other.strike) && (code == other.code) && (link == other.link) && (target == other.target) &&
-               (colored == other.colored) && all(color == other.color) && (sizeFactor == other.sizeFactor) &&
+               (colored == other.colored) && (color == other.color) && (sizeFactor == other.sizeFactor) &&
                (align == other.align);
     }
 

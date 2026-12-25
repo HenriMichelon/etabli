@@ -347,12 +347,10 @@ namespace etabli::ui {
         }
         if (!equals(quantize(wheel->getColor()), color)) {
             const auto hsv = ColorWheel::toHSV(color);
-            const auto saturation = static_cast<float>(hsv.y);
-            const auto brightness = static_cast<float>(hsv.z);
             wheel->setHueSaturation(
-                saturation > 0.0f ? static_cast<float>(hsv.x) : wheel->getHue(),
-                brightness > 0.0f ? saturation : wheel->getSaturation());
-            wheel->setBrightness(brightness);
+                hsv.saturation > 0.0f ? hsv.hue : wheel->getHue(),
+                hsv.brightness > 0.0f ? hsv.saturation : wheel->getSaturation());
+            wheel->setBrightness(hsv.brightness);
             wheel->setAlpha(componentOf(color, ALPHA));
         }
         brightnessSlider->setColors(

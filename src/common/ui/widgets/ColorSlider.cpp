@@ -67,7 +67,12 @@ namespace etabli::ui {
         const auto index = std::min(static_cast<std::size_t>(position), colors.size() - 2);
         const auto &from = colors[index];
         const auto &to = colors[index + 1];
-        return from + (to - from) * (position - static_cast<float>(index));
+        const auto factor = position - static_cast<float>(index);
+        return {
+            std::lerp(from.r, to.r, factor),
+            std::lerp(from.g, to.g, factor),
+            std::lerp(from.b, to.b, factor),
+            std::lerp(from.a, to.a, factor)};
     }
 
     void ColorSlider::update() {

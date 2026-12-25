@@ -1,6 +1,7 @@
 export module etabli.ui.radial_pie_menu;
 
 import std;
+import etabli.types;
 import etabli.window_event;
 import etabli.geometry_2d;
 import etabli.renderers.vector_2d;
