@@ -15,7 +15,8 @@ export namespace etabli {
         X11Window(
             const std::string &title,
             int width,
-            int height) {
+            int height,
+            bool maximized = false) {
             int screenIndex = 0;
             connection.reset(xcb_connect(nullptr, &screenIndex));
             if (!connection || xcb_connection_has_error(connection.get())) {
@@ -77,10 +78,31 @@ export namespace etabli {
                 8,
                 title.size(),
                 title.data()));
+            if (maximized) {
+                const xcb_atom_t states[]{atom("_NET_WM_STATE_MAXIMIZED_VERT"), atom("_NET_WM_STATE_MAXIMIZED_HORZ")};
+                check(xcb_change_property_checked(
+                    connection.get(),
+                    XCB_PROP_MODE_REPLACE,
+                    window,
+                    atom("_NET_WM_STATE"),
+                    XCB_ATOM_ATOM,
+                    32,
+                    std::size(states),
+                    states));
+            }
             check(xcb_map_window_checked(connection.get(), window));
             updateModifierMasks();
             this->width = width;
             this->height = height;
+        }
+
+        std::optional<WindowSize> getConfiguredSize() const override {
+            const auto request = xcb_get_geometry(connection.get(), window);
+            const std::unique_ptr<xcb_get_geometry_reply_t, decltype(&std::free)> geometry{
+                xcb_get_geometry_reply(connection.get(), request, nullptr),
+                std::free};
+            if (!geometry) return std::nullopt;
+            return WindowSize{geometry->width, geometry->height};
         }
 
         std::optional<NativeWindowEvent> nextEvent(bool wait) override {

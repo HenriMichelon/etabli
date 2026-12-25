@@ -42,6 +42,13 @@ namespace etabli {
             }
             signals.fire(PROCESS);
             ctx().process();
+            if (!quitRequested) {
+                for (auto *window : active) {
+                    if (window->isOpen()) {
+                        window->renderUi();
+                    }
+                }
+            }
             if (!receivedEvent && !quitRequested && !active.empty()) {
                 std::this_thread::sleep_for(std::chrono::milliseconds{5});
             }

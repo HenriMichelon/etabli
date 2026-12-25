@@ -11,13 +11,40 @@ export import etabli.window_backend;
 export import etabli.window_handles;
 
 export namespace etabli {
+    enum class NativeWindowMode {
+        NORMAL,
+        MAXIMIZED,
+    };
+
+    struct UiRendererConfiguration {
+        std::array<float, 4> clearColor{0.032f, 0.036f, 0.045f, 1.0f};
+    };
+
+    struct SwapChainConfiguration {
+        vireo::ImageFormat format = vireo::ImageFormat::B8G8R8A8_SRGB;
+        vireo::PresentMode presentMode = vireo::PresentMode::VSYNC;
+        std::uint32_t framesInFlight = 1;
+    };
+
+    struct NativeWindowConfiguration {
+        std::string title = "Etabli";
+        WindowSize size{800, 600};
+        NativeWindowMode mode = NativeWindowMode::NORMAL;
+        WindowSystem system = WindowSystem::automatic;
+        bool withUi = true;
+        UiRendererConfiguration rendererConfiguration;
+        SwapChainConfiguration swapChainConfiguration;
+    };
+
     class NativeWindow : public UniqueResource {
     public:
+        NativeWindow(const NativeWindowConfiguration &configuration);
         NativeWindow(
             const std::string &title,
             int width,
             int height,
-            WindowSystem system = WindowSystem::automatic);
+            WindowSystem system = WindowSystem::automatic,
+            bool withUi = true);
         ~NativeWindow();
 
         NativeWindow(const NativeWindow &) = delete;
@@ -30,11 +57,7 @@ export namespace etabli {
         void close();
         void setMouseCursor(MouseCursor cursor);
 
-        void configureUi(
-            const vireo::Vireo &device,
-            vireo::ImageFormat format);
-        void drawUi(vireo::CommandList &commands);
-        void resizeUi(const vireo::Extent &extent);
+        void renderUi();
         bool dispatchUiEvent(const NativeWindowEvent &event);
         KeyModifiers getInputModifiers() const { return inputModifiers; }
         std::shared_ptr<ui::Window> addUiWindow(const std::shared_ptr<ui::Window> &window);
@@ -49,13 +72,14 @@ export namespace etabli {
 
         std::unique_ptr<WindowBackend> backend;
         std::shared_ptr<UiState> uiState;
-        bool (*handleUiEvent)(
-            NativeWindow &,
-            const NativeWindowEvent &) = nullptr;
         WindowSize clientSize{};
         bool closing = false;
         KeyModifiers inputModifiers{};
 
+        void openBackend(const NativeWindowConfiguration &configuration);
+        void configureUi(const NativeWindowConfiguration &configuration);
+        void drawUi(vireo::CommandList &commands);
+        void resizeUi(const vireo::Extent &extent);
         bool processUiEvent(const NativeWindowEvent &event);
         void detachUi();
 

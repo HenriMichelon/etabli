@@ -28,7 +28,12 @@ FetchContent_Declare(icu
         URL_HASH SHA256=3a2e7a47604ba702f345878308e6fefeca612ee895cf4a5f222e7955fabfe0c0
         DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
 
-FetchContent_MakeAvailable(nlohmann_json harfbuzz icu)
+message(STATUS "Preparing nlohmann/json with FetchContent")
+FetchContent_MakeAvailable(nlohmann_json)
+message(STATUS "Preparing HarfBuzz with FetchContent")
+FetchContent_MakeAvailable(harfbuzz)
+message(STATUS "Preparing ICU with FetchContent")
+FetchContent_MakeAvailable(icu)
 if(MSVC)
     set_target_properties(harfbuzz PROPERTIES
             MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")

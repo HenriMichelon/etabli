@@ -21,8 +21,11 @@ export namespace etabli {
         WaylandWindow(
             const std::string &title,
             int width,
-            int height)
-            : width(width),
+            int height,
+            bool useVulkan,
+            bool maximized = false)
+            : useVulkan{useVulkan},
+              width(width),
               height(height),
               pendingWidth(width),
               pendingHeight(height) {
@@ -59,8 +62,11 @@ export namespace etabli {
             xdg_surface_add_listener(shellSurface.get(), &surfaceListener, this);
             xdg_toplevel_add_listener(toplevel.get(), &toplevelListener, this);
             xdg_toplevel_set_title(toplevel.get(), title.c_str());
+            if (maximized) {
+                xdg_toplevel_set_maximized(toplevel.get());
+            }
             wl_surface_commit(surface.get());
-            while (!configured && events.empty()) {
+            while (!configured && !closeRequested) {
                 checkDispatch(wl_display_dispatch(display.get()));
             }
         }
@@ -78,6 +84,13 @@ export namespace etabli {
         }
 
         WindowHandles handles() const override { return {WindowSystem::wayland, display.get(), surface.get()}; }
+
+        std::optional<WindowSize> getConfiguredSize() const override {
+            if (!configured) {
+                return std::nullopt;
+            }
+            return WindowSize{width, height};
+        }
 
         void setMouseCursor(MouseCursor cursor) override {
             mouseCursor = cursor;
@@ -117,11 +130,13 @@ export namespace etabli {
         std::unique_ptr<xdg_surface, decltype(&xdg_surface_destroy)> shellSurface{nullptr, xdg_surface_destroy};
         std::unique_ptr<xdg_toplevel, decltype(&xdg_toplevel_destroy)> toplevel{nullptr, xdg_toplevel_destroy};
         std::exception_ptr callbackError;
+        const bool useVulkan;
         int width;
         int height;
         int pendingWidth;
         int pendingHeight;
         bool configured = false;
+        bool closeRequested = false;
         std::unique_ptr<wl_seat, decltype(&wl_seat_destroy)> seat{nullptr, wl_seat_destroy};
         std::unique_ptr<wl_keyboard, decltype(&wl_keyboard_destroy)> keyboard{nullptr, wl_keyboard_destroy};
         std::unique_ptr<wl_pointer, decltype(&wl_pointer_destroy)> pointer{nullptr, wl_pointer_destroy};
@@ -438,7 +453,9 @@ export namespace etabli {
                 if (!self.configured || resized) {
                     self.width = self.pendingWidth;
                     self.height = self.pendingHeight;
-                    self.attachBackground();
+                    if (!self.useVulkan) {
+                        self.attachBackground();
+                    }
                 }
                 self.configured = true;
                 if (resized) {
@@ -453,6 +470,7 @@ export namespace etabli {
             void *context,
             xdg_toplevel *) {
             auto &self = *static_cast<WaylandWindow *>(context);
+            self.closeRequested = true;
             try {
                 self.events.push({NativeWindowEvent::Type::closeRequested});
             } catch (...) {

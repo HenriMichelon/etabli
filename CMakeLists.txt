@@ -42,6 +42,7 @@ if(WIN32)
 endif ()
 
 #######################################################
+set(USE_SDL3 OFF)
 add_subdirectory(${VIREO_RHI_PROJECT_DIR} external_lib_build)
 set(SRC_DIR "${CMAKE_CURRENT_SOURCE_DIR}/src/common")
 set(SHADERS_SRC_DIR "${SRC_DIR}/shaders")

@@ -4,32 +4,64 @@ import std;
 import etabli.window_backend;
 #ifdef _WIN32
 import etabli.platform.win32;
-#else
+#endif
+#ifdef USE_WAYLAND
 import etabli.platform.wayland;
+#endif
+#ifdef USE_X11
 import etabli.platform.x11;
 #endif
 
 namespace etabli {
+    NativeWindow::NativeWindow(const NativeWindowConfiguration &configuration) {
+        const auto [width, height] = configuration.size;
+        if (width <= 0 || height <= 0 || width > 65535 || height > 65535 ||
+            configuration.title.find('\0') != std::string::npos) {
+            throw std::invalid_argument("Invalid native window size or title");
+        }
+        clientSize = configuration.size;
+        openBackend(configuration);
+        if (configuration.withUi) {
+            configureUi(configuration);
+        }
+    }
+
     NativeWindow::NativeWindow(
         const std::string &title,
         int width,
         int height,
-        WindowSystem system) {
-        if (width <= 0 || height <= 0 || width > 65535 || height > 65535 || title.find('\0') != std::string::npos) {
-            throw std::invalid_argument("Invalid native window size or title");
-        }
-        clientSize = {width, height};
+        WindowSystem system,
+        bool withUi)
+        : NativeWindow(
+              NativeWindowConfiguration{
+                  .title = title,
+                  .size =
+                      {width,
+                       height},
+                  .system = system,
+                  .withUi = withUi}) {}
 
+    void NativeWindow::openBackend(const NativeWindowConfiguration &configuration) {
+        const auto &title = configuration.title;
+        const auto [width, height] = configuration.size;
+        const auto system = configuration.system;
+        const auto maximized = configuration.mode == NativeWindowMode::MAXIMIZED;
 #ifdef _WIN32
         if (system == WindowSystem::automatic || system == WindowSystem::win32) {
-            backend = std::make_unique<Win32Window>(title, width, height);
+            backend = std::make_unique<Win32Window>(title, width, height, maximized);
             return;
         }
 #else
+#ifdef USE_WAYLAND
+        if (system == WindowSystem::wayland) {
+            backend = std::make_unique<WaylandWindow>(title, width, height, configuration.withUi, maximized);
+            return;
+        }
         if (system == WindowSystem::automatic) {
+#ifdef USE_X11
             if (std::getenv("WAYLAND_DISPLAY") || std::getenv("WAYLAND_SOCKET")) {
                 try {
-                    backend = std::make_unique<WaylandWindow>(title, width, height);
+                    backend = std::make_unique<WaylandWindow>(title, width, height, configuration.withUi, maximized);
                     return;
                 } catch (const std::runtime_error &) {
                     if (!std::getenv("DISPLAY")) {
@@ -37,17 +69,20 @@ namespace etabli {
                     }
                 }
             }
-            system = WindowSystem::x11;
-        }
-        if (system == WindowSystem::wayland) {
-            backend = std::make_unique<WaylandWindow>(title, width, height);
+#else
+            backend = std::make_unique<WaylandWindow>(title, width, height, configuration.withUi, maximized);
             return;
+#endif
         }
-        if (system == WindowSystem::x11) {
-            backend = std::make_unique<X11Window>(title, width, height);
+#endif
+#ifdef USE_X11
+        if (system == WindowSystem::automatic || system == WindowSystem::x11) {
+            backend = std::make_unique<X11Window>(title, width, height, maximized);
             return;
         }
 #endif
+#endif
+        (void)system;
         throw std::invalid_argument("Window system is unavailable on this platform");
     }
 
@@ -76,7 +111,6 @@ namespace etabli {
             return;
         }
         closing = true;
-        handleUiEvent = nullptr;
         std::exception_ptr error;
         try {
             detachUi();
@@ -117,6 +151,6 @@ namespace etabli {
         case Type::closeRequested:
             break;
         }
-        return handleUiEvent && handleUiEvent(*this, event);
+        return uiState && processUiEvent(event);
     }
 }

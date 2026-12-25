@@ -7,8 +7,20 @@ import etabli.ui.default_font;
 import etabli.ui.event;
 
 namespace etabli {
+    struct UiPresentation {
+        std::shared_ptr<vireo::SwapChain> swapChain;
+        std::shared_ptr<vireo::SubmitQueue> queue;
+        std::shared_ptr<vireo::Fence> fence;
+        std::shared_ptr<vireo::CommandAllocator> allocator;
+        std::shared_ptr<vireo::CommandList> commands;
+        vireo::RenderingConfiguration rendering;
+        vireo::Extent requestedExtent;
+        vireo::Extent renderedExtent;
+    };
+
     struct NativeWindow::UiState {
         Vector2DRenderer renderer;
+        UiPresentation presentation;
         std::shared_ptr<Font> defaultFont;
         std::shared_ptr<ui::Style> defaultStyle;
         std::recursive_mutex windowsMutex;
@@ -22,32 +34,122 @@ namespace etabli {
 
         UiState(
             const vireo::Vireo &device,
-            vireo::ImageFormat format)
+            UiPresentation presentation)
             : renderer{
                   device,
-                  format},
+                  presentation.swapChain->getFormat()},
+              presentation{std::move(presentation)},
               defaultFont{ui::createDefaultFont()},
               defaultStyle{ui::Style::create()} {}
     };
 
-    void NativeWindow::configureUi(
-        const vireo::Vireo &device,
-        vireo::ImageFormat format) {
-        if (uiState || !isOpen() || closing) {
-            throw std::logic_error("UI configuration requires an open native window without a UI");
+    void NativeWindow::configureUi(const NativeWindowConfiguration &configuration) {
+        const auto native = handles();
+        const auto configuredSize = backend->getConfiguredSize();
+        if (native.system == WindowSystem::wayland && !configuredSize) {
+            throw std::runtime_error("Wayland window closed before its initial configuration");
         }
-        ctx().images.setDevice(device);
-        uiState = std::make_shared<UiState>(device, format);
-        resizeUi({static_cast<std::uint32_t>(clientSize.width), static_cast<std::uint32_t>(clientSize.height)});
-        handleUiEvent = [](NativeWindow &window, const NativeWindowEvent &event) {
-            return window.processUiEvent(event);
-        };
+        clientSize = configuredSize.value_or(clientSize);
+        const vireo::Extent extent{
+            static_cast<std::uint32_t>(clientSize.width),
+            static_cast<std::uint32_t>(clientSize.height)};
+
+        vireo::PlatformWindowHandle windowHandle;
+        auto presentationSystem = vireo::PresentationSystem::DEFAULT;
+        switch (native.system) {
+        case WindowSystem::x11:
+            presentationSystem = vireo::PresentationSystem::X11;
+            windowHandle = vireo::X11WindowHandle{native.connection, native.x11Window, extent.width, extent.height};
+            break;
+        case WindowSystem::wayland:
+            presentationSystem = vireo::PresentationSystem::WAYLAND;
+            windowHandle = vireo::WaylandWindowHandle{native.connection, native.window, extent.width, extent.height};
+            break;
+        case WindowSystem::win32:
+            windowHandle = static_cast<vireo::PlatformWindowPointer>(native.window);
+            break;
+        case WindowSystem::automatic:
+            throw std::logic_error("UI presentation requires a native window handle");
+        }
+
+        const auto &device = ctx().getVireo(presentationSystem);
+        auto queue = device.createSubmitQueue(vireo::CommandType::GRAPHIC, "UI presentation");
+        const auto &swapChainConfiguration = configuration.swapChainConfiguration;
+        auto swapChain = device.createSwapChain(
+            swapChainConfiguration.format,
+            queue,
+            windowHandle,
+            swapChainConfiguration.presentMode,
+            swapChainConfiguration.framesInFlight);
+        auto fence = device.createFence(true, "UI frame");
+        auto allocator = device.createCommandAllocator(vireo::CommandType::GRAPHIC);
+        auto commands = allocator->createCommandList();
+        const auto swapExtent = swapChain->getExtent();
+        const auto &[red, green, blue, alpha] = configuration.rendererConfiguration.clearColor;
+        vireo::RenderingConfiguration rendering{
+            .colorRenderTargets = {
+                {.swapChain = swapChain, .clear = true, .clearValue = {.color = {red, green, blue, alpha}}}}};
+
+        uiState = std::make_shared<UiState>(
+            device,
+            UiPresentation{
+                .swapChain = std::move(swapChain),
+                .queue = std::move(queue),
+                .fence = std::move(fence),
+                .allocator = std::move(allocator),
+                .commands = std::move(commands),
+                .rendering = std::move(rendering),
+                .requestedExtent = extent,
+                .renderedExtent = swapExtent});
+        resizeUi(swapExtent);
+    }
+
+    void NativeWindow::renderUi() {
+        if (!uiState || clientSize.width <= 0 || clientSize.height <= 0) {
+            return;
+        }
+        auto &presentation = uiState->presentation;
+        auto &swapChain = presentation.swapChain;
+        const vireo::Extent extent{
+            static_cast<std::uint32_t>(clientSize.width),
+            static_cast<std::uint32_t>(clientSize.height)};
+        if (extent.width != presentation.requestedExtent.width ||
+            extent.height != presentation.requestedExtent.height) {
+            swapChain->setWindowExtent(extent);
+            swapChain->recreate();
+            presentation.requestedExtent = extent;
+        }
+        if (!swapChain->acquire(presentation.fence)) {
+            return;
+        }
+
+        const auto swapExtent = swapChain->getExtent();
+        if (swapExtent.width != presentation.renderedExtent.width ||
+            swapExtent.height != presentation.renderedExtent.height) {
+            resizeUi(swapExtent);
+            presentation.renderedExtent = swapExtent;
+        }
+        presentation.allocator->reset();
+        auto &commands = *presentation.commands;
+        commands.begin();
+        commands.barrier(swapChain, vireo::ResourceState::UNDEFINED, vireo::ResourceState::RENDER_TARGET_COLOR);
+        commands.beginRendering(presentation.rendering);
+        commands.setViewport({static_cast<float>(swapExtent.width), static_cast<float>(swapExtent.height)});
+        commands.setScissors({swapExtent.width, swapExtent.height});
+        drawUi(commands);
+        commands.endRendering();
+        commands.barrier(swapChain, vireo::ResourceState::RENDER_TARGET_COLOR, vireo::ResourceState::PRESENT);
+        commands.end();
+        presentation.queue->submit(presentation.fence, swapChain, {presentation.commands});
+        swapChain->present();
+        swapChain->nextFrameIndex();
     }
 
     void NativeWindow::detachUi() {
         if (!uiState) {
             return;
         }
+        uiState->presentation.swapChain->waitIdle();
         auto lock = std::lock_guard(uiState->windowsMutex);
         auto windows = std::move(uiState->windows);
         std::exception_ptr error;
@@ -196,13 +298,7 @@ namespace etabli {
 
     bool NativeWindow::processUiEvent(const NativeWindowEvent &event) {
         using Type = NativeWindowEvent::Type;
-        if (event.type == Type::resized) {
-            if (event.width > 0 && event.height > 0) {
-                resizeUi({static_cast<std::uint32_t>(event.width), static_cast<std::uint32_t>(event.height)});
-            }
-            return false;
-        }
-        if (event.type == Type::closeRequested) {
+        if (event.type == Type::resized || event.type == Type::closeRequested) {
             return false;
         }
 

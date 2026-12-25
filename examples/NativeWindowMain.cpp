@@ -19,7 +19,7 @@ int main(
         }
     }
 
-    etabli::NativeWindow window("Etabli", 800, 600, system);
+    etabli::NativeWindow window("Etabli", 800, 600, system, false);
     for (;;) {
         const auto event = window.waitEvent();
         if (event.type == etabli::NativeWindowEvent::Type::closeRequested) {

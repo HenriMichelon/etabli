@@ -20,6 +20,7 @@ if(CMAKE_CXX_BYTE_ORDER STREQUAL "BIG_ENDIAN")
         URL https://github.com/unicode-org/icu/releases/download/release-78.3/icu4c-78.3-data-bin-b.zip
         URL_HASH SHA256=cb751fc5d46e218b6c71d69d9dea7ba98da937e2e41b662ad8313c9363d8b7e2
         DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
+    message(STATUS "Preparing ICU big-endian data with FetchContent")
     FetchContent_MakeAvailable(icu_big_endian_data)
     file(GLOB_RECURSE ICU_BIG_ENDIAN_FILES
         "${icu_big_endian_data_SOURCE_DIR}/icudt${ICU_VERSION_MAJOR}b.dat")

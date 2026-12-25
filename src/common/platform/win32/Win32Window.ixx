@@ -17,7 +17,8 @@ export namespace etabli {
         Win32Window(
             const std::string &title,
             int width,
-            int height)
+            int height,
+            bool maximized = false)
             : width(width),
               height(height) {
             const auto titleWide = wideTitle(title);
@@ -42,7 +43,7 @@ export namespace etabli {
             if (!window) {
                 throw std::runtime_error("Cannot create Win32 window");
             }
-            ShowWindow(window, SW_SHOWNORMAL);
+            ShowWindow(window, maximized ? SW_SHOWMAXIMIZED : SW_SHOWNORMAL);
         }
 
         ~Win32Window() override {
@@ -80,6 +81,12 @@ export namespace etabli {
         }
 
         WindowHandles handles() const override { return {WindowSystem::win32, GetModuleHandleW(nullptr), window}; }
+
+        std::optional<WindowSize> getConfiguredSize() const override {
+            RECT client{};
+            if (!GetClientRect(window, &client)) return std::nullopt;
+            return WindowSize{static_cast<int>(client.right), static_cast<int>(client.bottom)};
+        }
 
         void setMouseCursor(MouseCursor cursor) override {
             mouseCursor = cursor;
