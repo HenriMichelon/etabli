@@ -364,7 +364,7 @@ namespace etabli {
                 break;
             case Type::mouseScrolled:
                 if (inside && event.mouse.scrollY != 0) {
-                    consumed = event.mouse.scrollY < 0 ? window->_eventMouseDown(MouseButton::wheel, localX, localY)
+                    consumed = event.mouse.scrollY > 0 ? window->_eventMouseDown(MouseButton::wheel, localX, localY)
                                                        : window->_eventMouseUp(MouseButton::wheel, localX, localY);
                 }
                 break;

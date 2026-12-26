@@ -3,6 +3,7 @@ export module etabli.edit.window;
 import std;
 import etabli.context;
 import etabli.edit.events;
+import etabli.edit.sources.editors_tab_bar;
 import etabli.edit.sources.source_editor_widget;
 import etabli.edit.context;
 import etabli.edit.main_tool_bar;
@@ -82,6 +83,7 @@ export namespace etabli::edit {
             bottomPanel->show();
             sourceArea = std::make_shared<ui::Window>(sourceAreaRect());
             window.addUiWindow(sourceArea);
+            sourceTabs = sourceArea->create<EditorsTabBar>(ui::Alignment::FILL, context.tooltipManager);
             subscriptions.subscribe(OPEN_SOURCE_FILE, [this](const auto &event) {
                 if (event.windowId == window.id) {
                     openSource(event.payload, 0);
@@ -117,8 +119,7 @@ export namespace etabli::edit {
         std::filesystem::path projectDirectory;
         MainToolBar mainToolBar;
         std::shared_ptr<ui::Window> sourceArea;
-        std::map<std::filesystem::path, std::shared_ptr<TextEditor>> sourceEditors;
-        std::shared_ptr<TextEditor> currentSource;
+        std::shared_ptr<EditorsTabBar> sourceTabs;
         EventSubscriptions subscriptions;
 
         Rect sourceAreaRect() const {
@@ -148,8 +149,8 @@ export namespace etabli::edit {
             const std::filesystem::path &file,
             const std::size_t line) {
             const auto path = file.lexically_normal();
-            auto found = sourceEditors.find(path);
-            if (found == sourceEditors.end()) {
+            auto editor = sourceTabs->findEditor(path);
+            if (!editor) {
                 std::error_code error;
                 if (!std::filesystem::is_regular_file(path, error)) {
                     showOpenSourceError(path);
@@ -165,25 +166,16 @@ export namespace etabli::edit {
                     showOpenSourceError(path);
                     return;
                 }
-                auto editor = std::make_shared<TextEditor>();
+                editor = std::make_shared<TextEditor>();
                 const auto filename = path.filename().u8string();
                 editor->setFileName({filename.begin(), filename.end()});
                 editor->setText(text);
-                editor->setVisible(false);
-                sourceArea->add(editor, ui::Alignment::FILL);
-                found = sourceEditors.emplace(path, std::move(editor)).first;
-            }
-            if (currentSource != found->second) {
-                if (currentSource) {
-                    currentSource->setVisible(false);
-                }
-                currentSource = found->second;
-                currentSource->setVisible(true);
+                sourceTabs->addEditor(path, editor);
             }
             sourceArea->show();
-            currentSource->setFocus();
+            sourceTabs->focusEditor(path);
             if (line > 0) {
-                currentSource->goToLine(line);
+                editor->goToLine(line);
             }
         }
 
