@@ -8,18 +8,21 @@ import etabli.edit.ui.panel.git;
 import etabli.edit.ui.theme;
 import etabli.timer;
 import etabli.ui.tab_container;
+import etabli.ui.tooltip;
 
 export namespace etabli::edit {
     class FileSystemsPanel : public ui::TabContainer {
     public:
         FileSystemsPanel(
             const Theme &theme,
+            ui::TooltipManager &tooltips,
             std::filesystem::path root);
         ~FileSystemsPanel() override;
         void eventAttach() override;
 
     private:
         const Theme &theme;
+        ui::TooltipManager &tooltips;
         const std::filesystem::path root;
         std::shared_ptr<FileSystemPanel> files;
         std::shared_ptr<GitPanel> git;

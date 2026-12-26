@@ -1,6 +1,8 @@
 {
     "toolbar_editor": "Editor",
     "files_tab": "Files",
+    "hint_expand_all": "Expand all",
+    "hint_collapse_all": "Collapse all",
     "git_tab": "Git",
     "git_loading": "Loading Git status…",
     "git_no_folder": "No working directory",

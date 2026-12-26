@@ -1,6 +1,8 @@
 export module etabli.edit.main_tool_bar;
 
 import std;
+import etabli.edit.context;
+import etabli.edit.keymap;
 import etabli.edit.ui.theme;
 import etabli.edit.ui.widgets;
 import etabli.event_subscriptions;
@@ -20,10 +22,9 @@ export namespace etabli::edit {
     class MainToolBar {
     public:
         MainToolBar(
-            NativeWindow &window,
-            const Theme &theme,
-            const std::function<void()> &requestQuit)
-            : tooltips{window} {
+            Context &context,
+            const Theme &theme) {
+            auto &window = context.window;
             const auto bar = window.createUiWindow(
                 Rect{0.0f, VECTOR_2D_SCREEN_SIZE - HEIGHT, VECTOR_2D_SCREEN_SIZE, HEIGHT});
             bar->setWidget(std::make_shared<ui::Box>(), "", theme.COMPACT_PADDING);
@@ -38,20 +39,20 @@ export namespace etabli::edit {
                     resizeButton();
                 }
             });
-            tooltips.add(editor, _T("toolbar_editor"), true);
+            context.tooltipManager.add(editor, _T("toolbar_editor"), true);
 
-            subscriptions.subscribe(ui::UIEvent::OnClick, editor->id, [&window, editor, requestQuit](const auto &) {
+            const auto &quit = context.keymap.getKeyMap().QUIT;
+            subscriptions.subscribe(ui::UIEvent::OnClick, editor->id, [&window, editor, quit](const auto &) {
                 window.addUiWindow(
                     std::make_shared<ui::PopupMenu>(
                         editor->getScreenRect(),
-                        [](ui::MenuBox &menu) { menu.addItem(_T("menu_quit"), "Ctrl+Q"); },
-                        [requestQuit](const auto) { requestQuit(); }));
+                        [quit](ui::MenuBox &menu) { menu.addItem(_T(quit.labelKey), quit.shortcut()); },
+                        [action = quit.action](const auto &) { action(); }));
             });
         }
 
     private:
         static constexpr float HEIGHT{38.0f};
-        ui::TooltipManager tooltips;
         EventSubscriptions subscriptions;
     };
 }

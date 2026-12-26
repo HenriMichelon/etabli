@@ -1,0 +1,40 @@
+export module etabli.edit.keymap;
+
+import std;
+import etabli.event_subscriptions;
+import etabli.native_window;
+import etabli.window_event;
+
+export namespace etabli::edit {
+    struct KeymapBinding {
+        std::function<void()> action;
+        std::string labelKey;
+        std::variant<KeyCode, char32_t> key;
+        KeyModifiers modifiers{};
+
+        bool matches(const Key &input) const;
+        std::string shortcut() const;
+    };
+
+    struct Keymap {
+        KeymapBinding QUIT;
+
+        Keymap(std::function<void()> requestQuit);
+    };
+
+    class KeymapManager {
+    public:
+        KeymapManager(
+            NativeWindow &window,
+            std::function<void()> requestQuit);
+
+        const Keymap &getKeyMap() const { return keymap; }
+
+    private:
+        Keymap keymap;
+        std::unordered_set<KeyCode> pressedKeys;
+        EventSubscriptions subscriptions;
+
+        void onKeyPressed(const Key &key);
+    };
+}

@@ -3,13 +3,11 @@ export module etabli.edit.ui.panel.filesystem;
 import std;
 import etabli.edit.ignore_rules;
 import etabli.edit.ui.file_tree_view;
-import etabli.edit.ui.theme;
 import etabli.ui.core;
 
 export namespace etabli::edit {
     class FileSystemPanel : public ui::Widget {
     public:
-        FileSystemPanel(const Theme &theme);
         void eventAttach() override;
         void setRoot(
             const std::filesystem::path &root,
@@ -17,9 +15,9 @@ export namespace etabli::edit {
         void setIgnorePatterns(std::shared_ptr<const IgnoreRules> rules);
         void refreshDirectories(const std::set<std::filesystem::path> &directories);
         void refreshLoadedDirectories();
+        void setAllExpanded(bool expanded);
 
     private:
-        const Theme &theme;
         std::shared_ptr<FileTreeView> tree;
     };
 }

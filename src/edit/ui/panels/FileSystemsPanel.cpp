@@ -1,14 +1,20 @@
 module etabli.edit.ui.panel.filesystems;
 
 import etabli.context;
+import etabli.edit.ui.widgets;
 import etabli.locale;
+import etabli.ui.alignment;
+import etabli.ui.button;
 import etabli.ui.event;
+import etabli.ui.tab_bar;
 
 namespace etabli::edit {
     FileSystemsPanel::FileSystemsPanel(
         const Theme &theme,
+        ui::TooltipManager &tooltips,
         std::filesystem::path root)
         : theme{theme},
+          tooltips{tooltips},
           root{std::move(root)} {}
 
     FileSystemsPanel::~FileSystemsPanel() {
@@ -21,7 +27,15 @@ namespace etabli::edit {
         TabContainer::eventAttach();
         setResources("");
         setTabBarHeight(30.0f);
-        files = createTab<FileSystemPanel>(_T("files_tab"), theme);
+        const Widgets widgets{theme};
+        const auto bar = getTabBar();
+        const auto expand = widgets.addIconButton(*bar, "expand-all.svg", ui::Alignment::RIGHTCENTER);
+        const auto collapse = widgets.addIconButton(*bar, "collapse-all.svg", ui::Alignment::RIGHTCENTER);
+        expand->setSize(27.0f, 27.0f);
+        collapse->setSize(27.0f, 27.0f);
+        tooltips.add(expand, _T("hint_expand_all"), true);
+        tooltips.add(collapse, _T("hint_collapse_all"), true);
+        files = createTab<FileSystemPanel>(_T("files_tab"));
         git = createTab<GitPanel>(_T("git_tab"));
         ignores = std::make_shared<IgnoreRules>(root);
         if (!root.empty()) {
@@ -33,8 +47,21 @@ namespace etabli::edit {
         }
         files->setRoot(root, ignores);
         git->reload(root);
-        subscribe(ui::UIEvent::OnSelectItem, id, [this](const auto &event) {
-            if (getContent(event.payload.index) == git) {
+        subscribe(ui::UIEvent::OnClick, expand->id, [this](const auto &) {
+            if (getSelectedContent() == files) {
+                files->setAllExpanded(true);
+            }
+        });
+        subscribe(ui::UIEvent::OnClick, collapse->id, [this](const auto &) {
+            if (getSelectedContent() == files) {
+                files->setAllExpanded(false);
+            }
+        });
+        subscribe(ui::UIEvent::OnSelectItem, id, [this, expand, collapse](const auto &) {
+            const auto filesSelected = getSelectedContent() == files;
+            expand->setEnabled(filesSelected);
+            collapse->setEnabled(filesSelected);
+            if (getSelectedContent() == git) {
                 git->reload(root);
             }
         });

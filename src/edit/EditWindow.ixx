@@ -1,11 +1,11 @@
 export module etabli.edit.window;
 
 import std;
+import etabli.edit.context;
 import etabli.edit.main_tool_bar;
 import etabli.edit.status_bar;
 import etabli.edit.ui.panel.filesystems;
 import etabli.edit.ui.theme;
-import etabli.event_subscriptions;
 import etabli.geometry_2d;
 import etabli.native_window;
 import etabli.renderers.vector_2d;
@@ -19,28 +19,20 @@ export namespace etabli::edit {
             std::function<void()> requestQuit)
             : theme{Theme::load()},
               window{configuration},
+              context{
+                  window,
+                  std::move(requestQuit)},
               statusBar{
                   window,
                   theme},
-              requestQuit{std::move(requestQuit)},
               mainToolBar{
-                  window,
-                  theme,
-                  this->requestQuit} {
+                  context,
+                  theme} {
             std::error_code error;
             const auto root = std::filesystem::current_path(error);
             const auto sidebar = window.createUiWindow(Rect{0.0f, 30.0f, 360.0f, VECTOR_2D_SCREEN_SIZE - 68.0f});
-            sidebar->setWidget(std::make_shared<FileSystemsPanel>(theme, root));
+            sidebar->setWidget(std::make_shared<FileSystemsPanel>(theme, context.tooltipManager, root));
             sidebar->show();
-
-            subscriptions.subscribe(KeyEvent::KEY_PRESSED, [this](const auto &event) {
-                if (event.windowId != window.id) return;
-                const auto &key = event.payload;
-                if ((key.symbol == U'q' || key.symbol == U'Q') && key.modifiers.ctrl && !key.modifiers.shift &&
-                    !key.modifiers.alt && !key.modifiers.super) {
-                    this->requestQuit();
-                }
-            });
         }
 
         NativeWindow &getNativeWindow() { return window; }
@@ -48,9 +40,8 @@ export namespace etabli::edit {
     private:
         Theme theme;
         NativeWindow window;
+        Context context;
         StatusBar statusBar;
-        std::function<void()> requestQuit;
         MainToolBar mainToolBar;
-        EventSubscriptions subscriptions;
     };
 }

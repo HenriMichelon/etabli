@@ -1,26 +1,11 @@
 module etabli.edit.ui.panel.filesystem;
 
-import etabli.edit.ui.widgets;
 import etabli.ui.alignment;
-import etabli.ui.box;
-import etabli.ui.button;
-import etabli.ui.event;
 
 namespace etabli::edit {
-    FileSystemPanel::FileSystemPanel(const Theme &theme) : theme{theme} {}
-
     void FileSystemPanel::eventAttach() {
         Widget::eventAttach();
-        const auto toolbar = create<ui::Box>(ui::Alignment::TOP);
-        toolbar->setSize(0.0f, 27.0f);
-        const Widgets widgets{theme};
-        const auto expand = widgets.addIconButton(*toolbar, "expand-all.svg", ui::Alignment::LEFT);
-        const auto collapse = widgets.addIconButton(*toolbar, "collapse-all.svg", ui::Alignment::LEFT);
-        expand->setSize(27.0f, 0.0f);
-        collapse->setSize(27.0f, 0.0f);
         tree = create<FileTreeView>(ui::Alignment::FILL);
-        subscribe(ui::UIEvent::OnClick, expand->id, [this](const auto &) { tree->setAllExpanded(true); });
-        subscribe(ui::UIEvent::OnClick, collapse->id, [this](const auto &) { tree->setAllExpanded(false); });
     }
 
     void FileSystemPanel::setRoot(
@@ -38,4 +23,6 @@ namespace etabli::edit {
     }
 
     void FileSystemPanel::refreshLoadedDirectories() { tree->refreshLoadedDirectories(); }
+
+    void FileSystemPanel::setAllExpanded(const bool expanded) { tree->setAllExpanded(expanded); }
 }

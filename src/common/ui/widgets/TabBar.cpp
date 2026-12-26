@@ -50,9 +50,16 @@ namespace etabli::ui {
         }
         setFreezed(true);
         const auto bounds = getRect();
-        const auto width = std::max(0.0f, bounds.width - 2 * (getHBorder() + getPadding()));
         const auto height = std::max(0.0f, bounds.height - 2 * (getVBorder() + getPadding()));
         const auto spacing = 2 * getPadding() + LAYOUT_SPACING;
+        auto controlsWidth = 0.0f;
+        for (const auto &child : getChildren()) {
+            if (child != nextButton && child != previousButton && child->isVisible() &&
+                (child->getAlignment() == Alignment::RIGHT || child->getAlignment() == Alignment::RIGHTCENTER)) {
+                controlsWidth += child->getRequestedWidth() + spacing;
+            }
+        }
+        const auto width = std::max(0.0f, bounds.width - 2 * (getHBorder() + getPadding()) - controlsWidth);
         const auto overflow = !tabs.empty() && tabsWidth + (getCount() - 1) * spacing > width;
         const auto buttonWidth = std::min(height / getAspectRatio(), std::max(0.0f, width / 3.0f - spacing));
         const auto available = std::max(0.0f, width - (overflow ? 2 * (buttonWidth + spacing) : 0.0f));
