@@ -1,0 +1,1765 @@
+module etabli.edit.sources.source_editor_widget;
+
+import etabli.edit.sources.indentation_defaults;
+import etabli.edit.sources.indentations;
+import etabli.edit.sources.syntax_cmake;
+import etabli.edit.sources.syntax_cpp;
+import etabli.edit.sources.syntax_css;
+import etabli.edit.sources.syntax_diff;
+import etabli.edit.sources.syntax_dox;
+import etabli.edit.sources.syntax_html;
+import etabli.edit.sources.syntax_ignore;
+import etabli.edit.sources.syntax_js;
+import etabli.edit.sources.syntax_json;
+import etabli.edit.sources.syntax_log;
+import etabli.edit.sources.syntax_lua;
+import etabli.edit.sources.syntax_markdown;
+import etabli.edit.sources.syntax_python;
+import etabli.edit.sources.syntax_slang;
+import etabli.edit.sources.syntax_svg;
+import etabli.edit.sources.syntax_xml;
+import etabli.context;
+import etabli.edit.sources.syntax_highlighters;
+import etabli.resources.font;
+
+namespace etabli::edit {
+    using namespace etabli::ui;
+
+    namespace {
+        constexpr Color BACKGROUND_COLOR{0.10f, 0.12f, 0.16f, 1.0f};
+        constexpr Color TEXT_BACKGROUND_COLOR{0.05f, 0.06f, 0.08f, 1.0f};
+        constexpr Color TEXT_COLOR{0.86f, 0.89f, 0.93f, 1.0f};
+        constexpr Color TEXT_DIMMED_COLOR{0.55f, 0.61f, 0.69f, 1.0f};
+        constexpr Color TEXT_ERROR{0.95f, 0.32f, 0.34f, 1.0f};
+        constexpr Color HIGHLIGHT_COLOR{0.23f, 0.36f, 0.54f, 1.0f};
+        constexpr auto KEY_Y = static_cast<KeyCode>(21);
+        constexpr auto KEY_D = static_cast<KeyCode>(32);
+        constexpr auto KEY_Z = static_cast<KeyCode>(44);
+        constexpr auto KEY_SLASH = static_cast<KeyCode>(53);
+    }
+    void TextEditor::registerDefaultHighlighters() {
+        [[maybe_unused]] static const auto registered = [] {
+            SyntaxHighlighters::add(std::make_shared<LuaSyntaxHighlighter>());
+            SyntaxHighlighters::add(std::make_shared<CppSyntaxHighlighter>());
+            SyntaxHighlighters::add(std::make_shared<DiffSyntaxHighlighter>());
+            SyntaxHighlighters::add(std::make_shared<DoxSyntaxHighlighter>());
+            SyntaxHighlighters::add(std::make_shared<PythonSyntaxHighlighter>());
+            SyntaxHighlighters::add(std::make_shared<JsSyntaxHighlighter>());
+            SyntaxHighlighters::add(std::make_shared<JsonSyntaxHighlighter>());
+            SyntaxHighlighters::add(std::make_shared<SlangSyntaxHighlighter>());
+            SyntaxHighlighters::add(std::make_shared<CMakeSyntaxHighlighter>());
+            SyntaxHighlighters::add(std::make_shared<IgnoreSyntaxHighlighter>());
+            SyntaxHighlighters::add(std::make_shared<MarkdownSyntaxHighlighter>());
+            SyntaxHighlighters::add(std::make_shared<SvgSyntaxHighlighter>());
+            SyntaxHighlighters::add(std::make_shared<XmlSyntaxHighlighter>());
+            SyntaxHighlighters::add(std::make_shared<HtmlSyntaxHighlighter>());
+            SyntaxHighlighters::add(std::make_shared<CssSyntaxHighlighter>());
+            SyntaxHighlighters::add(std::make_shared<LogSyntaxHighlighter>());
+            return true;
+        }();
+    }
+
+    etabli::Color TextEditor::tokenColor(const TokenType type) {
+
+        switch (type) {
+        case TokenType::KEYWORD:
+            return Color{0.62975270f, 0.30504917f, 0.80325235f, 1.00f};
+        case TokenType::TYPE:
+            return Color{0.19773594f, 0.59779852f, 0.71362731f, 1.00f};
+        case TokenType::BUILTIN:
+            return Color{0.19773594f, 0.50735078f, 0.89869003f, 1.00f};
+        case TokenType::CONSTANT:
+            return Color{0.89869003f, 0.37438021f, 0.17281066f, 1.00f};
+        case TokenType::NUMBER:
+            return Color{0.50735078f, 0.71362731f, 0.29424319f, 1.00f};
+        case TokenType::STRING:
+            return Color{0.37438021f, 0.66261659f, 0.26309576f, 1.00f};
+        case TokenType::COMMENT:
+            return TEXT_DIMMED_COLOR;
+        case TokenType::OPERATOR:
+            return Color{0.59779852f, 0.62975270f, 0.69639439f, 1.00f};
+        case TokenType::FUNCTION:
+            return Color{0.89869003f, 0.71362731f, 0.24338239f, 1.00f};
+        case TokenType::PREPROCESSOR:
+            return Color{0.47899158f, 0.37438021f, 0.80325235f, 1.00f};
+        case TokenType::ERROR:
+            return TEXT_ERROR;
+        default:
+            return TEXT_COLOR;
+        }
+    }
+
+    bool TextEditor::isContinuation(const char c) { return (static_cast<unsigned char>(c) & 0xC0) == 0x80; }
+
+    std::size_t TextEditor::previousChar(const std::string &line,
+                                         const std::size_t index) {
+        if (index == 0) {
+            return 0;
+        }
+        auto position = index - 1;
+        while ((position > 0) && isContinuation(line[position])) {
+            position--;
+        }
+        return position;
+    }
+
+    std::size_t TextEditor::nextChar(const std::string &line,
+                                     const std::size_t index) {
+        if (index >= line.size()) {
+            return line.size();
+        }
+        auto position = index + 1;
+        while ((position < line.size()) && isContinuation(line[position])) {
+            position++;
+        }
+        return position;
+    }
+
+    bool TextEditor::isWordChar(const char c) {
+        return (c == '_') || (std::isalnum(static_cast<unsigned char>(c)) != 0);
+    }
+
+    bool TextEditor::isSpaceChar(const char c) { return std::isspace(static_cast<unsigned char>(c)) != 0; }
+
+    bool TextEditor::isSymbolChar(const char c) { return !isWordChar(c) && !isSpaceChar(c); }
+    std::vector<std::string> TextEditor::splitLines(const std::string &text) {
+        auto result = std::vector<std::string>{};
+        auto current = std::string{};
+        for (const auto c : text) {
+            if (c == '\n') {
+                result.push_back(current);
+                current.clear();
+            } else if (c != '\r') {
+                current += c;
+            }
+        }
+        result.push_back(current);
+        return result;
+    }
+
+    std::size_t TextEditor::leadingIndentSize(const std::string_view line,
+                                              const std::size_t tabSize) {
+        if (line.empty()) {
+            return 0;
+        }
+        if (line.front() == '\t') {
+            return 1;
+        }
+        auto size = std::size_t{0};
+        while ((size < tabSize) && (size < line.size()) && (line[size] == ' ')) {
+            size++;
+        }
+        return size;
+    }
+
+    TextEditor::TextEditor() : Widget{WIDGET} {
+        customDraw = true;
+        allowFocus = true;
+        consumeMouseEvent = true;
+        mouseMoveOnFocus = true;
+        redrawOnMouseMove = true;
+        drawBackground = false;
+        registerDefaultHighlighters();
+        registerDefaultIndentations();
+    }
+
+    void TextEditor::onAttach() {
+        setPadding(0.0f);
+        vScroll = create<VScrollBar>(Alignment::RIGHT);
+        hScroll = create<HScrollBar>(Alignment::BOTTOM);
+        textArea = create<Widget>(Alignment::FILL);
+        vScroll->setStep(1.0f);
+        hScroll->setStep(1.0f);
+        textArea->setDrawBackground(false);
+        textArea->setConsumeMouseEvent(false);
+        const auto onScroll = [this](const EventMessage<UIEventValue> &) { refresh(); };
+        subscribe(UIEvent::OnValueChange, vScroll->id, onScroll);
+        subscribe(UIEvent::OnValueChange, hScroll->id, onScroll);
+        updateMetrics();
+        updateScrollBars();
+    }
+    void TextEditor::onDetach() {
+        textArea.reset();
+        vScroll.reset();
+        hScroll.reset();
+        selecting = false;
+    }
+
+    void TextEditor::onResize() {
+        updateMetrics();
+        updateScrollBars();
+        ensureCaretVisible();
+        if (centerCaretPending) {
+            centerCaretVertically();
+        }
+    }
+
+    void TextEditor::onGotFocus() { refresh(); }
+
+    void TextEditor::onLostFocus() {
+        selecting = false;
+        refresh();
+    }
+
+    void TextEditor::setText(const std::string &text) {
+        ++textRevision;
+        selecting = false;
+        clickCount = 0;
+        lines = splitLines(text);
+        caret = {};
+        anchor = {};
+        goalColumn = 0;
+        lastEdit = EditKind::NONE;
+        lastEditCaret = {};
+        undoStack.clear();
+        redoStack.clear();
+        modified = false;
+        rebuildHighlighting();
+        recomputeLongestLine();
+        if (isAttached()) {
+            updateMetrics();
+            updateScrollBars();
+            if (vScroll != nullptr) {
+                vScroll->setValue(0.0f);
+            }
+            if (hScroll != nullptr) {
+                hScroll->setValue(0.0f);
+            }
+            refresh();
+        }
+        if (onCaretMove) {
+            onCaretMove();
+        }
+    }
+
+    void TextEditor::replaceText(const std::string &text) {
+        if (readOnly || text == getText()) {
+            return;
+        }
+        pushUndo(EditKind::OTHER);
+        lines = splitLines(text);
+        linesInfo.resize(lines.size());
+        caret = clampPosition(caret);
+        anchor = caret;
+        recomputeLongestLine();
+        textChanged(0, lines.size());
+        caretMoved();
+    }
+
+    void TextEditor::normalizeForSave() {
+        if (readOnly) {
+            return;
+        }
+        auto normalized = lines;
+        for (auto &line : normalized) {
+            const auto end = line.find_last_not_of(" \t");
+            line.erase(end == std::string::npos ? 0 : end + 1);
+        }
+        if ((normalized.size() == 1) || !normalized.back().empty()) {
+            normalized.emplace_back();
+        }
+        if (normalized == lines) {
+            return;
+        }
+        pushUndo(EditKind::OTHER);
+        lines = std::move(normalized);
+        linesInfo.resize(lines.size());
+        caret = clampPosition(caret);
+        anchor = clampPosition(anchor);
+        recomputeLongestLine();
+        textChanged(0, lines.size());
+        caretMoved();
+    }
+
+    std::string TextEditor::getText() const {
+        auto text = std::string{};
+        for (auto index = std::size_t{0}; index < lines.size(); index++) {
+            if (index > 0) {
+                text += '\n';
+            }
+            text += lines[index];
+        }
+        return text;
+    }
+
+    const std::string &TextEditor::getLine(const std::size_t index) const {
+        static const auto empty = std::string{};
+        return index < lines.size() ? lines[index] : empty;
+    }
+
+    void TextEditor::clear() { setText(""); }
+    void TextEditor::setFileName(const std::string &fileName) {
+        this->fileName = fileName;
+        setHighlighter(SyntaxHighlighters::byFileName(fileName));
+    }
+
+    void TextEditor::setLanguage(const std::string &language) {
+        setHighlighter(SyntaxHighlighters::byLanguage(language));
+    }
+
+    const std::string &TextEditor::getLanguage() const {
+        static const std::string none;
+        return highlighter == nullptr ? none : highlighter->getLanguage();
+    }
+
+    void TextEditor::setHighlighter(const std::shared_ptr<SyntaxHighlighter> &highlighter) {
+        this->highlighter = highlighter;
+        indentation = Indentations::byLanguage(getLanguage());
+        rebuildHighlighting();
+        if (isAttached()) {
+            updateScrollBars();
+            refresh();
+        }
+    }
+
+    void TextEditor::setModified(const bool modified) { this->modified = modified; }
+
+    void TextEditor::setReadOnly(const bool readOnly) {
+        this->readOnly = readOnly;
+        if (isAttached()) {
+            refresh();
+        }
+    }
+
+    void TextEditor::setLineNumbers(const bool show) {
+        if (lineNumbers == show) {
+            return;
+        }
+        lineNumbers = show;
+        if (isAttached()) {
+            updateMetrics();
+            updateScrollBars();
+            refresh();
+        }
+    }
+
+    void TextEditor::setTabSize(const std::size_t size) {
+        if ((size == 0) || (tabSize == size)) {
+            return;
+        }
+        tabSize = size;
+        recomputeLongestLine();
+        if (isAttached()) {
+            updateScrollBars();
+            refresh();
+        }
+    }
+
+    void TextEditor::rebuildHighlighting() {
+        linesInfo.assign(lines.size(), LineInfo{});
+        updateHighlighting(0, lines.size());
+    }
+
+    void TextEditor::updateHighlighting(const std::size_t from,
+                                        const std::size_t count) {
+        if (linesInfo.size() != lines.size()) {
+            linesInfo.resize(lines.size());
+        }
+        if (highlighter == nullptr) {
+            for (auto &info : linesInfo) {
+                info.tokens.clear();
+                info.state = SyntaxHighlighter::STATE_NONE;
+            }
+            return;
+        }
+        if (from >= lines.size()) {
+            return;
+        }
+        auto state = linesInfo[from].state;
+        const auto last = std::min(from + std::max(count, std::size_t{1}), lines.size());
+        for (auto index = from; index < lines.size(); index++) {
+            if ((index >= last) && (linesInfo[index].state == state)) {
+                break;
+            }
+            linesInfo[index].state = state;
+            linesInfo[index].tokens.clear();
+            state = highlighter->tokenize(lines[index], state, linesInfo[index].tokens);
+        }
+    }
+
+    void TextEditor::textChanged(const std::size_t from,
+                                 const std::size_t count) {
+        ++textRevision;
+        updateHighlighting(from, count);
+        updateLongestLine(from, from + count);
+        modified = true;
+        if (isAttached()) {
+            updateMetrics();
+            updateScrollBars();
+            refresh();
+        }
+        if (onTextChange) {
+            onTextChange();
+        }
+    }
+
+    void TextEditor::updateLongestLine(const std::size_t from,
+                                       const std::size_t to) {
+        for (auto index = from; (index < to) && (index < lines.size()); index++) {
+            longestLine = std::max(longestLine, columnOf(lines[index], lines[index].size()));
+        }
+    }
+
+    void TextEditor::recomputeLongestLine() {
+        longestLine = 0;
+        for (const auto &line : lines) {
+            longestLine = std::max(longestLine, columnOf(line, line.size()));
+        }
+    }
+
+    void TextEditor::updateMetrics() {
+        if (!isAttached()) {
+            return;
+        }
+        const auto &font = getFont();
+        if (font == nullptr) {
+            lineHeight = 0.0f;
+            charWidth = 0.0f;
+            return;
+        }
+        const auto scale = getFontScale();
+        lineHeight = font->getSize("Ag", scale).y * LINE_HEIGHT_SCALE;
+        charWidth = font->getWidth('W', scale) / getAspectRatio();
+        gutterWidth = 0.0f;
+        if (lineNumbers) {
+            const auto digits = std::to_string(lines.size()).size();
+            gutterWidth += static_cast<float>(digits) * charWidth + 2.0f * GUTTER_PADDING / getAspectRatio();
+        }
+        const auto &area = textArea == nullptr ? rect : textArea->getRect();
+        codeRect = {area.x + gutterWidth, area.y, std::max(0.0f, area.width - gutterWidth), area.height};
+    }
+
+    void TextEditor::updateScrollBars() const {
+        if ((vScroll == nullptr) || (hScroll == nullptr)) {
+            return;
+        }
+        const auto rows = visibleLines();
+        vScroll->setMax(lines.size() > rows ? static_cast<float>(lines.size() - rows) : 0.0f);
+        const auto columns = visibleColumns();
+        hScroll->setMax(longestLine > columns ? static_cast<float>(longestLine - columns) : 0.0f);
+    }
+
+    std::size_t TextEditor::visibleLines() const {
+        if (lineHeight <= 0.0f) {
+            return 0;
+        }
+        return static_cast<std::size_t>(codeRect.height / lineHeight);
+    }
+
+    std::size_t TextEditor::visibleColumns() const {
+        if (charWidth <= 0.0f) {
+            return 0;
+        }
+        return static_cast<std::size_t>(codeRect.width / charWidth);
+    }
+
+    std::size_t TextEditor::firstLine() const {
+        if (vScroll == nullptr) {
+            return 0;
+        }
+        return std::min(static_cast<std::size_t>(std::max(0.0f, std::floor(vScroll->getValue()))), lines.size() - 1);
+    }
+
+    std::size_t TextEditor::documentLine(const std::size_t line) const { return std::min(line, lines.size() - 1); }
+
+    std::size_t TextEditor::firstColumn() const {
+        if (hScroll == nullptr) {
+            return 0;
+        }
+        return static_cast<std::size_t>(std::max(0.0f, std::floor(hScroll->getValue())));
+    }
+
+    std::size_t TextEditor::columnOf(const std::string &line,
+                                     const std::size_t index) const {
+        auto column = std::size_t{0};
+        for (auto position = std::size_t{0}; (position < line.size()) && (position < index); position++) {
+            const auto c = line[position];
+            if (isContinuation(c)) {
+                continue;
+            }
+            column += (c == '\t') ? (tabSize - (column % tabSize)) : 1;
+        }
+        return column;
+    }
+
+    std::size_t TextEditor::indexOf(const std::string &line,
+                                    const std::size_t column) const {
+        auto current = std::size_t{0};
+        for (auto position = std::size_t{0}; position < line.size(); position++) {
+            const auto c = line[position];
+            if (isContinuation(c)) {
+                continue;
+            }
+            if (current >= column) {
+                return position;
+            }
+            current += (c == '\t') ? (tabSize - (current % tabSize)) : 1;
+        }
+        return line.size();
+    }
+
+    TextEditor::DisplayLine TextEditor::expand(const std::string &line) const {
+        auto display = DisplayLine{};
+        display.text.reserve(line.size());
+        display.columns.reserve(line.size() + 1);
+        display.offsets.reserve(line.size() + 1);
+        auto column = std::size_t{0};
+        for (const auto c : line) {
+            display.columns.push_back(column);
+            if (isContinuation(c)) {
+                display.text += c;
+                continue;
+            }
+            if (c == '\t') {
+                const auto spaces = tabSize - (column % tabSize);
+                for (auto space = std::size_t{0}; space < spaces; space++) {
+                    display.offsets.push_back(display.text.size());
+                    display.text += ' ';
+                }
+                column += spaces;
+            } else {
+                display.offsets.push_back(display.text.size());
+                display.text += c;
+                column++;
+            }
+        }
+        display.columns.push_back(column);
+        display.offsets.push_back(display.text.size());
+        return display;
+    }
+
+    TextEditor::Position TextEditor::positionAt(const float x,
+                                                const float y) const {
+        if ((lineHeight <= 0.0f) || (charWidth <= 0.0f)) {
+            return caret;
+        }
+        const auto top = codeRect.y + codeRect.height;
+        const auto row = static_cast<int>(std::floor((top - y) / lineHeight));
+        const auto line = documentLine(firstLine() + static_cast<std::size_t>(std::max(0, row)));
+        const auto offset = std::max(0.0f, std::round((x - codeRect.x) / charWidth));
+        return {line, indexOf(lines[line], firstColumn() + static_cast<std::size_t>(offset))};
+    }
+
+    TextEditor::Position TextEditor::clampPosition(const Position &position) const {
+        auto result = position;
+        result.line = std::min(result.line, lines.size() - 1);
+        const auto &line = lines[result.line];
+        result.column = std::min(result.column, line.size());
+        while ((result.column > 0) && isContinuation(line[result.column])) {
+            result.column--;
+        }
+        return result;
+    }
+
+    TextEditor::Position TextEditor::endPosition() const { return {lines.size() - 1, lines.back().size()}; }
+
+    TextEditor::Position TextEditor::wordBoundary(const Position &from,
+                                                  const bool forward) const {
+        const auto position = clampPosition(from);
+        const auto &line = lines[position.line];
+        if (forward) {
+            if (position.column >= line.size()) {
+                return (position.line + 1) < lines.size() ? Position{position.line + 1, 0} : position;
+            }
+            auto index = position.column;
+            while ((index < line.size()) && !isWordChar(line[index])) {
+                index++;
+            }
+            while ((index < line.size()) && isWordChar(line[index])) {
+                index++;
+            }
+            return {position.line, index};
+        }
+        if (position.column == 0) {
+            return position.line > 0 ? Position{position.line - 1, lines[position.line - 1].size()} : position;
+        }
+        auto index = position.column;
+        while ((index > 0) && !isWordChar(line[index - 1])) {
+            index--;
+        }
+        while ((index > 0) && isWordChar(line[index - 1])) {
+            index--;
+        }
+        return {position.line, index};
+    }
+
+    void TextEditor::setCaret(const Position &position,
+                              const bool extendSelection,
+                              const bool navigate) {
+        const auto previous = caret;
+        moveCaret(position, extendSelection);
+        if (navigate && !extendSelection && previous != caret && onNavigation) {
+            onNavigation(previous, caret);
+        }
+        goalColumn = columnOf(lines[caret.line], caret.column);
+    }
+
+    void TextEditor::moveCaret(const Position &position,
+                               const bool extend) {
+        centerCaretPending = false;
+        caret = clampPosition(position);
+        if (!extend) {
+            anchor = caret;
+        }
+        ensureCaretVisible();
+        caretMoved();
+    }
+
+    void TextEditor::caretMoved() {
+        if (isAttached()) {
+            refresh();
+        }
+        if (onCaretMove) {
+            onCaretMove();
+        }
+    }
+
+    void TextEditor::goToLine(const std::size_t line) {
+        setCaret({std::min(line > 0 ? line - 1 : 0, lines.size() - 1), 0}, false);
+        centerCaretVertically();
+    }
+    void TextEditor::centerCaretVertically() {
+        const auto rows = visibleLines();
+        centerCaretPending = !vScroll || rows == 0;
+        if (centerCaretPending) {
+            return;
+        }
+
+        const auto halfPage = rows / 2;
+        const auto first = caret.line - std::min(caret.line, halfPage);
+        vScroll->setValue(static_cast<float>(first));
+    }
+
+    std::string TextEditor::getSelectedText() const {
+        if (!hasSelection()) {
+            return {};
+        }
+        const auto start = getSelectionStart();
+        const auto end = getSelectionEnd();
+        if (start.line == end.line) {
+            return lines[start.line].substr(start.column, end.column - start.column);
+        }
+        auto text = lines[start.line].substr(start.column);
+        for (auto index = start.line + 1; index < end.line; index++) {
+            text += '\n' + lines[index];
+        }
+        text += '\n' + lines[end.line].substr(0, end.column);
+        return text;
+    }
+
+    void TextEditor::selectAll() {
+        anchor = {};
+        caret = endPosition();
+        goalColumn = columnOf(lines[caret.line], caret.column);
+        ensureCaretVisible();
+        caretMoved();
+    }
+
+    void TextEditor::selectWordAt(const Position &position) {
+        const auto at = clampPosition(position);
+        const auto &line = lines[at.line];
+        auto index = at.column;
+        if (((index >= line.size()) || !isWordChar(line[index])) && (index > 0) && isWordChar(line[index - 1])) {
+            index--;
+        }
+        if (index >= line.size()) {
+            setCaret(at, false);
+            return;
+        }
+        bool (*belongs)(char) = isSymbolChar;
+        if (isWordChar(line[index])) {
+            belongs = isWordChar;
+        } else if (isSpaceChar(line[index])) {
+            belongs = isSpaceChar;
+        }
+        auto start = index;
+        auto end = index;
+        while ((start > 0) && belongs(line[start - 1])) {
+            start--;
+        }
+        while ((end < line.size()) && belongs(line[end])) {
+            end = nextChar(line, end);
+        }
+        anchor = {at.line, start};
+        caret = {at.line, end};
+        goalColumn = columnOf(line, end);
+        ensureCaretVisible();
+        caretMoved();
+    }
+
+    void TextEditor::selectLine(const std::size_t line) {
+        const auto index = std::min(line, lines.size() - 1);
+        anchor = {index, 0};
+        caret = (index + 1) < lines.size() ? Position{index + 1, 0} : Position{index, lines[index].size()};
+        goalColumn = columnOf(lines[caret.line], caret.column);
+        ensureCaretVisible();
+        caretMoved();
+    }
+
+    void TextEditor::clearSelection() {
+        if (!hasSelection()) {
+            return;
+        }
+        anchor = caret;
+        caretMoved();
+    }
+
+    void TextEditor::ensureCaretVisible() const {
+        if ((vScroll == nullptr) || (hScroll == nullptr)) {
+            return;
+        }
+        const auto caretRow = caret.line;
+        const auto rows = visibleLines();
+        if (rows > 0) {
+            auto first = firstLine();
+            if (caretRow < first) {
+                first = caretRow;
+            } else if (caretRow >= (first + rows)) {
+                first = caretRow - rows + 1;
+            }
+            vScroll->setValue(static_cast<float>(first));
+        }
+        const auto columns = visibleColumns();
+        if (columns > 0) {
+            const auto column = columnOf(lines[caret.line], caret.column);
+            auto first = firstColumn();
+            if (column < first) {
+                first = column;
+            } else if (column >= (first + columns)) {
+                first = column - columns + 1;
+            }
+            hScroll->setValue(static_cast<float>(first));
+        }
+    }
+
+    void TextEditor::scrollCaretToTop() const {
+        if (vScroll == nullptr) {
+            return;
+        }
+        vScroll->setValue(static_cast<float>(caret.line));
+        ensureCaretVisible();
+    }
+
+    void TextEditor::scrollCaretToCenter() const {
+        if (vScroll == nullptr) {
+            return;
+        }
+        const auto rows = visibleLines();
+        if (rows == 0) {
+            return;
+        }
+        const auto row = caret.line;
+        const auto first = row > (rows / 2) ? row - rows / 2 : 0;
+        vScroll->setValue(static_cast<float>(first));
+        ensureCaretVisible();
+    }
+
+    void TextEditor::pushUndo(const EditKind kind) {
+        redoStack.clear();
+        if ((kind != EditKind::OTHER) && (kind == lastEdit) && (caret == lastEditCaret)) {
+            return;
+        }
+        undoStack.push_back({lines, caret, anchor});
+        if (undoStack.size() > MAX_UNDO) {
+            undoStack.erase(undoStack.begin());
+        }
+        lastEdit = kind;
+    }
+
+    void TextEditor::applyHistory(std::vector<UndoEntry> &from,
+                                  std::vector<UndoEntry> &to) {
+        if (readOnly || from.empty()) {
+            return;
+        }
+        to.push_back({lines, caret, anchor});
+        const auto &entry = from.back();
+        lines = entry.lines;
+        ++textRevision;
+        caret = clampPosition(entry.caret);
+        anchor = clampPosition(entry.anchor);
+        from.pop_back();
+        rebuildHighlighting();
+        recomputeLongestLine();
+        modified = true;
+        lastEdit = EditKind::NONE;
+        if (isAttached()) {
+            updateMetrics();
+            updateScrollBars();
+        }
+        ensureCaretVisible();
+        if (isAttached()) {
+            refresh();
+        }
+        if (onTextChange) {
+            onTextChange();
+        }
+        if (onCaretMove) {
+            onCaretMove();
+        }
+    }
+
+    void TextEditor::undo() { applyHistory(undoStack, redoStack); }
+
+    void TextEditor::redo() { applyHistory(redoStack, undoStack); }
+
+    TextEditor::Position TextEditor::insertAt(const Position &at,
+                                              const std::string &text) {
+        const auto position = clampPosition(at);
+        const auto parts = splitLines(text);
+        auto &line = lines[position.line];
+        const auto tail = line.substr(position.column);
+        line.erase(position.column);
+        line += parts.front();
+        if (parts.size() == 1) {
+            const auto end = Position{position.line, line.size()};
+            line += tail;
+            textChanged(position.line, 1);
+            return end;
+        }
+        lines.insert(lines.begin() + static_cast<std::ptrdiff_t>(position.line) + 1, parts.begin() + 1, parts.end());
+        linesInfo.insert(linesInfo.begin() + static_cast<std::ptrdiff_t>(position.line) + 1,
+                         parts.size() - 1,
+                         LineInfo{});
+        const auto last = position.line + parts.size() - 1;
+        const auto end = Position{last, lines[last].size()};
+        lines[last] += tail;
+        textChanged(position.line, parts.size());
+        return end;
+    }
+
+    void TextEditor::deleteRange(const Position &from,
+                                 const Position &to) {
+        const auto start = clampPosition(std::min(from, to));
+        const auto end = clampPosition(std::max(from, to));
+        if (start.line == end.line) {
+            lines[start.line].erase(start.column, end.column - start.column);
+        } else {
+            lines[start.line] = lines[start.line].substr(0, start.column) + lines[end.line].substr(end.column);
+            lines.erase(lines.begin() + static_cast<std::ptrdiff_t>(start.line) + 1,
+                        lines.begin() + static_cast<std::ptrdiff_t>(end.line) + 1);
+            linesInfo.erase(linesInfo.begin() + static_cast<std::ptrdiff_t>(start.line) + 1,
+                            linesInfo.begin() + static_cast<std::ptrdiff_t>(end.line) + 1);
+        }
+        caret = start;
+        anchor = start;
+        textChanged(start.line, 1);
+    }
+
+    void TextEditor::insertText(const std::string &text) {
+        if (readOnly || text.empty()) {
+            return;
+        }
+        const auto typing = (text.size() == 1) && (text.front() != '\n');
+        pushUndo(typing ? EditKind::TYPING : EditKind::OTHER);
+        if (hasSelection()) {
+            deleteRange(getSelectionStart(), getSelectionEnd());
+        }
+        if (indentation != nullptr) {
+            auto &line = lines[caret.line];
+            auto candidate = line;
+            candidate.insert(caret.column, text);
+            if (!indentation->shouldOutdent(line) && indentation->shouldOutdent(candidate)) {
+                const auto count = leadingIndentSize(std::string_view{line}.substr(0, caret.column), tabSize);
+                line.erase(0, count);
+                caret.column -= count;
+                anchor = caret;
+            }
+        }
+        caret = insertAt(caret, text);
+        anchor = caret;
+        goalColumn = columnOf(lines[caret.line], caret.column);
+        lastEditCaret = caret;
+        ensureCaretVisible();
+        caretMoved();
+    }
+
+    void TextEditor::deleteCurrentLine() {
+        if (readOnly) {
+            return;
+        }
+        const auto start = Position{caret.line, 0};
+        const auto end = caret.line + 1 < lines.size() ? Position{caret.line + 1, 0} : endPosition();
+        ctx().clipboardText = lines[caret.line] + '\n';
+        if (start != end) {
+            pushUndo(EditKind::OTHER);
+            deleteRange(start, end);
+            goalColumn = 0;
+            ensureCaretVisible();
+            caretMoved();
+        }
+    }
+
+    void TextEditor::deleteSelection() {
+        if (readOnly || !hasSelection()) {
+            return;
+        }
+        pushUndo(EditKind::OTHER);
+        deleteRange(getSelectionStart(), getSelectionEnd());
+        goalColumn = columnOf(lines[caret.line], caret.column);
+        lastEditCaret = caret;
+        ensureCaretVisible();
+        caretMoved();
+    }
+
+    std::pair<std::size_t,
+              std::size_t>
+    TextEditor::selectedLines() const {
+        const auto start = getSelectionStart();
+        const auto end = getSelectionEnd();
+
+        const auto last = end.line > start.line && end.column == 0 ? end.line - 1 : end.line;
+        return {start.line, last};
+    }
+
+    void TextEditor::duplicateLines(const bool currentLineOnly) {
+        if (readOnly) {
+            return;
+        }
+        const auto [first, last] = currentLineOnly ? std::pair{caret.line, caret.line} : selectedLines();
+        const auto count = last - first + 1;
+        const auto copies = std::vector<std::string>{lines.begin() + static_cast<std::ptrdiff_t>(first),
+                                                     lines.begin() + static_cast<std::ptrdiff_t>(last + 1)};
+        pushUndo(EditKind::OTHER);
+        lines.insert(lines.begin() + static_cast<std::ptrdiff_t>(last + 1), copies.begin(), copies.end());
+        linesInfo.insert(linesInfo.begin() + static_cast<std::ptrdiff_t>(last + 1), count, LineInfo{});
+        caret.line += count;
+        anchor.line += count;
+        if (caret.line >= lines.size()) {
+            caret = endPosition();
+        }
+        if (currentLineOnly) {
+            anchor = caret;
+        } else if (anchor.line >= lines.size()) {
+            anchor = endPosition();
+        }
+        textChanged(first, count * 2);
+        goalColumn = columnOf(lines[caret.line], caret.column);
+        lastEditCaret = caret;
+        ensureCaretVisible();
+        caretMoved();
+    }
+
+    void TextEditor::moveLines(const bool down) {
+        if (readOnly) {
+            return;
+        }
+        const auto [first, last] = selectedLines();
+        if (down ? last + 1 >= lines.size() : first == 0) {
+            return;
+        }
+        pushUndo(EditKind::OTHER);
+        const auto begin = lines.begin();
+        if (down) {
+            std::rotate(begin + static_cast<std::ptrdiff_t>(first),
+                        begin + static_cast<std::ptrdiff_t>(last + 1),
+                        begin + static_cast<std::ptrdiff_t>(last + 2));
+            caret.line++;
+            anchor.line++;
+            if (caret.line >= lines.size()) {
+                caret = endPosition();
+            }
+            if (anchor.line >= lines.size()) {
+                anchor = endPosition();
+            }
+        } else {
+            std::rotate(begin + static_cast<std::ptrdiff_t>(first - 1),
+                        begin + static_cast<std::ptrdiff_t>(first),
+                        begin + static_cast<std::ptrdiff_t>(last + 1));
+            caret.line--;
+            anchor.line--;
+        }
+        textChanged(down ? first : first - 1, last - first + 2);
+        goalColumn = columnOf(lines[caret.line], caret.column);
+        lastEditCaret = caret;
+        ensureCaretVisible();
+        caretMoved();
+    }
+
+    void TextEditor::insertLineAbove() {
+        if (readOnly) {
+            return;
+        }
+        const auto line = caret.line;
+        const auto indentEnd = lines[line].find_first_not_of(" \t");
+        const auto indent = lines[line].substr(0, indentEnd);
+        pushUndo(EditKind::OTHER);
+        insertAt({line, 0}, indent + '\n');
+        caret = {line, indent.size()};
+        anchor = caret;
+        goalColumn = columnOf(lines[caret.line], caret.column);
+        lastEditCaret = caret;
+        ensureCaretVisible();
+        caretMoved();
+    }
+
+    void TextEditor::insertNewLine() {
+        if (readOnly) {
+            return;
+        }
+        pushUndo(EditKind::OTHER);
+        if (hasSelection()) {
+            deleteRange(getSelectionStart(), getSelectionEnd());
+        }
+        const auto lineIndex = caret.line;
+        const auto column = caret.column;
+        const auto &line = lines[lineIndex];
+        auto indent = std::string{};
+        for (const auto c : line) {
+            if ((c != ' ') && (c != '\t')) {
+                break;
+            }
+            indent += c;
+        }
+        if (indent.size() > column) {
+            indent.resize(column);
+        }
+
+        auto insertion = '\n' + indent;
+        auto indentedCaret = std::optional<Position>{};
+        if (indentation != nullptr) {
+            auto code = line.substr(0, column);
+            for (const auto &token : linesInfo[lineIndex].tokens) {
+                if ((token.type != TokenType::COMMENT) && (token.type != TokenType::STRING) &&
+                    (token.type != TokenType::ERROR)) {
+                    continue;
+                }
+                const auto start = std::min(token.start, code.size());
+                const auto end = std::min(token.start + token.length, code.size());
+                std::fill(code.begin() + static_cast<std::ptrdiff_t>(start),
+                          code.begin() + static_cast<std::ptrdiff_t>(end),
+                          ' ');
+                if ((start < end) && (token.type != TokenType::COMMENT)) {
+                    code[start] = 'x';
+                }
+            }
+            if (indentation->shouldIndentAfter(code)) {
+                const auto unit = insertSpaces ? std::string(tabSize, ' ') : std::string{"\t"};
+                insertion += unit;
+                if (indentation->shouldOutdent(std::string_view{line}.substr(column))) {
+                    indentedCaret = Position{lineIndex + 1, indent.size() + unit.size()};
+                    insertion += '\n' + indent;
+                }
+            }
+        }
+        caret = insertAt(caret, insertion);
+        if (indentedCaret.has_value()) {
+            caret = *indentedCaret;
+        }
+        anchor = caret;
+        goalColumn = columnOf(lines[caret.line], caret.column);
+        lastEditCaret = caret;
+        ensureCaretVisible();
+        caretMoved();
+    }
+
+    void TextEditor::deleteBefore(const bool word) {
+        if (readOnly) {
+            return;
+        }
+        if (hasSelection()) {
+            deleteSelection();
+            return;
+        }
+        if ((caret.line == 0) && (caret.column == 0)) {
+            return;
+        }
+        pushUndo(word ? EditKind::OTHER : EditKind::DELETING);
+        if (word) {
+            deleteRange(wordBoundary(caret, false), caret);
+        } else if (caret.column > 0) {
+            auto from = previousChar(lines[caret.line], caret.column);
+            const auto indent = lines[caret.line].substr(0, caret.column);
+            if (insertSpaces && (indent.find_first_not_of(' ') == std::string::npos) && (caret.column % tabSize == 0)) {
+                from = caret.column - tabSize;
+            }
+            deleteRange({caret.line, from}, caret);
+        } else {
+            deleteRange({caret.line - 1, lines[caret.line - 1].size()}, caret);
+        }
+        goalColumn = columnOf(lines[caret.line], caret.column);
+        lastEditCaret = caret;
+        ensureCaretVisible();
+        caretMoved();
+    }
+
+    void TextEditor::deleteAfter(const bool word) {
+        if (readOnly) {
+            return;
+        }
+        if (hasSelection()) {
+            deleteSelection();
+            return;
+        }
+        const auto &line = lines[caret.line];
+        if ((caret.column >= line.size()) && ((caret.line + 1) >= lines.size())) {
+            return;
+        }
+        pushUndo(word ? EditKind::OTHER : EditKind::DELETING);
+        if (word) {
+            deleteRange(caret, wordBoundary(caret, true));
+        } else if (caret.column < line.size()) {
+            deleteRange(caret, {caret.line, nextChar(line, caret.column)});
+        } else {
+            deleteRange(caret, {caret.line + 1, 0});
+        }
+        lastEditCaret = caret;
+        ensureCaretVisible();
+        caretMoved();
+    }
+
+    void TextEditor::indentSelection(const bool unindent) {
+        if (readOnly) {
+            return;
+        }
+        pushUndo(EditKind::OTHER);
+        const auto tab = insertSpaces ? std::string(tabSize, ' ') : std::string{"\t"};
+        const auto first = getSelectionStart().line;
+        const auto last = getSelectionEnd().line;
+        for (auto index = first; index <= last; index++) {
+            auto &line = lines[index];
+            if (unindent) {
+                if (line.starts_with('\t')) {
+                    line.erase(0, 1);
+                } else {
+                    auto spaces = std::size_t{0};
+                    while ((spaces < tabSize) && (spaces < line.size()) && (line[spaces] == ' ')) {
+                        spaces++;
+                    }
+                    line.erase(0, spaces);
+                }
+            } else if (!line.empty()) {
+                line.insert(0, tab);
+            }
+        }
+        caret = clampPosition(caret);
+        anchor = clampPosition(anchor);
+        textChanged(first, last - first + 1);
+        lastEditCaret = caret;
+        caretMoved();
+    }
+
+    void TextEditor::toggleComment() {
+        if (readOnly || (highlighter == nullptr)) {
+            return;
+        }
+        if (const auto &prefix = highlighter->getLineComment(); !prefix.empty()) {
+            toggleLineComment(prefix);
+            return;
+        }
+        if (const auto &block = highlighter->getBlockComment(); !block.open.empty() && !block.close.empty()) {
+            toggleBlockComment(block.open, block.close);
+        }
+    }
+
+    void TextEditor::toggleLineComment(const std::string &prefix) {
+        pushUndo(EditKind::OTHER);
+        const auto first = getSelectionStart().line;
+        const auto last = getSelectionEnd().line;
+        auto commented = true;
+        for (auto index = first; (index <= last) && commented; index++) {
+            const auto &line = lines[index];
+            const auto start = line.find_first_not_of(" \t");
+            if (start == std::string::npos) {
+                continue;
+            }
+            commented = line.compare(start, prefix.size(), prefix) == 0;
+        }
+        for (auto index = first; index <= last; index++) {
+            auto &line = lines[index];
+            const auto start = line.find_first_not_of(" \t");
+            if (start == std::string::npos) {
+                continue;
+            }
+            if (commented) {
+                line.erase(start, prefix.size());
+            } else {
+                line.insert(start, prefix);
+            }
+        }
+        caret = clampPosition(caret);
+        anchor = clampPosition(anchor);
+        textChanged(first, last - first + 1);
+        lastEditCaret = caret;
+        caretMoved();
+    }
+
+    void TextEditor::toggleBlockComment(const std::string &open,
+                                        const std::string &close) {
+        const auto first = getSelectionStart().line;
+        const auto last = getSelectionEnd().line;
+
+        auto firstContent = first;
+        while ((firstContent <= last) && (lines[firstContent].find_first_not_of(" \t") == std::string::npos)) {
+            firstContent++;
+        }
+        if (firstContent > last) {
+            return;
+        }
+        auto lastContent = last;
+        while ((lastContent > firstContent) && (lines[lastContent].find_first_not_of(" \t") == std::string::npos)) {
+            lastContent--;
+        }
+
+        auto &firstLine = lines[firstContent];
+        auto &lastLine = lines[lastContent];
+        const auto startPos = firstLine.find_first_not_of(" \t");
+        const auto endPos = lastLine.find_last_not_of(" \t");
+
+        const auto commented = (firstLine.compare(startPos, open.size(), open) == 0) && (endPos != std::string::npos) &&
+                               ((endPos + 1) >= close.size()) &&
+                               (lastLine.compare(endPos + 1 - close.size(), close.size(), close) == 0) &&
+                               !((firstContent == lastContent) &&
+                                 ((startPos + open.size()) > (endPos + 1 - close.size())));
+
+        pushUndo(EditKind::OTHER);
+        if (commented) {
+            lastLine.erase(endPos + 1 - close.size(), close.size());
+            firstLine.erase(startPos, open.size());
+        } else {
+            lastLine.insert(endPos + 1, close);
+            firstLine.insert(startPos, open);
+        }
+        caret = clampPosition(caret);
+        anchor = clampPosition(anchor);
+        textChanged(firstContent, lastContent - firstContent + 1);
+        lastEditCaret = caret;
+        caretMoved();
+    }
+
+    void TextEditor::copyToClipboard() const {
+        if (!hasSelection()) {
+            ctx().clipboardText = lines[caret.line] + '\n';
+            return;
+        }
+        auto text = getSelectedText();
+        const auto start = getSelectionStart();
+        const auto end = getSelectionEnd();
+        if ((start.column == 0) && (end.column == lines[end.line].size()) && ((end.line + 1) < lines.size())) {
+            text += '\n';
+        }
+        ctx().clipboardText = std::move(text);
+    }
+
+    void TextEditor::cutToClipboard() {
+        if (readOnly || !hasSelection()) {
+            return;
+        }
+        ctx().clipboardText = getSelectedText();
+        deleteSelection();
+    }
+
+    void TextEditor::pasteFromClipboard() {
+        if (readOnly) {
+            return;
+        }
+        const auto text = ctx().clipboardText;
+        if (!text.empty()) {
+            insertText(text);
+        }
+    }
+
+    bool TextEditor::onTextInput(const std::string &text) {
+        if (readOnly || getNativeWindow().getInputModifiers().ctrl) {
+            return false;
+        }
+        auto handled = false;
+        if (text.size() == 1) {
+            const auto character = text.front();
+            const auto quote = character == '"' || character == '\'';
+            const auto &line = lines[caret.line];
+            auto backslashes = std::size_t{0};
+            for (auto column = caret.column; column > 0 && line[column - 1] == '\\'; column--) {
+                backslashes++;
+            }
+            const auto escaped = quote && backslashes % 2 != 0;
+            const auto closing = character == ')' || character == ']' || character == '}' || quote;
+            if (!hasSelection() && closing && !escaped && caret.column < line.size() &&
+                line[caret.column] == character) {
+                setCaret({caret.line, caret.column + 1}, false, false);
+                lastEdit = EditKind::NONE;
+                handled = true;
+            } else {
+                auto partner = char{};
+                switch (character) {
+                case '(':
+                    partner = ')';
+                    break;
+                case '[':
+                    partner = ']';
+                    break;
+                case '{':
+                    partner = '}';
+                    break;
+                case '"':
+                case '\'':
+                    partner = character;
+                    break;
+                default:
+                    break;
+                }
+                const auto pairQuote = !escaped && (caret.column == 0 || !isWordChar(line[caret.column - 1])) &&
+                                       (caret.column == line.size() || !isWordChar(line[caret.column]));
+                if (partner != char{} && (!quote || hasSelection() || pairQuote)) {
+                    const auto selected = hasSelection();
+                    const auto start = getSelectionStart();
+                    const auto content = getSelectedText();
+                    insertText(std::string(1, character) + content + partner);
+                    const auto end = Position{caret.line, caret.column - 1};
+                    setCaret({start.line, start.column + 1}, false, false);
+                    if (selected) {
+                        setCaret(end, true, false);
+                    }
+                    lastEdit = EditKind::NONE;
+                    handled = true;
+                }
+            }
+        }
+        if (!handled) {
+            insertText(text);
+        }
+        return true;
+    }
+
+    void TextEditor::setSearchRanges(std::vector<SearchRange> ranges) {
+        searchRanges = std::move(ranges);
+        if (isAttached()) {
+            refresh();
+        }
+    }
+
+    bool TextEditor::onKeyDown(const KeyCode key) {
+        const auto modifiers = getNativeWindow().getInputModifiers();
+        const auto ctrl = modifiers.ctrl;
+        const auto shift = modifiers.shift;
+        const auto alt = modifiers.alt;
+        const auto page = std::max(std::size_t{1}, visibleLines());
+        if (ctrl && !alt && key == KEY_D) {
+            if (readOnly) {
+                return false;
+            }
+            duplicateLines(!shift);
+            return true;
+        }
+        if (alt && !ctrl && !shift && ((key == KeyCode::up) || (key == KeyCode::down))) {
+            if (readOnly) {
+                return false;
+            }
+            moveLines(key == KeyCode::down);
+            return true;
+        }
+        if (ctrl && !alt && !shift && ((key == KeyCode::enter) || (key == KeyCode::keypadEnter))) {
+            if (readOnly) {
+                return false;
+            }
+            insertLineAbove();
+            return true;
+        }
+        if (ctrl && !shift && !alt && key == KEY_SLASH) {
+            toggleComment();
+            return true;
+        }
+        if (ctrl && !alt) {
+            if (!shift && key == KEY_Z) {
+                undo();
+                return true;
+            }
+            if (key == KeyCode::a) {
+                selectAll();
+                return true;
+            }
+            if (key == KeyCode::c) {
+                copyToClipboard();
+                return true;
+            }
+            if (key == KeyCode::x) {
+                if (hasSelection()) {
+                    cutToClipboard();
+                } else {
+                    deleteCurrentLine();
+                }
+                return true;
+            }
+            if (key == KeyCode::v) {
+                pasteFromClipboard();
+                return true;
+            }
+            if ((shift && key == KEY_Z) || key == KEY_Y) {
+                redo();
+                return true;
+            }
+        }
+        switch (key) {
+        case KeyCode::left:
+            if (ctrl) {
+                setCaret(wordBoundary(caret, false), shift, false);
+            } else if (!shift && hasSelection()) {
+                setCaret(getSelectionStart(), false, false);
+            } else if (caret.column > 0) {
+                setCaret({caret.line, previousChar(lines[caret.line], caret.column)}, shift, false);
+            } else if (caret.line > 0) {
+                setCaret({caret.line - 1, lines[caret.line - 1].size()}, shift, false);
+            }
+            return true;
+        case KeyCode::right:
+            if (ctrl) {
+                setCaret(wordBoundary(caret, true), shift, false);
+            } else if (!shift && hasSelection()) {
+                setCaret(getSelectionEnd(), false, false);
+            } else if (caret.column < lines[caret.line].size()) {
+                setCaret({caret.line, nextChar(lines[caret.line], caret.column)}, shift, false);
+            } else if ((caret.line + 1) < lines.size()) {
+                setCaret({caret.line + 1, 0}, shift, false);
+            }
+            return true;
+        case KeyCode::up:
+            if (ctrl) {
+                vScroll->setValue(vScroll->getValue() - 1.0f);
+            } else if (caret.line > 0) {
+                const auto line = caret.line - 1;
+                moveCaret({line, indexOf(lines[line], goalColumn)}, shift);
+            } else {
+                setCaret({0, 0}, shift, false);
+            }
+            return true;
+        case KeyCode::down:
+            if (ctrl) {
+                vScroll->setValue(vScroll->getValue() + 1.0f);
+            } else if ((caret.line + 1) < lines.size()) {
+                const auto line = caret.line + 1;
+                moveCaret({line, indexOf(lines[line], goalColumn)}, shift);
+            } else {
+                setCaret({caret.line, lines[caret.line].size()}, shift, false);
+            }
+            return true;
+        case KeyCode::pageUp: {
+            const auto row = caret.line;
+            const auto line = documentLine(row > page ? row - page : 0);
+            moveCaret({line, indexOf(lines[line], goalColumn)}, shift);
+            return true;
+        }
+        case KeyCode::pageDown: {
+            const auto line = documentLine(caret.line + page);
+            moveCaret({line, indexOf(lines[line], goalColumn)}, shift);
+            return true;
+        }
+        case KeyCode::home: {
+            if (ctrl) {
+                setCaret({0, 0}, shift);
+                return true;
+            }
+            const auto &line = lines[caret.line];
+            const auto indent = line.find_first_not_of(" \t");
+            const auto start = indent == std::string::npos ? std::size_t{0} : indent;
+            setCaret({caret.line, caret.column == start ? std::size_t{0} : start}, shift, false);
+            return true;
+        }
+        case KeyCode::end:
+            setCaret(ctrl ? endPosition() : Position{caret.line, lines[caret.line].size()}, shift, ctrl);
+            return true;
+        case KeyCode::enter:
+        case KeyCode::keypadEnter:
+            if (readOnly) {
+                return false;
+            }
+            insertNewLine();
+            return true;
+        case KeyCode::tab:
+            if (readOnly) {
+                return false;
+            }
+            if (shift || (getSelectionStart().line != getSelectionEnd().line)) {
+                indentSelection(shift);
+            } else {
+                insertText(insertSpaces
+                               ? std::string(tabSize - (columnOf(lines[caret.line], caret.column) % tabSize), ' ')
+                               : std::string{"\t"});
+            }
+            return true;
+        case KeyCode::backspace:
+            if (readOnly) {
+                return false;
+            }
+            deleteBefore(ctrl);
+            return true;
+        case KeyCode::deleteKey:
+            if (readOnly) {
+                return false;
+            }
+            deleteAfter(ctrl);
+            return true;
+        default:
+            break;
+        }
+        return !ctrl && !alt && (key != KeyCode::escape);
+    }
+
+    bool TextEditor::scrollWithWheel(const etabli::MouseButton button,
+                                     const float x,
+                                     const float y,
+                                     const float notches) const {
+        if ((button != etabli::MouseButton::wheel) || (vScroll == nullptr)) {
+            return false;
+        }
+        if (!isVisible() || !getRect().contains(x, y)) {
+            return false;
+        }
+        vScroll->setValue(vScroll->getValue() + notches * WHEEL_LINES);
+        return true;
+    }
+
+    bool TextEditor::onMouseDown(const etabli::MouseButton button,
+                                 const float x,
+                                 const float y) {
+        if (scrollWithWheel(button, x, y, 1.0f)) {
+            return true;
+        }
+        if ((button != etabli::MouseButton::left) || !isEnabled() || !isVisible()) {
+            return false;
+        }
+        if ((textArea == nullptr) || !textArea->getRect().contains(x, y)) {
+            return false;
+        }
+        const auto position = positionAt(x, y);
+        switch (clickCountAt(position)) {
+        case 2: {
+            if (onLineDoubleClick && onLineDoubleClick(position.line)) {
+                clickCount = 0;
+                selecting = false;
+                return true;
+            }
+            const auto previous = caret;
+            selectWordAt(position);
+            if (previous != caret && onNavigation) {
+                onNavigation(previous, caret);
+            }
+            return true;
+        }
+        case 3: {
+            const auto previous = caret;
+            selectLine(position.line);
+            if (previous != caret && onNavigation) {
+                onNavigation(previous, caret);
+            }
+            return true;
+        }
+        default:
+            break;
+        }
+        setCaret(position, getNativeWindow().getInputModifiers().shift);
+        selecting = true;
+        return true;
+    }
+
+    bool TextEditor::onMouseUp(const etabli::MouseButton button,
+                               const float x,
+                               const float y) {
+        if (scrollWithWheel(button, x, y, -1.0f)) {
+            return true;
+        }
+        if (button == etabli::MouseButton::left) {
+            selecting = false;
+        }
+        return false;
+    }
+
+    std::uint32_t TextEditor::clickCountAt(const Position &position) {
+        const auto now = std::chrono::steady_clock::now();
+        const auto sameSpot = (position.line == lastClickPosition.line) &&
+                              ((std::max(position.column, lastClickPosition.column) -
+                                std::min(position.column, lastClickPosition.column)) <= 1);
+        const auto chained = sameSpot && ((now - lastClickTime) <= MULTI_CLICK_DELAY);
+
+        clickCount = (chained && (clickCount < 3)) ? clickCount + 1 : 1;
+        lastClickPosition = position;
+        lastClickTime = now;
+        return clickCount;
+    }
+
+    bool TextEditor::eventMouseMove(const std::uint32_t buttonsState,
+                                    const float x,
+                                    const float y) {
+        if (selecting) {
+            if (buttonsState & static_cast<std::uint32_t>(etabli::MouseButton::left)) {
+                setCaret(positionAt(x, y), true);
+                return true;
+            }
+            selecting = false;
+        }
+        return Widget::eventMouseMove(buttonsState, x, y);
+    }
+
+    void TextEditor::draw(UIResource &,
+                          etabli::Vector2DRenderer &renderer,
+                          const bool before) const {
+        if (!before) {
+            return;
+        }
+        renderer.setPenColor(TEXT_BACKGROUND_COLOR);
+        renderer.drawRect(rect);
+        const auto &font = getFont();
+        if ((font == nullptr) || (lineHeight <= 0.0f) || (charWidth <= 0.0f) || (codeRect.width <= 0.0f) ||
+            (codeRect.height <= 0.0f)) {
+            return;
+        }
+        const auto scale = getFontScale();
+        const auto lineNumberX = [this, &font, scale](const std::string &number) {
+            return codeRect.x - (GUTTER_PADDING + font->getSize(number, scale).x) / getAspectRatio();
+        };
+        const auto first = firstLine();
+        const auto column = firstColumn();
+        const auto lastColumn = column + visibleColumns() + 1;
+        const auto rows = std::min(visibleLines() + 1, lines.size() - first);
+
+        auto displayed = std::vector<DisplayLine>{};
+        displayed.reserve(rows);
+        for (auto row = std::size_t{0}; row < rows; row++) {
+            displayed.push_back(expand(lines[first + row]));
+        }
+
+        const auto lineY = [this](const std::size_t row) {
+            return codeRect.y + codeRect.height - static_cast<float>(row + 1) * lineHeight;
+        };
+        const auto columnX = [this, column](const std::size_t position) {
+            return codeRect.x + (static_cast<float>(position) - static_cast<float>(column)) * charWidth;
+        };
+        const auto fill = [this, &renderer](const etabli::Rect &area) {
+            auto clipped = etabli::Rect{};
+            clipped.intersect(area, codeRect);
+            if ((clipped.width > 0.0f) && (clipped.height > 0.0f)) {
+                renderer.drawRect(clipped);
+            }
+        };
+        const auto columnAt = [](const DisplayLine &display, const std::size_t index) {
+            return display.columns[std::min(index, display.columns.size() - 1)];
+        };
+
+        const auto gutter = etabli::Rect{codeRect.x - gutterWidth, codeRect.y, gutterWidth, codeRect.height};
+        if (gutterWidth > 0.0f) {
+            renderer.setPenColor(BACKGROUND_COLOR);
+            renderer.drawRect(gutter);
+        }
+
+        if (isFocused() && !hasSelection() && (caret.line >= first) && (caret.line < (first + rows))) {
+            renderer.setPenColor(BACKGROUND_COLOR);
+            fill({codeRect.x, lineY(caret.line - first), codeRect.width, lineHeight});
+        }
+
+        if (!searchRanges.empty()) {
+            auto color = HIGHLIGHT_COLOR;
+            color.a *= 0.45f;
+            renderer.setPenColor(color);
+            auto match = std::lower_bound(
+                searchRanges.begin(),
+                searchRanges.end(),
+                first,
+                [](const SearchRange &range, std::size_t line) { return range.second.line < line; });
+            for (; match != searchRanges.end() && match->first.line < first + rows; ++match) {
+                const auto &[start, end] = *match;
+                for (auto line = std::max(first, start.line); line <= end.line && line < first + rows; ++line) {
+                    const auto &display = displayed[line - first];
+                    const auto from = line == start.line ? columnAt(display, start.column) : std::size_t{0};
+                    const auto to = line == end.line ? columnAt(display, end.column) : display.columns.back() + 1;
+                    fill({columnX(from),
+                          lineY(line - first),
+                          static_cast<float>(std::max(std::size_t{1}, to - from)) * charWidth,
+                          lineHeight});
+                }
+            }
+        }
+
+        if (hasSelection()) {
+            const auto start = getSelectionStart();
+            const auto end = getSelectionEnd();
+            if (searchRanges.empty() && start.line == end.line) {
+                const auto selected = getSelectedText();
+                if (std::ranges::any_of(selected, [](const unsigned char c) { return !std::isspace(c); })) {
+                    renderer.setPenColor(BACKGROUND_COLOR);
+                    for (auto row = std::size_t{0}; row < rows; row++) {
+                        const auto index = first + row;
+                        const auto &line = lines[index];
+                        const auto &display = displayed[row];
+                        for (auto match = line.find(selected); match != std::string::npos;
+                             match = line.find(selected, match + 1)) {
+                            if (index == start.line && match == start.column) {
+                                continue;
+                            }
+                            const auto from = columnAt(display, match);
+                            const auto to = columnAt(display, match + selected.size());
+                            if (to <= from) {
+                                continue;
+                            }
+                            fill({columnX(from), lineY(row), static_cast<float>(to - from) * charWidth, lineHeight});
+                        }
+                    }
+                }
+            }
+            renderer.setPenColor(HIGHLIGHT_COLOR);
+            for (auto row = std::size_t{0}; row < rows; row++) {
+                const auto index = first + row;
+                if ((index < start.line) || (index > end.line)) {
+                    continue;
+                }
+                const auto &display = displayed[row];
+                const auto from = index == start.line ? columnAt(display, start.column) : std::size_t{0};
+                const auto to = index == end.line ? columnAt(display, end.column)
+                                                  : columnAt(display, display.columns.size()) + 1;
+                if (to <= from) {
+                    continue;
+                }
+                fill({columnX(from), lineY(row), static_cast<float>(to - from) * charWidth, lineHeight});
+            }
+        }
+
+        if (lineNumbers && gutterWidth > 0.0f) {
+            for (auto row = std::size_t{0}; row < rows; row++) {
+                const auto index = first + row;
+                const auto number = std::to_string(index + 1);
+                const auto color = index == caret.line ? TEXT_COLOR : TEXT_DIMMED_COLOR;
+                renderer.setPenColor(color);
+                renderer.drawText(number, *font, scale, lineNumberX(number), lineY(row), gutter);
+            }
+        }
+
+        for (auto row = std::size_t{0}; row < rows; row++) {
+            const auto &display = displayed[row];
+            const auto y = lineY(row);
+            const auto columns = display.offsets.size() - 1;
+            const auto drawPart = [&](const std::size_t from, const std::size_t to, const etabli::Color &color) {
+                const auto begin = std::max(from, column);
+                const auto end = std::min(std::min(to, lastColumn), columns);
+                if (end <= begin) {
+                    return;
+                }
+                renderer.setPenColor(color);
+                for (auto cell = begin; cell < end; ++cell) {
+                    const auto offset = display.offsets[cell];
+                    if (display.text[offset] != ' ') {
+                        const auto glyph = display.text.substr(offset, display.offsets[cell + 1] - offset);
+                        renderer.drawText(glyph, *font, scale, columnX(cell), y, codeRect, TextDirection::LTR);
+                    }
+                }
+            };
+            auto position = std::size_t{0};
+            for (const auto &token : linesInfo[first + row].tokens) {
+                const auto start = columnAt(display, token.start);
+                const auto end = columnAt(display, token.start + token.length);
+                if (start > position) {
+                    drawPart(position, start, tokenColor(TokenType::TEXT));
+                }
+                drawPart(start, end, tokenColor(token.type));
+                position = std::max(position, end);
+            }
+            if (position < columns) {
+                drawPart(position, columns, tokenColor(TokenType::TEXT));
+            }
+        }
+
+        if (isFocused() && (caret.line >= first) && (caret.line < (first + rows))) {
+            const auto position = columnAt(displayed[caret.line - first], caret.column);
+            if ((position >= column) && (position <= lastColumn)) {
+                renderer.setPenColor(TEXT_COLOR);
+                fill({columnX(position), lineY(caret.line - first), CARET_WIDTH / getAspectRatio(), lineHeight});
+            }
+        }
+    }
+}

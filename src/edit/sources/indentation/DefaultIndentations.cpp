@@ -1,0 +1,27 @@
+module etabli.edit.sources.indentation_defaults;
+import etabli.edit.sources.indentations;
+
+import std;
+import etabli.edit.sources.indentation;
+import etabli.edit.sources.indentation_cmake;
+import etabli.edit.sources.indentation_cpp;
+import etabli.edit.sources.indentation_json;
+import etabli.edit.sources.indentation_lua;
+import etabli.edit.sources.indentation_python;
+import etabli.edit.sources.indentation_slang;
+
+namespace etabli::edit {
+
+    void registerDefaultIndentations() {
+        [[maybe_unused]] static const auto registered = [] {
+            Indentations::add(std::make_shared<CMakeIndentationRules>());
+            Indentations::add(std::make_shared<CppIndentationRules>());
+            Indentations::add(std::make_shared<JsonIndentationRules>());
+            Indentations::add(std::make_shared<LuaIndentationRules>());
+            Indentations::add(std::make_shared<PythonIndentationRules>());
+            Indentations::add(std::make_shared<SlangIndentationRules>());
+            return true;
+        }();
+    }
+
+}

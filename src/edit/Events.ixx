@@ -12,4 +12,5 @@ export namespace etabli::edit {
 
     inline constexpr Event<LogMessage> LOG_MESSAGE;
     inline constexpr Event<> TOGGLE_BOTTOM_PANEL;
+    inline constexpr Event<std::filesystem::path> OPEN_SOURCE_FILE;
 }

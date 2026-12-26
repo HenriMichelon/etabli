@@ -1,6 +1,9 @@
 export module etabli.edit.window;
 
 import std;
+import etabli.context;
+import etabli.edit.events;
+import etabli.edit.sources.source_editor_widget;
 import etabli.edit.context;
 import etabli.edit.main_tool_bar;
 import etabli.edit.preferences;
@@ -19,7 +22,6 @@ import etabli.ui.dialog_box;
 import etabli.ui.event;
 import etabli.ui.modal_dialog;
 import etabli.ui.text;
-import etabli.ui.tree_view;
 import etabli.ui.dialog;
 
 export namespace etabli::edit {
@@ -62,14 +64,13 @@ export namespace etabli::edit {
             bottomPanel->setMaximumSize(VECTOR_2D_SCREEN_SIZE, DOCK_TOP - DOCK_BOTTOM - MIN_WORKSPACE_HEIGHT);
             window.addUiWindow(sidebar);
             window.addUiWindow(bottomPanel);
-            sidebar->setOnResize([bottom = std::weak_ptr{bottomPanel}](const DockedPanel &panel) {
-                if (const auto dock = bottom.lock()) {
-                    auto rect = dock->getRect();
-                    rect.x = panel.getRect().x + panel.getWidth();
-                    rect.width = VECTOR_2D_SCREEN_SIZE - rect.x;
-                    dock->setRect(rect);
-                }
+            sidebar->setOnResize([this](const DockedPanel &panel) {
+                auto rect = bottomPanel->getRect();
+                rect.x = panel.getRect().x + panel.getWidth();
+                rect.width = VECTOR_2D_SCREEN_SIZE - rect.x;
+                bottomPanel->setRect(rect);
             });
+            bottomPanel->setOnResize([this](const DockedPanel &) { resizeSourceArea(); });
             const auto dimensions = preferences.getDockedPanelDimensions(
                 {DEFAULT_SIDEBAR_WIDTH, DEFAULT_BOTTOM_HEIGHT});
             sidebar->setWidth(dimensions.sidebarWidth);
@@ -79,6 +80,13 @@ export namespace etabli::edit {
             bottomPanel->setOnResizeFinished(
                 [this](const DockedPanel &panel) { preferences.setBottomPanelHeight(panel.getHeight()); });
             bottomPanel->show();
+            sourceArea = std::make_shared<ui::Window>(sourceAreaRect());
+            window.addUiWindow(sourceArea);
+            subscriptions.subscribe(OPEN_SOURCE_FILE, [this](const auto &event) {
+                if (event.windowId == window.id) {
+                    openSource(event.payload, 0);
+                }
+            });
 
             std::error_code error;
             const auto lastProject = preferences.getLastProject();
@@ -108,6 +116,22 @@ export namespace etabli::edit {
         std::shared_ptr<BottomPanel> bottomPanel;
         std::filesystem::path projectDirectory;
         MainToolBar mainToolBar;
+        std::shared_ptr<ui::Window> sourceArea;
+        std::map<std::filesystem::path, std::shared_ptr<TextEditor>> sourceEditors;
+        std::shared_ptr<TextEditor> currentSource;
+        EventSubscriptions subscriptions;
+
+        Rect sourceAreaRect() const {
+            const auto x = sidebar->getRect().x + sidebar->getWidth();
+            const auto y = bottomPanel->getRect().y + bottomPanel->getHeight();
+            return {x, y, VECTOR_2D_SCREEN_SIZE - x, DOCK_TOP - y};
+        }
+
+        void resizeSourceArea() {
+            if (sourceArea) {
+                sourceArea->setRect(sourceAreaRect());
+            }
+        }
 
         void showProject(const std::filesystem::path &directory) {
             sidebar->setContent(
@@ -123,42 +147,63 @@ export namespace etabli::edit {
         void openSource(
             const std::filesystem::path &file,
             const std::size_t line) {
+            const auto path = file.lexically_normal();
+            auto found = sourceEditors.find(path);
+            if (found == sourceEditors.end()) {
+                std::error_code error;
+                if (!std::filesystem::is_regular_file(path, error)) {
+                    showOpenSourceError(path);
+                    return;
+                }
+                std::ifstream input{path, std::ios::binary};
+                if (!input) {
+                    showOpenSourceError(path);
+                    return;
+                }
+                std::string text{std::istreambuf_iterator<char>{input}, std::istreambuf_iterator<char>{}};
+                if (input.bad() || text.contains('\0')) {
+                    showOpenSourceError(path);
+                    return;
+                }
+                auto editor = std::make_shared<TextEditor>();
+                const auto filename = path.filename().u8string();
+                editor->setFileName({filename.begin(), filename.end()});
+                editor->setText(text);
+                editor->setVisible(false);
+                sourceArea->add(editor, ui::Alignment::FILL);
+                found = sourceEditors.emplace(path, std::move(editor)).first;
+            }
+            if (currentSource != found->second) {
+                if (currentSource) {
+                    currentSource->setVisible(false);
+                }
+                currentSource = found->second;
+                currentSource->setVisible(true);
+            }
+            sourceArea->show();
+            currentSource->setFocus();
+            if (line > 0) {
+                currentSource->goToLine(line);
+            }
+        }
+
+        void showOpenSourceError(const std::filesystem::path &file) {
             const auto filename = file.filename().u8string();
             const auto dialog = std::make_shared<ui::ModalDialog>(
                 std::string{filename.begin(), filename.end()},
                 std::vector<std::string>{_T("git_close")},
                 800.0f,
-                600.0f);
+                180.0f);
             dialog->add(*sidebar);
             auto &box = dialog->getDialog();
             box.setCancelButton(0);
-            const auto tree = box.getContent().create<ui::TreeView>(ui::Alignment::FILL);
-            std::shared_ptr<ui::TreeView::Item> target;
-            tree->updateItems([&] {
-                auto source = std::ifstream{file};
-                if (!source) {
-                    tree->addItem(std::make_shared<ui::Text>(_T("git_open_failed")));
-                    return;
-                }
-                std::size_t number = 0;
-                for (std::string text; std::getline(source, text);) {
-                    ++number;
-                    const auto item = tree->addItem(std::make_shared<ui::Text>(std::format("{:>5}  {}", number, text)));
-                    if (number <= line) {
-                        target = item;
-                    }
-                }
-            });
+            box.getContent().create<ui::Text>(ui::Alignment::FILL, _T("git_open_failed"));
             dialog->subscribe(ui::UIEvent::OnSelectItem, box.id, [weak = std::weak_ptr{dialog}](const auto &) {
                 if (const auto current = weak.lock()) {
                     current->close();
                 }
             });
             dialog->show();
-            if (target) {
-                tree->select(target, true, false);
-                tree->scrollToItem(target);
-            }
         }
 
         void selectProject() {

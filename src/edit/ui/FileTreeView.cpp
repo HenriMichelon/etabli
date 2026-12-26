@@ -1,6 +1,8 @@
 module etabli.edit.ui.file_tree_view;
 
 import etabli.context;
+import etabli.edit.events;
+import etabli.native_window;
 import etabli.ui.event;
 import etabli.ui.text;
 
@@ -39,8 +41,16 @@ namespace etabli::edit {
         TreeView::eventAttach();
         subscribe(ui::UIEvent::OnDoubleClickItem, id, [this](const auto &event) {
             const auto item = std::dynamic_pointer_cast<Item>(event.payload.item);
-            if (item && !item->children.empty()) {
-                expand(item, !item->expanded);
+            const auto entry = item ? std::any_cast<FileTreeEntry>(&item->getUserData()) : nullptr;
+            if (!entry) {
+                return;
+            }
+            if (entry->directory) {
+                if (!item->children.empty()) {
+                    expand(item, !item->expanded);
+                }
+            } else {
+                ctx().events.pushFrom(getNativeWindow().id, OPEN_SOURCE_FILE, entry->path);
             }
         });
         subscribe(ui::UIEvent::OnExpandItem, id, [this](const auto &event) {
