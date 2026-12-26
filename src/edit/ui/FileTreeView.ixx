@@ -1,0 +1,41 @@
+export module etabli.edit.ui.file_tree_view;
+
+import std;
+import etabli.edit.ignore_rules;
+import etabli.ui.tree_view;
+
+export namespace etabli::edit {
+    struct FileTreeEntry {
+        std::filesystem::path path;
+        bool directory;
+    };
+
+    class FileTreeView : public ui::TreeView {
+    public:
+        void eventAttach() override;
+        void setRoot(
+            const std::filesystem::path &root,
+            std::shared_ptr<const IgnoreRules> rules);
+        void setIgnorePatterns(std::shared_ptr<const IgnoreRules> rules);
+        void refreshDirectories(const std::set<std::filesystem::path> &directories);
+        void refreshLoadedDirectories();
+        void setAllExpanded(bool expanded);
+
+    private:
+        std::filesystem::path root;
+        std::shared_ptr<const IgnoreRules> ignores;
+        std::map<std::filesystem::path, std::size_t> pending;
+        std::set<std::filesystem::path> loaded;
+        std::size_t nextRequest{0};
+        bool expandingAll{false};
+
+        void requestListing(const std::filesystem::path &directory);
+        void acceptListing(
+            const std::filesystem::path &directory,
+            std::size_t request,
+            const std::vector<FileTreeEntry> &entries);
+        void expandDirectories(const std::list<std::shared_ptr<Item>> &items);
+        void forgetDirectory(const std::filesystem::path &directory);
+        std::shared_ptr<Item> findDirectory(const std::filesystem::path &directory) const;
+    };
+}

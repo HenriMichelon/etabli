@@ -31,7 +31,6 @@ export namespace etabli {
         vireo::PresentationSystem presentationSystem = vireo::PresentationSystem::DEFAULT;
 
     public:
-        // Destroy callbacks and cached images before releasing the graphics device.
         ImageManager images;
         std::string clipboardText;
         EventManager events;

@@ -108,7 +108,9 @@ target_sources(etabli
 #######################################################
 set(EDIT_SRC_DIR "${CMAKE_CURRENT_SOURCE_DIR}/src/edit")
 set(EDIT_ICON_DIR "${CMAKE_CURRENT_BINARY_DIR}/icons")
-configure_file("${EDIT_SRC_DIR}/icons/cog-pencil.svg" "${EDIT_ICON_DIR}/cog-pencil.svg" COPYONLY)
+foreach(EDIT_ICON IN ITEMS cog-pencil.svg expand-all.svg collapse-all.svg)
+    configure_file("${EDIT_SRC_DIR}/icons/${EDIT_ICON}" "${EDIT_ICON_DIR}/${EDIT_ICON}" COPYONLY)
+endforeach()
 set(EDIT_THEME_PATH "${CMAKE_CURRENT_BINARY_DIR}/themes/default.json")
 configure_file("${EDIT_SRC_DIR}/themes/default.json" "${EDIT_THEME_PATH}" COPYONLY)
 set(ETABLI_LOCALE_DIR "${CMAKE_CURRENT_BINARY_DIR}/locale")

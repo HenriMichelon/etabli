@@ -1,3 +1,9 @@
 {
-    "toolbar_editor": "Editor"
+    "toolbar_editor": "Editor",
+    "files_tab": "Files",
+    "git_tab": "Git",
+    "git_loading": "Loading Git status…",
+    "git_no_folder": "No working directory",
+    "git_unavailable": "Git status unavailable",
+    "git_clean": "No changes"
 }
