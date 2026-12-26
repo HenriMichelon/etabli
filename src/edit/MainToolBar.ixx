@@ -23,7 +23,8 @@ export namespace etabli::edit {
     public:
         MainToolBar(
             Context &context,
-            const Theme &theme) {
+            const Theme &theme,
+            std::function<void()> openProject) {
             auto &window = context.window;
             const auto bar = window.createUiWindow(
                 Rect{0.0f, VECTOR_2D_SCREEN_SIZE - HEIGHT, VECTOR_2D_SCREEN_SIZE, HEIGHT});
@@ -42,13 +43,25 @@ export namespace etabli::edit {
             context.tooltipManager.add(editor, _T("toolbar_editor"), true);
 
             const auto &quit = context.keymap.getKeyMap().QUIT;
-            subscriptions.subscribe(ui::UIEvent::OnClick, editor->id, [&window, editor, quit](const auto &) {
-                window.addUiWindow(
-                    std::make_shared<ui::PopupMenu>(
-                        editor->getScreenRect(),
-                        [quit](ui::MenuBox &menu) { menu.addItem(_T(quit.labelKey), quit.shortcut()); },
-                        [action = quit.action](const auto &) { action(); }));
-            });
+            subscriptions.subscribe(
+                ui::UIEvent::OnClick,
+                editor->id,
+                [&window, editor, quit, openProject = std::move(openProject)](const auto &) {
+                    window.addUiWindow(
+                        std::make_shared<ui::PopupMenu>(
+                            editor->getScreenRect(),
+                            [quit](ui::MenuBox &menu) {
+                                menu.addItem(_T("open_project"));
+                                menu.addItem(_T(quit.labelKey), quit.shortcut());
+                            },
+                            [openProject, quit](const auto index) {
+                                if (index == 0) {
+                                    openProject();
+                                } else if (index == 1) {
+                                    quit.action();
+                                }
+                            }));
+                });
         }
 
     private:
