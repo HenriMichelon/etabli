@@ -70,6 +70,14 @@ export namespace etabli::edit {
                     dock->setRect(rect);
                 }
             });
+            const auto dimensions = preferences.getDockedPanelDimensions(
+                {DEFAULT_SIDEBAR_WIDTH, DEFAULT_BOTTOM_HEIGHT});
+            sidebar->setWidth(dimensions.sidebarWidth);
+            bottomPanel->setHeight(dimensions.bottomHeight);
+            sidebar->setOnResizeFinished(
+                [this](const DockedPanel &panel) { preferences.setSidebarWidth(panel.getWidth()); });
+            bottomPanel->setOnResizeFinished(
+                [this](const DockedPanel &panel) { preferences.setBottomPanelHeight(panel.getHeight()); });
             bottomPanel->show();
 
             std::error_code error;

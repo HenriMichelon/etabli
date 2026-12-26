@@ -5,6 +5,7 @@ import etabli.edit.events;
 import etabli.edit.ui.panel.log;
 import etabli.edit.ui.widgets;
 import etabli.locale;
+import etabli.native_window;
 import etabli.ui.alignment;
 import etabli.ui.button;
 import etabli.ui.core;
@@ -40,10 +41,14 @@ namespace etabli::edit {
         toggle->setSize(27.0f, 27.0f);
         toggleIcon = widgets.addIcon(*toggle, "arrow-down.svg");
         tooltips.add(toggle, [this] { return _T(collapsed ? "bottom_panel_expand" : "bottom_panel_collapse"); });
-        subscribe(ui::UIEvent::OnClick, toggle->id, [target = id](const auto &) {
-            ctx().events.push(TOGGLE_BOTTOM_PANEL, target);
+        const auto windowId = getNativeWindow().id;
+        const auto requestToggle = [windowId] { ctx().events.pushFrom(windowId, TOGGLE_BOTTOM_PANEL); };
+        subscribe(ui::UIEvent::OnClick, toggle->id, [requestToggle](const auto &) { requestToggle(); });
+        subscribe(TOGGLE_BOTTOM_PANEL, [this, windowId](const auto &event) {
+            if (event.windowId == windowId) {
+                setCollapsed(!collapsed);
+            }
         });
-        subscribe(TOGGLE_BOTTOM_PANEL, id, [this](const auto &) { setCollapsed(!collapsed); });
 
         const auto logs = std::make_shared<LogPanel>(theme, tooltips);
         const auto logIcon = widgets.createIcon("logs.svg");
@@ -55,10 +60,10 @@ namespace etabli::edit {
         tooltips.add(logIcon, _T("log_tab"), false);
         logs->setOnHiddenLine([marker = unreadMarker] { marker->setVisible(true); });
 
-        subscribe(ui::UIEvent::OnMouseDown, tabBar->id, [this, tabBar](const auto &event) {
+        subscribe(ui::UIEvent::OnMouseDown, tabBar->id, [this, tabBar, requestToggle](const auto &event) {
             const auto &[button, x, y] = event.payload;
             if (collapsed && button == MouseButton::left && tabBar->getTabAt(x, y) != ui::TabBar::NO_TAB) {
-                ctx().events.push(TOGGLE_BOTTOM_PANEL, id);
+                requestToggle();
             }
         });
     }

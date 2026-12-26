@@ -3,6 +3,7 @@ export module etabli.edit.keymap;
 import std;
 import etabli.event_subscriptions;
 import etabli.native_window;
+import etabli.types;
 import etabli.window_event;
 
 export namespace etabli::edit {
@@ -18,8 +19,11 @@ export namespace etabli::edit {
 
     struct Keymap {
         KeymapBinding QUIT;
+        KeymapBinding TOGGLE_BOTTOM_PANEL;
 
-        Keymap(std::function<void()> requestQuit);
+        Keymap(
+            unique_id windowId,
+            std::function<void()> requestQuit);
     };
 
     class KeymapManager {

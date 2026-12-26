@@ -20,6 +20,7 @@ export namespace etabli::edit {
 
         void setContent(const std::shared_ptr<ui::Widget> &widget);
         void setOnResize(ResizeCallback callback);
+        void setOnResizeFinished(ResizeCallback callback);
         void onAttach() override;
         void onDetach() override;
         void onResize() override;
@@ -44,7 +45,9 @@ export namespace etabli::edit {
         std::shared_ptr<ui::Widget> content;
         std::shared_ptr<ui::Widget> resizeGrip;
         ResizeCallback onResizeCallback;
+        ResizeCallback onResizeFinishedCallback;
         std::optional<float> dragOffset;
+        float dragStartSize{};
         uint32 resizeBorder;
         inline static std::unordered_map<unique_id, DockedPanel *> resizeCursorOwners;
 
@@ -52,6 +55,7 @@ export namespace etabli::edit {
             float x,
             float y) const;
         void updateResizeCursor(bool resize);
+        void finishResize();
         void resizeDrag(
             float x,
             float y);

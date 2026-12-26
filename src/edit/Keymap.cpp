@@ -1,5 +1,8 @@
 module etabli.edit.keymap;
 
+import etabli.context;
+import etabli.edit.events;
+
 namespace etabli::edit {
     namespace {
         char32_t upperAscii(const char32_t symbol) {
@@ -27,6 +30,8 @@ namespace etabli::edit {
             if (symbol >= U'!' && symbol <= U'~') {
                 label.push_back(static_cast<char>(symbol));
             }
+        } else if (std::get<KeyCode>(key) == KeyCode::escape) {
+            label = "Esc";
         }
         if (label.empty()) {
             return {};
@@ -47,17 +52,26 @@ namespace etabli::edit {
         return prefix + label;
     }
 
-    Keymap::Keymap(std::function<void()> requestQuit)
+    Keymap::Keymap(
+        const unique_id windowId,
+        std::function<void()> requestQuit)
         : QUIT{
               std::move(requestQuit),
               "menu_quit",
               U'q',
-              {.ctrl = true}} {}
+              {.ctrl = true}},
+          TOGGLE_BOTTOM_PANEL{
+              [windowId] { ctx().events.pushFrom(windowId, edit::TOGGLE_BOTTOM_PANEL); },
+              "bottom_panel_collapse",
+              KeyCode::escape,
+              {.shift = true}} {}
 
     KeymapManager::KeymapManager(
         NativeWindow &window,
         std::function<void()> requestQuit)
-        : keymap{std::move(requestQuit)} {
+        : keymap{
+              window.id,
+              std::move(requestQuit)} {
         subscriptions.subscribe(KeyEvent::KEY_PRESSED, [this, id = window.id](const auto &event) {
             if (event.windowId == id) {
                 onKeyPressed(event.payload);
@@ -76,6 +90,8 @@ namespace etabli::edit {
         }
         if (keymap.QUIT.action && keymap.QUIT.matches(key)) {
             keymap.QUIT.action();
+        } else if (keymap.TOGGLE_BOTTOM_PANEL.matches(key)) {
+            keymap.TOGGLE_BOTTOM_PANEL.action();
         }
     }
 }

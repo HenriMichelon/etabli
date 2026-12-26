@@ -48,7 +48,7 @@ namespace etabli::edit {
             subscribe(ui::UIEvent::OnMouseMove, windowId, [this](const auto &event) {
                 const auto &[buttons, x, y] = event.payload;
                 if ((buttons & static_cast<uint32>(MouseButton::left)) == 0) {
-                    dragOffset.reset();
+                    finishResize();
                 }
                 if (dragOffset && isVisible() && getResizeableBorders() != RESIZEABLE_NONE) {
                     resizeDrag(x, y);
@@ -58,7 +58,7 @@ namespace etabli::edit {
             });
             subscribe(MouseEvent::MOUSE_BUTTON_RELEASED, [this, windowId](const auto &event) {
                 if (event.windowId == windowId && event.payload.button == MouseButton::left && dragOffset) {
-                    dragOffset.reset();
+                    finishResize();
                     updateResizeCursor(false);
                 }
             });
@@ -90,6 +90,8 @@ namespace etabli::edit {
 
     void DockedPanel::setOnResize(ResizeCallback callback) { onResizeCallback = std::move(callback); }
 
+    void DockedPanel::setOnResizeFinished(ResizeCallback callback) { onResizeFinishedCallback = std::move(callback); }
+
     void DockedPanel::onResize() {
         if (onResizeCallback) {
             onResizeCallback(*this);
@@ -108,7 +110,9 @@ namespace etabli::edit {
         if (button != MouseButton::left || !isOnResizeEdge(x, y)) {
             return false;
         }
-        dragOffset = resizeBorder == RESIZEABLE_TOP ? y - getHeight() : x - getWidth();
+        const bool top = resizeBorder == RESIZEABLE_TOP;
+        dragStartSize = top ? getHeight() : getWidth();
+        dragOffset = (top ? y : x) - dragStartSize;
         updateResizeCursor(true);
         return true;
     }
@@ -120,7 +124,7 @@ namespace etabli::edit {
         if (button != MouseButton::left || !dragOffset) {
             return false;
         }
-        dragOffset.reset();
+        finishResize();
         updateResizeCursor(isOnResizeEdge(x, y));
         return true;
     }
@@ -163,6 +167,17 @@ namespace etabli::edit {
         resizeCursorOwners.insert_or_assign(window.id, this);
         window.setMouseCursor(
             resizeBorder == RESIZEABLE_TOP ? MouseCursor::resizeVertical : MouseCursor::resizeHorizontal);
+    }
+
+    void DockedPanel::finishResize() {
+        if (!dragOffset) {
+            return;
+        }
+        dragOffset.reset();
+        const auto size = resizeBorder == RESIZEABLE_TOP ? getHeight() : getWidth();
+        if (size != dragStartSize && onResizeFinishedCallback) {
+            onResizeFinishedCallback(*this);
+        }
     }
 
     void DockedPanel::resizeDrag(
