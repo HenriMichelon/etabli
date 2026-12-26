@@ -19,6 +19,10 @@ import etabli.edit.sources.syntax_slang;
 import etabli.edit.sources.syntax_svg;
 import etabli.edit.sources.syntax_xml;
 import etabli.context;
+import etabli.edit.sources.lsp_client;
+import etabli.locale;
+import etabli.native_window;
+import etabli.ui.menu;
 import etabli.edit.sources.editor_font;
 import etabli.edit.sources.syntax_highlighters;
 import etabli.resources.font;
@@ -92,9 +96,8 @@ namespace etabli::edit {
 
     bool TextEditor::isContinuation(const char c) { return (static_cast<unsigned char>(c) & 0xC0) == 0x80; }
 
-    std::size_t TextEditor::previousChar(
-        const std::string &line,
-        const std::size_t index) {
+    std::size_t TextEditor::previousChar(const std::string &line,
+                                         const std::size_t index) {
         if (index == 0) {
             return 0;
         }
@@ -105,9 +108,8 @@ namespace etabli::edit {
         return position;
     }
 
-    std::size_t TextEditor::nextChar(
-        const std::string &line,
-        const std::size_t index) {
+    std::size_t TextEditor::nextChar(const std::string &line,
+                                     const std::size_t index) {
         if (index >= line.size()) {
             return line.size();
         }
@@ -140,9 +142,8 @@ namespace etabli::edit {
         return result;
     }
 
-    std::size_t TextEditor::leadingIndentSize(
-        const std::string_view line,
-        const std::size_t tabSize) {
+    std::size_t TextEditor::leadingIndentSize(const std::string_view line,
+                                              const std::size_t tabSize) {
         if (line.empty()) {
             return 0;
         }
@@ -156,7 +157,9 @@ namespace etabli::edit {
         return size;
     }
 
-    TextEditor::TextEditor() : Widget{WIDGET} {
+    TextEditor::TextEditor(const GitMarkerColors &gitPalette)
+        : Widget{WIDGET},
+          gitPalette{gitPalette} {
         customDraw = true;
         allowFocus = true;
         consumeMouseEvent = true;
@@ -178,13 +181,19 @@ namespace etabli::edit {
         hScroll->setStep(1.0f);
         textArea->setDrawBackground(false);
         textArea->setConsumeMouseEvent(false);
-        const auto onScroll = [this](const EventMessage<UIEventValue> &) { refresh(); };
+        const auto onScroll = [this](const EventMessage<UIEventValue> &) {
+            dismissCompletion();
+            dismissHover();
+            refresh();
+        };
         subscribe(UIEvent::OnValueChange, vScroll->id, onScroll);
         subscribe(UIEvent::OnValueChange, hScroll->id, onScroll);
         updateMetrics();
         updateScrollBars();
     }
     void TextEditor::onDetach() {
+        dismissCompletion();
+        dismissHover();
         textArea.reset();
         vScroll.reset();
         hScroll.reset();
@@ -192,6 +201,8 @@ namespace etabli::edit {
     }
 
     void TextEditor::onResize() {
+        dismissCompletion();
+        dismissHover();
         updateMetrics();
         updateScrollBars();
         ensureCaretVisible();
@@ -203,11 +214,15 @@ namespace etabli::edit {
     void TextEditor::onGotFocus() { refresh(); }
 
     void TextEditor::onLostFocus() {
+        dismissCompletion();
+        dismissHover();
         selecting = false;
         refresh();
     }
 
     void TextEditor::setText(const std::string &text) {
+        dismissCompletion();
+        dismissHover();
         ++textRevision;
         selecting = false;
         clickCount = 0;
@@ -327,6 +342,25 @@ namespace etabli::edit {
         }
     }
 
+    void TextEditor::setGitLineMarkers(std::vector<GitLineChange> markers) {
+        if (gitLineMarkers == markers) {
+            return;
+        }
+        const auto resized = gitLineMarkers.empty() != markers.empty();
+        gitLineMarkers = std::move(markers);
+        if (isAttached()) {
+            if (gitHoverLine) {
+                dismissHover();
+            }
+            if (resized) {
+                updateMetrics();
+                updateScrollBars();
+                ensureCaretVisible();
+            }
+            refresh();
+        }
+    }
+
     void TextEditor::setLineNumbers(const bool show) {
         if (lineNumbers == show) {
             return;
@@ -356,9 +390,8 @@ namespace etabli::edit {
         updateHighlighting(0, lines.size());
     }
 
-    void TextEditor::updateHighlighting(
-        const std::size_t from,
-        const std::size_t count) {
+    void TextEditor::updateHighlighting(const std::size_t from,
+                                        const std::size_t count) {
         if (linesInfo.size() != lines.size()) {
             linesInfo.resize(lines.size());
         }
@@ -384,9 +417,11 @@ namespace etabli::edit {
         }
     }
 
-    void TextEditor::textChanged(
-        const std::size_t from,
-        const std::size_t count) {
+    void TextEditor::textChanged(const std::size_t from,
+                                 const std::size_t count) {
+        dismissCompletion();
+        dismissHover();
+        diagnostics.clear();
         ++textRevision;
         updateHighlighting(from, count);
         updateLongestLine(from, from + count);
@@ -401,9 +436,8 @@ namespace etabli::edit {
         }
     }
 
-    void TextEditor::updateLongestLine(
-        const std::size_t from,
-        const std::size_t to) {
+    void TextEditor::updateLongestLine(const std::size_t from,
+                                       const std::size_t to) {
         for (auto index = from; (index < to) && (index < lines.size()); index++) {
             longestLine = std::max(longestLine, columnOf(lines[index], lines[index].size()));
         }
@@ -435,7 +469,9 @@ namespace etabli::edit {
             gutterWidth += static_cast<float>(digits) * charWidth + 2.0f * GUTTER_PADDING / getAspectRatio();
         }
         const auto &area = textArea == nullptr ? rect : textArea->getRect();
-        codeRect = {area.x + gutterWidth, area.y, std::max(0.0f, area.width - gutterWidth), area.height};
+        const auto markerWidth = gitLineMarkers.empty() ? 0.0f : std::min(charWidth, area.width);
+        codeRect = {area.x + gutterWidth, area.y, std::max(0.0f, area.width - gutterWidth - markerWidth), area.height};
+        gitMarkerRect = {area.x + area.width - markerWidth, area.y, markerWidth, area.height};
     }
 
     void TextEditor::updateScrollBars() const {
@@ -478,9 +514,8 @@ namespace etabli::edit {
         return static_cast<std::size_t>(std::max(0.0f, std::floor(hScroll->getValue())));
     }
 
-    std::size_t TextEditor::columnOf(
-        const std::string &line,
-        const std::size_t index) const {
+    std::size_t TextEditor::columnOf(const std::string &line,
+                                     const std::size_t index) const {
         auto column = std::size_t{0};
         for (auto position = std::size_t{0}; (position < line.size()) && (position < index); position++) {
             const auto c = line[position];
@@ -492,9 +527,8 @@ namespace etabli::edit {
         return column;
     }
 
-    std::size_t TextEditor::indexOf(
-        const std::string &line,
-        const std::size_t column) const {
+    std::size_t TextEditor::indexOf(const std::string &line,
+                                    const std::size_t column) const {
         auto current = std::size_t{0};
         for (auto position = std::size_t{0}; position < line.size(); position++) {
             const auto c = line[position];
@@ -539,9 +573,8 @@ namespace etabli::edit {
         return display;
     }
 
-    TextEditor::Position TextEditor::positionAt(
-        const float x,
-        const float y) const {
+    TextEditor::Position TextEditor::positionAt(const float x,
+                                                const float y) const {
         if ((lineHeight <= 0.0f) || (charWidth <= 0.0f)) {
             return caret;
         }
@@ -565,9 +598,8 @@ namespace etabli::edit {
 
     TextEditor::Position TextEditor::endPosition() const { return {lines.size() - 1, lines.back().size()}; }
 
-    TextEditor::Position TextEditor::wordBoundary(
-        const Position &from,
-        const bool forward) const {
+    TextEditor::Position TextEditor::wordBoundary(const Position &from,
+                                                  const bool forward) const {
         const auto position = clampPosition(from);
         const auto &line = lines[position.line];
         if (forward) {
@@ -596,10 +628,9 @@ namespace etabli::edit {
         return {position.line, index};
     }
 
-    void TextEditor::setCaret(
-        const Position &position,
-        const bool extendSelection,
-        const bool navigate) {
+    void TextEditor::setCaret(const Position &position,
+                              const bool extendSelection,
+                              const bool navigate) {
         const auto previous = caret;
         moveCaret(position, extendSelection);
         if (navigate && !extendSelection && previous != caret && onNavigation) {
@@ -608,9 +639,8 @@ namespace etabli::edit {
         goalColumn = columnOf(lines[caret.line], caret.column);
     }
 
-    void TextEditor::moveCaret(
-        const Position &position,
-        const bool extend) {
+    void TextEditor::moveCaret(const Position &position,
+                               const bool extend) {
         centerCaretPending = false;
         caret = clampPosition(position);
         if (!extend) {
@@ -621,6 +651,8 @@ namespace etabli::edit {
     }
 
     void TextEditor::caretMoved() {
+        dismissCompletion();
+        dismissHover();
         if (isAttached()) {
             refresh();
         }
@@ -629,8 +661,18 @@ namespace etabli::edit {
         }
     }
 
-    void TextEditor::goToLine(const std::size_t line) {
-        setCaret({std::min(line > 0 ? line - 1 : 0, lines.size() - 1), 0}, false);
+    void TextEditor::goToLine(const std::size_t line,
+                              const std::optional<std::size_t> utf16Column) {
+        const auto row = std::min(line > 0 ? line - 1 : 0, lines.size() - 1);
+        auto column = std::size_t{0};
+        if (utf16Column) {
+            try {
+                column = LanguageClient::textOffset(lines[row], 0, *utf16Column);
+            } catch (const std::runtime_error &) {
+                column = 0;
+            }
+        }
+        setCaret({row, column}, false);
         centerCaretVertically();
     }
     void TextEditor::centerCaretVertically() {
@@ -781,15 +823,17 @@ namespace etabli::edit {
         lastEdit = kind;
     }
 
-    void TextEditor::applyHistory(
-        std::vector<UndoEntry> &from,
-        std::vector<UndoEntry> &to) {
+    void TextEditor::applyHistory(std::vector<UndoEntry> &from,
+                                  std::vector<UndoEntry> &to) {
         if (readOnly || from.empty()) {
             return;
         }
         to.push_back({lines, caret, anchor});
         const auto &entry = from.back();
         lines = entry.lines;
+        dismissCompletion();
+        dismissHover();
+        diagnostics.clear();
         ++textRevision;
         caret = clampPosition(entry.caret);
         anchor = clampPosition(entry.anchor);
@@ -818,9 +862,8 @@ namespace etabli::edit {
 
     void TextEditor::redo() { applyHistory(redoStack, undoStack); }
 
-    TextEditor::Position TextEditor::insertAt(
-        const Position &at,
-        const std::string &text) {
+    TextEditor::Position TextEditor::insertAt(const Position &at,
+                                              const std::string &text) {
         const auto position = clampPosition(at);
         const auto parts = splitLines(text);
         auto &line = lines[position.line];
@@ -834,10 +877,9 @@ namespace etabli::edit {
             return end;
         }
         lines.insert(lines.begin() + static_cast<std::ptrdiff_t>(position.line) + 1, parts.begin() + 1, parts.end());
-        linesInfo.insert(
-            linesInfo.begin() + static_cast<std::ptrdiff_t>(position.line) + 1,
-            parts.size() - 1,
-            LineInfo{});
+        linesInfo.insert(linesInfo.begin() + static_cast<std::ptrdiff_t>(position.line) + 1,
+                         parts.size() - 1,
+                         LineInfo{});
         const auto last = position.line + parts.size() - 1;
         const auto end = Position{last, lines[last].size()};
         lines[last] += tail;
@@ -845,21 +887,18 @@ namespace etabli::edit {
         return end;
     }
 
-    void TextEditor::deleteRange(
-        const Position &from,
-        const Position &to) {
+    void TextEditor::deleteRange(const Position &from,
+                                 const Position &to) {
         const auto start = clampPosition(std::min(from, to));
         const auto end = clampPosition(std::max(from, to));
         if (start.line == end.line) {
             lines[start.line].erase(start.column, end.column - start.column);
         } else {
             lines[start.line] = lines[start.line].substr(0, start.column) + lines[end.line].substr(end.column);
-            lines.erase(
-                lines.begin() + static_cast<std::ptrdiff_t>(start.line) + 1,
-                lines.begin() + static_cast<std::ptrdiff_t>(end.line) + 1);
-            linesInfo.erase(
-                linesInfo.begin() + static_cast<std::ptrdiff_t>(start.line) + 1,
-                linesInfo.begin() + static_cast<std::ptrdiff_t>(end.line) + 1);
+            lines.erase(lines.begin() + static_cast<std::ptrdiff_t>(start.line) + 1,
+                        lines.begin() + static_cast<std::ptrdiff_t>(end.line) + 1);
+            linesInfo.erase(linesInfo.begin() + static_cast<std::ptrdiff_t>(start.line) + 1,
+                            linesInfo.begin() + static_cast<std::ptrdiff_t>(end.line) + 1);
         }
         caret = start;
         anchor = start;
@@ -922,9 +961,8 @@ namespace etabli::edit {
         caretMoved();
     }
 
-    std::pair<
-        std::size_t,
-        std::size_t>
+    std::pair<std::size_t,
+              std::size_t>
     TextEditor::selectedLines() const {
         const auto start = getSelectionStart();
         const auto end = getSelectionEnd();
@@ -939,9 +977,8 @@ namespace etabli::edit {
         }
         const auto [first, last] = currentLineOnly ? std::pair{caret.line, caret.line} : selectedLines();
         const auto count = last - first + 1;
-        const auto copies = std::vector<std::string>{
-            lines.begin() + static_cast<std::ptrdiff_t>(first),
-            lines.begin() + static_cast<std::ptrdiff_t>(last + 1)};
+        const auto copies = std::vector<std::string>{lines.begin() + static_cast<std::ptrdiff_t>(first),
+                                                     lines.begin() + static_cast<std::ptrdiff_t>(last + 1)};
         pushUndo(EditKind::OTHER);
         lines.insert(lines.begin() + static_cast<std::ptrdiff_t>(last + 1), copies.begin(), copies.end());
         linesInfo.insert(linesInfo.begin() + static_cast<std::ptrdiff_t>(last + 1), count, LineInfo{});
@@ -973,10 +1010,9 @@ namespace etabli::edit {
         pushUndo(EditKind::OTHER);
         const auto begin = lines.begin();
         if (down) {
-            std::rotate(
-                begin + static_cast<std::ptrdiff_t>(first),
-                begin + static_cast<std::ptrdiff_t>(last + 1),
-                begin + static_cast<std::ptrdiff_t>(last + 2));
+            std::rotate(begin + static_cast<std::ptrdiff_t>(first),
+                        begin + static_cast<std::ptrdiff_t>(last + 1),
+                        begin + static_cast<std::ptrdiff_t>(last + 2));
             caret.line++;
             anchor.line++;
             if (caret.line >= lines.size()) {
@@ -986,10 +1022,9 @@ namespace etabli::edit {
                 anchor = endPosition();
             }
         } else {
-            std::rotate(
-                begin + static_cast<std::ptrdiff_t>(first - 1),
-                begin + static_cast<std::ptrdiff_t>(first),
-                begin + static_cast<std::ptrdiff_t>(last + 1));
+            std::rotate(begin + static_cast<std::ptrdiff_t>(first - 1),
+                        begin + static_cast<std::ptrdiff_t>(first),
+                        begin + static_cast<std::ptrdiff_t>(last + 1));
             caret.line--;
             anchor.line--;
         }
@@ -1050,10 +1085,9 @@ namespace etabli::edit {
                 }
                 const auto start = std::min(token.start, code.size());
                 const auto end = std::min(token.start + token.length, code.size());
-                std::fill(
-                    code.begin() + static_cast<std::ptrdiff_t>(start),
-                    code.begin() + static_cast<std::ptrdiff_t>(end),
-                    ' ');
+                std::fill(code.begin() + static_cast<std::ptrdiff_t>(start),
+                          code.begin() + static_cast<std::ptrdiff_t>(end),
+                          ' ');
                 if ((start < end) && (token.type != TokenType::COMMENT)) {
                     code[start] = 'x';
                 }
@@ -1209,9 +1243,8 @@ namespace etabli::edit {
         caretMoved();
     }
 
-    void TextEditor::toggleBlockComment(
-        const std::string &open,
-        const std::string &close) {
+    void TextEditor::toggleBlockComment(const std::string &open,
+                                        const std::string &close) {
         const auto first = getSelectionStart().line;
         const auto last = getSelectionEnd().line;
 
@@ -1285,6 +1318,135 @@ namespace etabli::edit {
         }
     }
 
+    void TextEditor::dismissCompletion() {
+        ++completionGeneration;
+        completionRequested = false;
+        if (const auto timer = std::exchange(completionTimer, {})) {
+            timer->stop();
+        }
+        if (const auto popup = std::exchange(completionPopup, {})) {
+            remove(popup);
+        }
+    }
+
+    void TextEditor::requestCompletion(const bool immediate) {
+        dismissCompletion();
+        dismissHover();
+        if (!onCompletionRequest || readOnly || hasSelection() || !isFocused()) {
+            return;
+        }
+        completionRequested = true;
+        if (immediate) {
+            onCompletionRequest(completionGeneration, caret);
+            return;
+        }
+        completionTimer = etabli::ctx().timers.create(
+            0.18f,
+            [target = weak_from_this(), generation = completionGeneration] {
+                const auto editor = std::static_pointer_cast<TextEditor>(target.lock());
+                if (editor && editor->completionGeneration == generation && editor->isVisible() &&
+                    editor->isFocused() && editor->onCompletionRequest) {
+                    editor->completionTimer.reset();
+                    editor->onCompletionRequest(generation, editor->caret);
+                }
+            });
+    }
+
+    void TextEditor::showCompletion(const std::size_t generation,
+                                    const std::vector<CompletionItem> &items) {
+        if (generation != completionGeneration) {
+            return;
+        }
+        if (items.empty()) {
+            dismissCompletion();
+            return;
+        }
+        if (!isVisible() || !isFocused() || hasSelection() || readOnly || lineHeight <= 0.0f ||
+            codeRect.width <= 0.0f) {
+            return;
+        }
+        const auto first = firstLine();
+        const auto column = columnOf(lines[caret.line], caret.column);
+        const auto left = firstColumn();
+        if (caret.line < first || caret.line >= first + visibleLines() || column < left ||
+            column > left + visibleColumns()) {
+            return;
+        }
+
+        const auto x = codeRect.x + static_cast<float>(column - left) * charWidth;
+        const auto y = codeRect.y + codeRect.height - static_cast<float>(caret.line - first + 1) * lineHeight;
+        const auto width = std::min(codeRect.width, charWidth * 56.0f);
+        completionPopup = addPopup(std::make_shared<CompletionPopup>(x, y));
+        completionPopup->showItems(width, lineHeight, getFontScale(), items);
+    }
+
+    void TextEditor::acceptCompletion() {
+        auto selected = !readOnly && !hasSelection() ? completionPopup->takeSelectedItem() : std::nullopt;
+        dismissCompletion();
+        if (!selected) {
+            return;
+        }
+        auto &item = *selected;
+
+        struct Edit {
+            std::size_t start, end;
+            std::string text;
+            bool primary;
+        };
+        auto text = getText();
+        auto edits = std::vector<Edit>{};
+        const auto appendEdit = [&](const CompletionTextEdit &edit, const bool primary) {
+            const auto &range = edit.range;
+            edits.push_back({LanguageClient::textOffset(text, range.startLine, range.startColumn),
+                             LanguageClient::textOffset(text, range.endLine, range.endColumn),
+                             edit.newText,
+                             primary});
+        };
+        try {
+            if (item.textEdit) {
+                appendEdit(*item.textEdit, true);
+            } else {
+                const auto &line = lines[caret.line];
+                auto start = caret.column;
+                while (start > 0 && isWordChar(line[start - 1])) {
+                    --start;
+                }
+                const auto offset = LanguageClient::textOffset(text, caret.line, 0);
+                edits.push_back({offset + start, offset + caret.column, std::move(item.insertText), true});
+            }
+            for (const auto &edit : item.additionalTextEdits) {
+                appendEdit(edit, false);
+            }
+        } catch (const std::runtime_error &) {
+            return;
+        }
+
+        std::ranges::sort(edits, std::greater{}, &Edit::start);
+        auto limit = text.size();
+        auto cursor = std::optional<std::size_t>{};
+        for (std::size_t index = 0; index < edits.size(); ++index) {
+            auto &edit = edits[index];
+            if (edit.start > edit.end || edit.end > limit || (index > 0 && edit.start == edits[index - 1].start)) {
+                return;
+            }
+            std::erase(edit.text, '\r');
+            text.replace(edit.start, edit.end - edit.start, edit.text);
+            if (edit.primary) {
+                cursor = edit.start + edit.text.size();
+            } else if (cursor) {
+                *cursor = *cursor - (edit.end - edit.start) + edit.text.size();
+            }
+            limit = edit.start;
+        }
+
+        const auto prefix = std::string_view{text}.substr(0, *cursor);
+        const auto newline = prefix.rfind('\n');
+        const auto position = Position{static_cast<std::size_t>(std::ranges::count(prefix, '\n')),
+                                       newline == std::string_view::npos ? prefix.size() : prefix.size() - newline - 1};
+        replaceText(text);
+        setCaret(position, false, false);
+    }
+
     bool TextEditor::onTextInput(const std::string &text) {
         if (readOnly || getNativeWindow().getInputModifiers().ctrl) {
             return false;
@@ -1344,6 +1506,15 @@ namespace etabli::edit {
         if (!handled) {
             insertText(text);
         }
+        if (!text.empty()) {
+            const auto character = text.back();
+            const auto prefix = std::string_view{lines[caret.line]}.substr(0, caret.column);
+            if (isWordChar(character) || character == '.' || prefix.ends_with("->") || prefix.ends_with("::")) {
+                requestCompletion(false);
+            } else if (onLanguageAction && (character == '(' || character == ',')) {
+                onLanguageAction(LanguageAction::SIGNATURE, caret);
+            }
+        }
         return true;
     }
 
@@ -1359,6 +1530,53 @@ namespace etabli::edit {
         const auto ctrl = modifiers.ctrl;
         const auto shift = modifiers.shift;
         const auto alt = modifiers.alt;
+        constexpr auto keySpace = static_cast<KeyCode>(57);
+        constexpr auto keyF2 = static_cast<KeyCode>(60);
+        constexpr auto keyF12 = static_cast<KeyCode>(88);
+        constexpr auto keyF = static_cast<KeyCode>(33);
+        constexpr auto keyO = static_cast<KeyCode>(24);
+        constexpr auto keyT = static_cast<KeyCode>(20);
+        if (!alt && ctrl && !shift && key == keySpace && onCompletionRequest) {
+            requestCompletion(true);
+            return true;
+        }
+        if (key == KeyCode::escape && !shift && (completionRequested || hoverTooltip)) {
+            dismissCompletion();
+            dismissHover();
+            return true;
+        }
+        if (completionPopup && !ctrl && !shift && !alt) {
+            if (key == KeyCode::up || key == KeyCode::down) {
+                completionPopup->moveSelection(key == KeyCode::up ? -1 : 1);
+                return true;
+            }
+            if (key == KeyCode::enter || key == KeyCode::keypadEnter || key == KeyCode::tab) {
+                acceptCompletion();
+                return true;
+            }
+        }
+        dismissHover();
+        if (onLanguageAction && !modifiers.super) {
+            auto action = std::optional<LanguageAction>{};
+            if (key == keyF12 && !ctrl && !alt) {
+                action = shift ? LanguageAction::REFERENCES : LanguageAction::DEFINITION;
+            } else if (key == keyF2 && !ctrl && !alt && !shift) {
+                action = LanguageAction::RENAME;
+            } else if (key == keyF && !ctrl && alt && shift) {
+                action = LanguageAction::FORMAT;
+            } else if (key == keyO && ctrl && !alt && shift) {
+                action = LanguageAction::DOCUMENT_SYMBOLS;
+            } else if (key == keyT && ctrl && !alt && !shift) {
+                action = LanguageAction::WORKSPACE_SYMBOLS;
+            } else if (key == keySpace && ctrl && !alt && shift) {
+                action = LanguageAction::SIGNATURE;
+            }
+            if (action) {
+                dismissCompletion();
+                onLanguageAction(*action, caret);
+                return true;
+            }
+        }
         const auto page = std::max(std::size_t{1}, visibleLines());
         if (ctrl && !alt && key == KEY_D) {
             if (readOnly) {
@@ -1497,9 +1715,9 @@ namespace etabli::edit {
             if (shift || (getSelectionStart().line != getSelectionEnd().line)) {
                 indentSelection(shift);
             } else {
-                insertText(
-                    insertSpaces ? std::string(tabSize - (columnOf(lines[caret.line], caret.column) % tabSize), ' ')
-                                 : std::string{"\t"});
+                insertText(insertSpaces
+                               ? std::string(tabSize - (columnOf(lines[caret.line], caret.column) % tabSize), ' ')
+                               : std::string{"\t"});
             }
             return true;
         case KeyCode::backspace:
@@ -1520,11 +1738,10 @@ namespace etabli::edit {
         return !ctrl && !alt && (key != KeyCode::escape);
     }
 
-    bool TextEditor::scrollWithWheel(
-        const etabli::MouseButton button,
-        const float x,
-        const float y,
-        const float notches) const {
+    bool TextEditor::scrollWithWheel(const etabli::MouseButton button,
+                                     const float x,
+                                     const float y,
+                                     const float notches) const {
         if ((button != etabli::MouseButton::wheel) || (vScroll == nullptr)) {
             return false;
         }
@@ -1535,11 +1752,17 @@ namespace etabli::edit {
         return true;
     }
 
-    bool TextEditor::onMouseDown(
-        const etabli::MouseButton button,
-        const float x,
-        const float y) {
+    bool TextEditor::onMouseDown(const etabli::MouseButton button,
+                                 const float x,
+                                 const float y) {
         if (scrollWithWheel(button, x, y, 1.0f)) {
+            return true;
+        }
+        if (button == MouseButton::right && isEnabled() && isVisible() && textArea &&
+            textArea->getRect().contains(x, y) && onLanguageAction) {
+            dismissCompletion();
+            dismissHover();
+            showLanguageMenu(x, y);
             return true;
         }
         if ((button != etabli::MouseButton::left) || !isEnabled() || !isVisible()) {
@@ -1547,6 +1770,14 @@ namespace etabli::edit {
         }
         if ((textArea == nullptr) || !textArea->getRect().contains(x, y)) {
             return false;
+        }
+        dismissCompletion();
+        dismissHover();
+        if (onLanguageAction && getNativeWindow().getInputModifiers().ctrl) {
+            if (const auto position = hoverPositionAt(x, y)) {
+                onLanguageAction(LanguageAction::DEFINITION, *position);
+                return true;
+            }
         }
         const auto position = positionAt(x, y);
         switch (clickCountAt(position)) {
@@ -1579,10 +1810,9 @@ namespace etabli::edit {
         return true;
     }
 
-    bool TextEditor::onMouseUp(
-        const etabli::MouseButton button,
-        const float x,
-        const float y) {
+    bool TextEditor::onMouseUp(const etabli::MouseButton button,
+                               const float x,
+                               const float y) {
         if (scrollWithWheel(button, x, y, -1.0f)) {
             return true;
         }
@@ -1605,10 +1835,177 @@ namespace etabli::edit {
         return clickCount;
     }
 
-    bool TextEditor::eventMouseMove(
-        const std::uint32_t buttonsState,
-        const float x,
-        const float y) {
+    std::optional<TextEditor::Position> TextEditor::hoverPositionAt(const float x,
+                                                                    const float y) const {
+        if (lineHeight <= 0.0f || charWidth <= 0.0f || !codeRect.contains(x, y)) {
+            return std::nullopt;
+        }
+
+        const auto row = static_cast<std::size_t>((codeRect.y + codeRect.height - y) / lineHeight);
+        const auto line = firstLine() + row;
+        if (line >= lines.size()) {
+            return std::nullopt;
+        }
+
+        const auto column = firstColumn() + static_cast<std::size_t>((x - codeRect.x) / charWidth);
+        const auto &text = lines[line];
+        const auto index = indexOf(text, column);
+        if (index >= text.size() || text[index] == ' ' || text[index] == '\t' || columnOf(text, index) != column) {
+            return std::nullopt;
+        }
+        return Position{line, index};
+    }
+
+    bool TextEditor::onMouseMove(const std::uint32_t buttonsState,
+                                 const float x,
+                                 const float y) {
+        if (buttonsState == 0 && !completionRequested && showGitMarkerHint(x, y)) {
+            return false;
+        }
+        if (gitHoverLine) {
+            dismissHover();
+        }
+        const auto position = buttonsState == 0 && !completionRequested && onHoverRequest ? hoverPositionAt(x, y)
+                                                                                          : std::nullopt;
+        if (position == hoverPosition) {
+            return false;
+        }
+        dismissHover();
+        if (position) {
+            hoverPosition = position;
+            hoverX = x;
+            hoverY = y;
+            hoverTimer = ctx().timers.create(0.5f, [target = weak_from_this(), generation = hoverGeneration] {
+                const auto editor = std::static_pointer_cast<TextEditor>(target.lock());
+                if (editor && editor->hoverGeneration == generation && editor->isVisible() && editor->onHoverRequest) {
+                    editor->hoverTimer.reset();
+                    editor->onHoverRequest(generation, *editor->hoverPosition);
+                }
+            });
+        }
+        return false;
+    }
+
+    bool TextEditor::showGitMarkerHint(const float x,
+                                       const float y) {
+        if (lineHeight <= 0.0f || gitMarkerRect.width <= 0.0f || !gitMarkerRect.contains(x, y)) {
+            return false;
+        }
+        const auto row = static_cast<std::size_t>((gitMarkerRect.y + gitMarkerRect.height - y) / lineHeight);
+        const auto line = firstLine() + row;
+        if (line >= gitLineMarkers.size() || gitLineMarkers[line] == GitLineChange::NONE) {
+            return false;
+        }
+        if (gitHoverLine == line) {
+            return true;
+        }
+        dismissHover();
+        gitHoverLine = line;
+        const auto label = [this, line] {
+            switch (gitLineMarkers[line]) {
+            case GitLineChange::ADDED:
+                return "source_git_added";
+            case GitLineChange::MODIFIED:
+                return "source_git_modified";
+            case GitLineChange::DELETED:
+                return "source_git_deleted";
+            case GitLineChange::UNTRACKED:
+                return "source_git_untracked";
+            case GitLineChange::NONE:
+                return "";
+            }
+            return "";
+        }();
+        hoverTooltip = addPopup(std::make_shared<ui::Tooltip>(_T(label), x, y));
+        return true;
+    }
+
+    void TextEditor::showLanguageMenu(const float x,
+                                      const float y) {
+        const auto position = hoverPositionAt(x, y).value_or(caret);
+        const auto &windowRect = getWindow().getRect();
+        constexpr auto entries = std::array{std::pair{"source_definition", LanguageAction::DEFINITION},
+                                            std::pair{"source_references", LanguageAction::REFERENCES},
+                                            std::pair{"source_rename", LanguageAction::RENAME},
+                                            std::pair{"source_format", LanguageAction::FORMAT},
+                                            std::pair{"source_document_symbols", LanguageAction::DOCUMENT_SYMBOLS},
+                                            std::pair{"source_workspace_symbols", LanguageAction::WORKSPACE_SYMBOLS}};
+        const auto menu = std::make_shared<ui::PopupMenu>(
+            Rect{windowRect.x + x, windowRect.y + y, 0.0f, 0.0f},
+            [entries](ui::MenuBox &box) {
+                for (const auto &[label, action] : entries) {
+                    box.addItem(_T(label));
+                }
+            },
+            [weak = weak_from_this(), position, revision = textRevision, entries](const int32 index) {
+                if (const auto editor = std::static_pointer_cast<TextEditor>(weak.lock());
+                    editor && editor->isVisible() && editor->onLanguageAction && revision == editor->textRevision &&
+                    index >= 0 && static_cast<std::size_t>(index) < entries.size()) {
+                    editor->onLanguageAction(entries[index].second, position);
+                }
+            });
+        getNativeWindow().addUiWindow(menu);
+    }
+
+    void TextEditor::onHide() {
+        dismissCompletion();
+        dismissHover();
+    }
+
+    void TextEditor::onMouseLeave() { dismissHover(); }
+
+    void TextEditor::dismissHover() {
+        ++hoverGeneration;
+        hoverPosition.reset();
+        gitHoverLine.reset();
+        if (auto timer = std::exchange(hoverTimer, {})) {
+            timer->stop();
+        }
+        if (auto tooltip = std::exchange(hoverTooltip, {})) {
+            remove(tooltip);
+        }
+    }
+
+    void TextEditor::showHover(const std::size_t generation,
+                               const std::string &text) {
+        if (generation != hoverGeneration || !isVisible() || !hoverPosition || text.empty() ||
+            hoverPositionAt(hoverX, hoverY) != hoverPosition) {
+            return;
+        }
+        if (hoverTooltip) {
+            hoverTooltip->setText(text);
+            return;
+        }
+        hoverTooltip = addPopup(std::make_shared<etabli::ui::Tooltip>(text, hoverX, hoverY - lineHeight));
+    }
+
+    void TextEditor::showSignature(const std::string &text) {
+        dismissHover();
+        if (!isFocused() || text.empty() || caret.line < firstLine() || lineHeight <= 0.0f) {
+            return;
+        }
+        const auto row = caret.line - firstLine();
+        const auto column = columnOf(lines[caret.line], caret.column);
+        if (row >= visibleLines() || column < firstColumn() || column > firstColumn() + visibleColumns()) {
+            return;
+        }
+        const auto x = codeRect.x + static_cast<float>(column - firstColumn()) * charWidth;
+        const auto y = codeRect.y + codeRect.height - static_cast<float>(row + 1) * lineHeight;
+        hoverTooltip = addPopup(std::make_shared<ui::Tooltip>(text, x, y));
+    }
+
+    void TextEditor::setDiagnostics(std::vector<Diagnostic> items) {
+        if (diagnostics != items) {
+            diagnostics = std::move(items);
+            if (isAttached()) {
+                refresh();
+            }
+        }
+    }
+
+    bool TextEditor::eventMouseMove(const std::uint32_t buttonsState,
+                                    const float x,
+                                    const float y) {
         if (selecting) {
             if (buttonsState & static_cast<std::uint32_t>(etabli::MouseButton::left)) {
                 setCaret(positionAt(x, y), true);
@@ -1619,10 +2016,9 @@ namespace etabli::edit {
         return Widget::eventMouseMove(buttonsState, x, y);
     }
 
-    void TextEditor::draw(
-        UIResource &,
-        etabli::Vector2DRenderer &renderer,
-        const bool before) const {
+    void TextEditor::draw(UIResource &,
+                          etabli::Vector2DRenderer &renderer,
+                          const bool before) const {
         if (!before) {
             return;
         }
@@ -1651,6 +2047,36 @@ namespace etabli::edit {
         const auto lineY = [this](const std::size_t row) {
             return codeRect.y + codeRect.height - static_cast<float>(row + 1) * lineHeight;
         };
+        for (auto row = std::size_t{0}; row < rows && first + row < gitLineMarkers.size(); ++row) {
+            switch (gitLineMarkers[first + row]) {
+            case GitLineChange::NONE:
+                continue;
+            case GitLineChange::ADDED:
+                renderer.setPenColor(gitPalette.added);
+                break;
+            case GitLineChange::MODIFIED:
+                renderer.setPenColor(gitPalette.modified);
+                break;
+            case GitLineChange::DELETED:
+                renderer.setPenColor(gitPalette.deleted);
+                break;
+            case GitLineChange::UNTRACKED:
+                renderer.setPenColor(gitPalette.untracked);
+                break;
+            }
+            auto y = lineY(row);
+            auto height = lineHeight;
+            if (gitLineMarkers[first + row] == GitLineChange::DELETED) {
+                height = lineHeight * 0.35f;
+                y += lineHeight - height;
+            }
+            auto clipped = Rect{};
+            clipped.intersect({gitMarkerRect.x + gitMarkerRect.width * 0.25f, y, gitMarkerRect.width * 0.5f, height},
+                              gitMarkerRect);
+            if (clipped.width > 0.0f && clipped.height > 0.0f) {
+                renderer.drawRect(clipped);
+            }
+        }
         const auto columnX = [this, column](const std::size_t position) {
             return codeRect.x + (static_cast<float>(position) - static_cast<float>(column)) * charWidth;
         };
@@ -1691,11 +2117,10 @@ namespace etabli::edit {
                     const auto &display = displayed[line - first];
                     const auto from = line == start.line ? columnAt(display, start.column) : std::size_t{0};
                     const auto to = line == end.line ? columnAt(display, end.column) : display.columns.back() + 1;
-                    fill(
-                        {columnX(from),
-                         lineY(line - first),
-                         static_cast<float>(std::max(std::size_t{1}, to - from)) * charWidth,
-                         lineHeight});
+                    fill({columnX(from),
+                          lineY(line - first),
+                          static_cast<float>(std::max(std::size_t{1}, to - from)) * charWidth,
+                          lineHeight});
                 }
             }
         }
@@ -1763,9 +2188,8 @@ namespace etabli::edit {
                 if (end <= begin) {
                     return;
                 }
-                const auto text = display.text.substr(
-                    display.offsets[begin],
-                    display.offsets[end] - display.offsets[begin]);
+                const auto text = display.text.substr(display.offsets[begin],
+                                                      display.offsets[end] - display.offsets[begin]);
                 if (text.find_first_not_of(' ') == std::string::npos) {
                     return;
                 }
@@ -1784,6 +2208,22 @@ namespace etabli::edit {
             }
             if (position < columns) {
                 drawPart(position, columns, tokenColor(TokenType::TEXT));
+            }
+        }
+
+        for (const auto &diagnostic : diagnostics) {
+            const auto begin = std::max(first, diagnostic.line);
+            const auto end = std::min(first + rows, diagnostic.endLine + 1);
+            renderer.setPenColor(diagnostic.severity == 1 ? TEXT_ERROR : Color{0.92f, 0.65f, 0.18f, 1.0f});
+            for (auto line = begin; line < end; ++line) {
+                const auto &display = displayed[line - first];
+                const auto from = line == diagnostic.line ? columnAt(display, diagnostic.column) : std::size_t{0};
+                const auto to = line == diagnostic.endLine ? columnAt(display, diagnostic.endColumn)
+                                                           : display.columns.back();
+                fill({columnX(from),
+                      lineY(line - first),
+                      static_cast<float>(std::max(from + 1, to) - from) * charWidth,
+                      std::max(1.0f, lineHeight / 13.0f)});
             }
         }
 

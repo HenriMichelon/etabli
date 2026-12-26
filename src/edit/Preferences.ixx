@@ -16,12 +16,14 @@ export namespace etabli::edit {
         DockedPanelDimensions getDockedPanelDimensions(DockedPanelDimensions defaults) const;
         void setSidebarWidth(float width) const;
         void setBottomPanelHeight(float height) const;
+        std::map<std::string,
+                 std::vector<std::string>>
+        getLanguageServerCommands() const;
 
     private:
         PreferencesStore store{"etabli-edit", "preferences.json"};
 
-        void setDockDimension(
-            const std::string &key,
-            float value) const;
+        void setDockDimension(const std::string &key,
+                              float value) const;
     };
 }

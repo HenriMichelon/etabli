@@ -2,6 +2,7 @@ module etabli.edit.git_helper;
 
 import std;
 import etabli.context;
+import etabli.edit.sources.git_line_diff;
 import etabli.locale;
 import etabli.log;
 import etabli.process_runner;
@@ -155,6 +156,91 @@ namespace etabli::edit {
         return entry;
     }
 
+    void GitHelper::sourceChanges(
+        const std::filesystem::path &file,
+        std::string text,
+        std::size_t lineCount,
+        std::function<void(std::vector<GitLineChange>)> complete) {
+        const auto directory = file.parent_path();
+        const auto filename = file.filename().generic_u8string();
+        const auto name = std::string{filename.begin(), filename.end()};
+        if (lineCount > 1 && text.ends_with('\n')) {
+            --lineCount;
+        }
+        if (!text.empty() && !text.ends_with('\n')) {
+            text += '\n';
+        }
+        const auto
+            command = "git --no-optional-locks -c core.quotePath=false -c core.fsmonitor=false status --porcelain=v1 "
+                      "--untracked-files=all -- " +
+                      quoteArgument(":(literal)" + name);
+        run(directory,
+            command,
+            [this, directory, name, text = std::move(text), lineCount, complete = std::move(complete)](
+                const Result &status) mutable {
+                if (status.code != 0) {
+                    complete({});
+                    return;
+                }
+                auto revision = "HEAD:./" + name;
+                if (!status.output.empty()) {
+                    try {
+                        const auto entry = parse(status.output.substr(0, status.output.find('\n')));
+                        if (entry.status == "??") {
+                            complete(std::vector<GitLineChange>(lineCount, GitLineChange::UNTRACKED));
+                            return;
+                        }
+                        if (!entry.originalPath.empty()) {
+                            revision = "HEAD:" + entry.originalPath;
+                        } else if (kind(entry.status) == ChangeKind::ADDED) {
+                            complete(std::vector<GitLineChange>(lineCount, GitLineChange::ADDED));
+                            return;
+                        }
+                    } catch (const std::exception &) {
+                        complete({});
+                        return;
+                    }
+                }
+                run(directory,
+                    "git --no-pager show " + quoteArgument(revision),
+                    [this, text = std::move(text), lineCount, complete = std::move(complete)](Result base) mutable {
+                        if (base.code != 0 || base.output.contains('\0')) {
+                            complete({});
+                            return;
+                        }
+                        if (base.output.starts_with("\xef\xbb\xbf")) {
+                            base.output.erase(0, 3);
+                        }
+                        std::erase(base.output, '\r');
+                        if (base.output == text) {
+                            complete(std::vector<GitLineChange>(lineCount));
+                            return;
+                        }
+                        auto temporary = std::shared_ptr<const std::filesystem::path>{};
+                        try {
+                            temporary = createTemporaryDirectory();
+                            writeFile(*temporary / "base", base.output);
+                            writeFile(*temporary / "current", text);
+                        } catch (const std::exception &) {
+                            complete({});
+                            return;
+                        }
+                        const auto directory = *temporary;
+                        run(
+                            directory,
+                            std::string{GIT_DIFF} + "--no-index --text --unified=0 -- base current",
+                            [lineCount, complete = std::move(complete)](const Result &diff) {
+                                if (diff.code == 0 || diff.code == 1) {
+                                    complete(gitLineChanges(diff.output, lineCount));
+                                } else {
+                                    complete({});
+                                }
+                            },
+                            std::move(temporary));
+                    });
+            });
+    }
+
     void GitHelper::cancel() {
         request.reset();
         process.reset();
@@ -182,12 +268,13 @@ namespace etabli::edit {
                     auto &output = stream == ProcessStreamType::STDOUT ? result->output : result->error;
                     output.append(line).push_back('\n');
                 },
-                [active, result, finish, temporary = std::move(temporary), &defer](const int code) {
+                [active, result, finish, temporary = std::move(temporary), &defer](const int code) mutable {
                     result->code = code;
-                    defer.push([active, result, finish] {
+                    defer.push([active, result, finish, temporary = std::move(temporary)]() mutable {
                         if (!active.expired()) {
                             (*finish)(std::move(*result));
                         }
+                        temporary.reset();
                     });
                 });
         } catch (const std::exception &error) {

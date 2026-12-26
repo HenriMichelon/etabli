@@ -1,15 +1,30 @@
 export module etabli.edit.sources.source_editor_widget;
 
 import std;
+import etabli.edit.sources.git_line_diff;
+import etabli.edit.ui.theme;
 import etabli.ui;
 import etabli.native_window;
 import etabli.window_event;
 import etabli.geometry_2d;
 import etabli.renderers.vector_2d;
 import etabli.edit.sources.text_position;
+import etabli.edit.sources.lsp_types;
+import etabli.edit.sources.completion_popup;
+import etabli.timer;
 import etabli.edit.sources.indentation;
 import etabli.edit.sources.syntax;
 export namespace etabli::edit {
+
+    enum class LanguageAction {
+        DEFINITION,
+        REFERENCES,
+        RENAME,
+        FORMAT,
+        DOCUMENT_SYMBOLS,
+        WORKSPACE_SYMBOLS,
+        SIGNATURE
+    };
 
     class TextEditor : public etabli::ui::Widget {
     public:
@@ -25,7 +40,7 @@ export namespace etabli::edit {
         static constexpr float WHEEL_LINES{1.0f};
         static constexpr std::chrono::milliseconds MULTI_CLICK_DELAY{400};
 
-        TextEditor();
+        TextEditor(const GitMarkerColors &gitPalette = {});
 
         void setText(const std::string &text);
 
@@ -65,6 +80,8 @@ export namespace etabli::edit {
 
         void setReadOnly(bool readOnly);
 
+        void setGitLineMarkers(std::vector<GitLineChange> markers);
+
         void setLineNumbers(bool show);
 
         auto hasLineNumbers() const { return lineNumbers; }
@@ -91,7 +108,8 @@ export namespace etabli::edit {
             onLineDoubleClick = std::move(callback);
         }
 
-        void goToLine(std::size_t line);
+        void goToLine(std::size_t line,
+                      std::optional<std::size_t> utf16Column = {});
         bool hasSelection() const { return caret != anchor; }
 
         Position getSelectionStart() const { return std::min(caret, anchor); }
@@ -143,6 +161,21 @@ export namespace etabli::edit {
 
         void setOnCaretMove(const ChangeCallback &callback) { onCaretMove = callback; }
 
+        using CompletionRequest = std::function<void(std::size_t, Position)>;
+        using HoverRequest = std::function<void(std::size_t, Position)>;
+        using LanguageActionHandler = std::function<void(LanguageAction, Position)>;
+
+        void setOnCompletionRequest(CompletionRequest callback) { onCompletionRequest = std::move(callback); }
+        void setOnHoverRequest(HoverRequest callback) { onHoverRequest = std::move(callback); }
+        void setOnLanguageAction(LanguageActionHandler callback) { onLanguageAction = std::move(callback); }
+
+        void showCompletion(std::size_t generation,
+                            const std::vector<CompletionItem> &items);
+        void showHover(std::size_t generation,
+                       const std::string &text);
+        void showSignature(const std::string &text);
+        void setDiagnostics(std::vector<Diagnostic> diagnostics);
+
         void onAttach() override;
 
         void onDetach() override;
@@ -152,6 +185,11 @@ export namespace etabli::edit {
         void onGotFocus() override;
 
         void onLostFocus() override;
+        void onHide() override;
+        void onMouseLeave() override;
+        bool onMouseMove(std::uint32_t buttonsState,
+                         float x,
+                         float y) override;
 
         bool onKeyDown(etabli::KeyCode key) override;
 
@@ -239,6 +277,36 @@ export namespace etabli::edit {
         float charWidth{0.0f};
         float gutterWidth{0.0f};
         etabli::Rect codeRect{};
+        etabli::Rect gitMarkerRect{};
+        GitMarkerColors gitPalette;
+        std::vector<GitLineChange> gitLineMarkers;
+        std::optional<std::size_t> gitHoverLine;
+
+        CompletionRequest onCompletionRequest;
+        HoverRequest onHoverRequest;
+        LanguageActionHandler onLanguageAction;
+        std::size_t completionGeneration{0};
+        std::size_t hoverGeneration{0};
+        bool completionRequested{false};
+        std::shared_ptr<Timer> completionTimer;
+        std::shared_ptr<Timer> hoverTimer;
+        std::shared_ptr<CompletionPopup> completionPopup;
+        std::shared_ptr<ui::Tooltip> hoverTooltip;
+        std::optional<Position> hoverPosition;
+        float hoverX{0.0f};
+        float hoverY{0.0f};
+        std::vector<Diagnostic> diagnostics;
+
+        void requestCompletion(bool immediate);
+        void dismissCompletion();
+        void acceptCompletion();
+        void dismissHover();
+        bool showGitMarkerHint(float x,
+                               float y);
+        void showLanguageMenu(float x,
+                              float y);
+        std::optional<Position> hoverPositionAt(float x,
+                                                float y) const;
 
         static bool isContinuation(char character);
         static std::size_t previousChar(const std::string &line,

@@ -32,9 +32,8 @@ namespace etabli::edit {
             const auto root = document.getRoot();
             const auto sidebarWidth = root.getFloat("leftDockWidth", defaults.sidebarWidth);
             const auto bottomHeight = root.getFloat("bottomDockHeight", defaults.bottomHeight);
-            return {
-                std::isfinite(sidebarWidth) && sidebarWidth > 0.0f ? sidebarWidth : defaults.sidebarWidth,
-                std::isfinite(bottomHeight) && bottomHeight > 0.0f ? bottomHeight : defaults.bottomHeight};
+            return {std::isfinite(sidebarWidth) && sidebarWidth > 0.0f ? sidebarWidth : defaults.sidebarWidth,
+                    std::isfinite(bottomHeight) && bottomHeight > 0.0f ? bottomHeight : defaults.bottomHeight};
         } catch (const std::exception &error) {
             Log::warning("Could not load Edit dock dimensions: ", error.what());
             return defaults;
@@ -45,9 +44,38 @@ namespace etabli::edit {
 
     void Preferences::setBottomPanelHeight(const float height) const { setDockDimension("bottomDockHeight", height); }
 
-    void Preferences::setDockDimension(
-        const std::string &key,
-        const float value) const {
+    std::map<std::string,
+             std::vector<std::string>>
+    Preferences::getLanguageServerCommands() const {
+        std::map<std::string, std::vector<std::string>> commands;
+        try {
+            const auto document = store.load();
+            const auto servers = document.getRoot()["languageServers"];
+            for (const auto &language : servers.getKeys()) {
+                const auto entries = servers[language];
+                if (!entries.isArray()) {
+                    continue;
+                }
+                std::vector<std::string> command;
+                for (const auto &argument : entries.getValues()) {
+                    if (!argument.isString()) {
+                        command.clear();
+                        break;
+                    }
+                    command.push_back(argument.getString());
+                }
+                if (entries.getSize() == command.size()) {
+                    commands.emplace(language, std::move(command));
+                }
+            }
+        } catch (const std::exception &error) {
+            Log::warning("Could not load language server preferences: ", error.what());
+        }
+        return commands;
+    }
+
+    void Preferences::setDockDimension(const std::string &key,
+                                       const float value) const {
         try {
             const auto document = store.load();
             document.getRoot().set(key, value);

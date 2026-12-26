@@ -3,6 +3,9 @@ export module etabli.edit.window;
 import std;
 import etabli.context;
 import etabli.edit.events;
+import etabli.edit.sources.lsp_client;
+import etabli.edit.sources.lsp_servers;
+import etabli.json;
 import etabli.edit.sources.editors_tab_bar;
 import etabli.edit.sources.source_editor;
 import etabli.edit.context;
@@ -15,6 +18,7 @@ import etabli.edit.ui.panel.filesystems;
 import etabli.edit.ui.theme;
 import etabli.geometry_2d;
 import etabli.locale;
+import etabli.log;
 import etabli.native_window;
 import etabli.renderers.vector_2d;
 import etabli.ui.alignment;
@@ -52,6 +56,7 @@ export namespace etabli::edit {
               mainToolBar{context,
                           theme,
                           [this] { selectProject(); }} {
+            context.languageServers.configure(preferences.getLanguageServerCommands());
             sidebar->setMinimumSize(160.0f, DOCK_TOP - DOCK_BOTTOM);
             sidebar->setMaximumSize(VECTOR_2D_SCREEN_SIZE - 160.0f, DOCK_TOP - DOCK_BOTTOM);
             bottomPanel->setMaximumSize(VECTOR_2D_SCREEN_SIZE, DOCK_TOP - DOCK_BOTTOM - MIN_WORKSPACE_HEIGHT);
@@ -79,6 +84,18 @@ export namespace etabli::edit {
             subscriptions.subscribe(OPEN_SOURCE_FILE, [this](const auto &event) {
                 if (event.windowId == window.id) {
                     openSource(event.payload, 0);
+                }
+            });
+
+            subscriptions.subscribe(NAVIGATE_SOURCE, [this](const auto &event) {
+                if (event.windowId == window.id) {
+                    const auto &location = event.payload;
+                    openSource(location.path, location.line + 1, location.column);
+                }
+            });
+            subscriptions.subscribe(APPLY_SOURCE_WORKSPACE_EDIT, [this](const auto &event) {
+                if (event.payload.windowId == window.id) {
+                    applySourceWorkspaceEdit(event.payload);
                 }
             });
 
@@ -149,7 +166,8 @@ export namespace etabli::edit {
         }
 
         void openSource(const std::filesystem::path &file,
-                        const std::size_t line) {
+                        const std::size_t line,
+                        const std::optional<std::size_t> utf16Column = {}) {
             std::error_code error;
             const auto path = std::filesystem::canonical(file, error);
             if (error) {
@@ -159,17 +177,114 @@ export namespace etabli::edit {
             auto source = sourceTabs->findEditor(path);
             if (!source) {
                 try {
-                    source = std::make_shared<SourceEditor>(path, context.tooltipManager);
+                    source = std::make_shared<SourceEditor>(path, context.tooltipManager, theme.GIT_MARKERS);
                     sourceTabs->addEditor(path, source);
                 } catch (const std::exception &) {
                     showOpenSourceError(file);
                     return;
                 }
             }
+            connectLanguageServer(path, source);
             sourceArea->show();
             sourceTabs->focusEditor(path);
             if (line > 0) {
-                source->getTextEditor()->goToLine(line);
+                source->getTextEditor()->goToLine(line, utf16Column);
+            }
+        }
+
+        void connectLanguageServer(const std::filesystem::path &path,
+                                   const std::shared_ptr<SourceEditor> &source) {
+            std::error_code error;
+            const auto project = std::filesystem::canonical(projectDirectory, error);
+            const auto workspace = error ? path.parent_path() : project;
+            try {
+                source->connectLanguageServer(context.languageServers.forFile(workspace, path), workspace);
+            } catch (const std::exception &error) {
+                ctx().events.push(LOG_MESSAGE, {LogLevel::ERROR, error.what()});
+            }
+        }
+
+        void applySourceWorkspaceEdit(const SourceWorkspaceEdit &request) {
+            struct PendingEdit {
+                std::filesystem::path path;
+                std::shared_ptr<SourceEditor> source;
+                std::string text;
+                bool newSource;
+            };
+
+            try {
+                if (!request.client->isRunning()) {
+                    throw std::runtime_error{_T("source_refactor_stale")};
+                }
+                std::vector<PendingEdit> pending;
+                std::set<std::filesystem::path> paths;
+                const auto stage = [&](const std::string &uri, const JsonValue &version, const JsonValue &edits) {
+                    if (!uri.starts_with("file://")) {
+                        throw std::runtime_error{_T("source_refactor_unsupported")};
+                    }
+                    const auto path = std::filesystem::canonical(LanguageClient::uriToPath(uri));
+                    const auto relative = path.lexically_relative(request.root);
+                    if (relative.empty() || *relative.begin() == ".." || !paths.insert(path).second) {
+                        throw std::runtime_error{_T("source_refactor_unsupported")};
+                    }
+                    auto source = sourceTabs->findEditor(path);
+                    if (source) {
+                        source->synchronizeLanguageServer();
+                    }
+                    const auto previous = request.versions.find(LanguageClient::pathToURI(path));
+                    const auto expected = previous == request.versions.end() ? -1 : previous->second;
+                    const auto actual = request.client->documentVersion(path);
+                    if (actual != expected ||
+                        (version.isValid() && !version.isNull() &&
+                         (!version.isNumber() || actual < 0 || version.getInteger(-1) != actual))) {
+                        throw std::runtime_error{_T("source_refactor_stale")};
+                    }
+                    const auto newSource = !source;
+                    if (newSource) {
+                        source = std::make_shared<SourceEditor>(path, context.tooltipManager, theme.GIT_MARKERS);
+                    }
+                    const auto &editor = source->getTextEditor();
+                    if (editor->isReadOnly() || (expected < 0 && editor->isModified())) {
+                        throw std::runtime_error{_T("source_refactor_stale")};
+                    }
+                    const auto before = editor->getText();
+                    auto after = LanguageClient::applyTextEdits(before, edits);
+                    if (before != after) {
+                        pending.push_back({path, std::move(source), std::move(after), newSource});
+                    }
+                };
+
+                const auto documentChanges = request.edit["documentChanges"];
+                const auto changes = request.edit["changes"];
+                if (documentChanges.isArray()) {
+                    for (const auto &entry : documentChanges.getValues()) {
+                        const auto document = entry["textDocument"];
+                        stage(document.getString("uri", ""), document["version"], entry["edits"]);
+                    }
+                } else if (changes.isObject()) {
+                    for (const auto &uri : changes.getKeys()) {
+                        stage(uri, {}, changes[uri]);
+                    }
+                } else {
+                    throw std::runtime_error{_T("source_refactor_unsupported")};
+                }
+
+                for (const auto &edit : pending) {
+                    if (edit.newSource) {
+                        sourceTabs->addEditor(edit.path, edit.source);
+                        edit.source->connectLanguageServer(request.client, request.root);
+                    }
+                    edit.source->getTextEditor()->replaceText(edit.text);
+                }
+                const auto count = pending.size();
+                ctx().events.push(
+                    LOG_MESSAGE,
+                    {LogLevel::INFO, std::vformat(_T("source_refactor_applied"), std::make_format_args(count))});
+            } catch (const std::exception &error) {
+                const auto reason = std::string_view{error.what()};
+                ctx().events.push(
+                    LOG_MESSAGE,
+                    {LogLevel::ERROR, std::vformat(_T("source_refactor_error"), std::make_format_args(reason))});
             }
         }
 

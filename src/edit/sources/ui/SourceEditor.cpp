@@ -2,10 +2,19 @@ module etabli.edit.sources.source_editor;
 
 import etabli.context;
 import etabli.edit.events;
+import etabli.edit.sources.git_line_diff;
+import etabli.edit.ui.theme;
+import etabli.json;
 import etabli.locale;
 import etabli.log;
+import etabli.main_loop;
+import etabli.native_window;
 import etabli.ui.alignment;
 import etabli.ui.event;
+import etabli.ui.modal_dialog;
+import etabli.ui.text;
+import etabli.ui.text_input_dialog;
+import etabli.ui.tree_view;
 import etabli.window_event;
 
 namespace etabli::edit {
@@ -29,11 +38,12 @@ namespace etabli::edit {
     }
 
     SourceEditor::SourceEditor(const std::filesystem::path &path,
-                               ui::TooltipManager &tooltips)
+                               ui::TooltipManager &tooltips,
+                               const GitMarkerColors &gitPalette)
         : Widget{WIDGET},
           path{path},
           tooltips{tooltips},
-          editor{std::make_shared<TextEditor>()},
+          editor{std::make_shared<TextEditor>(gitPalette)},
           onDisk{readSource(path)} {
         const auto filename = path.filename().u8string();
         editor->setFileName({filename.begin(), filename.end()});
@@ -51,9 +61,70 @@ namespace etabli::edit {
                 searchBar->handleKey(event.payload.key);
             }
         });
+        subscribe(MainLoop::PROCESS, [this](const auto &) { updateLanguageServer(); });
+        subscribe(SOURCE_GIT_STATE_CHANGED, [this](const auto &event) {
+            if (!isVisible() || event.windowId != getNativeWindow().id) {
+                return;
+            }
+            std::error_code error;
+            const auto root = std::filesystem::weakly_canonical(event.payload, error);
+            const auto relative = path.lexically_relative(root);
+            if (!error && !relative.empty() && *relative.begin() != "..") {
+                scheduleGitMarkers();
+            }
+        });
     }
 
-    void SourceEditor::onDetach() { searchBar.reset(); }
+    void SourceEditor::onDetach() {
+        cancelGitMarkers();
+        if (const auto client = languageClient.lock()) {
+            client->closeDocument(path);
+        }
+        languageClient.reset();
+        searchBar.reset();
+    }
+
+    void SourceEditor::onShow() { scheduleGitMarkers(); }
+
+    void SourceEditor::onHide() { cancelGitMarkers(); }
+
+    void SourceEditor::scheduleGitMarkers() {
+        if (!isAttached() || !isVisible()) {
+            return;
+        }
+        if (gitMarkersTimer) {
+            gitMarkersTimer->stop();
+        }
+        gitMarkersTimer = ctx().timers.create(0.25f, [weak = weak_from_this(), generation = ++gitGeneration] {
+            if (const auto source = std::static_pointer_cast<SourceEditor>(weak.lock());
+                source && generation == source->gitGeneration && source->isVisible()) {
+                source->gitMarkersTimer.reset();
+                source->refreshGitMarkers(generation);
+            }
+        });
+    }
+
+    void SourceEditor::cancelGitMarkers() {
+        ++gitGeneration;
+        if (const auto timer = std::exchange(gitMarkersTimer, {})) {
+            timer->stop();
+        }
+        gitMarkers.cancel();
+    }
+
+    void SourceEditor::refreshGitMarkers(const std::size_t generation) {
+        gitMarkers.sourceChanges(path,
+                                 editor->getText(),
+                                 editor->getLineCount(),
+                                 [weak = weak_from_this(), generation, revision = editor->getTextRevision()](
+                                     std::vector<GitLineChange> markers) {
+                                     if (const auto source = std::static_pointer_cast<SourceEditor>(weak.lock());
+                                         source && generation == source->gitGeneration &&
+                                         revision == source->editor->getTextRevision() && source->isVisible()) {
+                                         source->editor->setGitLineMarkers(std::move(markers));
+                                     }
+                                 });
+    }
 
     void SourceEditor::find(const bool replace) {
         if (searchBar) {
@@ -63,6 +134,8 @@ namespace etabli::edit {
 
     void SourceEditor::documentChanged() {
         editor->setModified(editor->getLines() != savedLines);
+        diagnostics.clear();
+        scheduleGitMarkers();
         if (searchBar) {
             searchBar->documentChanged();
         }
@@ -135,6 +208,11 @@ namespace etabli::edit {
             onDisk = std::move(bytes);
             savedLines = std::move(lines);
             editor->setModified(false);
+            scheduleGitMarkers();
+            if (const auto client = languageClient.lock(); client && client->isRunning()) {
+                synchronizeLanguageServer();
+                client->saveDocument(path);
+            }
             const auto &name = editor->getFileName();
             ctx().events.push(LOG_MESSAGE,
                               {LogLevel::INFO, std::vformat(_T("source_saved"), std::make_format_args(name))});
@@ -147,5 +225,356 @@ namespace etabli::edit {
                 {LogLevel::ERROR, std::vformat(_T("source_error_save"), std::make_format_args(name, reason))});
             return false;
         }
+    }
+
+    void SourceEditor::connectLanguageServer(const std::shared_ptr<LanguageClient> &client,
+                                             const std::filesystem::path &root) {
+        if (!client || languageClient.lock() == client) {
+            return;
+        }
+        if (const auto previous = languageClient.lock()) {
+            previous->closeDocument(path);
+        }
+        workspaceRoot = root;
+        languageClient = client;
+        diagnosticState.reset();
+        client->openDocument(path, editor->getText());
+        synchronizedRevision = editor->getTextRevision();
+        editor->setOnCompletionRequest(
+            [this](auto generation, auto position) { requestCompletion(generation, position); });
+        editor->setOnHoverRequest([this](auto generation, auto position) { requestHover(generation, position); });
+        editor->setOnLanguageAction([this](auto action, auto position) { requestLanguageAction(action, position); });
+    }
+
+    void SourceEditor::synchronizeLanguageServer() {
+        if (const auto client = languageClient.lock();
+            client && client->isRunning() && synchronizedRevision != editor->getTextRevision()) {
+            client->updateDocument(path, editor->getText());
+            synchronizedRevision = editor->getTextRevision();
+        }
+    }
+
+    void SourceEditor::updateLanguageServer() {
+        const auto client = languageClient.lock();
+        if (!client) {
+            if (diagnosticState) {
+                diagnosticState.reset();
+                diagnostics.clear();
+                editor->setDiagnostics({});
+            }
+            return;
+        }
+        synchronizeLanguageServer();
+        if (!isVisible()) {
+            return;
+        }
+        const auto snapshot = client->diagnosticsState(path);
+        if (diagnosticState == snapshot) {
+            return;
+        }
+        diagnosticState = snapshot;
+        diagnostics.clear();
+        if (snapshot.running && snapshot.revision > 0) {
+            for (auto item : client->getDiagnostics(path, editor->getText())) {
+                if (item.endLine >= editor->getLineCount()) {
+                    continue;
+                }
+                try {
+                    item.column = LanguageClient::textOffset(editor->getLine(item.line), 0, item.column);
+                    item.endColumn = LanguageClient::textOffset(editor->getLine(item.endLine), 0, item.endColumn);
+                    diagnostics.push_back(std::move(item));
+                } catch (const std::runtime_error &) {
+                }
+            }
+        }
+        editor->setDiagnostics(diagnostics);
+    }
+
+    std::size_t SourceEditor::utf16Column(const TextEditor::Position position) const {
+        return LanguageClient::utf16Column(std::string_view{editor->getLine(position.line)}.substr(0, position.column));
+    }
+
+    void SourceEditor::requestCompletion(const std::size_t generation,
+                                         const TextEditor::Position position) {
+        const auto client = languageClient.lock();
+        if (!client || !client->isRunning()) {
+            editor->showCompletion(generation, {});
+            return;
+        }
+        synchronizeLanguageServer();
+        client->requestCompletion(path,
+                                  position.line,
+                                  utf16Column(position),
+                                  [weak = weak_from_this(), generation](const auto &items) {
+                                      if (const auto source = std::static_pointer_cast<SourceEditor>(weak.lock());
+                                          source && source->isVisible()) {
+                                          source->editor->showCompletion(generation, items);
+                                      }
+                                  });
+    }
+
+    void SourceEditor::requestHover(const std::size_t generation,
+                                    const TextEditor::Position position) {
+        std::string diagnostic;
+        for (const auto &item : diagnostics) {
+            if (position >= TextEditor::Position{item.line, item.column} &&
+                position <= TextEditor::Position{item.endLine, item.endColumn}) {
+                if (!diagnostic.empty()) {
+                    diagnostic += "\n";
+                }
+                diagnostic += item.message;
+            }
+        }
+        if (!diagnostic.empty()) {
+            editor->showHover(generation, diagnostic);
+        }
+        if (const auto client = languageClient.lock(); client && client->isRunning()) {
+            synchronizeLanguageServer();
+            client->requestHover(
+                path,
+                position.line,
+                utf16Column(position),
+                [weak = weak_from_this(), generation, diagnostic = std::move(diagnostic)](const auto &documentation) {
+                    if (const auto source = std::static_pointer_cast<SourceEditor>(weak.lock());
+                        source && source->isVisible() && !documentation.empty()) {
+                        source->editor->showHover(generation,
+                                                  diagnostic.empty() ? documentation
+                                                                     : diagnostic + "\n\n" + documentation);
+                    }
+                });
+        }
+    }
+
+    void SourceEditor::requestLanguageAction(const LanguageAction action,
+                                             const TextEditor::Position position) {
+        const auto client = languageClient.lock();
+        if (!client || !client->isRunning()) {
+            if (action != LanguageAction::SIGNATURE) {
+                ctx().events.push(LOG_MESSAGE, {LogLevel::WARNING, _T("source_lsp_unavailable")});
+            }
+            return;
+        }
+        synchronizeLanguageServer();
+        const auto column = utf16Column(position);
+        const auto getSource =
+            [weak = weak_from_this(), version = editor->getTextRevision(), generation = ++actionGeneration] {
+                auto source = std::static_pointer_cast<SourceEditor>(weak.lock());
+                if (!source || !source->isAttached() || !source->isVisible() ||
+                    source->editor->getTextRevision() != version || source->actionGeneration != generation) {
+                    source.reset();
+                }
+                return source;
+            };
+        switch (action) {
+        case LanguageAction::DEFINITION:
+            client->requestDefinition(path, position.line, column, [getSource](const auto &location) {
+                if (const auto source = getSource()) {
+                    if (location && !location->path.empty()) {
+                        ctx().events.pushFrom(source->getNativeWindow().id, NAVIGATE_SOURCE, *location);
+                    } else {
+                        ctx().events.push(LOG_MESSAGE, {LogLevel::INFO, _T("source_definition_missing")});
+                    }
+                }
+            });
+            break;
+        case LanguageAction::REFERENCES:
+            client->requestReferences(path, position.line, column, [getSource](const auto &references) {
+                if (const auto source = getSource()) {
+                    std::vector<std::pair<std::string, SymbolLocation>> rows;
+                    for (const auto &location : references) {
+                        const auto filename = location.path.filename().u8string();
+                        rows.emplace_back(std::format("{}  {}:{}",
+                                                      std::string{filename.begin(), filename.end()},
+                                                      location.line + 1,
+                                                      location.column + 1),
+                                          location);
+                    }
+                    source->showLocations(_T("source_references"), rows);
+                }
+            });
+            break;
+        case LanguageAction::DOCUMENT_SYMBOLS:
+            client->requestDocumentSymbols(path, [getSource](const auto &symbols) {
+                if (const auto source = getSource()) {
+                    std::vector<std::pair<std::string, SymbolLocation>> rows;
+                    const auto append = [&](const auto &self, const auto &entries, const std::string &prefix) -> void {
+                        for (const auto &symbol : entries) {
+                            rows.emplace_back(prefix + symbol.name,
+                                              SymbolLocation{source->path, symbol.line, symbol.column});
+                            self(self, symbol.children, prefix + "  ");
+                        }
+                    };
+                    append(append, symbols, "");
+                    source->showLocations(_T("source_document_symbols"), rows);
+                }
+            });
+            break;
+        case LanguageAction::WORKSPACE_SYMBOLS:
+            requestWorkspaceSymbols();
+            break;
+        case LanguageAction::SIGNATURE:
+            client->requestSignatureHelp(path, position.line, column, [getSource, position](const auto &signature) {
+                if (const auto source = getSource();
+                    source && source->editor->getCaret() == position && !signature.label.empty()) {
+                    source->editor->showSignature(
+                        signature.label + (signature.documentation.empty() ? "" : "\n" + signature.documentation));
+                }
+            });
+            break;
+        case LanguageAction::FORMAT:
+            if (!editor->isReadOnly()) {
+                client->requestFormatting(path,
+                                          editor->getTabSize(),
+                                          editor->isInsertSpaces(),
+                                          [getSource](const auto &edits) {
+                                              if (const auto source = getSource(); source && edits.isArray()) {
+                                                  try {
+                                                      const auto text = source->editor->getText();
+                                                      const auto formatted = LanguageClient::applyTextEdits(text,
+                                                                                                            edits);
+                                                      if (formatted != text) {
+                                                          source->editor->replaceText(formatted);
+                                                      }
+                                                  } catch (const std::exception &error) {
+                                                      ctx().events.push(LOG_MESSAGE, {LogLevel::ERROR, error.what()});
+                                                  }
+                                              }
+                                          });
+            }
+            break;
+        case LanguageAction::RENAME:
+            requestRename(position);
+            break;
+        }
+    }
+
+    void SourceEditor::requestRename(const TextEditor::Position position) {
+        const auto client = languageClient.lock();
+        if (!client || !client->supportsRename() || editor->isReadOnly()) {
+            ctx().events.push(LOG_MESSAGE, {LogLevel::INFO, _T("source_rename_unavailable")});
+            return;
+        }
+        const auto revision = editor->getTextRevision();
+        const auto dialog = std::make_shared<ui::TextInputDialog>(
+            _T("source_rename"),
+            std::vector<std::string>{_T("source_rename"), _T("dialog_cancel")},
+            [weak = weak_from_this(), position, revision](const std::string &name) -> std::string {
+                const auto source = std::static_pointer_cast<SourceEditor>(weak.lock());
+                const auto client = source ? source->languageClient.lock() : nullptr;
+                if (!source || !client || !client->supportsRename() || revision != source->editor->getTextRevision()) {
+                    return _T("source_refactor_stale");
+                }
+                if (name.find_first_not_of(" \t\r\n") == std::string::npos) {
+                    return _T("source_refactor_empty");
+                }
+                source->synchronizeLanguageServer();
+                client->requestRename(
+                    source->path,
+                    position.line,
+                    source->utf16Column(position),
+                    name,
+                    [weak, revision, versions = client->documentVersions()](const JsonValue &edit) {
+                        const auto source = std::static_pointer_cast<SourceEditor>(weak.lock());
+                        const auto client = source ? source->languageClient.lock() : nullptr;
+                        if (!source || !client || !source->isAttached() ||
+                            source->editor->getTextRevision() != revision) {
+                            return;
+                        }
+                        if (!edit.isObject()) {
+                            ctx().events.push(LOG_MESSAGE, {LogLevel::WARNING, _T("source_refactor_failed")});
+                            return;
+                        }
+                        ctx().signals.fire(
+                            APPLY_SOURCE_WORKSPACE_EDIT,
+                            {source->getNativeWindow().id, source->workspaceRoot, client, versions, edit});
+                    });
+                return {};
+            });
+        auto symbol = editor->getSelectedText();
+        if (symbol.empty() || symbol.contains('\n')) {
+            editor->selectWordAt(position);
+            symbol = editor->getSelectedText();
+        }
+        dialog->setText(symbol);
+        dialog->add(*this);
+        dialog->subscribe(ui::UIEvent::OnHide, dialog->id, [weak = std::weak_ptr{dialog}](const auto &) {
+            if (const auto current = weak.lock(); current && !current->isVisible()) {
+                current->close();
+            }
+        });
+        dialog->show();
+    }
+
+    void SourceEditor::requestWorkspaceSymbols() {
+        const auto dialog = std::make_shared<ui::TextInputDialog>(
+            _T("source_workspace_symbols"),
+            std::vector<std::string>{_T("source_search_find"), _T("dialog_cancel")},
+            [weak = weak_from_this()](const std::string &query) -> std::string {
+                const auto source = std::static_pointer_cast<SourceEditor>(weak.lock());
+                const auto client = source ? source->languageClient.lock() : nullptr;
+                if (!client || !client->isRunning()) {
+                    return _T("source_lsp_unavailable");
+                }
+                client->requestWorkspaceSymbols(query, [weak](const auto &symbols) {
+                    if (const auto current = std::static_pointer_cast<SourceEditor>(weak.lock());
+                        current && current->isVisible()) {
+                        std::vector<std::pair<std::string, SymbolLocation>> rows;
+                        for (const auto &symbol : symbols) {
+                            rows.emplace_back(symbol.container.empty() ? symbol.name
+                                                                       : symbol.container + "::" + symbol.name,
+                                              symbol.location);
+                        }
+                        current->showLocations(_T("source_workspace_symbols"), rows);
+                    }
+                });
+                return {};
+            });
+        dialog->add(*this);
+        dialog->subscribe(ui::UIEvent::OnHide, dialog->id, [weak = std::weak_ptr{dialog}](const auto &) {
+            if (const auto current = weak.lock(); current && !current->isVisible()) {
+                current->close();
+            }
+        });
+        dialog->show();
+    }
+
+    void SourceEditor::showLocations(const std::string &title,
+                                     const std::vector<std::pair<std::string,
+                                                                 SymbolLocation>> &locations) {
+        if (locations.empty()) {
+            ctx().events.push(LOG_MESSAGE, {LogLevel::INFO, _T("source_no_locations")});
+            return;
+        }
+        const auto dialog = std::make_shared<ui::ModalDialog>(title,
+                                                              std::vector<std::string>{_T("git_close")},
+                                                              850.0f,
+                                                              530.0f);
+        dialog->add(*this);
+        auto &box = dialog->getDialog();
+        box.setCancelButton(0);
+        const auto tree = box.getContent().create<ui::TreeView>(ui::Alignment::FILL);
+        tree->updateItems([&] {
+            for (const auto &[name, location] : locations) {
+                tree->addItem(std::make_shared<ui::Text>(name))->setUserData(location);
+            }
+        });
+        const auto windowId = getNativeWindow().id;
+        dialog->subscribe(ui::UIEvent::OnDoubleClickItem,
+                          tree->id,
+                          [weak = std::weak_ptr{dialog}, windowId](const auto &event) {
+                              const auto item = std::dynamic_pointer_cast<ui::TreeView::Item>(event.payload.item);
+                              const auto location = item ? std::any_cast<SymbolLocation>(&item->getUserData())
+                                                         : nullptr;
+                              if (const auto current = weak.lock(); current && location && !location->path.empty()) {
+                                  current->close();
+                                  ctx().events.pushFrom(windowId, NAVIGATE_SOURCE, *location);
+                              }
+                          });
+        dialog->subscribe(ui::UIEvent::OnSelectItem, box.id, [weak = std::weak_ptr{dialog}](const auto &) {
+            if (const auto current = weak.lock()) {
+                current->close();
+            }
+        });
+        dialog->show();
     }
 }

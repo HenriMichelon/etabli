@@ -1,6 +1,8 @@
 module etabli.edit.ui.panel.filesystems;
 
 import etabli.context;
+import etabli.edit.events;
+import etabli.native_window;
 import etabli.edit.ui.widgets;
 import etabli.locale;
 import etabli.ui.alignment;
@@ -10,11 +12,10 @@ import etabli.ui.icon_svg;
 import etabli.ui.tab_bar;
 
 namespace etabli::edit {
-    FileSystemsPanel::FileSystemsPanel(
-        const Theme &theme,
-        ui::TooltipManager &tooltips,
-        std::filesystem::path root,
-        GitPanel::OpenFile openFile)
+    FileSystemsPanel::FileSystemsPanel(const Theme &theme,
+                                       ui::TooltipManager &tooltips,
+                                       std::filesystem::path root,
+                                       GitPanel::OpenFile openFile)
         : theme{theme},
           tooltips{tooltips},
           root{std::move(root)},
@@ -109,6 +110,7 @@ namespace etabli::edit {
                 if (getSelectedContent() == git) {
                     git->reload();
                 }
+                ctx().events.pushFrom(getNativeWindow().id, SOURCE_GIT_STATE_CHANGED, root);
             }
         }
         timer = ctx().timers.create(0.25f, [this] { pollChanges(); });
