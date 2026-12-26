@@ -1,0 +1,36 @@
+export module etabli.edit.ui.panel.bottom;
+
+import std;
+import etabli.edit.ui.panel.docked;
+import etabli.edit.ui.theme;
+import etabli.geometry_2d;
+import etabli.ui.icon_svg;
+import etabli.ui.tab_container;
+import etabli.ui.text;
+import etabli.ui.tooltip;
+
+export namespace etabli::edit {
+    class BottomPanel : public DockedPanel {
+    public:
+        BottomPanel(
+            const Rect &rect,
+            const Theme &theme,
+            ui::TooltipManager &tooltips);
+
+        void onAttach() override;
+        void onDetach() override;
+
+    private:
+        static constexpr float TAB_HEIGHT{30.0f};
+        static constexpr float MIN_EXPANDED_HEIGHT{100.0f};
+
+        ui::TooltipManager &tooltips;
+        std::shared_ptr<ui::TabContainer> tabs;
+        std::shared_ptr<ui::IconSVG> toggleIcon;
+        std::shared_ptr<ui::Text> unreadMarker;
+        float expandedHeight;
+        bool collapsed{};
+
+        void setCollapsed(bool collapse);
+    };
+}

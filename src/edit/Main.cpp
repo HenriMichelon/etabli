@@ -2,7 +2,7 @@ import std;
 import vireo;
 import etabli.context;
 import etabli.edit;
-import etabli.edit.log_event;
+import etabli.edit.events;
 import etabli.locale;
 import etabli.log;
 import etabli.native_window;
@@ -36,7 +36,7 @@ int etabliMain() try {
             return;
         }
         const auto message = std::string_view{line}.substr(prefixLength);
-        events.push(etabli::edit::LOG_MESSAGE, {level, std::string{message.substr(0, message.find_first_of("\r\n"))}});
+        events.push(etabli::edit::LOG_MESSAGE, {level, std::string{message}});
     });
     etabli::edit::Edit edit{windowConfiguration};
     return edit.run();

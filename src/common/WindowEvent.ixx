@@ -51,7 +51,7 @@ export namespace etabli {
 
     enum class MouseButton { unknown = 0, left = 1, middle = 2, right = 4, back = 8, forward = 16, wheel = 32 };
 
-    enum class MouseCursor { arrow, resizeHorizontal };
+    enum class MouseCursor { arrow, resizeHorizontal, resizeVertical };
 
     struct Mouse {
         double x = 0;

@@ -90,7 +90,18 @@ export namespace etabli {
 
         void setMouseCursor(MouseCursor cursor) override {
             mouseCursor = cursor;
-            SetCursor(LoadCursorW(nullptr, MAKEINTRESOURCEW(cursor == MouseCursor::resizeHorizontal ? 32644 : 32512)));
+            unsigned int resource = 32512;
+            switch (cursor) {
+            case MouseCursor::resizeHorizontal:
+                resource = 32644;
+                break;
+            case MouseCursor::resizeVertical:
+                resource = 32645;
+                break;
+            case MouseCursor::arrow:
+                break;
+            }
+            SetCursor(LoadCursorW(nullptr, MAKEINTRESOURCEW(resource)));
         }
 
     private:

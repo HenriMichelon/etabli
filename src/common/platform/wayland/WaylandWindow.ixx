@@ -97,10 +97,23 @@ export namespace etabli {
             if (!pointerSerial || !pointer) return;
             if (!cursorTheme) cursorTheme.reset(wl_cursor_theme_load(nullptr, 24, shm.get()));
             if (!cursorTheme) return;
-            const auto name = cursor == MouseCursor::resizeHorizontal ? "ew-resize" : "left_ptr";
+            const char *name = "left_ptr";
+            const char *fallback = nullptr;
+            switch (cursor) {
+            case MouseCursor::resizeHorizontal:
+                name = "ew-resize";
+                fallback = "sb_h_double_arrow";
+                break;
+            case MouseCursor::resizeVertical:
+                name = "ns-resize";
+                fallback = "sb_v_double_arrow";
+                break;
+            case MouseCursor::arrow:
+                break;
+            }
             auto *imageCursor = wl_cursor_theme_get_cursor(cursorTheme.get(), name);
-            if (!imageCursor && cursor == MouseCursor::resizeHorizontal) {
-                imageCursor = wl_cursor_theme_get_cursor(cursorTheme.get(), "sb_h_double_arrow");
+            if (!imageCursor && fallback) {
+                imageCursor = wl_cursor_theme_get_cursor(cursorTheme.get(), fallback);
             }
             if (!imageCursor || !imageCursor->image_count) return;
             auto *image = imageCursor->images[0];

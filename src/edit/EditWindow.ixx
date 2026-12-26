@@ -5,6 +5,8 @@ import etabli.edit.context;
 import etabli.edit.main_tool_bar;
 import etabli.edit.preferences;
 import etabli.edit.status_bar;
+import etabli.edit.ui.panel.bottom;
+import etabli.edit.ui.panel.docked;
 import etabli.edit.ui.panel.filesystems;
 import etabli.edit.ui.theme;
 import etabli.geometry_2d;
@@ -34,16 +36,42 @@ export namespace etabli::edit {
               statusBar{
                   window,
                   theme},
-              sidebar{window.createUiWindow(
+              sidebar{std::make_shared<DockedPanel>(
                   Rect{
                       0.0f,
-                      30.0f,
-                      360.0f,
-                      VECTOR_2D_SCREEN_SIZE - 68.0f})},
+                      DOCK_BOTTOM,
+                      DEFAULT_SIDEBAR_WIDTH,
+                      DOCK_TOP - DOCK_BOTTOM},
+                  theme,
+                  _T("files_tab"),
+                  ui::Window::RESIZEABLE_RIGHT)},
+              bottomPanel{std::make_shared<BottomPanel>(
+                  Rect{
+                      DEFAULT_SIDEBAR_WIDTH,
+                      DOCK_BOTTOM,
+                      VECTOR_2D_SCREEN_SIZE - DEFAULT_SIDEBAR_WIDTH,
+                      DEFAULT_BOTTOM_HEIGHT},
+                  theme,
+                  context.tooltipManager)},
               mainToolBar{
                   context,
                   theme,
                   [this] { selectProject(); }} {
+            sidebar->setMinimumSize(160.0f, DOCK_TOP - DOCK_BOTTOM);
+            sidebar->setMaximumSize(VECTOR_2D_SCREEN_SIZE - 160.0f, DOCK_TOP - DOCK_BOTTOM);
+            bottomPanel->setMaximumSize(VECTOR_2D_SCREEN_SIZE, DOCK_TOP - DOCK_BOTTOM - MIN_WORKSPACE_HEIGHT);
+            window.addUiWindow(sidebar);
+            window.addUiWindow(bottomPanel);
+            sidebar->setOnResize([bottom = std::weak_ptr{bottomPanel}](const DockedPanel &panel) {
+                if (const auto dock = bottom.lock()) {
+                    auto rect = dock->getRect();
+                    rect.x = panel.getRect().x + panel.getWidth();
+                    rect.width = VECTOR_2D_SCREEN_SIZE - rect.x;
+                    dock->setRect(rect);
+                }
+            });
+            bottomPanel->show();
+
             std::error_code error;
             const auto lastProject = preferences.getLastProject();
             if (std::filesystem::is_directory(lastProject, error)) {
@@ -57,17 +85,24 @@ export namespace etabli::edit {
         NativeWindow &getNativeWindow() { return window; }
 
     private:
+        static constexpr float DOCK_BOTTOM{30.0f};
+        static constexpr float DOCK_TOP{VECTOR_2D_SCREEN_SIZE - 38.0f};
+        static constexpr float DEFAULT_SIDEBAR_WIDTH{360.0f};
+        static constexpr float DEFAULT_BOTTOM_HEIGHT{210.0f};
+        static constexpr float MIN_WORKSPACE_HEIGHT{140.0f};
+
         Theme theme;
         NativeWindow window;
         Context context;
         StatusBar statusBar;
         Preferences preferences;
-        std::shared_ptr<ui::Window> sidebar;
+        std::shared_ptr<DockedPanel> sidebar;
+        std::shared_ptr<BottomPanel> bottomPanel;
         std::filesystem::path projectDirectory;
         MainToolBar mainToolBar;
 
         void showProject(const std::filesystem::path &directory) {
-            sidebar->setWidget(
+            sidebar->setContent(
                 std::make_shared<FileSystemsPanel>(
                     theme,
                     context.tooltipManager,

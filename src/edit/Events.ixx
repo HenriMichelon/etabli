@@ -1,4 +1,4 @@
-export module etabli.edit.log_event;
+export module etabli.edit.events;
 
 import std;
 import etabli.event_manager;
@@ -11,4 +11,5 @@ export namespace etabli::edit {
     };
 
     inline constexpr Event<LogMessage> LOG_MESSAGE;
+    inline constexpr Event<> TOGGLE_BOTTOM_PANEL;
 }

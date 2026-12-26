@@ -186,7 +186,17 @@ export namespace etabli {
             constexpr char font[] = "cursor";
             check(xcb_open_font_checked(connection.get(), source, sizeof(font) - 1, font));
             const auto id = xcb_generate_id(connection.get());
-            const std::uint16_t glyph = cursor == MouseCursor::resizeHorizontal ? 108 : 68;
+            std::uint16_t glyph = 68;
+            switch (cursor) {
+            case MouseCursor::resizeHorizontal:
+                glyph = 108;
+                break;
+            case MouseCursor::resizeVertical:
+                glyph = 116;
+                break;
+            case MouseCursor::arrow:
+                break;
+            }
             const auto create = xcb_create_glyph_cursor_checked(
                 connection.get(),
                 id,

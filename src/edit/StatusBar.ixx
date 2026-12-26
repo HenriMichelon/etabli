@@ -3,7 +3,7 @@ export module etabli.edit.status_bar;
 import std;
 import vireo;
 import etabli.context;
-import etabli.edit.log_event;
+import etabli.edit.events;
 import etabli.edit.ui.theme;
 import etabli.edit.version;
 import etabli.event_subscriptions;
@@ -56,7 +56,7 @@ export namespace etabli::edit {
                         textColor = Color{1.0f, 0.75f, 0.39f, 1.0f};
                     }
                     message->setTextColor(textColor);
-                    message->setText(text);
+                    message->setText(text.substr(0, text.find_first_of("\r\n")));
                     if (messageTimer) {
                         messageTimer->stop();
                     }
