@@ -4,7 +4,7 @@ import std;
 import etabli.context;
 import etabli.edit.events;
 import etabli.edit.sources.editors_tab_bar;
-import etabli.edit.sources.source_editor_widget;
+import etabli.edit.sources.source_editor;
 import etabli.edit.context;
 import etabli.edit.main_tool_bar;
 import etabli.edit.preferences;
@@ -28,38 +28,30 @@ import etabli.ui.dialog;
 export namespace etabli::edit {
     class EditWindow {
     public:
-        EditWindow(
-            const NativeWindowConfiguration &configuration,
-            std::function<void()> requestQuit)
+        EditWindow(const NativeWindowConfiguration &configuration,
+                   std::function<void()> requestQuit)
             : theme{Theme::load()},
               window{configuration},
-              context{
-                  window,
-                  std::move(requestQuit)},
-              statusBar{
-                  window,
-                  theme},
-              sidebar{std::make_shared<DockedPanel>(
-                  Rect{
-                      0.0f,
-                      DOCK_BOTTOM,
-                      DEFAULT_SIDEBAR_WIDTH,
-                      DOCK_TOP - DOCK_BOTTOM},
-                  theme,
-                  _T("files_tab"),
-                  ui::Window::RESIZEABLE_RIGHT)},
-              bottomPanel{std::make_shared<BottomPanel>(
-                  Rect{
-                      DEFAULT_SIDEBAR_WIDTH,
-                      DOCK_BOTTOM,
-                      VECTOR_2D_SCREEN_SIZE - DEFAULT_SIDEBAR_WIDTH,
-                      DEFAULT_BOTTOM_HEIGHT},
-                  theme,
-                  context.tooltipManager)},
-              mainToolBar{
-                  context,
-                  theme,
-                  [this] { selectProject(); }} {
+              context{window,
+                      std::move(requestQuit)},
+              statusBar{window,
+                        theme},
+              sidebar{std::make_shared<DockedPanel>(Rect{0.0f,
+                                                         DOCK_BOTTOM,
+                                                         DEFAULT_SIDEBAR_WIDTH,
+                                                         DOCK_TOP - DOCK_BOTTOM},
+                                                    theme,
+                                                    _T("files_tab"),
+                                                    ui::Window::RESIZEABLE_RIGHT)},
+              bottomPanel{std::make_shared<BottomPanel>(Rect{DEFAULT_SIDEBAR_WIDTH,
+                                                             DOCK_BOTTOM,
+                                                             VECTOR_2D_SCREEN_SIZE - DEFAULT_SIDEBAR_WIDTH,
+                                                             DEFAULT_BOTTOM_HEIGHT},
+                                                        theme,
+                                                        context.tooltipManager)},
+              mainToolBar{context,
+                          theme,
+                          [this] { selectProject(); }} {
             sidebar->setMinimumSize(160.0f, DOCK_TOP - DOCK_BOTTOM);
             sidebar->setMaximumSize(VECTOR_2D_SCREEN_SIZE - 160.0f, DOCK_TOP - DOCK_BOTTOM);
             bottomPanel->setMaximumSize(VECTOR_2D_SCREEN_SIZE, DOCK_TOP - DOCK_BOTTOM - MIN_WORKSPACE_HEIGHT);
@@ -89,6 +81,18 @@ export namespace etabli::edit {
                     openSource(event.payload, 0);
                 }
             });
+
+            const auto sourceAction = [this](const auto &action, auto callback) {
+                subscriptions.subscribe(action, [this, callback](const auto &event) {
+                    if (event.windowId == window.id) {
+                        callback();
+                    }
+                });
+            };
+            sourceAction(SAVE_SOURCE, [this] { sourceTabs->saveActive(); });
+            sourceAction(FIND_SOURCE, [this] { sourceTabs->findActive(false); });
+            sourceAction(REPLACE_SOURCE, [this] { sourceTabs->findActive(true); });
+            sourceAction(CLOSE_ACTIVE_SOURCE, [this] { sourceTabs->closeActive(); });
 
             std::error_code error;
             const auto lastProject = preferences.getLastProject();
@@ -135,57 +139,46 @@ export namespace etabli::edit {
         }
 
         void showProject(const std::filesystem::path &directory) {
-            sidebar->setContent(
-                std::make_shared<FileSystemsPanel>(
-                    theme,
-                    context.tooltipManager,
-                    directory,
-                    [this](const std::filesystem::path &file, std::size_t line) { openSource(file, line); }));
+            sidebar->setContent(std::make_shared<FileSystemsPanel>(
+                theme,
+                context.tooltipManager,
+                directory,
+                [this](const std::filesystem::path &file, std::size_t line) { openSource(file, line); }));
             sidebar->show();
             projectDirectory = directory;
         }
 
-        void openSource(
-            const std::filesystem::path &file,
-            const std::size_t line) {
-            const auto path = file.lexically_normal();
-            auto editor = sourceTabs->findEditor(path);
-            if (!editor) {
-                std::error_code error;
-                if (!std::filesystem::is_regular_file(path, error)) {
-                    showOpenSourceError(path);
+        void openSource(const std::filesystem::path &file,
+                        const std::size_t line) {
+            std::error_code error;
+            const auto path = std::filesystem::canonical(file, error);
+            if (error) {
+                showOpenSourceError(file);
+                return;
+            }
+            auto source = sourceTabs->findEditor(path);
+            if (!source) {
+                try {
+                    source = std::make_shared<SourceEditor>(path, context.tooltipManager);
+                    sourceTabs->addEditor(path, source);
+                } catch (const std::exception &) {
+                    showOpenSourceError(file);
                     return;
                 }
-                std::ifstream input{path, std::ios::binary};
-                if (!input) {
-                    showOpenSourceError(path);
-                    return;
-                }
-                std::string text{std::istreambuf_iterator<char>{input}, std::istreambuf_iterator<char>{}};
-                if (input.bad() || text.contains('\0')) {
-                    showOpenSourceError(path);
-                    return;
-                }
-                editor = std::make_shared<TextEditor>();
-                const auto filename = path.filename().u8string();
-                editor->setFileName({filename.begin(), filename.end()});
-                editor->setText(text);
-                sourceTabs->addEditor(path, editor);
             }
             sourceArea->show();
             sourceTabs->focusEditor(path);
             if (line > 0) {
-                editor->goToLine(line);
+                source->getTextEditor()->goToLine(line);
             }
         }
 
         void showOpenSourceError(const std::filesystem::path &file) {
             const auto filename = file.filename().u8string();
-            const auto dialog = std::make_shared<ui::ModalDialog>(
-                std::string{filename.begin(), filename.end()},
-                std::vector<std::string>{_T("git_close")},
-                800.0f,
-                180.0f);
+            const auto dialog = std::make_shared<ui::ModalDialog>(std::string{filename.begin(), filename.end()},
+                                                                  std::vector<std::string>{_T("git_close")},
+                                                                  800.0f,
+                                                                  180.0f);
             dialog->add(*sidebar);
             auto &box = dialog->getDialog();
             box.setCancelButton(0);

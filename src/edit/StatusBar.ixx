@@ -9,6 +9,7 @@ import etabli.edit.version;
 import etabli.event_subscriptions;
 import etabli.geometry_2d;
 import etabli.log;
+import etabli.locale;
 import etabli.native_window;
 import etabli.renderers.vector_2d;
 import etabli.ui.alignment;
@@ -21,9 +22,8 @@ import etabli.window_event;
 export namespace etabli::edit {
     class StatusBar {
     public:
-        StatusBar(
-            NativeWindow &window,
-            const Theme &theme) {
+        StatusBar(NativeWindow &window,
+                  const Theme &theme) {
             const auto bar = window.createUiWindow(Rect{0.0f, 0.0f, VECTOR_2D_SCREEN_SIZE, 30.0f});
             bar->setWidget(std::make_shared<ui::Box>(), theme.INSET_CONTAINER, theme.COMPACT_PADDING);
             bar->setFontScale(bar->getFontScale() * theme.SECONDARY_TEXT_SCALE);
@@ -44,24 +44,37 @@ export namespace etabli::edit {
                     resizeSeparators();
                 }
             });
+            const auto position = bar->create<ui::Text>(ui::Alignment::RIGHTCENTER);
+            position->setTextColor(theme.SECONDARY_TEXT_COLOR);
+            subscriptions.subscribe(SOURCE_CARET_MOVED, [id = window.id, position](const auto &event) {
+                if (event.windowId != id) {
+                    return;
+                }
+                if (event.payload) {
+                    const auto line = event.payload->line + 1;
+                    const auto column = event.payload->column + 1;
+                    position->setText(std::vformat(_T("source_position"), std::make_format_args(line, column)));
+                } else {
+                    position->setText("");
+                }
+            });
             const auto message = bar->create<ui::Text>(ui::Alignment::LEFTCENTER);
-            subscriptions.subscribe(
-                LOG_MESSAGE,
-                [this, message, color = theme.SECONDARY_TEXT_COLOR](const auto &event) {
-                    const auto &[level, text] = event.payload;
-                    auto textColor = color;
-                    if (level >= LogLevel::ERROR) {
-                        textColor = Color{1.0f, 0.49f, 0.49f, 1.0f};
-                    } else if (level == LogLevel::WARNING) {
-                        textColor = Color{1.0f, 0.75f, 0.39f, 1.0f};
-                    }
-                    message->setTextColor(textColor);
-                    message->setText(text.substr(0, text.find_first_of("\r\n")));
-                    if (messageTimer) {
-                        messageTimer->stop();
-                    }
-                    messageTimer = ctx().timers.create(15.0f, [message] { message->setText(""); });
-                });
+            subscriptions.subscribe(LOG_MESSAGE,
+                                    [this, message, color = theme.SECONDARY_TEXT_COLOR](const auto &event) {
+                                        const auto &[level, text] = event.payload;
+                                        auto textColor = color;
+                                        if (level >= LogLevel::ERROR) {
+                                            textColor = Color{1.0f, 0.49f, 0.49f, 1.0f};
+                                        } else if (level == LogLevel::WARNING) {
+                                            textColor = Color{1.0f, 0.75f, 0.39f, 1.0f};
+                                        }
+                                        message->setTextColor(textColor);
+                                        message->setText(text.substr(0, text.find_first_of("\r\n")));
+                                        if (messageTimer) {
+                                            messageTimer->stop();
+                                        }
+                                        messageTimer = ctx().timers.create(15.0f, [message] { message->setText(""); });
+                                    });
             bar->show();
         }
 

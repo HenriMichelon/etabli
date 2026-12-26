@@ -6,6 +6,7 @@ if(NOT WIN32 AND NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
     message(FATAL_ERROR "Établi supports Linux and Windows only.")
 endif()
 
+#######################################################
 set(VIREO_RHI_PROJECT_DIR "${CMAKE_CURRENT_SOURCE_DIR}/external/vireo_rhi")
 foreach(dir VIREO_RHI)
     if (NOT EXISTS "${${dir}_PROJECT_DIR}/CMakeLists.txt")

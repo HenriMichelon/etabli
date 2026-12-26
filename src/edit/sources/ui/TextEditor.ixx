@@ -78,6 +78,7 @@ export namespace etabli::edit {
         auto isInsertSpaces() const { return insertSpaces; }
 
         auto getCaret() const { return caret; }
+        auto getCaretDisplayColumn() const { return columnOf(lines[caret.line], caret.column); }
 
         void setCaret(const Position &position,
                       bool extendSelection = false,

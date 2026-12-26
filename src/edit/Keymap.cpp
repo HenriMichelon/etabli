@@ -52,26 +52,37 @@ namespace etabli::edit {
         return prefix + label;
     }
 
-    Keymap::Keymap(
-        const unique_id windowId,
-        std::function<void()> requestQuit)
-        : QUIT{
-              std::move(requestQuit),
-              "menu_quit",
-              U'q',
-              {.ctrl = true}},
-          TOGGLE_BOTTOM_PANEL{
-              [windowId] { ctx().events.pushFrom(windowId, edit::TOGGLE_BOTTOM_PANEL); },
-              "bottom_panel_collapse",
-              KeyCode::escape,
-              {.shift = true}} {}
+    Keymap::Keymap(const unique_id windowId,
+                   std::function<void()> requestQuit)
+        : QUIT{std::move(requestQuit),
+               "menu_quit",
+               U'q',
+               {.ctrl = true}},
+          TOGGLE_BOTTOM_PANEL{[windowId] { ctx().events.pushFrom(windowId, edit::TOGGLE_BOTTOM_PANEL); },
+                              "bottom_panel_collapse",
+                              KeyCode::escape,
+                              {.shift = true}},
+          SAVE_SOURCE{[windowId] { ctx().events.pushFrom(windowId, edit::SAVE_SOURCE); },
+                      "source_save",
+                      U's',
+                      {.ctrl = true}},
+          FIND_SOURCE{[windowId] { ctx().events.pushFrom(windowId, edit::FIND_SOURCE); },
+                      "source_search_find",
+                      U'f',
+                      {.ctrl = true}},
+          REPLACE_SOURCE{[windowId] { ctx().events.pushFrom(windowId, edit::REPLACE_SOURCE); },
+                         "source_search_replace",
+                         U'h',
+                         {.ctrl = true}},
+          CLOSE_ACTIVE_SOURCE{[windowId] { ctx().events.pushFrom(windowId, edit::CLOSE_ACTIVE_SOURCE); },
+                              "source_close",
+                              U'w',
+                              {.ctrl = true}} {}
 
-    KeymapManager::KeymapManager(
-        NativeWindow &window,
-        std::function<void()> requestQuit)
-        : keymap{
-              window.id,
-              std::move(requestQuit)} {
+    KeymapManager::KeymapManager(NativeWindow &window,
+                                 std::function<void()> requestQuit)
+        : keymap{window.id,
+                 std::move(requestQuit)} {
         subscriptions.subscribe(KeyEvent::KEY_PRESSED, [this, id = window.id](const auto &event) {
             if (event.windowId == id) {
                 onKeyPressed(event.payload);
@@ -88,10 +99,16 @@ namespace etabli::edit {
         if (!pressedKeys.insert(key.code).second) {
             return;
         }
-        if (keymap.QUIT.action && keymap.QUIT.matches(key)) {
-            keymap.QUIT.action();
-        } else if (keymap.TOGGLE_BOTTOM_PANEL.matches(key)) {
-            keymap.TOGGLE_BOTTOM_PANEL.action();
+        for (const auto *binding : {&keymap.QUIT,
+                                    &keymap.TOGGLE_BOTTOM_PANEL,
+                                    &keymap.SAVE_SOURCE,
+                                    &keymap.FIND_SOURCE,
+                                    &keymap.REPLACE_SOURCE,
+                                    &keymap.CLOSE_ACTIVE_SOURCE}) {
+            if (binding->action && binding->matches(key)) {
+                binding->action();
+                return;
+            }
         }
     }
 }

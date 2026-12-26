@@ -20,17 +20,19 @@ export namespace etabli::edit {
     struct Keymap {
         KeymapBinding QUIT;
         KeymapBinding TOGGLE_BOTTOM_PANEL;
+        KeymapBinding SAVE_SOURCE;
+        KeymapBinding FIND_SOURCE;
+        KeymapBinding REPLACE_SOURCE;
+        KeymapBinding CLOSE_ACTIVE_SOURCE;
 
-        Keymap(
-            unique_id windowId,
-            std::function<void()> requestQuit);
+        Keymap(unique_id windowId,
+               std::function<void()> requestQuit);
     };
 
     class KeymapManager {
     public:
-        KeymapManager(
-            NativeWindow &window,
-            std::function<void()> requestQuit);
+        KeymapManager(NativeWindow &window,
+                      std::function<void()> requestQuit);
 
         const Keymap &getKeyMap() const { return keymap; }
 
