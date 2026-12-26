@@ -3,6 +3,7 @@ export module etabli.edit.window;
 import std;
 import etabli.edit.main_tool_bar;
 import etabli.edit.status_bar;
+import etabli.edit.ui.theme;
 import etabli.event_subscriptions;
 import etabli.native_window;
 
@@ -12,11 +13,15 @@ export namespace etabli::edit {
         EditWindow(
             const NativeWindowConfiguration &configuration,
             std::function<void()> requestQuit)
-            : window{configuration},
-              statusBar{window},
+            : theme{Theme::load()},
+              window{configuration},
+              statusBar{
+                  window,
+                  theme},
               requestQuit{std::move(requestQuit)},
               mainToolBar{
                   window,
+                  theme,
                   this->requestQuit} {
             subscriptions.subscribe(KeyEvent::KEY_PRESSED, [this](const auto &event) {
                 if (event.windowId != window.id) return;
@@ -31,6 +36,7 @@ export namespace etabli::edit {
         NativeWindow &getNativeWindow() { return window; }
 
     private:
+        Theme theme;
         NativeWindow window;
         StatusBar statusBar;
         std::function<void()> requestQuit;

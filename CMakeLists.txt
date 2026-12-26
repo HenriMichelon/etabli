@@ -91,6 +91,8 @@ target_sources(etabli
 set(EDIT_SRC_DIR "${CMAKE_CURRENT_SOURCE_DIR}/src/edit")
 set(EDIT_ICON_DIR "${CMAKE_CURRENT_BINARY_DIR}/icons")
 configure_file("${EDIT_SRC_DIR}/icons/cog-pencil.svg" "${EDIT_ICON_DIR}/cog-pencil.svg" COPYONLY)
+set(EDIT_THEME_PATH "${CMAKE_CURRENT_BINARY_DIR}/themes/default.json")
+configure_file("${EDIT_SRC_DIR}/themes/default.json" "${EDIT_THEME_PATH}" COPYONLY)
 set(ETABLI_LOCALE_DIR "${CMAKE_CURRENT_BINARY_DIR}/locale")
 file(GLOB ETABLI_LOCALE_FILES CONFIGURE_DEPENDS
         "${SRC_DIR}/locale/*.json"
@@ -154,5 +156,7 @@ target_sources(edit PRIVATE
         FILE_SET edit_version_module TYPE CXX_MODULES
         BASE_DIRS "${CMAKE_CURRENT_BINARY_DIR}" FILES "${EDIT_VERSION_MODULE}")
 vireo_compile_options(edit PRIVATE)
-target_compile_definitions(edit PRIVATE ETABLI_EDIT_ICON_DIR="${EDIT_ICON_DIR}")
-target_link_libraries(edit PRIVATE etabli)
+target_compile_definitions(edit PRIVATE
+        ETABLI_EDIT_ICON_DIR="${EDIT_ICON_DIR}"
+        ETABLI_EDIT_THEME_PATH="${EDIT_THEME_PATH}")
+target_link_libraries(edit PRIVATE etabli nlohmann_json::nlohmann_json)
