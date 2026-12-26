@@ -16,7 +16,8 @@ export namespace etabli::edit {
         FileSystemsPanel(
             const Theme &theme,
             ui::TooltipManager &tooltips,
-            std::filesystem::path root);
+            std::filesystem::path root,
+            GitPanel::OpenFile openFile);
         ~FileSystemsPanel() override;
         void eventAttach() override;
 
@@ -24,6 +25,7 @@ export namespace etabli::edit {
         const Theme &theme;
         ui::TooltipManager &tooltips;
         const std::filesystem::path root;
+        GitPanel::OpenFile openFile;
         std::shared_ptr<FileSystemPanel> files;
         std::shared_ptr<GitPanel> git;
         std::unique_ptr<DirectoryWatcher> watcher;

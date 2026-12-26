@@ -1,35 +1,105 @@
 export module etabli.edit.ui.panel.git;
 
 import std;
-import etabli.process_runner;
+import etabli.edit.git_helper;
+import etabli.edit.ui.theme;
+import etabli.geometry_2d;
+import etabli.ui.button;
 import etabli.ui.core;
+import etabli.ui.modal_dialog;
+import etabli.ui.popup;
+import etabli.ui.tooltip;
 import etabli.ui.text;
 import etabli.ui.tree_view;
 
 export namespace etabli::edit {
-    struct GitStatus {
-        std::vector<std::string> lines;
-        std::string error;
-        std::optional<int> exitCode;
-    };
 
     class GitPanel : public ui::Widget {
     public:
+        using OpenFile = std::function<void(const std::filesystem::path &, std::size_t)>;
+
+        GitPanel(
+            const Theme &theme,
+            ui::TooltipManager &tooltips,
+            const std::filesystem::path &directory,
+            OpenFile openFile);
         void eventAttach() override;
-        void reload(const std::filesystem::path &root);
-        void updateStatus();
+        void eventDetach() override;
+        void reload();
 
     private:
-        std::filesystem::path directory;
-        std::shared_ptr<ui::Text> heading;
-        std::shared_ptr<ui::TreeView> changes;
-        std::mutex mutex;
-        GitStatus status;
-        bool reloadPending{false};
-#if defined(__linux__) || defined(_WIN32)
-        std::unique_ptr<ProcessRunner> process;
-#endif
+        using Action = GitHelper::Action;
 
-        void showStatus(const GitStatus &result);
+        struct Repository {
+            GitHelper::Repository status;
+            std::set<std::string> selected;
+            bool available{};
+            bool remoteSelected{};
+        };
+
+        struct Row {
+            std::size_t repository;
+            std::optional<std::size_t> entry;
+        };
+
+        const Theme &theme;
+        ui::TooltipManager &tooltips;
+        std::filesystem::path projectDirectory;
+        OpenFile openFile;
+        GitHelper git;
+        std::vector<Repository> repositories;
+        std::size_t activeRepository{};
+        std::size_t generation{};
+        bool busy{};
+        bool pending{};
+        std::shared_ptr<ui::Text> feedback;
+        std::shared_ptr<ui::Button> refreshButton;
+        std::shared_ptr<ui::TreeView> tree;
+        std::shared_ptr<ui::Button> selectAllButton;
+        std::array<std::shared_ptr<ui::Button>, 5> actionButtons;
+        std::shared_ptr<ui::ModalDialog> dialog;
+
+        void loadStatus(std::size_t index);
+        void drawChanges();
+        std::shared_ptr<ui::TreeView::Item> addRow(
+            const std::shared_ptr<ui::TreeView::Item> &parent,
+            const std::string &text,
+            bool checked,
+            bool enabled,
+            std::function<void(bool)> change,
+            std::optional<Color> color = std::nullopt) const;
+        void updateButtons();
+        void selectAll();
+        std::vector<GitHelper::Entry> selectedEntries(Action action) const;
+        void startAction(Action action);
+        void runAction(
+            Action action,
+            const std::vector<GitHelper::Entry> &entries,
+            std::string message = {});
+        void runRemote(
+            Action action,
+            std::size_t index);
+        void finish(bool refresh);
+        void report(
+            const GitHelper::Result &result,
+            bool reportSuccess = false) const;
+
+        void showDialog(const std::shared_ptr<ui::ModalDialog> &value);
+        void closeDialog();
+        void commitDialog(std::vector<GitHelper::Entry> entries);
+        void restoreDialog(std::vector<GitHelper::Entry> entries);
+        void openDiff(const Row &row);
+        void showDiff(
+            const std::string &path,
+            const std::filesystem::path &file,
+            const std::string &diff);
+        std::shared_ptr<ui::Popup> fileMenu(
+            const std::shared_ptr<ui::TreeView::Item> &item,
+            float x,
+            float y);
+        void fileAction(
+            const Row &row,
+            bool ignore);
     };
+
 }

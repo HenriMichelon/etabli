@@ -11,7 +11,13 @@ import etabli.geometry_2d;
 import etabli.locale;
 import etabli.native_window;
 import etabli.renderers.vector_2d;
+import etabli.ui.alignment;
 import etabli.ui.core;
+import etabli.ui.dialog_box;
+import etabli.ui.event;
+import etabli.ui.modal_dialog;
+import etabli.ui.text;
+import etabli.ui.tree_view;
 import etabli.ui.dialog;
 
 export namespace etabli::edit {
@@ -61,9 +67,55 @@ export namespace etabli::edit {
         MainToolBar mainToolBar;
 
         void showProject(const std::filesystem::path &directory) {
-            sidebar->setWidget(std::make_shared<FileSystemsPanel>(theme, context.tooltipManager, directory));
+            sidebar->setWidget(
+                std::make_shared<FileSystemsPanel>(
+                    theme,
+                    context.tooltipManager,
+                    directory,
+                    [this](const std::filesystem::path &file, std::size_t line) { openSource(file, line); }));
             sidebar->show();
             projectDirectory = directory;
+        }
+
+        void openSource(
+            const std::filesystem::path &file,
+            const std::size_t line) {
+            const auto filename = file.filename().u8string();
+            const auto dialog = std::make_shared<ui::ModalDialog>(
+                std::string{filename.begin(), filename.end()},
+                std::vector<std::string>{_T("git_close")},
+                800.0f,
+                600.0f);
+            dialog->add(*sidebar);
+            auto &box = dialog->getDialog();
+            box.setCancelButton(0);
+            const auto tree = box.getContent().create<ui::TreeView>(ui::Alignment::FILL);
+            std::shared_ptr<ui::TreeView::Item> target;
+            tree->updateItems([&] {
+                auto source = std::ifstream{file};
+                if (!source) {
+                    tree->addItem(std::make_shared<ui::Text>(_T("git_open_failed")));
+                    return;
+                }
+                std::size_t number = 0;
+                for (std::string text; std::getline(source, text);) {
+                    ++number;
+                    const auto item = tree->addItem(std::make_shared<ui::Text>(std::format("{:>5}  {}", number, text)));
+                    if (number <= line) {
+                        target = item;
+                    }
+                }
+            });
+            dialog->subscribe(ui::UIEvent::OnSelectItem, box.id, [weak = std::weak_ptr{dialog}](const auto &) {
+                if (const auto current = weak.lock()) {
+                    current->close();
+                }
+            });
+            dialog->show();
+            if (target) {
+                tree->select(target, true, false);
+                tree->scrollToItem(target);
+            }
         }
 
         void selectProject() {

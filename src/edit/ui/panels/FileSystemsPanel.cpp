@@ -6,16 +6,19 @@ import etabli.locale;
 import etabli.ui.alignment;
 import etabli.ui.button;
 import etabli.ui.event;
+import etabli.ui.icon_svg;
 import etabli.ui.tab_bar;
 
 namespace etabli::edit {
     FileSystemsPanel::FileSystemsPanel(
         const Theme &theme,
         ui::TooltipManager &tooltips,
-        std::filesystem::path root)
+        std::filesystem::path root,
+        GitPanel::OpenFile openFile)
         : theme{theme},
           tooltips{tooltips},
-          root{std::move(root)} {}
+          root{std::move(root)},
+          openFile{std::move(openFile)} {}
 
     FileSystemsPanel::~FileSystemsPanel() {
         if (timer) {
@@ -35,8 +38,16 @@ namespace etabli::edit {
         collapse->setSize(27.0f, 27.0f);
         tooltips.add(expand, _T("hint_expand_all"), true);
         tooltips.add(collapse, _T("hint_collapse_all"), true);
-        files = createTab<FileSystemPanel>(_T("files_tab"));
-        git = createTab<GitPanel>(_T("git_tab"));
+        const auto filesIcon = widgets.createIcon("folder.svg");
+        const auto gitIcon = widgets.createIcon("git-commit-horizontal.svg");
+        filesIcon->setSize(27.0f, 27.0f);
+        gitIcon->setSize(27.0f, 27.0f);
+        files = std::make_shared<FileSystemPanel>();
+        git = std::make_shared<GitPanel>(theme, tooltips, root, openFile);
+        addTab(filesIcon, files);
+        addTab(gitIcon, git);
+        tooltips.add(filesIcon, _T("files_tab"), true);
+        tooltips.add(gitIcon, _T("git_tab"), true);
         ignores = std::make_shared<IgnoreRules>(root);
         if (!root.empty()) {
             watcher = std::make_unique<DirectoryWatcher>(
@@ -46,7 +57,7 @@ namespace etabli::edit {
                     .alwaysInclude = {".git/HEAD", ".git/index", ".git/logs/HEAD", ".gitignore", ".editignore"}});
         }
         files->setRoot(root, ignores);
-        git->reload(root);
+        git->reload();
         subscribe(ui::UIEvent::OnClick, expand->id, [this](const auto &) {
             if (getSelectedContent() == files) {
                 files->setAllExpanded(true);
@@ -62,14 +73,13 @@ namespace etabli::edit {
             expand->setEnabled(filesSelected);
             collapse->setEnabled(filesSelected);
             if (getSelectedContent() == git) {
-                git->reload(root);
+                git->reload();
             }
         });
         pollChanges();
     }
 
     void FileSystemsPanel::pollChanges() {
-        git->updateStatus();
         if (watcher) {
             if (const auto batch = watcher->takeChanges()) {
                 const auto rulesChanged = batch->rescan || std::ranges::any_of(batch->changes, [](const auto &change) {
@@ -96,7 +106,9 @@ namespace etabli::edit {
                 } else {
                     files->refreshDirectories(directories);
                 }
-                git->reload(root);
+                if (getSelectedContent() == git) {
+                    git->reload();
+                }
             }
         }
         timer = ctx().timers.create(0.25f, [this] { pollChanges(); });

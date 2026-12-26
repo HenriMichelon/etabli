@@ -2,6 +2,10 @@ cmake_minimum_required(VERSION 3.29)
 
 #######################################################
 project(etabli)
+if(NOT WIN32 AND NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    message(FATAL_ERROR "Établi supports Linux and Windows only.")
+endif()
+
 set(VIREO_RHI_PROJECT_DIR "${CMAKE_CURRENT_SOURCE_DIR}/external/vireo_rhi")
 foreach(dir VIREO_RHI)
     if (NOT EXISTS "${${dir}_PROJECT_DIR}/CMakeLists.txt")
@@ -59,12 +63,10 @@ if(WIN32)
     list(APPEND ETABLI_SOURCES
             "${SRC_DIR}/platform/win32/DirectoryWatcher.cpp"
             "${SRC_DIR}/platform/win32/ProcessRunner.cpp")
-elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+else()
     list(APPEND ETABLI_SOURCES
             "${SRC_DIR}/platform/linux/DirectoryWatcher.cpp"
             "${SRC_DIR}/platform/linux/ProcessRunner.cpp")
-elseif(APPLE)
-    list(APPEND ETABLI_SOURCES "${SRC_DIR}/platform/macos/DirectoryWatcher.cpp")
 endif()
 file(GLOB_RECURSE ETABLI_MODULES CONFIGURE_DEPENDS "${SRC_DIR}/*.ixx")
 list(FILTER ETABLI_MODULES EXCLUDE REGEX "/platform/")
@@ -83,10 +85,6 @@ target_link_libraries(etabli
         PRIVATE harfbuzz ICU::uc PNG::PNG nlohmann_json::nlohmann_json)
 target_include_directories(etabli SYSTEM PRIVATE
         "$<TARGET_PROPERTY:nlohmann_json::nlohmann_json,INTERFACE_INCLUDE_DIRECTORIES>")
-if(APPLE)
-    find_library(ETABLI_CORE_SERVICES CoreServices REQUIRED)
-    target_link_libraries(etabli PRIVATE "${ETABLI_CORE_SERVICES}")
-endif()
 target_compile_definitions(etabli PRIVATE ETABLI_SHADER_DIR="${SHADERS_BUILD_DIR}")
 add_dependencies(etabli etabli_shaders)
 
@@ -108,7 +106,9 @@ target_sources(etabli
 #######################################################
 set(EDIT_SRC_DIR "${CMAKE_CURRENT_SOURCE_DIR}/src/edit")
 set(EDIT_ICON_DIR "${CMAKE_CURRENT_BINARY_DIR}/icons")
-foreach(EDIT_ICON IN ITEMS cog-pencil.svg expand-all.svg collapse-all.svg)
+foreach(EDIT_ICON IN ITEMS
+        cog-pencil.svg expand-all.svg collapse-all.svg folder.svg
+        refresh.svg list-checks.svg plus.svg git-commit-horizontal.svg undo.svg arrow-down.svg arrow-up.svg)
     configure_file("${EDIT_SRC_DIR}/icons/${EDIT_ICON}" "${EDIT_ICON_DIR}/${EDIT_ICON}" COPYONLY)
 endforeach()
 set(EDIT_THEME_PATH "${CMAKE_CURRENT_BINARY_DIR}/themes/default.json")

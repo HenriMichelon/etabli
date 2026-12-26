@@ -1,8 +1,6 @@
 module;
 #ifdef _WIN32
 #include <windows.h>
-#elif defined(__APPLE__)
-#include <CoreServices/CoreServices.h>
 #endif
 export module etabli.directory_watcher;
 
@@ -76,10 +74,7 @@ export namespace etabli {
         static constexpr DWORD filter = FILE_NOTIFY_CHANGE_LAST_WRITE | FILE_NOTIFY_CHANGE_SIZE |
                                         FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_DIR_NAME;
         HANDLE stopEvent{nullptr};
-#elif defined(__APPLE__)
-        std::atomic<CFRunLoopRef> runLoop{nullptr};
-        bool restartStream{false};
-#elif defined(__linux__)
+#else
         int pipeFd[2]{-1, -1};
         std::atomic_size_t installedGeneration{0};
 #endif
@@ -104,15 +99,5 @@ export namespace etabli {
         void run();
 
         bool configurationReady() const;
-
-#ifdef __APPLE__
-        static void onDirectoryChanged(
-            ConstFSEventStreamRef,
-            void *,
-            size_t,
-            void *,
-            const FSEventStreamEventFlags[],
-            const FSEventStreamEventId[]);
-#endif
     };
 }

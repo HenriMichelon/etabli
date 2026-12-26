@@ -16,20 +16,14 @@ namespace etabli {
             return directory;
         }
 #else
-#ifndef __APPLE__
         if (const auto directory = std::getenv("XDG_CONFIG_HOME"); directory && *directory) {
             const std::filesystem::path configDirectory{directory};
             if (configDirectory.is_absolute()) {
                 return configDirectory;
             }
         }
-#endif
         if (const auto home = std::getenv("HOME"); home && *home) {
-#ifdef __APPLE__
-            return std::filesystem::path{home} / "Library" / "Application Support";
-#else
             return std::filesystem::path{home} / ".config";
-#endif
         }
 #endif
         return {};
