@@ -3,10 +3,12 @@ export module etabli.edit.status_bar;
 import std;
 import vireo;
 import etabli.context;
+import etabli.edit.log_event;
 import etabli.edit.ui.theme;
 import etabli.edit.version;
 import etabli.event_subscriptions;
 import etabli.geometry_2d;
+import etabli.log;
 import etabli.native_window;
 import etabli.renderers.vector_2d;
 import etabli.ui.alignment;
@@ -26,23 +28,51 @@ export namespace etabli::edit {
             bar->setWidget(std::make_shared<ui::Box>(), theme.INSET_CONTAINER, theme.COMPACT_PADDING);
             bar->setFontScale(bar->getFontScale() * theme.SECONDARY_TEXT_SCALE);
             bar->create<ui::Text>(ui::Alignment::LEFTCENTER, GIT_VERSION)->setTextColor(theme.SECONDARY_TEXT_COLOR);
-            const auto separator = bar->create<ui::VLine>(
-                "color=" + to_string(theme.SEPARATOR_COLOR),
-                ui::Alignment::LEFT);
-            separator->setSize(theme.SEPARATOR_WIDTH / bar->getAspectRatio(), 0.0f);
+            const auto separatorResource = "color=" + to_string(theme.SEPARATOR_COLOR);
+            const auto versionSeparator = bar->create<ui::VLine>(separatorResource, ui::Alignment::LEFT);
             bar->create<ui::Text>(ui::Alignment::LEFTCENTER, getBackendName(window.handles().system))
                 ->setTextColor(theme.SECONDARY_TEXT_COLOR);
+            const auto messageSeparator = bar->create<ui::VLine>(separatorResource, ui::Alignment::LEFT);
+            const auto resizeSeparators = [bar, versionSeparator, messageSeparator, width = theme.SEPARATOR_WIDTH] {
+                const auto separatorWidth = width / bar->getAspectRatio();
+                versionSeparator->setSize(separatorWidth, 0.0f);
+                messageSeparator->setSize(separatorWidth, 0.0f);
+            };
+            resizeSeparators();
+            subscriptions.subscribe(WindowEvent::RESIZED, [id = window.id, resizeSeparators](const auto &event) {
+                if (event.windowId == id) {
+                    resizeSeparators();
+                }
+            });
+            const auto message = bar->create<ui::Text>(ui::Alignment::LEFTCENTER);
             subscriptions.subscribe(
-                WindowEvent::RESIZED,
-                [id = window.id, bar, separator, width = theme.SEPARATOR_WIDTH](const auto &event) {
-                    if (event.windowId == id) {
-                        separator->setSize(width / bar->getAspectRatio(), 0.0f);
+                LOG_MESSAGE,
+                [this, message, color = theme.SECONDARY_TEXT_COLOR](const auto &event) {
+                    const auto &[level, text] = event.payload;
+                    auto textColor = color;
+                    if (level >= LogLevel::ERROR) {
+                        textColor = Color{1.0f, 0.49f, 0.49f, 1.0f};
+                    } else if (level == LogLevel::WARNING) {
+                        textColor = Color{1.0f, 0.75f, 0.39f, 1.0f};
                     }
+                    message->setTextColor(textColor);
+                    message->setText(text);
+                    if (messageTimer) {
+                        messageTimer->stop();
+                    }
+                    messageTimer = ctx().timers.create(15.0f, [message] { message->setText(""); });
                 });
             bar->show();
         }
 
+        ~StatusBar() {
+            if (messageTimer) {
+                messageTimer->stop();
+            }
+        }
+
     private:
+        std::shared_ptr<Timer> messageTimer;
         EventSubscriptions subscriptions;
 
         static const char *getBackendName(const WindowSystem system) {

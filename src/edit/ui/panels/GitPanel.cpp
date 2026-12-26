@@ -14,6 +14,7 @@ import etabli.ui.confirm_dialog;
 import etabli.ui.dialog_box;
 import etabli.ui.event;
 import etabli.ui.selection;
+import etabli.ui.text;
 import etabli.ui.text_edit;
 import etabli.renderers.vector_2d;
 
@@ -53,8 +54,10 @@ namespace etabli::edit {
             button("arrow-down.svg", "git_pull", [this] { startAction(Action::PULL); }),
             button("arrow-up.svg", "git_push", [this] { startAction(Action::PUSH); }),
         };
-        feedback = create<Text>(Alignment::BOTTOM, _T("git_loading"));
-        feedback->setFontScale(theme.SECONDARY_TEXT_SCALE);
+        loading = !projectDirectory.empty();
+        if (loading) {
+            Log::info(_T("git_loading"));
+        }
         tree = create<TreeView>(Alignment::FILL);
         tree->setSelectionMode(SelectionMode::SINGLE);
         tree->setContextMenu([this](const auto &item, const float x, const float y) { return fileMenu(item, x, y); });
@@ -89,7 +92,6 @@ namespace etabli::edit {
         repositories.clear();
         activeRepository = 0;
         tree.reset();
-        feedback.reset();
         refreshButton.reset();
         selectAllButton.reset();
         actionButtons.fill(nullptr);
@@ -105,7 +107,7 @@ namespace etabli::edit {
             return;
         }
         if (projectDirectory.empty()) {
-            feedback->setText(_T("git_no_folder"));
+            Log::info(_T("git_no_folder"));
             return;
         }
         pending = false;
@@ -131,9 +133,7 @@ namespace etabli::edit {
                 }
             }
             if (repositories.empty()) {
-                feedback->setText(result.error.empty() ? _T("git_unavailable") : result.error);
-            } else if (previous.empty()) {
-                feedback->setText("");
+                Log::warning(result.error.empty() ? _T("git_unavailable") : result.error);
             }
             loadStatus(0);
         });
@@ -141,6 +141,10 @@ namespace etabli::edit {
 
     void GitPanel::loadStatus(const std::size_t index) {
         if (index == repositories.size()) {
+            if (std::exchange(loading, false) && !repositories.empty() &&
+                std::ranges::all_of(repositories, &Repository::available)) {
+                Log::info(_T("git_loaded"));
+            }
             drawChanges();
             finish(false);
             return;
@@ -413,8 +417,6 @@ namespace etabli::edit {
                                  : std::vformat(
                                        _T(ok ? "git_action_succeeded_details" : "git_action_failed_details"),
                                        std::make_format_args(details));
-        auto summary = message.substr(0, message.find_first_of("\r\n"));
-        feedback->setText(summary);
         if (ok) {
             Log::info(message);
         } else {

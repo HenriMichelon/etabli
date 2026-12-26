@@ -6,6 +6,7 @@
     "hint_collapse_all": "Collapse all",
     "git_tab": "Git",
     "git_loading": "Loading Git status…",
+    "git_loaded": "Git status loaded.",
     "git_no_folder": "No working directory",
     "git_unavailable": "Git status unavailable",
     "git_refresh": "Refresh Git status",

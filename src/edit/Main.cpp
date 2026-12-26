@@ -2,7 +2,9 @@ import std;
 import vireo;
 import etabli.context;
 import etabli.edit;
+import etabli.edit.log_event;
 import etabli.locale;
+import etabli.log;
 import etabli.native_window;
 
 int etabliMain() try {
@@ -21,6 +23,21 @@ int etabliMain() try {
             .presentMode = vireo::PresentMode::VSYNC,
             .framesInFlight = 1}};
     etabli::Context context{contextConfiguration};
+    etabli::Log::init({.loggingMode = etabli::LOGGING_MODE_STDOUT | etabli::LOGGING_MODE_CALLBACK});
+    const auto shutdownLog = [](etabli::Context *activeContext) {
+        activeContext->asyncTasks._waitAll();
+        etabli::Log::setLogCallback({});
+        etabli::Log::shutdown();
+    };
+    const std::unique_ptr<etabli::Context, decltype(shutdownLog)> logLifetime{&context, shutdownLog};
+    etabli::Log::setLogCallback([&events = context.events](const etabli::LogLevel level, const std::string &line) {
+        constexpr auto prefixLength = std::string_view{"00:00:00 INFO  "}.size();
+        if (level == etabli::LogLevel::INTERNAL || line.size() <= prefixLength) {
+            return;
+        }
+        const auto message = std::string_view{line}.substr(prefixLength);
+        events.push(etabli::edit::LOG_MESSAGE, {level, std::string{message.substr(0, message.find_first_of("\r\n"))}});
+    });
     etabli::edit::Edit edit{windowConfiguration};
     return edit.run();
 } catch (const std::exception &error) {

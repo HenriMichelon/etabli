@@ -9,7 +9,6 @@ import etabli.ui.core;
 import etabli.ui.modal_dialog;
 import etabli.ui.popup;
 import etabli.ui.tooltip;
-import etabli.ui.text;
 import etabli.ui.tree_view;
 
 export namespace etabli::edit {
@@ -52,7 +51,7 @@ export namespace etabli::edit {
         std::size_t generation{};
         bool busy{};
         bool pending{};
-        std::shared_ptr<ui::Text> feedback;
+        bool loading{};
         std::shared_ptr<ui::Button> refreshButton;
         std::shared_ptr<ui::TreeView> tree;
         std::shared_ptr<ui::Button> selectAllButton;

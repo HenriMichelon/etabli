@@ -130,6 +130,7 @@ export namespace etabli {
                 if (loggingStreams == nullptr) {
                     return;
                 }
+                const std::lock_guard lock{loggingStreams->streamMutex};
                 (loggingStreams->_internal << ... << args) << std::endl;
             }
         }
@@ -143,6 +144,7 @@ export namespace etabli {
                 if (loggingStreams == nullptr) {
                     return;
                 }
+                const std::lock_guard lock{loggingStreams->streamMutex};
                 loggingStreams->_trace << location.function_name() << " line " << location.line() << std::endl;
             }
         }
@@ -154,6 +156,7 @@ export namespace etabli {
                 if (loggingStreams == nullptr) {
                     return;
                 }
+                const std::lock_guard lock{loggingStreams->streamMutex};
                 (loggingStreams->_debug << ... << args) << std::endl;
             }
         }
@@ -163,6 +166,7 @@ export namespace etabli {
                 if (loggingStreams == nullptr) {
                     return;
                 }
+                const std::lock_guard lock{loggingStreams->streamMutex};
                 (loggingStreams->_info << ... << args) << std::endl;
             }
         }
@@ -172,6 +176,7 @@ export namespace etabli {
                 if (loggingStreams == nullptr) {
                     return;
                 }
+                const std::lock_guard lock{loggingStreams->streamMutex};
                 (loggingStreams->_game1 << ... << args) << std::endl;
             }
         }
@@ -181,6 +186,7 @@ export namespace etabli {
                 if (loggingStreams == nullptr) {
                     return;
                 }
+                const std::lock_guard lock{loggingStreams->streamMutex};
                 (loggingStreams->_game2 << ... << args) << std::endl;
             }
         }
@@ -190,6 +196,7 @@ export namespace etabli {
                 if (loggingStreams == nullptr) {
                     return;
                 }
+                const std::lock_guard lock{loggingStreams->streamMutex};
                 (loggingStreams->_game3 << ... << args) << std::endl;
             }
         }
@@ -199,6 +206,7 @@ export namespace etabli {
                 if (loggingStreams == nullptr) {
                     return;
                 }
+                const std::lock_guard lock{loggingStreams->streamMutex};
                 (loggingStreams->_warning << ... << args) << std::endl;
             }
         }
@@ -208,6 +216,7 @@ export namespace etabli {
                 if (loggingStreams == nullptr) {
                     return;
                 }
+                const std::lock_guard lock{loggingStreams->streamMutex};
                 (loggingStreams->_error << ... << args) << std::endl;
             }
         }
@@ -217,6 +226,7 @@ export namespace etabli {
                 if (loggingStreams == nullptr) {
                     return;
                 }
+                const std::lock_guard lock{loggingStreams->streamMutex};
                 (loggingStreams->_critical << ... << args) << std::endl;
             }
         }
@@ -238,6 +248,7 @@ export namespace etabli {
         LogStream _error{LogLevel::ERROR};
         LogStream _critical{LogLevel::CRITICAL};
 
+        std::mutex streamMutex;
         LogCallback logCallback;
         std::mutex logCallbackMutex;
 

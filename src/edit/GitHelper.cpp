@@ -173,7 +173,7 @@ namespace etabli::edit {
         auto &defer = ctx().defer;
         try {
             if (logCommands) {
-                Log::info(command);
+                Log::debug(command);
             }
             process = std::make_unique<ProcessRunner>(
                 command,
