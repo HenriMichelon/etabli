@@ -1,0 +1,63 @@
+export module etabli.edit.sources.search_bar;
+
+import std;
+import etabli.edit.sources.source_editor_widget;
+import etabli.ui.button;
+import etabli.ui.core;
+import etabli.ui.panel;
+import etabli.ui.text;
+import etabli.ui.text_edit;
+import etabli.ui.toggle_button;
+import etabli.ui.tooltip;
+import etabli.window_event;
+
+export namespace etabli::edit {
+    class SearchBar : public ui::Panel {
+    public:
+        SearchBar(TextEditor &editor,
+                  ui::TooltipManager &tooltips);
+
+        void onAttach() override;
+        void open(bool replace);
+        void close();
+        void removeTooltips();
+        void documentChanged();
+        bool handleKey(KeyCode key,
+                       bool replacing = false);
+
+    private:
+        struct Match {
+            std::size_t offset;
+            std::size_t length;
+            TextEditor::SearchRange range;
+            std::string replacement;
+        };
+
+        TextEditor &editor;
+        ui::TooltipManager &tooltips;
+        std::shared_ptr<ui::Panel> replaceRow;
+        std::shared_ptr<ui::TextEdit> query;
+        std::shared_ptr<ui::TextEdit> replacement;
+        std::shared_ptr<ui::ToggleButton> expand;
+        std::shared_ptr<ui::ToggleButton> matchCase;
+        std::shared_ptr<ui::ToggleButton> wholeWord;
+        std::shared_ptr<ui::ToggleButton> regex;
+        std::shared_ptr<ui::Text> result;
+        std::shared_ptr<ui::Button> previous;
+        std::shared_ptr<ui::Button> next;
+        std::shared_ptr<ui::Button> replaceOne;
+        std::shared_ptr<ui::Button> replaceAll;
+        std::vector<std::shared_ptr<ui::Tooltip>> hints;
+        std::vector<Match> matches;
+        std::optional<std::size_t> current;
+        bool active{};
+        bool invalidPattern{};
+
+        void setReplacing(bool replacing);
+        void refreshMatches(bool forReplacement = false);
+        void updateControls() const;
+        void select(std::size_t index);
+        void navigate(bool forward);
+        void replace(bool all);
+    };
+}
