@@ -1,9 +1,7 @@
-module;
-#include <nlohmann/json.hpp>
-
 module etabli.locale;
 
 import std;
+import etabli.json;
 import etabli.utils;
 
 namespace etabli {
@@ -60,9 +58,21 @@ namespace etabli {
             throw std::runtime_error("Cannot open translation file " + path.string());
         }
         try {
-            auto catalog = nlohmann::json::parse(stream).get<std::map<std::string, std::string>>();
+            const auto document = JsonDocument::parse(stream);
+            const auto root = document.getRoot();
+            if (!root.isObject()) {
+                throw std::runtime_error("Expected a JSON object");
+            }
+            auto catalog = std::map<std::string, std::string>{};
+            for (const auto &key : root.getKeys()) {
+                const auto translation = root[key];
+                if (!translation.isString()) {
+                    throw std::runtime_error("Expected a string for translation " + key);
+                }
+                catalog.emplace(key, translation.getString());
+            }
             translations[currentLocale].merge(catalog);
-        } catch (const nlohmann::json::exception &error) {
+        } catch (const std::runtime_error &error) {
             throw std::runtime_error("Invalid translation file " + path.string() + ": " + error.what());
         }
         loadedFiles.insert(file);

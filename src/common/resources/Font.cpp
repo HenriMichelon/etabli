@@ -1,7 +1,6 @@
 module;
 #include <hb-ot.h>
 #include <hb.h>
-#include <nlohmann/json.hpp>
 #include <unicode/ubidi.h>
 #include <unicode/ubrk.h>
 #include <unicode/uloc.h>
@@ -12,6 +11,7 @@ module etabli.resources.font;
 import std;
 import vireo;
 import etabli.context;
+import etabli.json;
 
 namespace etabli {
     struct Font::ShapingFont {
@@ -154,38 +154,63 @@ namespace etabli {
     }
 
     void Font::loadMetadata(std::istream &stream) {
-        auto json = nlohmann::ordered_json::parse(stream);
-        const auto &atlas = json["atlas"];
-        atlas["size"].get_to(size);
-        std::uint32_t atlasWidth, atlasHeight;
-        atlas["width"].get_to(atlasWidth);
-        atlas["height"].get_to(atlasHeight);
+        const auto document = JsonDocument::parse(stream);
+        const auto root = document.getRoot();
+        const auto readNumber = [&](const JsonValue &object, const std::string &key) {
+            const auto value = object[key];
+            if (!value.isNumber()) {
+                throw std::invalid_argument("Invalid font metadata field " + key + " in " + path);
+            }
+            return value.getDouble();
+        };
+        const auto readUnsigned = [&](const JsonValue &object, const std::string &key) {
+            const auto value = readNumber(object, key);
+            if (value < 0 || value > std::numeric_limits<std::uint32_t>::max()) {
+                throw std::invalid_argument("Font metadata field " + key + " is out of range in " + path);
+            }
+            return static_cast<std::uint32_t>(value);
+        };
+        const auto readFloat = [&](const JsonValue &object, const std::string &key) {
+            return static_cast<float>(readNumber(object, key));
+        };
+
+        const auto atlas = root["atlas"];
+        size = readUnsigned(atlas, "size");
+        const auto atlasWidth = readUnsigned(atlas, "width");
+        const auto atlasHeight = readUnsigned(atlas, "height");
         if (!size || atlasWidth != this->atlas->getWidth() || atlasHeight != this->atlas->getHeight()) {
             throw std::invalid_argument("Font atlas metadata does not match image " + path);
         }
-        const auto pixelRange = atlas["distanceRange"].get<float>();
+        const auto pixelRange = readFloat(atlas, "distanceRange");
         params.pxRange = {pixelRange / atlasWidth, pixelRange / atlasHeight};
 
-        const auto &metrics = json["metrics"];
-        lineHeight = metrics["lineHeight"].get<float>();
-        ascender = metrics["ascender"].get<float>();
-        descender = metrics["descender"].get<float>();
+        const auto metrics = root["metrics"];
+        lineHeight = readFloat(metrics, "lineHeight");
+        ascender = readFloat(metrics, "ascender");
+        descender = readFloat(metrics, "descender");
 
-        for (const auto &glyph : json["glyphs"]) {
+        const auto glyphList = root["glyphs"];
+        if (!glyphList.isArray()) {
+            throw std::invalid_argument("Expected a glyph array in font metadata " + path);
+        }
+        for (std::size_t index = 0; index < glyphList.getSize(); ++index) {
+            const auto glyph = glyphList[index];
             auto glyphInfo = GlyphInfo{
-                .index = glyph["index"].get<std::uint32_t>(),
-                .advance = glyph["advance"].get<float>(),
+                .index = readUnsigned(glyph, "index"),
+                .advance = readFloat(glyph, "advance"),
             };
             if (glyph.contains("planeBounds") && glyph.contains("atlasBounds")) {
-                glyphInfo.planeBounds.left = glyph["planeBounds"]["left"].get<float>();
-                glyphInfo.planeBounds.right = glyph["planeBounds"]["right"].get<float>();
-                glyphInfo.planeBounds.top = glyph["planeBounds"]["top"].get<float>();
-                glyphInfo.planeBounds.bottom = glyph["planeBounds"]["bottom"].get<float>();
+                const auto planeBounds = glyph["planeBounds"];
+                glyphInfo.planeBounds.left = readFloat(planeBounds, "left");
+                glyphInfo.planeBounds.right = readFloat(planeBounds, "right");
+                glyphInfo.planeBounds.top = readFloat(planeBounds, "top");
+                glyphInfo.planeBounds.bottom = readFloat(planeBounds, "bottom");
 
-                const auto atlasLeft = glyph["atlasBounds"]["left"].get<float>();
-                const auto atlasRight = glyph["atlasBounds"]["right"].get<float>();
-                const auto atlasTop = glyph["atlasBounds"]["top"].get<float>();
-                const auto atlasBottom = glyph["atlasBounds"]["bottom"].get<float>();
+                const auto atlasBounds = glyph["atlasBounds"];
+                const auto atlasLeft = readFloat(atlasBounds, "left");
+                const auto atlasRight = readFloat(atlasBounds, "right");
+                const auto atlasTop = readFloat(atlasBounds, "top");
+                const auto atlasBottom = readFloat(atlasBounds, "bottom");
                 glyphInfo.uv0 = {atlasLeft / atlasWidth, atlasTop / atlasHeight};
                 glyphInfo.uv1 = {atlasRight / atlasWidth, atlasBottom / atlasHeight};
             }

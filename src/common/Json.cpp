@@ -459,6 +459,16 @@ namespace etabli {
         return document;
     }
 
+    JsonDocument JsonDocument::parse(std::istream &stream) {
+        auto document = JsonDocument{};
+        try {
+            document.data->json = json_value::parse(stream);
+        } catch (const nlohmann::json::exception &error) {
+            throw std::runtime_error(std::string{"Invalid JSON: "} + error.what());
+        }
+        return document;
+    }
+
     std::optional<JsonDocument> JsonDocument::tryParse(const std::string &text) {
         JsonDocument document;
         document.data->json = json_value::parse(text, nullptr, false);

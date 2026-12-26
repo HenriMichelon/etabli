@@ -177,4 +177,4 @@ vireo_compile_options(edit PRIVATE)
 target_compile_definitions(edit PRIVATE
         ETABLI_EDIT_ICON_DIR="${EDIT_ICON_DIR}"
         ETABLI_EDIT_THEME_PATH="${EDIT_THEME_PATH}")
-target_link_libraries(edit PRIVATE etabli nlohmann_json::nlohmann_json)
+target_link_libraries(edit PRIVATE etabli)

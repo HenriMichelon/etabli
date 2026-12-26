@@ -18,3 +18,5 @@
 # Local configuration
 /CMakeUserPresets.json
 /.idea/
+/.vscode/
+/shaders/
