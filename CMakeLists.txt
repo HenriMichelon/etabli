@@ -53,7 +53,19 @@ include(cmake/shaders.cmake)
 #######################################################
 file(GLOB_RECURSE ETABLI_SOURCES CONFIGURE_DEPENDS "${SRC_DIR}/*.cpp")
 list(FILTER ETABLI_SOURCES EXCLUDE REGEX "/platform/[^/]+/Main[.]cpp$")
+list(FILTER ETABLI_SOURCES EXCLUDE REGEX "/platform/[^/]+/(DirectoryWatcher|ProcessRunner)[.]cpp$")
 list(FILTER ETABLI_SOURCES EXCLUDE REGEX "/ui/")
+if(WIN32)
+    list(APPEND ETABLI_SOURCES
+            "${SRC_DIR}/platform/win32/DirectoryWatcher.cpp"
+            "${SRC_DIR}/platform/win32/ProcessRunner.cpp")
+elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    list(APPEND ETABLI_SOURCES
+            "${SRC_DIR}/platform/linux/DirectoryWatcher.cpp"
+            "${SRC_DIR}/platform/linux/ProcessRunner.cpp")
+elseif(APPLE)
+    list(APPEND ETABLI_SOURCES "${SRC_DIR}/platform/macos/DirectoryWatcher.cpp")
+endif()
 file(GLOB_RECURSE ETABLI_MODULES CONFIGURE_DEPENDS "${SRC_DIR}/*.ixx")
 list(FILTER ETABLI_MODULES EXCLUDE REGEX "/platform/")
 list(FILTER ETABLI_MODULES EXCLUDE REGEX "/ui/")
@@ -69,6 +81,12 @@ find_package(PNG REQUIRED)
 target_link_libraries(etabli
         PUBLIC vireo_rhi std-cxx-modules
         PRIVATE harfbuzz ICU::uc PNG::PNG nlohmann_json::nlohmann_json)
+target_include_directories(etabli SYSTEM PRIVATE
+        "$<TARGET_PROPERTY:nlohmann_json::nlohmann_json,INTERFACE_INCLUDE_DIRECTORIES>")
+if(APPLE)
+    find_library(ETABLI_CORE_SERVICES CoreServices REQUIRED)
+    target_link_libraries(etabli PRIVATE "${ETABLI_CORE_SERVICES}")
+endif()
 target_compile_definitions(etabli PRIVATE ETABLI_SHADER_DIR="${SHADERS_BUILD_DIR}")
 add_dependencies(etabli etabli_shaders)
 

@@ -3,6 +3,7 @@ export module etabli.context;
 import std;
 import vireo;
 
+export import etabli.async_tasks_pool;
 export import etabli.deferred_actions;
 export import etabli.event_manager;
 export import etabli.event_subscriptions;
@@ -14,6 +15,7 @@ export import etabli.types;
 export namespace etabli {
     struct ContextConfiguration {
         vireo::BackendConfiguration backendConfiguration{};
+        std::size_t asyncTasksWorkersCount{std::max(1u, std::thread::hardware_concurrency())};
     };
 
     class Context;
@@ -36,16 +38,23 @@ export namespace etabli {
         SignalManager signals;
         DeferredActions defer;
         Timers timers;
+        AsyncTasksPool asyncTasks;
 
         Context(const ContextConfiguration &configuration = {})
-            : backendConfiguration{configuration.backendConfiguration} {
+            : backendConfiguration{configuration.backendConfiguration},
+              asyncTasks{std::max(
+                  std::size_t{1},
+                  configuration.asyncTasksWorkersCount)} {
             if (active) {
                 throw std::logic_error("An Etabli context is already active");
             }
             active = this;
         }
 
-        ~Context() { active = nullptr; }
+        ~Context() {
+            asyncTasks._waitAll();
+            active = nullptr;
+        }
 
         void process() {
             timers.process();

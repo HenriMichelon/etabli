@@ -1,0 +1,64 @@
+export module etabli.process_runner;
+
+import std;
+import etabli.types;
+
+export namespace etabli {
+
+    enum class ProcessStreamType { STDOUT, STDERR };
+
+    /**
+     * Launches an external process asynchronously and streams its output line by line.
+     */
+    class ProcessRunner {
+    public:
+        using LineCallback = std::function<void(ProcessStreamType, const std::string &line)>;
+        using ExitCallback = std::function<void(int exitCode)>;
+
+        static constexpr auto TERMINATE_TIMEOUT{std::chrono::seconds{5}};
+        static constexpr auto KILL_TIMEOUT{std::chrono::seconds{1}};
+
+        ProcessRunner(
+            const std::string &command,
+            const std::filesystem::path &workingDirectory,
+            LineCallback onLine,
+            ExitCallback onExit);
+
+        ~ProcessRunner();
+
+        bool isRunning() const;
+
+        void terminate() const;
+
+        ProcessRunner(const ProcessRunner &) = delete;
+        ProcessRunner &operator=(const ProcessRunner &) = delete;
+
+    private:
+        std::thread worker;
+        std::atomic<bool> running{false};
+        LineCallback onLine;
+        ExitCallback onExit;
+
+        std::string command;
+        std::filesystem::path workingDirectory;
+
+#ifdef _WIN32
+        void *processHandle{nullptr};
+        void *jobHandle{nullptr};
+        void *stdoutHandle{nullptr};
+        void *stderrHandle{nullptr};
+        void *stopEvent{nullptr};
+#elif defined(__linux__)
+        std::atomic<int> pid{-1};
+        int stdoutFd{-1};
+        int stderrFd{-1};
+        int wakeupFd{-1};
+        int wakeupReadFd{-1};
+#endif
+
+        void start();
+        void run();
+        void stop() noexcept;
+    };
+
+}
