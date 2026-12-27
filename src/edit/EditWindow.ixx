@@ -524,7 +524,12 @@ export namespace etabli::edit {
         }
 
         void selectProject() {
-            const auto location = project ? project->getDirectory().u8string() : std::u8string{};
+#ifdef _WIN32
+            const auto home = std::getenv("USERPROFILE");
+#else
+            const auto home = std::getenv("HOME");
+#endif
+            const auto location = home ? std::filesystem::path{home}.u8string() : std::u8string{};
             ui::OpenFileDialog::openDirectory(
                 *sidebar,
                 {},
