@@ -73,7 +73,6 @@ export namespace etabli::edit {
                                 ui::MenuBox &menu) {
                                 menu.addItem(_T("open_project"));
                                 const auto recentMenu = menu.getParent()->create<ui::MenuBox>(ui::Alignment::NONE);
-                                recentMenu->setResources();
                                 for (const auto &path : recentProjects) {
                                     recentMenu->addItem(path);
                                 }
