@@ -19,6 +19,8 @@ export namespace etabli::edit {
         static std::shared_ptr<Project> detect(const std::filesystem::path &directory);
         ~CMakeProject() override;
 
+        std::string getTypeLabel() const override { return "CMake"; }
+
         const std::filesystem::path &getCMakeListsPath() const { return cmakeListsPath; }
 
         void attachBottomTabs(

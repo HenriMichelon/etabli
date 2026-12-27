@@ -118,6 +118,7 @@
     "source_error_write": "Could not write the file.",
     "source_error_changed": "The file changed on disk.",
     "source_position": "Ln {}, Col {}",
+    "project_type_directory": "Folder",
     "source_search_find": "Find in file",
     "source_search_replace": "Replace",
     "source_search_replace_all": "Replace all",

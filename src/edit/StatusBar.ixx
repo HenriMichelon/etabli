@@ -4,10 +4,13 @@ import std;
 import vireo;
 import etabli.context;
 import etabli.edit.events;
+import etabli.edit.sources.text_position;
 import etabli.edit.ui.theme;
 import etabli.edit.version;
 import etabli.event_subscriptions;
 import etabli.geometry_2d;
+import etabli.timer;
+import etabli.timers;
 import etabli.log;
 import etabli.locale;
 import etabli.native_window;
@@ -22,8 +25,9 @@ import etabli.window_event;
 export namespace etabli::edit {
     class StatusBar {
     public:
-        StatusBar(NativeWindow &window,
-                  const Theme &theme) {
+        StatusBar(
+            NativeWindow &window,
+            const Theme &theme) {
             const auto bar = window.createUiWindow(Rect{0.0f, 0.0f, VECTOR_2D_SCREEN_SIZE, 30.0f});
             bar->setWidget(std::make_shared<ui::Box>(), theme.INSET_CONTAINER, theme.COMPACT_PADDING);
             bar->setFontScale(bar->getFontScale() * theme.SECONDARY_TEXT_SCALE);
@@ -33,11 +37,25 @@ export namespace etabli::edit {
             bar->create<ui::Text>(ui::Alignment::LEFTCENTER, getBackendName(window.handles().system))
                 ->setTextColor(theme.SECONDARY_TEXT_COLOR);
             const auto messageSeparator = bar->create<ui::VLine>(separatorResource, ui::Alignment::LEFT);
-            const auto resizeSeparators = [bar, versionSeparator, messageSeparator, width = theme.SEPARATOR_WIDTH] {
-                const auto separatorWidth = width / bar->getAspectRatio();
-                versionSeparator->setSize(separatorWidth, 0.0f);
-                messageSeparator->setSize(separatorWidth, 0.0f);
-            };
+            const auto projectType = bar->create<ui::Text>(ui::Alignment::RIGHTCENTER);
+            projectType->setTextColor(theme.SECONDARY_TEXT_COLOR);
+            const auto projectSeparator = bar->create<ui::VLine>(separatorResource, ui::Alignment::RIGHT);
+            projectSeparator->setVisible(false);
+            subscriptions.subscribe(
+                PROJECT_TYPE_CHANGED,
+                [id = window.id, projectType, projectSeparator](const auto &event) {
+                    if (event.windowId == id) {
+                        projectType->setText(event.payload);
+                        projectSeparator->setVisible(!event.payload.empty());
+                    }
+                });
+            const auto resizeSeparators =
+                [bar, versionSeparator, messageSeparator, projectSeparator, width = theme.SEPARATOR_WIDTH] {
+                    const auto separatorWidth = width / bar->getAspectRatio();
+                    versionSeparator->setSize(separatorWidth, 0.0f);
+                    messageSeparator->setSize(separatorWidth, 0.0f);
+                    projectSeparator->setSize(separatorWidth, 0.0f);
+                };
             resizeSeparators();
             subscriptions.subscribe(WindowEvent::RESIZED, [id = window.id, resizeSeparators](const auto &event) {
                 if (event.windowId == id) {

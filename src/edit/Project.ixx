@@ -9,6 +9,7 @@ import etabli.edit.project_preferences;
 import etabli.edit.sources.lsp_types;
 import etabli.edit.ui.dialog.search;
 import etabli.types;
+import etabli.locale;
 
 export namespace etabli::edit {
     class Project {
@@ -18,6 +19,8 @@ export namespace etabli::edit {
               preferences{this->directory} {}
 
         virtual ~Project() = default;
+
+        virtual std::string getTypeLabel() const { return _T("project_type_directory"); }
 
         virtual void attachBottomTabs(
             BottomPanel &,

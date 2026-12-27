@@ -341,6 +341,7 @@ export namespace etabli::edit {
             }
             bottomPanel->clearProjectTabs();
             project = ProjectFactory::create(directory);
+            ctx().events.pushFrom(window.id, PROJECT_TYPE_CHANGED, project->getTypeLabel());
             project->attachBottomTabs(*bottomPanel, context, theme);
             mainToolBar.setProject(*project);
             mainPanel = std::make_shared<MainPanel>(

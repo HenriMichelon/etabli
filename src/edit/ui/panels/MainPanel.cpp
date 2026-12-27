@@ -44,7 +44,7 @@ namespace etabli::edit {
         tooltips.add(expand, _T("hint_expand_all"), true);
         tooltips.add(collapse, _T("hint_collapse_all"), true);
         const auto filesIcon = widgets.createIcon("folder.svg");
-        const auto symbolsIcon = widgets.createIcon("dependencies.svg");
+        const auto symbolsIcon = widgets.createIcon("symbol-tree.svg");
         const auto gitIcon = widgets.createIcon("git-commit-horizontal.svg");
         files = std::make_shared<FileSystemPanel>();
         const auto symbols = std::make_shared<SourceTreePanel>(theme, preferences, tooltips);
