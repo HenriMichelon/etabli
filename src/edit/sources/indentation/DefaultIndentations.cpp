@@ -10,6 +10,7 @@ import etabli.edit.sources.indentation_go;
 import etabli.edit.sources.indentation_go_mod;
 import etabli.edit.sources.indentation_json;
 import etabli.edit.sources.indentation_lua;
+import etabli.edit.sources.indentation_postgre_sql;
 import etabli.edit.sources.indentation_python;
 import etabli.edit.sources.indentation_slang;
 import etabli.edit.sources.indentation_yaml;
@@ -28,6 +29,7 @@ namespace etabli::edit {
             Indentations::add(std::make_shared<LuaIndentationRules>());
             Indentations::add(std::make_shared<PythonIndentationRules>());
             Indentations::add(std::make_shared<SlangIndentationRules>());
+            Indentations::add(std::make_shared<PostgreSqlIndentationRules>());
             return true;
         }();
     }

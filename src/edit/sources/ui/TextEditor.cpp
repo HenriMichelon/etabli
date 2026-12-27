@@ -27,6 +27,7 @@ import etabli.edit.sources.syntax_json;
 import etabli.edit.sources.syntax_log;
 import etabli.edit.sources.syntax_lua;
 import etabli.edit.sources.syntax_markdown;
+import etabli.edit.sources.syntax_postgre_sql;
 import etabli.edit.sources.syntax_python;
 import etabli.edit.sources.syntax_slang;
 import etabli.edit.sources.syntax_svg;
@@ -60,6 +61,7 @@ namespace etabli::edit {
             SyntaxHighlighters::add(std::make_shared<JsonSyntaxHighlighter>());
             SyntaxHighlighters::add(std::make_shared<YamlSyntaxHighlighter>());
             SyntaxHighlighters::add(std::make_shared<TomlSyntaxHighlighter>());
+            SyntaxHighlighters::add(std::make_shared<PostgreSqlSyntaxHighlighter>());
             SyntaxHighlighters::add(std::make_shared<SlangSyntaxHighlighter>());
             SyntaxHighlighters::add(std::make_shared<CMakeSyntaxHighlighter>());
             SyntaxHighlighters::add(std::make_shared<IgnoreSyntaxHighlighter>());
