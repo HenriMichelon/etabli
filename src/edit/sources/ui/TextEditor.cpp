@@ -29,6 +29,7 @@ import etabli.edit.sources.syntax_markdown;
 import etabli.edit.sources.syntax_python;
 import etabli.edit.sources.syntax_slang;
 import etabli.edit.sources.syntax_svg;
+import etabli.edit.sources.syntax_toml;
 import etabli.edit.sources.syntax_xml;
 import etabli.edit.sources.syntax_yaml;
 import etabli.context;
@@ -56,6 +57,7 @@ namespace etabli::edit {
             SyntaxHighlighters::add(std::make_shared<JsSyntaxHighlighter>());
             SyntaxHighlighters::add(std::make_shared<JsonSyntaxHighlighter>());
             SyntaxHighlighters::add(std::make_shared<YamlSyntaxHighlighter>());
+            SyntaxHighlighters::add(std::make_shared<TomlSyntaxHighlighter>());
             SyntaxHighlighters::add(std::make_shared<SlangSyntaxHighlighter>());
             SyntaxHighlighters::add(std::make_shared<CMakeSyntaxHighlighter>());
             SyntaxHighlighters::add(std::make_shared<IgnoreSyntaxHighlighter>());
