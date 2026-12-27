@@ -83,13 +83,53 @@ namespace etabli::edit {
             client->closeDocument(path);
         }
         languageClient.reset();
+        requestedSymbolRevision.reset();
+        documentSymbols.clear();
         editor->setOnDefinitionRequest({});
         searchBar.reset();
     }
 
-    void SourceEditor::onShow() { scheduleGitMarkers(); }
+    void SourceEditor::onShow() {
+        scheduleGitMarkers();
+        if (isAttached()) {
+            publishDocumentSymbols();
+        }
+    }
 
-    void SourceEditor::onHide() { cancelGitMarkers(); }
+    void SourceEditor::onHide() {
+        cancelGitMarkers();
+        if (isAttached()) {
+            ctx().events.pushFrom(getNativeWindow().id, ACTIVE_SOURCE_SYMBOLS_CHANGED, {});
+        }
+    }
+
+    void SourceEditor::publishDocumentSymbols() const {
+        ctx().events.pushFrom(getNativeWindow().id, ACTIVE_SOURCE_SYMBOLS_CHANGED, {path, documentSymbols});
+    }
+
+    void SourceEditor::updateDocumentSymbols(const std::shared_ptr<LanguageClient> &client) {
+        const auto revision = editor->getTextRevision();
+        if (requestedSymbolRevision == revision ||
+            std::chrono::steady_clock::now() - symbolsChangedAt < std::chrono::milliseconds{250}) {
+            return;
+        }
+        requestedSymbolRevision = revision;
+        client->requestDocumentSymbols(
+            path,
+            [weak = weak_from_this(), server = std::weak_ptr{client}, revision](const auto &symbols) {
+                const auto source = std::static_pointer_cast<SourceEditor>(weak.lock());
+                const auto client = server.lock();
+                if (!source || !source->isAttached() || !client || !client->isRunning() ||
+                    source->languageClient.lock() != client || source->editor->getTextRevision() != revision ||
+                    source->documentSymbols == symbols) {
+                    return;
+                }
+                source->documentSymbols = symbols;
+                if (source->isVisible()) {
+                    source->publishDocumentSymbols();
+                }
+            });
+    }
 
     void SourceEditor::scheduleGitMarkers() {
         if (!isAttached() || !isVisible()) {
@@ -137,6 +177,7 @@ namespace etabli::edit {
     }
 
     void SourceEditor::documentChanged() {
+        symbolsChangedAt = std::chrono::steady_clock::now();
         editor->setModified(editor->getLines() != savedLines);
         diagnostics.clear();
         scheduleGitMarkers();
@@ -243,6 +284,13 @@ namespace etabli::edit {
         }
         workspaceRoot = root;
         languageClient = client;
+        requestedSymbolRevision.reset();
+        if (!documentSymbols.empty()) {
+            documentSymbols.clear();
+            if (isVisible()) {
+                publishDocumentSymbols();
+            }
+        }
         diagnosticState.reset();
         client->openDocument(path, editor->getText());
         synchronizedRevision = editor->getTextRevision();
@@ -265,6 +313,13 @@ namespace etabli::edit {
         const auto client = languageClient.lock();
         if (!client || !client->isRunning()) {
             editor->setOnDefinitionRequest({});
+            requestedSymbolRevision.reset();
+            if (!documentSymbols.empty()) {
+                documentSymbols.clear();
+                if (isVisible()) {
+                    publishDocumentSymbols();
+                }
+            }
             if (diagnosticState) {
                 diagnosticState.reset();
                 diagnostics.clear();
@@ -276,6 +331,7 @@ namespace etabli::edit {
         if (!isVisible()) {
             return;
         }
+        updateDocumentSymbols(client);
         const auto snapshot = client->diagnosticsState(path);
         if (diagnosticState == snapshot) {
             return;

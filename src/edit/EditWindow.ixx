@@ -18,7 +18,9 @@ import etabli.edit.undo_manager;
 import etabli.edit.ui.panel.bottom;
 import etabli.edit.ui.panel.docked;
 import etabli.edit.ui.panel.filesystems;
+import etabli.edit.ui.panel.source_tree;
 import etabli.edit.ui.theme;
+import etabli.edit.ui.widgets;
 import etabli.geometry_2d;
 import etabli.locale;
 import etabli.log;
@@ -207,6 +209,11 @@ export namespace etabli::edit {
                 project->getPreferences().getExpandedDirectories(),
                 [this](const std::filesystem::path &file, std::size_t line) { openSource(file, line); });
             sidebar->setContent(fileSystems);
+            const auto symbolsIcon = Widgets{theme}.createIcon("dependencies.svg");
+            fileSystems->addTab(
+                symbolsIcon,
+                std::make_shared<SourceTreePanel>(theme, preferences, context.tooltipManager));
+            context.tooltipManager.add(symbolsIcon, _T("source_tree_title"), true);
             sidebar->show();
 
             for (const auto &path : project->getPreferences().getOpenTabs().sources) {

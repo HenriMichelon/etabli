@@ -50,6 +50,13 @@ export namespace etabli::edit {
         std::shared_ptr<Timer> gitMarkersTimer;
         std::size_t gitGeneration{0};
 
+        std::vector<DocumentSymbol> documentSymbols;
+        std::optional<std::size_t> requestedSymbolRevision;
+        std::chrono::steady_clock::time_point symbolsChangedAt{};
+
+        void publishDocumentSymbols() const;
+        void updateDocumentSymbols(const std::shared_ptr<LanguageClient> &client);
+
         void scheduleGitMarkers();
         void cancelGitMarkers();
         void refreshGitMarkers(std::size_t generation);

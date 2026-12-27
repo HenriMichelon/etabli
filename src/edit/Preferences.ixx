@@ -9,6 +9,29 @@ export namespace etabli::edit {
         float bottomHeight;
     };
 
+    enum class SymbolCategory {
+        NAMESPACE,
+        TYPE,
+        FUNCTION,
+        VARIABLE,
+        CONSTANT,
+        VALUE,
+        EVENT,
+    };
+
+    enum class SymbolSort {
+        CODE,
+        ALPHABETICAL,
+    };
+
+    struct SourceTreeSettings {
+        std::set<SymbolCategory> hiddenCategories;
+        bool displayDetails{true};
+        SymbolSort sortOrder{SymbolSort::CODE};
+
+        bool operator==(const SourceTreeSettings &) const = default;
+    };
+
     class Preferences {
     public:
         std::filesystem::path getLastProject() const;
@@ -16,14 +39,19 @@ export namespace etabli::edit {
         DockedPanelDimensions getDockedPanelDimensions(DockedPanelDimensions defaults) const;
         void setSidebarWidth(float width) const;
         void setBottomPanelHeight(float height) const;
-        std::map<std::string,
-                 std::vector<std::string>>
+        std::map<
+            std::string,
+            std::vector<std::string>>
         getLanguageServerCommands() const;
+
+        SourceTreeSettings getSourceTreeSettings() const;
+        void setSourceTreeSettings(const SourceTreeSettings &settings) const;
 
     private:
         PreferencesStore store{"etabli-edit", "preferences.json"};
 
-        void setDockDimension(const std::string &key,
-                              float value) const;
+        void setDockDimension(
+            const std::string &key,
+            float value) const;
     };
 }

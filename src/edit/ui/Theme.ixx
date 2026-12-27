@@ -1,5 +1,6 @@
 export module etabli.edit.ui.theme;
 
+import std;
 import etabli.geometry_2d;
 
 export namespace etabli::edit {
@@ -25,6 +26,15 @@ export namespace etabli::edit {
         float ICON_STROKE_WIDTH{1.5f};
 
         GitMarkerColors GIT_MARKERS;
+        std::map<std::string, Color> SYMBOL_COLORS{
+            {"namespace", {0.86f, 0.68f, 0.95f, 1.00f}},
+            {"type", {0.55f, 0.85f, 0.90f, 1.00f}},
+            {"function", {0.95f, 0.85f, 0.50f, 1.00f}},
+            {"variable", {0.58f, 0.78f, 0.98f, 1.00f}},
+            {"constant", {0.98f, 0.72f, 0.52f, 1.00f}},
+            {"value", {0.72f, 0.88f, 0.58f, 1.00f}},
+            {"event", {0.96f, 0.70f, 0.80f, 1.00f}},
+        };
 
         static Theme load();
     };

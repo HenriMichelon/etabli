@@ -1,6 +1,7 @@
 export module etabli.edit.events;
 
 import std;
+import etabli.edit.preferences;
 import etabli.edit.sources.lsp_client;
 import etabli.edit.sources.lsp_types;
 import etabli.json;
@@ -35,6 +36,13 @@ export namespace etabli::edit {
     inline constexpr Event<> TOGGLE_BOTTOM_PANEL;
     inline constexpr Event<std::filesystem::path> OPEN_SOURCE_FILE;
     inline constexpr Event<std::filesystem::path> SOURCE_GIT_STATE_CHANGED;
+    struct SourceSymbols {
+        std::filesystem::path path;
+        std::vector<DocumentSymbol> symbols;
+    };
+
+    inline constexpr Event<SourceSymbols> ACTIVE_SOURCE_SYMBOLS_CHANGED;
+    inline constexpr Event<SourceTreeSettings> SOURCE_TREE_SETTINGS_CHANGED;
     inline constexpr Event<SymbolLocation> NAVIGATE_SOURCE;
     inline constexpr Signal<SourceWorkspaceEdit> APPLY_SOURCE_WORKSPACE_EDIT;
     inline constexpr Event<std::filesystem::path> CLOSE_SOURCE_TAB;
