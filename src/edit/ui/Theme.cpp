@@ -18,14 +18,17 @@ namespace etabli::edit {
     }
 
     namespace {
+        bool uses3DStyle(const std::string &name) { return name == "windows95" || name == "slate3d"; }
+
         Color sourceColor(
             const std::string &key,
             const Color &fallback) {
-            if (Preferences{}.getEditorTheme() != "windows95") {
+            static const auto name = Preferences{}.getEditorTheme();
+            if (!uses3DStyle(name)) {
                 return fallback;
             }
             try {
-                std::ifstream stream{std::filesystem::path{ETABLI_EDIT_THEME_PATH}.parent_path() / "windows95.json"};
+                std::ifstream stream{std::filesystem::path{ETABLI_EDIT_THEME_PATH}.parent_path() / (name + ".json")};
                 if (!stream) {
                     return fallback;
                 }
@@ -129,10 +132,11 @@ namespace etabli::edit {
     }
 
     std::shared_ptr<ui::Style> Theme::loadUiStyle() {
-        const auto classic = Preferences{}.getEditorTheme() == "windows95";
+        const auto name = Preferences{}.getEditorTheme();
+        const auto classic = uses3DStyle(name);
         auto style = ui::Style::create(classic ? "3D" : "material");
         if (classic) {
-            std::ifstream stream{std::filesystem::path{ETABLI_EDIT_THEME_PATH}.parent_path() / "windows95.json"};
+            std::ifstream stream{std::filesystem::path{ETABLI_EDIT_THEME_PATH}.parent_path() / (name + ".json")};
             if (stream) {
                 try {
                     const std::string source{std::istreambuf_iterator<char>{stream}, std::istreambuf_iterator<char>{}};
@@ -196,8 +200,8 @@ namespace etabli::edit {
                 *color = srgbToLinear(*color);
             }
         };
-        std::ifstream stream{
-            std::filesystem::path{ETABLI_EDIT_THEME_PATH}.parent_path() / (Preferences{}.getEditorTheme() + ".json")};
+        const auto name = Preferences{}.getEditorTheme();
+        std::ifstream stream{std::filesystem::path{ETABLI_EDIT_THEME_PATH}.parent_path() / (name + ".json")};
         if (!(stream >> std::ws) || stream.eof()) {
             linearizeTerminalColors();
             return theme;
@@ -256,7 +260,7 @@ namespace etabli::edit {
             }
             return Color{values[0].getFloat(), values[1].getFloat(), values[2].getFloat(), values[3].getFloat()};
         };
-        if (Preferences{}.getEditorTheme() == "windows95") {
+        if (uses3DStyle(name)) {
             const auto colors = document.getRoot()["colors"];
             const auto applyColor = [&](const std::string &key, Color &target) {
                 if (colors[key].isValid()) {

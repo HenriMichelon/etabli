@@ -118,6 +118,7 @@ endforeach()
 set(EDIT_THEME_PATH "${CMAKE_CURRENT_BINARY_DIR}/themes/default.json")
 configure_file("${EDIT_SRC_DIR}/themes/default.json" "${EDIT_THEME_PATH}" COPYONLY)
 configure_file("${EDIT_SRC_DIR}/themes/windows95.json" "${CMAKE_CURRENT_BINARY_DIR}/themes/windows95.json" COPYONLY)
+configure_file("${EDIT_SRC_DIR}/themes/slate3d.json" "${CMAKE_CURRENT_BINARY_DIR}/themes/slate3d.json" COPYONLY)
 set(ETABLI_LOCALE_DIR "${CMAKE_CURRENT_BINARY_DIR}/locale")
 file(GLOB ETABLI_LOCALE_FILES CONFIGURE_DEPENDS
         "${SRC_DIR}/locale/*.json"
