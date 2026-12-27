@@ -12,7 +12,7 @@ import etabli.locale;
 import etabli.native_window;
 import etabli.renderers.vector_2d;
 import etabli.ui.alignment;
-import etabli.ui.box;
+import etabli.ui.panel;
 import etabli.ui.button;
 import etabli.ui.event;
 import etabli.ui.core;
@@ -31,7 +31,7 @@ export namespace etabli::edit {
               theme{theme} {
             auto &window = context.window;
             bar = window.createUiWindow(Rect{0.0f, VECTOR_2D_SCREEN_SIZE - HEIGHT, VECTOR_2D_SCREEN_SIZE, HEIGHT});
-            bar->setWidget(std::make_shared<ui::Box>(), "", theme.COMPACT_PADDING);
+            bar->setWidget(std::make_shared<ui::Panel>(), "", theme.COMPACT_PADDING);
 
             const auto editor = Widgets{theme}.addIconButton(
                 bar->getWidget(),

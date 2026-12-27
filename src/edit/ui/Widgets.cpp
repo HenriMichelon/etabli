@@ -8,6 +8,7 @@ import etabli.ui.button;
 import etabli.ui.core;
 import etabli.ui.drop_down_list;
 import etabli.ui.icon_svg;
+import etabli.ui.panel;
 import etabli.ui.tab_container;
 
 namespace etabli::edit {
@@ -18,10 +19,12 @@ namespace etabli::edit {
         return tabs;
     }
 
-    std::shared_ptr<ui::Widget> Widgets::addPanelToolbar(ui::Widget &parent) const {
-        const auto bar = parent.create<ui::Widget>(ui::Alignment::TOP);
+    std::shared_ptr<ui::Widget> Widgets::addPanelToolbar(
+        ui::Widget &parent,
+        const bool drawBackground) const {
+        const auto bar = parent.create<ui::Panel>(ui::Alignment::TOP);
         bar->setSize(VECTOR_2D_SCREEN_SIZE, PANEL_TOOLBAR_HEIGHT);
-        bar->setDrawBackground(false);
+        bar->setDrawBackground(drawBackground);
         bar->setPadding(theme.COMPACT_PADDING);
         return bar;
     }

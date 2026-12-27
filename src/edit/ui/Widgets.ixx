@@ -17,7 +17,9 @@ export namespace etabli::edit {
         Widgets(const Theme &theme) : theme{theme} {}
 
         std::shared_ptr<ui::TabContainer> addPanelTabs(ui::Widget &parent) const;
-        std::shared_ptr<ui::Widget> addPanelToolbar(ui::Widget &parent) const;
+        std::shared_ptr<ui::Widget> addPanelToolbar(
+            ui::Widget &parent,
+            bool drawBackground = false) const;
         std::shared_ptr<ui::IconSVG> createIcon(const std::string &iconName) const;
         std::shared_ptr<ui::IconSVG> addIcon(
             ui::Widget &parent,
