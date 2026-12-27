@@ -15,6 +15,17 @@ namespace etabli::edit {
             if (auto cmake = CMakeProject::detect(path, projectPreferences)) {
                 projects.emplace_back(std::move(cmake));
             }
+
+            std::error_code error;
+            if (std::filesystem::is_regular_file(path / "go.mod", error)) {
+                projects.emplace_back(GolangProject{path});
+            }
+            if (std::filesystem::is_regular_file(path / "pubspec.yaml", error)) {
+                projects.emplace_back(FlutterProject{path});
+            }
+            if (std::filesystem::is_regular_file(path / "compose.yaml", error)) {
+                projects.emplace_back(DockerProject{path});
+            }
         };
         if (!directory.empty()) {
             scan(directory, preferences);

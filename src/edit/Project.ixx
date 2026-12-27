@@ -8,7 +8,28 @@ import etabli.edit.ui.dialog.search;
 import etabli.types;
 
 export namespace etabli::edit {
-    using ProjectType = std::variant<std::shared_ptr<CMakeProject>>;
+    struct GolangProject {
+        std::filesystem::path directory;
+
+        const auto &getDirectory() const { return directory; }
+        std::string getTypeLabel() const { return "Golang"; }
+    };
+
+    struct FlutterProject {
+        std::filesystem::path directory;
+
+        const auto &getDirectory() const { return directory; }
+        std::string getTypeLabel() const { return "Flutter"; }
+    };
+
+    struct DockerProject {
+        std::filesystem::path directory;
+
+        const auto &getDirectory() const { return directory; }
+        std::string getTypeLabel() const { return "Docker"; }
+    };
+
+    using ProjectType = std::variant<std::shared_ptr<CMakeProject>, GolangProject, FlutterProject, DockerProject>;
 
     class Project {
     public:
@@ -28,9 +49,16 @@ export namespace etabli::edit {
         std::string getProjectLabel(const ProjectType &project) const {
             return std::visit(
                 [this](const auto &instance) {
-                    const auto relative = instance->getDirectory().lexically_relative(directory);
-                    const auto path = relative.generic_u8string();
-                    return instance->getTypeLabel() + " (" + std::string{path.begin(), path.end()} + ")";
+                    const auto label = [this](const auto &item) {
+                        const auto relative = item.getDirectory().lexically_relative(directory);
+                        const auto path = relative.generic_u8string();
+                        return item.getTypeLabel() + " (" + std::string{path.begin(), path.end()} + ")";
+                    };
+                    if constexpr (std::is_same_v<std::decay_t<decltype(instance)>, std::shared_ptr<CMakeProject>>) {
+                        return label(*instance);
+                    } else {
+                        return label(instance);
+                    }
                 },
                 project);
         }

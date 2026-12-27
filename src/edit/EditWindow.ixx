@@ -350,11 +350,9 @@ export namespace etabli::edit {
             bottomPanel->clearProjectTabs();
             project = ProjectFactory::create(directory);
             for (const auto &instance : project->getProjects()) {
-                std::visit(
-                    [&](const auto &item) {
-                        item->attachBottomTabs(*bottomPanel, context, theme, project->getProjectLabel(instance));
-                    },
-                    instance);
+                if (const auto cmake = std::get_if<std::shared_ptr<CMakeProject>>(&instance)) {
+                    (*cmake)->attachBottomTabs(*bottomPanel, context, theme, project->getProjectLabel(instance));
+                }
             }
             mainToolBar.setProject(project);
             mainPanel = std::make_shared<MainPanel>(

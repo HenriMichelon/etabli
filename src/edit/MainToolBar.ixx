@@ -19,11 +19,11 @@ import etabli.renderers.vector_2d;
 import etabli.ui.alignment;
 import etabli.ui.panel;
 import etabli.ui.button;
+import etabli.ui.drop_down_list;
 import etabli.ui.event;
 import etabli.ui.core;
 import etabli.ui.menu;
 import etabli.ui.tooltip;
-import etabli.types;
 import etabli.ui.text;
 import etabli.window_event;
 
@@ -49,15 +49,21 @@ export namespace etabli::edit {
                 bar->getWidget(),
                 "project.svg",
                 ui::Alignment::LEFTCENTER);
-            const auto resizeButtons = [this, editor, project] {
+            projectSelector = Widgets{theme}.addToolbarSelector(bar->getWidget(), ui::Alignment::CENTER);
+            projectSelector->setOverlap(true);
+            projectSelector->setPlaceHolder(_T("project_type_directory"));
+            projectSelector->setEnabled(false);
+
+            const auto resizeControls = [this, editor, project] {
                 const auto width = ICON_SIZE / bar->getAspectRatio();
                 editor->setSize(width, ICON_SIZE);
                 project->setSize(width, ICON_SIZE);
+                projectSelector->setSize(Theme::TOOLBAR_SELECTOR_WIDTH / bar->getAspectRatio(), ICON_SIZE);
             };
-            resizeButtons();
-            subscriptions.subscribe(WindowEvent::RESIZED, [id = window.id, resizeButtons](const auto &event) {
+            resizeControls();
+            subscriptions.subscribe(WindowEvent::RESIZED, [id = window.id, resizeControls](const auto &event) {
                 if (event.windowId == id) {
-                    resizeButtons();
+                    resizeControls();
                 }
             });
             context.tooltipManager.add(editor, _T("toolbar_editor"), true);
@@ -107,40 +113,39 @@ export namespace etabli::edit {
             subscriptions.subscribe(
                 ui::UIEvent::OnClick,
                 project->id,
-                [this, &window, project, search = keys.SEARCH_TEXT](const auto &) {
-                    const auto current = workspace.lock();
-                    std::vector<std::string> labels;
-                    if (current && current->getProjects().size() > 1) {
-                        for (const auto &instance : current->getProjects()) {
-                            labels.push_back(current->getProjectLabel(instance));
-                        }
-                    }
+                [&window, project, search = keys.SEARCH_TEXT](const auto &) {
                     window.addUiWindow(
                         std::make_shared<ui::PopupMenu>(
                             project->getScreenRect(),
-                            [search, labels = std::move(labels)](ui::MenuBox &menu) {
-                                menu.addItem(_T(search.labelKey), search.shortcut());
-                                for (const auto &label : labels) {
-                                    menu.addItem(label);
-                                }
-                            },
-                            [this, search, opened = std::weak_ptr{current}](int32 index) {
+                            [search](ui::MenuBox &menu) { menu.addItem(_T(search.labelKey), search.shortcut()); },
+                            [search](const auto index) {
                                 if (index == 0) {
                                     search.action();
-                                } else if (
-                                    const auto selected = opened.lock(); selected && selected == workspace.lock()) {
-                                    selectProject(*selected, static_cast<std::size_t>(index - 1));
                                 }
                             }));
                 });
+            subscriptions.subscribe(ui::UIEvent::OnSelectItem, projectSelector->id, [this](const auto &event) {
+                const auto index = static_cast<std::size_t>(event.payload.index);
+                if (const auto project = workspace.lock(); project && index < project->getProjects().size() &&
+                                                           event.payload.index == projectSelector->getSelectedIndex()) {
+                    selectProject(*project, index);
+                }
+            });
         }
 
         void setProject(const std::shared_ptr<Project> &project) {
             workspace = project;
             if (project->getProjects().empty()) {
+                projectSelector->setItems({});
+                projectSelector->setEnabled(false);
                 clearProjectControls();
-                ctx().events.pushFrom(context.window.id, PROJECT_TYPE_CHANGED, _T("project_type_directory"));
             } else {
+                std::vector<std::string> labels;
+                for (const auto &instance : project->getProjects()) {
+                    labels.push_back(project->getProjectLabel(instance));
+                }
+                projectSelector->setItems(labels, labels.front());
+                projectSelector->setEnabled(true);
                 selectProject(*project, 0);
             }
         }
@@ -152,6 +157,7 @@ export namespace etabli::edit {
         const Theme &theme;
         std::shared_ptr<ui::Window> bar;
         std::weak_ptr<Project> workspace;
+        std::shared_ptr<ui::DropDownList> projectSelector;
         std::shared_ptr<ui::Widget> projectControls;
         EventSubscriptions subscriptions;
 
@@ -168,19 +174,19 @@ export namespace etabli::edit {
             const auto &projects = project.getProjects();
             const auto &instance = projects.at(index);
             for (std::size_t projectIndex = 0; projectIndex < projects.size(); ++projectIndex) {
-                std::visit(
-                    [active = projectIndex == index](const auto &item) { item->setProjectActive(active); },
-                    projects[projectIndex]);
+                if (const auto cmake = std::get_if<std::shared_ptr<CMakeProject>>(&projects[projectIndex])) {
+                    (*cmake)->setProjectActive(projectIndex == index);
+                }
             }
-            const auto controls = std::visit(
-                [this](const auto &item) { return item->createToolbar(context, theme); },
-                instance);
+            const auto cmake = std::get_if<std::shared_ptr<CMakeProject>>(&instance);
+            const auto controls = cmake ? (*cmake)->createToolbar(context, theme) : nullptr;
             if (controls != projectControls) {
                 clearProjectControls();
                 projectControls = controls;
-                bar->getWidget().add(projectControls, ui::Alignment::RIGHTCENTER);
+                if (projectControls) {
+                    bar->getWidget().add(projectControls, ui::Alignment::RIGHTCENTER);
+                }
             }
-            ctx().events.pushFrom(context.window.id, PROJECT_TYPE_CHANGED, project.getProjectLabel(instance));
         }
     };
 }

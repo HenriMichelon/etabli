@@ -41,14 +41,6 @@ export namespace etabli::edit {
                 ui::Alignment::RIGHTCENTER);
             const auto version = versionSection->create<ui::Text>(ui::Alignment::CENTER, GIT_VERSION);
             version->setTextColor(theme.SECONDARY_TEXT_COLOR);
-            const auto projectSection = bar->create<ui::Widget>(ui::Alignment::RIGHT);
-            projectSection->setDrawBackground(false);
-            const auto projectSeparator = projectSection->create<ui::VLine>(
-                separatorResource,
-                ui::Alignment::LEFTCENTER);
-            const auto projectType = projectSection->create<ui::Text>(ui::Alignment::CENTER);
-            projectType->setTextColor(theme.SECONDARY_TEXT_COLOR);
-            projectSection->setVisible(false);
             const auto content = bar->create<ui::Widget>(ui::Alignment::FILL);
             content->setDrawBackground(false);
             content->setPadding(theme.COMPACT_PADDING);
@@ -59,9 +51,6 @@ export namespace etabli::edit {
                                          versionSection,
                                          versionSeparator,
                                          version,
-                                         projectSection,
-                                         projectSeparator,
-                                         projectType,
                                          messageSeparator,
                                          width = theme.SEPARATOR_WIDTH,
                                          padding = theme.COMPACT_PADDING] {
@@ -69,21 +58,10 @@ export namespace etabli::edit {
                 const auto verticalInset = bar->getWidget().getVBorder() + padding;
                 const auto separatorHeight = std::max(0.0f, bar->getHeight() - 2.0f * verticalInset);
                 versionSeparator->setSize(separatorWidth, separatorHeight);
-                projectSeparator->setSize(separatorWidth, separatorHeight);
                 messageSeparator->setSize(separatorWidth, 0.0f);
                 versionSection->setSize(version->getRequestedWidth() + separatorWidth + 2.0f * padding, 0.0f);
-                projectSection->setSize(projectType->getRequestedWidth() + separatorWidth + 2.0f * padding, 0.0f);
             };
             resizeSections();
-            subscriptions.subscribe(
-                PROJECT_TYPE_CHANGED,
-                [id = window.id, projectType, projectSection, resizeSections](const auto &event) {
-                    if (event.windowId == id) {
-                        projectType->setText(event.payload);
-                        resizeSections();
-                        projectSection->setVisible(!event.payload.empty());
-                    }
-                });
             subscriptions.subscribe(WindowEvent::RESIZED, [id = window.id, resizeSections](const auto &event) {
                 if (event.windowId == id) {
                     resizeSections();
