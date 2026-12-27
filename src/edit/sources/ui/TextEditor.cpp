@@ -14,6 +14,7 @@ import etabli.edit.sources.syntax;
 import etabli.edit.sources.syntax_cmake;
 import etabli.edit.sources.syntax_cpp;
 import etabli.edit.sources.syntax_css;
+import etabli.edit.sources.syntax_dart;
 import etabli.edit.sources.syntax_diff;
 import etabli.edit.sources.syntax_dox;
 import etabli.edit.sources.syntax_env;
@@ -50,6 +51,7 @@ namespace etabli::edit {
             SyntaxHighlighters::add(std::make_shared<CppSyntaxHighlighter>());
             SyntaxHighlighters::add(std::make_shared<DiffSyntaxHighlighter>());
             SyntaxHighlighters::add(std::make_shared<DoxSyntaxHighlighter>());
+            SyntaxHighlighters::add(std::make_shared<DartSyntaxHighlighter>());
             SyntaxHighlighters::add(std::make_shared<EnvSyntaxHighlighter>());
             SyntaxHighlighters::add(std::make_shared<GoSyntaxHighlighter>());
             SyntaxHighlighters::add(std::make_shared<GoModSyntaxHighlighter>());
@@ -975,7 +977,8 @@ namespace etabli::edit {
             auto candidate = line;
             candidate.insert(caret.column, text);
             if (!indentation->shouldOutdent(line) && indentation->shouldOutdent(candidate)) {
-                const auto count = leadingIndentSize(std::string_view{line}.substr(0, caret.column), tabSize);
+                const auto indentSize = indentation->getLanguage() == "Dart" ? std::size_t{2} : tabSize;
+                const auto count = leadingIndentSize(std::string_view{line}.substr(0, caret.column), indentSize);
                 line.erase(0, count);
                 caret.column -= count;
                 anchor = caret;
@@ -1155,8 +1158,10 @@ namespace etabli::edit {
             }
             if (indentation->shouldIndentAfter(code)) {
                 const auto &language = indentation->getLanguage();
-                const auto useSpaces = language == "YAML" || (insertSpaces && language != "Go" && language != "Go Mod");
-                const auto unit = useSpaces ? std::string(tabSize, ' ') : std::string{"\t"};
+                const auto useSpaces = language == "Dart" || language == "YAML" ||
+                                       (insertSpaces && language != "Go" && language != "Go Mod");
+                const auto indentSize = language == "Dart" ? std::size_t{2} : tabSize;
+                const auto unit = useSpaces ? std::string(indentSize, ' ') : std::string{"\t"};
                 insertion += unit;
                 if (indentation->shouldOutdent(std::string_view{line}.substr(column))) {
                     indentedCaret = Position{lineIndex + 1, indent.size() + unit.size()};
