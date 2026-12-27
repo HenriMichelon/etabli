@@ -1,7 +1,14 @@
 {
     "sizes": {
         "iconScale": 0.65,
-        "iconStrokeWidth": 1.5
+        "iconStrokeWidth": 1.5,
+        "terminalFontScale": 1.0
+    },
+    "terminal": {
+        "background": [0.0, 0.0, 0.0, 1.0],
+        "foreground": [0.09019608, 0.94117647, 0.09411765, 1.0],
+        "cursor": [0.09019608, 0.94117647, 0.09411765, 1.0],
+        "selection": [0.20, 0.32, 0.56, 1.0]
     },
     "gitMarkers": {
         "added": [0.37438021, 0.66261659, 0.26309576, 1.0],

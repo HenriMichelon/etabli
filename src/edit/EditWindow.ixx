@@ -98,6 +98,11 @@ export namespace etabli::edit {
             sourceArea = std::make_shared<ui::Window>(sourceAreaRect());
             window.addUiWindow(sourceArea);
             sourceTabs = sourceArea->create<EditorsTabBar>(ui::Alignment::FILL, context, theme);
+            subscriptions.subscribe(QUERY_PROJECT_DIRECTORY, [this](const auto &signal) {
+                if (signal.payload.windowId == window.id && project) {
+                    signal.payload.directory = project->getDirectory();
+                }
+            });
             subscriptions.subscribe(OPEN_SOURCE_FILE, [this](const auto &event) {
                 if (event.windowId == window.id) {
                     openSource(event.payload, 0);

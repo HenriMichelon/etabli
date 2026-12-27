@@ -3,6 +3,7 @@ module etabli.edit.ui.panel.bottom;
 import etabli.context;
 import etabli.edit.events;
 import etabli.edit.ui.panel.log;
+import etabli.edit.ui.panel.terminal;
 import etabli.edit.ui.widgets;
 import etabli.locale;
 import etabli.native_window;
@@ -58,6 +59,11 @@ namespace etabli::edit {
         unreadMarker->setVisible(false);
         tooltips.add(logIcon, _T("log_tab"), false);
         logs->setOnHiddenLine([marker = unreadMarker] { marker->setVisible(true); });
+
+        const auto terminal = std::make_shared<TerminalPanel>(theme, tooltips);
+        const auto terminalIcon = widgets.createIcon("terminal.svg");
+        tabs->addTab(terminalIcon, terminal);
+        tooltips.add(terminalIcon, _T("tab_terminal"), false);
 
         subscribe(ui::UIEvent::OnMouseDown, tabBar->id, [this, tabBar, requestToggle](const auto &event) {
             const auto &[button, x, y] = event.payload;

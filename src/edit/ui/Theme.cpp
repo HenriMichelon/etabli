@@ -4,6 +4,45 @@ import std;
 import etabli.json;
 
 namespace etabli::edit {
+    Color Theme::terminalPaletteColor(const std::uint8_t index) const {
+        static constexpr std::array<Color, 16> ansiColors{{
+            {0.0f, 0.0f, 0.0f, 1.0f},
+            {170.0f / 255.0f, 0.0f, 0.0f, 1.0f},
+            {0.0f, 170.0f / 255.0f, 0.0f, 1.0f},
+            {170.0f / 255.0f, 85.0f / 255.0f, 0.0f, 1.0f},
+            {0.0f, 0.0f, 170.0f / 255.0f, 1.0f},
+            {170.0f / 255.0f, 0.0f, 170.0f / 255.0f, 1.0f},
+            {0.0f, 170.0f / 255.0f, 170.0f / 255.0f, 1.0f},
+            {170.0f / 255.0f, 170.0f / 255.0f, 170.0f / 255.0f, 1.0f},
+            {85.0f / 255.0f, 85.0f / 255.0f, 85.0f / 255.0f, 1.0f},
+            {1.0f, 85.0f / 255.0f, 85.0f / 255.0f, 1.0f},
+            {85.0f / 255.0f, 1.0f, 85.0f / 255.0f, 1.0f},
+            {1.0f, 1.0f, 85.0f / 255.0f, 1.0f},
+            {85.0f / 255.0f, 85.0f / 255.0f, 1.0f, 1.0f},
+            {1.0f, 85.0f / 255.0f, 1.0f, 1.0f},
+            {85.0f / 255.0f, 1.0f, 1.0f, 1.0f},
+            {1.0f, 1.0f, 1.0f, 1.0f},
+        }};
+        if (index < ansiColors.size()) {
+            return ansiColors[index];
+        }
+        if (index < 232) {
+            constexpr std::uint8_t levels[]{0, 95, 135, 175, 215, 255};
+            const auto value = index - 16;
+            return terminalRgbColor(levels[value / 36], levels[(value / 6) % 6], levels[value % 6]);
+        }
+        const auto gray = static_cast<std::uint8_t>(8 + (index - 232) * 10);
+        return terminalRgbColor(gray, gray, gray);
+    }
+
+    Color Theme::terminalRgbColor(
+        const std::uint8_t red,
+        const std::uint8_t green,
+        const std::uint8_t blue) const {
+        constexpr float scale{1.0f / 255.0f};
+        return {red * scale, green * scale, blue * scale, 1.0f};
+    }
+
     Theme Theme::load() {
         Theme theme;
         std::ifstream stream{ETABLI_EDIT_THEME_PATH};
@@ -23,6 +62,7 @@ namespace etabli::edit {
                 }
                 return value.getFloat(defaultValue);
             };
+            theme.TERMINAL_FONT_SCALE = readSize("terminalFontScale", theme.TERMINAL_FONT_SCALE);
             theme.ICON_SCALE = readSize("iconScale", theme.ICON_SCALE);
             theme.ICON_STROKE_WIDTH = readSize("iconStrokeWidth", theme.ICON_STROKE_WIDTH);
         }
@@ -40,6 +80,15 @@ namespace etabli::edit {
             }
             return Color{values[0].getFloat(), values[1].getFloat(), values[2].getFloat(), values[3].getFloat()};
         };
+        if (const auto colors = document.getRoot()["terminal"]; colors.isValid()) {
+            if (!colors.isObject()) {
+                throw std::runtime_error("Expected an object for terminal colors");
+            }
+            theme.TERMINAL_BACKGROUND_COLOR = readColor(colors, "background", theme.TERMINAL_BACKGROUND_COLOR);
+            theme.TERMINAL_FOREGROUND_COLOR = readColor(colors, "foreground", theme.TERMINAL_FOREGROUND_COLOR);
+            theme.TERMINAL_CURSOR_COLOR = readColor(colors, "cursor", theme.TERMINAL_FOREGROUND_COLOR);
+            theme.TERMINAL_SELECTION_COLOR = readColor(colors, "selection", theme.TERMINAL_SELECTION_COLOR);
+        }
         if (const auto colors = document.getRoot()["gitMarkers"]; colors.isValid()) {
             if (!colors.isObject()) {
                 throw std::runtime_error("Expected an object for Git marker colors");

@@ -19,6 +19,7 @@ export namespace etabli::edit {
         std::shared_ptr<ui::IconSVG> addIcon(
             ui::Widget &parent,
             const std::string &iconName) const;
+        std::shared_ptr<ui::Button> createIconButton(const std::string &iconName) const;
         std::shared_ptr<ui::Button> addIconButton(
             ui::Widget &parent,
             const std::string &iconName,

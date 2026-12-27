@@ -1,0 +1,190 @@
+export module etabli.edit.ui.panel.terminal;
+
+import std;
+import etabli.edit.ui.theme;
+import etabli.geometry_2d;
+import etabli.renderers.vector_2d;
+import etabli.ui.core;
+import etabli.ui.scroll_bar;
+import etabli.ui.tab_bar;
+import etabli.ui.tooltip;
+import etabli.ui.uiresource;
+import etabli.window_event;
+import etabli.edit.term.emulator;
+import etabli.edit.term.session;
+
+export namespace etabli::edit {
+
+    class TerminalPanel : public ui::Widget {
+    public:
+        TerminalPanel(
+            const Theme &theme,
+            ui::TooltipManager &tooltips);
+
+        void onShow() override;
+
+        void onDetach() override;
+
+        void onAttach() override;
+
+        void onResize() override;
+
+        void onMove() override;
+
+        void onGotFocus() override;
+
+        void onLostFocus() override;
+
+        bool onShortcutKey(
+            const Key &key,
+            const Widget &focusedWidget) override;
+
+        bool onTextInput(const std::string &text) override;
+
+        bool onMouseDown(
+            MouseButton button,
+            float x,
+            float y) override;
+
+        bool onMouseUp(
+            MouseButton button,
+            float x,
+            float y) override;
+
+        void draw(
+            ui::UIResource &resources,
+            Vector2DRenderer &renderer,
+            bool before) const override;
+
+    protected:
+        bool onMouseMove(
+            std::uint32_t buttonsState,
+            float x,
+            float y) override;
+
+    private:
+        struct Position {
+            std::size_t line{0};
+            std::size_t column{0};
+
+            bool operator==(const Position &other) const = default;
+            auto operator<=>(const Position &other) const = default;
+        };
+
+        struct Terminal {
+            std::size_t id;
+            std::shared_ptr<TerminalSession> session;
+            std::string title;
+            std::string labelText;
+            float scroll{0.0f};
+            bool atBottom{true};
+            bool exitReported{false};
+        };
+
+        const Theme &theme;
+        ui::TooltipManager &tooltips;
+        std::vector<Terminal> terminals;
+        std::size_t current{0};
+        std::size_t nextTerminalId{1};
+        std::size_t tabLabelChars{Theme::TERMINAL_MAX_TAB_LABEL};
+        bool fittingTabs{false};
+        std::shared_ptr<TerminalSession> session;
+
+        std::shared_ptr<ui::Widget> terminalArea;
+        std::shared_ptr<ui::VScrollBar> scrollBar;
+        std::shared_ptr<ui::TabBar> tabBar;
+
+        float lineHeight{0.0f};
+        float charWidth{0.0f};
+        Rect gridRect{};
+        std::size_t columns{TerminalEmulator::DEFAULT_COLUMNS};
+        std::size_t rows{TerminalEmulator::DEFAULT_ROWS};
+
+        Position selectionAnchor{};
+        Position selectionCaret{};
+        bool selecting{false};
+        bool hasSelection{false};
+        bool startScheduled{false};
+
+        std::filesystem::path projectDirectory() const;
+
+        static void appendUtf8(
+            std::string &text,
+            char32_t character);
+        static std::size_t utf8Count(const std::string &text);
+        static std::size_t utf8Offset(
+            const std::string &text,
+            std::size_t index);
+        static std::string shortenTitle(
+            const std::string &title,
+            std::size_t maxCharacters);
+
+        void addTerminal();
+        void closeTerminal(std::int32_t index);
+        bool restart(std::size_t index);
+
+        static std::string lineText(
+            const TerminalLine &line,
+            std::size_t from,
+            std::size_t to);
+        void clearScrollback();
+
+        void connectSession(const std::shared_ptr<TerminalSession> &session);
+
+        void scheduleStart();
+
+        void showTerminal(std::size_t index);
+
+        void rebuildTabs();
+
+        std::string tabLabelText(
+            std::size_t index,
+            std::size_t characterLimit) const;
+
+        void fitTabs();
+
+        void saveScrollPosition();
+
+        void restoreScrollPosition() const;
+
+        void updateMetrics();
+
+        void updateScrollBar(bool toBottom) const;
+
+        std::size_t firstDisplayedLine() const;
+
+        bool isAtBottom() const;
+
+        void outputReceived(const std::shared_ptr<TerminalSession> &source);
+
+        void send(const std::string &text) const;
+
+        Position positionAt(
+            float x,
+            float y) const;
+
+        std::string getSelectedText() const;
+
+        void copySelection() const;
+
+        void pasteClipboard() const;
+
+        void clearSelection();
+
+        bool isSelected(
+            std::size_t line,
+            std::size_t column) const;
+
+        bool scrollWithWheel(
+            MouseButton button,
+            float x,
+            float y,
+            float notches) const;
+
+        Color resolve(
+            const TerminalColor &color,
+            bool background,
+            std::uint8_t attributes) const;
+    };
+
+}

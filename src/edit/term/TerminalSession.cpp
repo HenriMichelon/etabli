@@ -1,0 +1,157 @@
+module etabli.edit.term.session;
+
+import etabli.context;
+
+namespace etabli::edit {
+
+    TerminalSession::TerminalSession() : command{ShellProcess::defaultShell()} {
+        emulator.setOnResponse([this](const std::string &response) { write(response); });
+    }
+
+    TerminalSession::~TerminalSession() { stop(); }
+
+    bool TerminalSession::start(
+        const std::filesystem::path &workingDirectory,
+        const std::size_t columns,
+        const std::size_t rows) {
+        if (running) {
+            return true;
+        }
+        started = true;
+        this->columns = std::max(std::size_t{1}, columns);
+        this->rows = std::max(std::size_t{1}, rows);
+        emulator.resize(this->columns, this->rows);
+        const auto shared = std::make_shared<Pending>();
+        if (!shell.start(
+                command,
+                workingDirectory,
+                static_cast<std::uint32_t>(this->columns),
+                static_cast<std::uint32_t>(this->rows))) {
+            return false;
+        }
+        pending = shared;
+        running = true;
+        reader = std::thread{[this, shared] { readLoop(shared); }};
+        return true;
+    }
+
+    void TerminalSession::stop() {
+        if (pending != nullptr) {
+            pending->alive = false;
+        }
+        running = false;
+        shell.interruptRead();
+        joinReader();
+        shell.terminate();
+        pending = nullptr;
+    }
+
+    bool TerminalSession::restart(
+        const std::filesystem::path &workingDirectory,
+        const std::size_t columns,
+        const std::size_t rows) {
+        stop();
+        emulator.reset();
+        emulator.resize(std::max(std::size_t{1}, columns), std::max(std::size_t{1}, rows));
+        return start(workingDirectory, columns, rows);
+    }
+
+    void TerminalSession::joinReader() {
+        if (reader.joinable()) {
+            reader.join();
+        }
+    }
+
+    void TerminalSession::write(const std::string &text) const {
+        if (!running || text.empty()) {
+            return;
+        }
+        shell.write(text.data(), text.size());
+    }
+
+    void TerminalSession::paste(const std::string &text) const {
+        if (!running || text.empty()) {
+            return;
+        }
+        if (emulator.isBracketedPaste()) {
+            write("\x1b[200~" + text + "\x1b[201~");
+        } else {
+            write(text);
+        }
+    }
+
+    void TerminalSession::resize(
+        const std::size_t columns,
+        const std::size_t rows) {
+        const auto wantedColumns = std::max(std::size_t{1}, columns);
+        const auto wantedRows = std::max(std::size_t{1}, rows);
+        if ((wantedColumns == this->columns) && (wantedRows == this->rows)) {
+            return;
+        }
+        this->columns = wantedColumns;
+        this->rows = wantedRows;
+        emulator.resize(wantedColumns, wantedRows);
+        if (running) {
+            shell.resize(static_cast<std::uint32_t>(wantedColumns), static_cast<std::uint32_t>(wantedRows));
+        }
+    }
+
+    void TerminalSession::readLoop(const std::shared_ptr<Pending> &shared) {
+        auto buffer = std::vector<char>(READ_BUFFER_SIZE);
+        while (true) {
+            const auto count = shell.read(buffer.data(), buffer.size());
+            if (!shared->alive.load()) {
+                return;
+            }
+            if (count <= 0) {
+                auto lock = std::scoped_lock{shared->mutex};
+                shared->exited = true;
+                break;
+            }
+            {
+                auto lock = std::scoped_lock{shared->mutex};
+                shared->data.append(buffer.data(), static_cast<std::size_t>(count));
+            }
+            scheduleDrain(shared);
+        }
+        scheduleDrain(shared);
+    }
+
+    void TerminalSession::scheduleDrain(const std::shared_ptr<Pending> &shared) {
+        if (shared->scheduled.exchange(true)) {
+            return;
+        }
+        ctx().defer.push([this, shared] {
+            shared->scheduled = false;
+            if (!shared->alive.load()) {
+                return;
+            }
+            drain();
+        });
+    }
+
+    void TerminalSession::drain() {
+        if (pending == nullptr) {
+            return;
+        }
+        auto data = std::string{};
+        auto exited = false;
+        {
+            auto lock = std::scoped_lock{pending->mutex};
+            data.swap(pending->data);
+            exited = pending->exited;
+        }
+        if (!data.empty()) {
+            emulator.write(data);
+        }
+        if (exited && running) {
+            running = false;
+            joinReader();
+            shell.terminate();
+        }
+        if ((!data.empty() || exited) && onOutput) {
+            onOutput();
+        }
+    }
+
+}

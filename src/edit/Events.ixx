@@ -34,6 +34,12 @@ export namespace etabli::edit {
 
     inline constexpr Event<LanguageServerInstalled> LANGUAGE_SERVER_INSTALLED;
     inline constexpr Event<LogMessage> LOG_MESSAGE;
+    struct ProjectDirectoryQuery {
+        unique_id windowId;
+        std::filesystem::path &directory;
+    };
+
+    inline constexpr Signal<ProjectDirectoryQuery> QUERY_PROJECT_DIRECTORY;
     inline constexpr Event<> TOGGLE_BOTTOM_PANEL;
     inline constexpr Event<std::filesystem::path> OPEN_SOURCE_FILE;
     enum class FileAction { CREATE_DIRECTORY, CREATE_FILE, RENAME, REMOVE, DUPLICATE };
