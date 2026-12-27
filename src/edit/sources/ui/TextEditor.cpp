@@ -16,6 +16,7 @@ import etabli.edit.sources.syntax_cpp;
 import etabli.edit.sources.syntax_css;
 import etabli.edit.sources.syntax_diff;
 import etabli.edit.sources.syntax_dox;
+import etabli.edit.sources.syntax_env;
 import etabli.edit.sources.syntax_html;
 import etabli.edit.sources.syntax_ignore;
 import etabli.edit.sources.syntax_js;
@@ -46,6 +47,7 @@ namespace etabli::edit {
             SyntaxHighlighters::add(std::make_shared<CppSyntaxHighlighter>());
             SyntaxHighlighters::add(std::make_shared<DiffSyntaxHighlighter>());
             SyntaxHighlighters::add(std::make_shared<DoxSyntaxHighlighter>());
+            SyntaxHighlighters::add(std::make_shared<EnvSyntaxHighlighter>());
             SyntaxHighlighters::add(std::make_shared<PythonSyntaxHighlighter>());
             SyntaxHighlighters::add(std::make_shared<JsSyntaxHighlighter>());
             SyntaxHighlighters::add(std::make_shared<JsonSyntaxHighlighter>());
