@@ -1,0 +1,100 @@
+module etabli.edit.projects.cmake.toolbar;
+
+import std;
+import etabli.context;
+import etabli.edit.context;
+import etabli.edit.projects.cmake.actions;
+import etabli.edit.ui.theme;
+import etabli.edit.ui.widgets;
+import etabli.event_manager;
+import etabli.locale;
+import etabli.native_window;
+import etabli.ui.alignment;
+import etabli.ui.button;
+import etabli.ui.core;
+import etabli.ui.drop_down_list;
+import etabli.ui.event;
+import etabli.ui.tooltip;
+import etabli.window_event;
+
+namespace etabli::edit {
+    CMakeToolBar::CMakeToolBar(
+        Context &context,
+        const Theme &theme)
+        : context{context},
+          theme{theme} {}
+
+    void CMakeToolBar::onAttach() {
+        Widget::onAttach();
+        setDrawBackground(false);
+        const Widgets widgets{theme};
+        const auto id = context.window.id;
+        constexpr auto right = ui::Alignment::RIGHTCENTER;
+        const auto button = [&](const char *icon, const char *label, const Event<> &action, bool showOutput) {
+            const auto control = widgets.addIconButton(*this, icon, right);
+            context.tooltipManager.add(control, _T(label), true);
+            subscribe(ui::UIEvent::OnClick, control->id, [id, action = &action, showOutput](const auto &) {
+                if (showOutput) {
+                    ctx().events.pushFrom(id, SHOW_CMAKE_OUTPUT);
+                }
+                ctx().events.pushFrom(id, *action);
+            });
+            return control;
+        };
+        stop = button("square.svg", "toolbar_cmake_stop", CMAKE_STOP, false);
+        debug = button("bug.svg", "toolbar_cmake_debug", CMAKE_DEBUG, false);
+        run = button("play.svg", "toolbar_cmake_run", CMAKE_RUN, true);
+        build = button("hammer.svg", "toolbar_cmake_build", CMAKE_BUILD, true);
+        configure = button("cog.svg", "toolbar_cmake_configure", CMAKE_CONFIGURE, true);
+        targets = widgets.addToolbarSelector(*this, right);
+        targets->setPlaceHolder(_T("toolbar_cmake_target"));
+        context.tooltipManager.add(targets, _T("toolbar_cmake_target"), true);
+        subscribe(ui::UIEvent::OnSelectItem, targets->id, [this, id](const auto &) {
+            ctx().events.pushFrom(id, CMAKE_SELECT_TARGET, targets->getSelectedItem());
+        });
+        subscribe(CMAKE_STATE_CHANGED, [this, id](const auto &event) {
+            if (event.windowId == id) {
+                refreshControls(event.payload);
+            }
+        });
+        subscribe(WindowEvent::RESIZED, [this, id](const auto &event) {
+            if (event.windowId == id) {
+                resizeControls();
+            }
+        });
+        resizeControls();
+        refreshControls({});
+    }
+
+    void CMakeToolBar::onDetach() {
+        Widget::onDetach();
+        removeAll();
+        targets.reset();
+        configure.reset();
+        build.reset();
+        run.reset();
+        debug.reset();
+        stop.reset();
+    }
+
+    void CMakeToolBar::resizeControls() {
+        const auto aspect = getAspectRatio();
+        const auto width = Theme::MAIN_TOOLBAR_ICON_SIZE / aspect;
+        const auto targetWidth = Theme::TOOLBAR_SELECTOR_WIDTH / aspect;
+        setSize(targetWidth + width * 5, Theme::MAIN_TOOLBAR_ICON_SIZE);
+        targets->setSize(targetWidth, Theme::MAIN_TOOLBAR_ICON_SIZE);
+        for (const auto &button : {configure, build, run, debug, stop}) {
+            button->setSize(width, Theme::MAIN_TOOLBAR_ICON_SIZE);
+        }
+    }
+
+    void CMakeToolBar::refreshControls(const CMakeToolbarState &state) {
+        targets->setItems({state.targets.begin(), state.targets.end()}, state.target);
+        targets->setEnabled(state.idle && !state.targets.empty());
+        configure->setEnabled(state.idle);
+        build->setEnabled(state.idle && !state.target.empty());
+        run->setEnabled(state.canRun);
+        debug->setEnabled(state.canRun);
+        stop->setEnabled(state.canStop);
+    }
+}
