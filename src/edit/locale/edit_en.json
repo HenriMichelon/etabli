@@ -18,7 +18,7 @@
     "open_project": "Open Project…",
     "files_tab": "Files",
     "tab_terminal": "Terminal",
-    "hint_terminal_clear": "Clear terminal scrollback",
+    "hint_terminal_clear": "Clear terminal screen and scrollback",
     "hint_terminal_restart": "Restart terminal session",
     "hint_terminal_new": "New terminal session",
     "hint_terminal_close": "Close terminal session",

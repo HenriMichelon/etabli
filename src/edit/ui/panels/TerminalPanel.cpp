@@ -138,7 +138,7 @@ namespace etabli::edit {
             tooltips.add(restartButton, _T("hint_terminal_restart"), false);
             tooltips.add(add, _T("hint_terminal_new"), false);
             subscribe(ui::UIEvent::OnClick, clear->id, [this](const auto &) {
-                clearScrollback();
+                clearTerminal();
                 setFocus();
             });
             subscribe(ui::UIEvent::OnClick, restartButton->id, [this](const auto &) {
@@ -437,12 +437,12 @@ namespace etabli::edit {
         return text;
     }
 
-    void TerminalPanel::clearScrollback() {
+    void TerminalPanel::clearTerminal() {
         if (session == nullptr) {
             return;
         }
         clearSelection();
-        session->getEmulator().clearScrollback();
+        session->getEmulator().clearDisplayAndScrollback();
         updateScrollBar(true);
         refresh();
     }

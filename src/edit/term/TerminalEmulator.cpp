@@ -92,7 +92,7 @@ namespace etabli::edit {
         title.clear();
     }
 
-    void TerminalEmulator::clearScrollback() { scrollback.clear(); }
+    void TerminalEmulator::clearDisplayAndScrollback() { eraseInDisplay(3); }
 
     void TerminalEmulator::resize(
         const std::size_t newColumns,

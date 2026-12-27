@@ -68,7 +68,7 @@ export namespace etabli::edit {
 
         void reset();
 
-        void clearScrollback();
+        void clearDisplayAndScrollback();
 
         auto getColumns() const { return columns; }
 

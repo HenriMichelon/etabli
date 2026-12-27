@@ -134,7 +134,7 @@ export namespace etabli::edit {
             const TerminalLine &line,
             std::size_t from,
             std::size_t to);
-        void clearScrollback();
+        void clearTerminal();
 
         void connectSession(const std::shared_ptr<TerminalSession> &session);
 
