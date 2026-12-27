@@ -10,6 +10,7 @@ import etabli.ui.core;
 import etabli.ui.tab_bar;
 import etabli.ui.text;
 import etabli.ui.tooltip;
+import etabli.window_event;
 
 export namespace etabli::edit {
     struct EditorTab {
@@ -25,6 +26,9 @@ export namespace etabli::edit {
             const Theme &theme);
 
         void onAttach() override;
+        bool onShortcutKey(
+            const Key &key,
+            const ui::Widget &focusedWidget) override;
         std::shared_ptr<SourceEditor> findEditor(const std::filesystem::path &path) const;
         void addEditor(
             const std::filesystem::path &path,

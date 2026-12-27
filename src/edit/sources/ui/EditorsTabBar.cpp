@@ -4,6 +4,7 @@ import std;
 import etabli.context;
 import etabli.edit.context;
 import etabli.edit.events;
+import etabli.edit.keymap;
 import etabli.edit.sources.source_editor;
 import etabli.edit.sources.source_editor_widget;
 import etabli.edit.sources.text_position;
@@ -17,6 +18,7 @@ import etabli.ui.confirm_dialog;
 import etabli.ui.core;
 import etabli.ui.event;
 import etabli.ui.icon_svg;
+import etabli.ui.tab_bar;
 import etabli.ui.text;
 import etabli.window_event;
 
@@ -44,6 +46,27 @@ namespace etabli::edit {
             }
         });
         subscribe(CLOSE_SOURCE_TAB, id, [this](const auto &event) { requestClose(event.payload); });
+    }
+
+    bool EditorsTabBar::onShortcutKey(
+        const Key &key,
+        const ui::Widget &focusedWidget) {
+        const auto command = Keymap::match(ShortcutContext::TAB_NAVIGATION, key);
+        if (command == ShortcutCommand::NONE) {
+            return false;
+        }
+        for (auto *widget = &focusedWidget; widget && widget != this; widget = widget->getParent()) {
+            if (widget == content.get()) {
+                const auto count = tabBar->getCount();
+                const auto selected = tabBar->getSelected();
+                if (count > 1 && selected != ui::TabBar::NO_TAB) {
+                    const auto step = command == ShortcutCommand::PREVIOUS_TAB ? -1 : 1;
+                    tabBar->select((selected + count + step) % count, true);
+                }
+                return true;
+            }
+        }
+        return false;
     }
 
     std::shared_ptr<SourceEditor> EditorsTabBar::findEditor(const std::filesystem::path &path) const {

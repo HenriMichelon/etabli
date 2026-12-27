@@ -22,6 +22,7 @@ export namespace etabli::edit {
         LOG,
         SOURCE_SEARCH,
         SEARCH_DIALOG,
+        TAB_NAVIGATION,
     };
 
     enum class ShortcutCommand {
@@ -52,6 +53,8 @@ export namespace etabli::edit {
         DOWN,
         PAGE_UP,
         PAGE_DOWN,
+        PREVIOUS_TAB,
+        NEXT_TAB,
         HOME,
         END,
         ENTER,

@@ -2,6 +2,7 @@ module etabli.edit.ui.panel.terminal;
 
 import etabli.context;
 import etabli.edit.events;
+import etabli.edit.keymap;
 import etabli.edit.sources.editor_font;
 import etabli.edit.ui.widgets;
 import etabli.locale;
@@ -9,8 +10,11 @@ import etabli.log;
 import etabli.native_window;
 import etabli.resources.font;
 import etabli.ui.alignment;
+import etabli.ui.core;
 import etabli.ui.event;
+import etabli.ui.tab_bar;
 import etabli.ui.text;
+import etabli.window_event;
 
 namespace etabli::edit {
 
@@ -604,6 +608,16 @@ namespace etabli::edit {
         const Widget &focusedWidget) {
         if (&focusedWidget != this) {
             return false;
+        }
+        const auto command = Keymap::match(ShortcutContext::TAB_NAVIGATION, input);
+        if (command != ShortcutCommand::NONE) {
+            if (tabBar && tabBar->getCount() > 1) {
+                const auto count = tabBar->getCount();
+                const auto selected = tabBar->getSelected();
+                const auto step = command == ShortcutCommand::PREVIOUS_TAB ? -1 : 1;
+                tabBar->select((selected + count + step) % count, true);
+            }
+            return true;
         }
         const auto key = input.code;
         const auto ctrl = input.modifiers.ctrl;

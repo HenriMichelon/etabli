@@ -155,6 +155,11 @@ namespace etabli::edit {
             {ShortcutCommand::SEARCH_FILES, searchFilesChord},
         };
 
+        constexpr Shortcut tabNavigationShortcuts[]{
+            {ShortcutCommand::PREVIOUS_TAB, {KeyCode::pageUp, {.ctrl = true}}},
+            {ShortcutCommand::NEXT_TAB, {KeyCode::pageDown, {.ctrl = true}}},
+        };
+
         std::span<const Shortcut> shortcuts(const ShortcutContext context) {
             switch (context) {
             case ShortcutContext::SOURCE:
@@ -165,6 +170,8 @@ namespace etabli::edit {
                 return sourceSearchShortcuts;
             case ShortcutContext::SEARCH_DIALOG:
                 return searchDialogShortcuts;
+            case ShortcutContext::TAB_NAVIGATION:
+                return tabNavigationShortcuts;
             }
             return {};
         }
