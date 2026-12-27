@@ -3,6 +3,7 @@ module;
 #include <fcntl.h>
 #include <signal.h>
 #include <sys/select.h>
+#include <sys/socket.h>
 #include <sys/wait.h>
 #include <unistd.h>
 module etabli.process_runner;
@@ -65,12 +66,30 @@ namespace etabli {
         const std::string &command,
         const std::filesystem::path &workingDirectory,
         LineCallback onLine,
-        ExitCallback onExit)
+        ExitCallback onExit,
+        bool pipeInput)
         : onLine{std::move(onLine)},
           onExit{std::move(onExit)},
           command{command},
-          workingDirectory{workingDirectory} {
-        start();
+          workingDirectory{workingDirectory},
+          pipeInput{pipeInput} {
+        try {
+            start();
+        } catch (...) {
+            stop();
+            if (stdoutFd != -1) {
+                close(stdoutFd);
+            }
+            if (stderrFd != -1) {
+                close(stderrFd);
+            }
+            if (pid > 0) {
+                int status{};
+                while (waitpid(pid, &status, 0) == -1 && errno == EINTR) {
+                }
+            }
+            throw;
+        }
     }
 
     ProcessRunner::~ProcessRunner() { stop(); }
@@ -82,6 +101,13 @@ namespace etabli {
         if (args.empty()) {
             throw std::runtime_error("ProcessRunner: empty command");
         }
+
+        auto argv = std::vector<char *>{};
+        argv.reserve(args.size() + 1);
+        for (const auto &arg : args) {
+            argv.push_back(const_cast<char *>(arg.c_str()));
+        }
+        argv.push_back(nullptr);
 
         int stdoutPipe[2];
         int stderrPipe[2];
@@ -102,21 +128,25 @@ namespace etabli {
             throw std::runtime_error("ProcessRunner: pipe2 failed for the wakeup pipe");
         }
 
-        auto argv = std::vector<char *>{};
-        argv.reserve(args.size() + 1);
-        for (const auto &arg : args) {
-            argv.push_back(const_cast<char *>(arg.c_str()));
+        const auto closePipes = [&] {
+            for (const auto fd :
+                 {stdoutPipe[0], stdoutPipe[1], stderrPipe[0], stderrPipe[1], wakeupPipe[0], wakeupPipe[1]}) {
+                close(fd);
+            }
+        };
+        int inputSockets[2]{-1, -1};
+        if (pipeInput && socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, inputSockets) == -1) {
+            closePipes();
+            throw std::runtime_error("ProcessRunner: failed to create stdin socket");
         }
-        argv.push_back(nullptr);
 
         const auto childPid = fork();
         if (childPid == -1) {
-            close(stdoutPipe[0]);
-            close(stdoutPipe[1]);
-            close(stderrPipe[0]);
-            close(stderrPipe[1]);
-            close(wakeupPipe[0]);
-            close(wakeupPipe[1]);
+            closePipes();
+            if (pipeInput) {
+                close(inputSockets[0]);
+                close(inputSockets[1]);
+            }
             throw std::runtime_error(std::string{"ProcessRunner: fork failed for command: "} + command);
         }
 
@@ -124,12 +154,14 @@ namespace etabli {
             setpgid(0, 0);
             dup2(stdoutPipe[1], STDOUT_FILENO);
             dup2(stderrPipe[1], STDERR_FILENO);
-            close(stdoutPipe[0]);
-            close(stdoutPipe[1]);
-            close(stderrPipe[0]);
-            close(stderrPipe[1]);
-            close(wakeupPipe[0]);
-            close(wakeupPipe[1]);
+            closePipes();
+            if (pipeInput) {
+                if (dup2(inputSockets[1], STDIN_FILENO) == -1) {
+                    _exit(127);
+                }
+                close(inputSockets[0]);
+                close(inputSockets[1]);
+            }
 
             if (chdir(workingDirectory.c_str()) != 0) {
                 _exit(127);
@@ -141,6 +173,10 @@ namespace etabli {
         setpgid(childPid, childPid);
         close(stdoutPipe[1]);
         close(stderrPipe[1]);
+        if (pipeInput) {
+            close(inputSockets[1]);
+            stdinFd = inputSockets[0];
+        }
         pid = childPid;
         stdoutFd = stdoutPipe[0];
         stderrFd = stderrPipe[0];
@@ -285,6 +321,23 @@ namespace etabli {
         }
     }
 
+    bool ProcessRunner::writeInput(std::string_view input) const {
+        if (stdinFd == -1 || !running) {
+            return false;
+        }
+        while (!input.empty()) {
+            const auto sent = send(stdinFd, input.data(), input.size(), MSG_DONTWAIT | MSG_NOSIGNAL);
+            if (sent == -1 && errno == EINTR) {
+                continue;
+            }
+            if (sent <= 0) {
+                return false;
+            }
+            input.remove_prefix(static_cast<std::size_t>(sent));
+        }
+        return true;
+    }
+
     void ProcessRunner::stop() noexcept {
         if (pid > 0) {
             kill(-pid, SIGKILL);
@@ -292,6 +345,10 @@ namespace etabli {
         terminate();
         if (worker.joinable()) {
             worker.join();
+        }
+        if (stdinFd != -1) {
+            close(stdinFd);
+            stdinFd = -1;
         }
         if (wakeupFd != -1) {
             close(wakeupFd);

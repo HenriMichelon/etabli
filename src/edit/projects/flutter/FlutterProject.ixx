@@ -1,0 +1,72 @@
+export module etabli.edit.flutter_project;
+
+import std;
+import etabli.edit.context;
+import etabli.edit.projects.flutter.actions;
+import etabli.edit.projects.flutter.helper;
+import etabli.edit.ui.panel.bottom;
+import etabli.edit.ui.panel.log;
+import etabli.edit.ui.theme;
+import etabli.event_subscriptions;
+import etabli.json;
+import etabli.log;
+import etabli.process_runner;
+import etabli.resources.unique;
+import etabli.timer;
+import etabli.ui.core;
+
+export namespace etabli::edit {
+    class FlutterProject {
+    public:
+        FlutterProject(std::filesystem::path directory);
+        ~FlutterProject();
+
+        const std::filesystem::path &getDirectory() const { return directory; }
+        std::string getTypeLabel() const { return "Flutter"; }
+
+        void attachBottomTabs(
+            BottomPanel &panel,
+            Context &context,
+            const Theme &theme,
+            const std::string &label);
+        void setProjectActive(bool selected);
+        std::shared_ptr<ui::Widget> createToolbar(
+            Context &context,
+            const Theme &theme) const;
+
+    private:
+        UniqueResource eventTarget;
+        std::filesystem::path directory;
+        FlutterHelper flutter;
+        BottomPanel *bottomPanel{};
+        std::shared_ptr<LogPanel> logs;
+        std::string logsLabel;
+        bool active{};
+        std::vector<FlutterDevice> devices;
+        std::string selectedDevice;
+        std::string runningDevice;
+        std::string appId;
+        bool started{};
+        bool stopping{};
+        bool restartPending{};
+        int nextRequestId{};
+        std::optional<int> hotRestartRequest;
+        std::shared_ptr<Timer> stopTimer;
+        EventSubscriptions subscriptions;
+        std::unique_ptr<ProcessRunner> discovery;
+        std::unique_ptr<ProcessRunner> session;
+
+        void publishState() const;
+        void dispatch(const FlutterCommand &command);
+        void refresh();
+        void launch(const std::string &device);
+        void stop(bool restart);
+        void hotRestart();
+        void complete(int code);
+        void receiveOutput(const FlutterOutput &output);
+        void receiveMessage(const JsonValue &message);
+        void append(
+            LogLevel level,
+            const std::string &line) const;
+    };
+}

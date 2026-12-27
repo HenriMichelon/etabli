@@ -10,11 +10,13 @@ namespace etabli {
         const std::string &command,
         const std::filesystem::path &workingDirectory,
         LineCallback onLine,
-        ExitCallback onExit)
+        ExitCallback onExit,
+        bool pipeInput)
         : onLine{std::move(onLine)},
           onExit{std::move(onExit)},
           command{command},
-          workingDirectory{workingDirectory} {
+          workingDirectory{workingDirectory},
+          pipeInput{pipeInput} {
         try {
             start();
         } catch (...) {
@@ -69,14 +71,25 @@ namespace etabli {
         startup.dwFlags = STARTF_USESTDHANDLES;
         startup.hStdOutput = stdoutWrite;
         startup.hStdError = stderrWrite;
-        startup.hStdInput = CreateFileW(
-            L"NUL",
-            GENERIC_READ,
-            FILE_SHARE_READ | FILE_SHARE_WRITE,
-            &security,
-            OPEN_EXISTING,
-            FILE_ATTRIBUTE_NORMAL,
-            nullptr);
+        if (pipeInput) {
+            if (!CreatePipe(&startup.hStdInput, &stdinHandle, &security, 0) ||
+                !SetHandleInformation(stdinHandle, HANDLE_FLAG_INHERIT, 0)) {
+                if (startup.hStdInput) {
+                    CloseHandle(startup.hStdInput);
+                }
+                closeWrites();
+                throw std::runtime_error("ProcessRunner: failed to create input pipe");
+            }
+        } else {
+            startup.hStdInput = CreateFileW(
+                L"NUL",
+                GENERIC_READ,
+                FILE_SHARE_READ | FILE_SHARE_WRITE,
+                &security,
+                OPEN_EXISTING,
+                FILE_ATTRIBUTE_NORMAL,
+                nullptr);
+        }
         if (startup.hStdInput == INVALID_HANDLE_VALUE) {
             closeWrites();
             throw std::runtime_error("ProcessRunner: failed to open stdin");
@@ -184,12 +197,27 @@ namespace etabli {
         }
     }
 
+    bool ProcessRunner::writeInput(std::string_view input) const {
+        if (!stdinHandle || !running) {
+            return false;
+        }
+        while (!input.empty()) {
+            const auto size = static_cast<DWORD>(std::min<std::size_t>(input.size(), MAXDWORD));
+            DWORD sent{};
+            if (!WriteFile(stdinHandle, input.data(), size, &sent, nullptr) || !sent) {
+                return false;
+            }
+            input.remove_prefix(sent);
+        }
+        return true;
+    }
+
     void ProcessRunner::stop() noexcept {
         terminate();
         if (worker.joinable()) {
             worker.join();
         }
-        for (auto *handle : {&jobHandle, &processHandle, &stdoutHandle, &stderrHandle, &stopEvent}) {
+        for (auto *handle : {&jobHandle, &processHandle, &stdinHandle, &stdoutHandle, &stderrHandle, &stopEvent}) {
             if (*handle) {
                 CloseHandle(*handle);
                 *handle = nullptr;

@@ -22,13 +22,15 @@ export namespace etabli {
             const std::string &command,
             const std::filesystem::path &workingDirectory,
             LineCallback onLine,
-            ExitCallback onExit);
+            ExitCallback onExit,
+            bool pipeInput = false);
 
         ~ProcessRunner();
 
         bool isRunning() const;
 
         void terminate() const;
+        bool writeInput(std::string_view input) const;
 
         ProcessRunner(const ProcessRunner &) = delete;
         ProcessRunner &operator=(const ProcessRunner &) = delete;
@@ -41,15 +43,18 @@ export namespace etabli {
 
         std::string command;
         std::filesystem::path workingDirectory;
+        bool pipeInput;
 
 #ifdef _WIN32
         void *processHandle{nullptr};
         void *jobHandle{nullptr};
+        void *stdinHandle{nullptr};
         void *stdoutHandle{nullptr};
         void *stderrHandle{nullptr};
         void *stopEvent{nullptr};
 #elif defined(__linux__)
         std::atomic<int> pid{-1};
+        int stdinFd{-1};
         int stdoutFd{-1};
         int stderrFd{-1};
         int wakeupFd{-1};

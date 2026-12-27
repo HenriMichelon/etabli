@@ -1,0 +1,49 @@
+export module etabli.edit.projects.flutter.actions;
+
+import std;
+import etabli.event_manager;
+import etabli.process_runner;
+
+export namespace etabli::edit {
+    enum class FlutterOperation { REFRESH, RUN, STOP, RESTART, HOT_RESTART, SELECT };
+
+    struct FlutterDevice {
+        std::string id;
+        std::string name;
+        std::string platform;
+
+        bool operator==(const FlutterDevice &) const = default;
+    };
+
+    struct FlutterCommand {
+        FlutterOperation operation;
+        std::string device;
+    };
+
+    struct FlutterState {
+        std::vector<FlutterDevice> devices;
+        std::string selectedDevice;
+        bool discovering{};
+        bool running{};
+        bool stopping{};
+        bool canHotRestart{};
+    };
+
+    struct FlutterDiscovery {
+        std::vector<FlutterDevice> devices;
+        int exitCode{};
+        bool parsed{};
+    };
+
+    struct FlutterOutput {
+        ProcessStreamType stream;
+        std::string line;
+    };
+
+    inline constexpr Event<> FLUTTER_REQUEST_STATE;
+    inline constexpr Event<FlutterCommand> FLUTTER_COMMAND;
+    inline constexpr Event<FlutterState> FLUTTER_STATE_CHANGED;
+    inline constexpr Event<FlutterDiscovery> FLUTTER_DEVICES;
+    inline constexpr Event<FlutterOutput> FLUTTER_OUTPUT;
+    inline constexpr Event<int> FLUTTER_EXIT;
+}

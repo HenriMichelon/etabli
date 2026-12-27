@@ -16,6 +16,7 @@ import etabli.edit.sources.text_position;
 import etabli.edit.context;
 import etabli.edit.cmake_project;
 import etabli.edit.docker_project;
+import etabli.edit.flutter_project;
 import etabli.edit.golang_project;
 import etabli.edit.main_tool_bar;
 import etabli.edit.preferences;
@@ -358,6 +359,8 @@ export namespace etabli::edit {
                     (*docker)->attachBottomTabs(*bottomPanel, context, theme, project->getProjectLabel(instance));
                 } else if (const auto go = std::get_if<std::shared_ptr<GoProject>>(&instance)) {
                     (*go)->attachBottomTabs(*bottomPanel, context, theme, project->getProjectLabel(instance));
+                } else if (const auto flutter = std::get_if<std::shared_ptr<FlutterProject>>(&instance)) {
+                    (*flutter)->attachBottomTabs(*bottomPanel, context, theme, project->getProjectLabel(instance));
                 }
             }
             mainToolBar.setProject(project);
