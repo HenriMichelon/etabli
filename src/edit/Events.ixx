@@ -54,6 +54,12 @@ export namespace etabli::edit {
     inline constexpr Signal<ProjectDirectoryQuery> QUERY_PROJECT_DIRECTORY;
     inline constexpr Event<std::string> PROJECT_TYPE_CHANGED;
     inline constexpr Event<std::filesystem::path> OPEN_PROJECT;
+    struct TerminalCommand {
+        std::vector<std::string> arguments;
+        std::filesystem::path workingDirectory;
+    };
+
+    inline constexpr Event<TerminalCommand> RUN_TERMINAL_COMMAND;
     inline constexpr Event<> TOGGLE_BOTTOM_PANEL;
     inline constexpr Event<std::filesystem::path> OPEN_SOURCE_FILE;
     enum class FileAction { CREATE_DIRECTORY, CREATE_FILE, RENAME, REMOVE, DUPLICATE };

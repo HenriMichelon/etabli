@@ -77,6 +77,13 @@ namespace etabli::edit {
         terminalMarker->setVisible(false);
         tooltips.add(terminalIcon, _T("tab_terminal"), false);
         terminal->setOnHiddenOutput([marker = terminalMarker] { marker->setVisible(true); });
+        subscribe(RUN_TERMINAL_COMMAND, [this, terminal, windowId](const auto &event) {
+            if (event.windowId == windowId) {
+                terminal->addTerminal(event.payload.arguments, event.payload.workingDirectory);
+                showProjectTab(terminal);
+                terminal->setFocus();
+            }
+        });
 
         subscribe(ui::UIEvent::OnSelectItem, tabs->id, [this](const auto &) { clearSelectedMarker(); });
 

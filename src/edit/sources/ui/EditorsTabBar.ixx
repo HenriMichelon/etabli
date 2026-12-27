@@ -5,6 +5,7 @@ import etabli.edit.context;
 import etabli.edit.sources.source_tool_bar;
 import etabli.edit.ui.theme;
 import etabli.edit.sources.source_editor;
+import etabli.edit.sources.image_editor;
 import etabli.types;
 import etabli.ui.core;
 import etabli.ui.tab_bar;
@@ -14,6 +15,7 @@ import etabli.window_event;
 
 export namespace etabli::edit {
     struct EditorTab {
+        std::shared_ptr<ui::Widget> view;
         std::shared_ptr<SourceEditor> source;
         std::shared_ptr<ui::Text> modified;
         std::shared_ptr<ui::Tooltip> tooltip;
@@ -30,6 +32,10 @@ export namespace etabli::edit {
             const Key &key,
             const ui::Widget &focusedWidget) override;
         std::shared_ptr<SourceEditor> findEditor(const std::filesystem::path &path) const;
+        bool hasTab(const std::filesystem::path &path) const;
+        void addImage(
+            const std::filesystem::path &path,
+            const std::shared_ptr<ImageEditor> &image);
         void addEditor(
             const std::filesystem::path &path,
             const std::shared_ptr<SourceEditor> &source);
@@ -54,6 +60,11 @@ export namespace etabli::edit {
         std::optional<std::filesystem::path> activePath;
         bool confirmingClose{false};
 
+        std::shared_ptr<ui::Text> addTab(
+            const std::filesystem::path &path,
+            const std::shared_ptr<ui::Widget> &view,
+            const std::shared_ptr<SourceEditor> &source,
+            const std::string &name);
         int32 findTab(const std::filesystem::path &path) const;
         void publishPosition() const;
         void publishUndoTarget() const;

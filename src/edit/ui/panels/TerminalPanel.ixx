@@ -22,6 +22,10 @@ export namespace etabli::edit {
             ui::TooltipManager &tooltips,
             bool externalSession = false);
 
+        void addTerminal(
+            const std::vector<std::string> &arguments = {},
+            const std::filesystem::path &directory = {});
+
         void displaySession(const std::shared_ptr<TerminalSession> &source);
 
         void setOnHiddenOutput(std::function<void()> callback);
@@ -79,6 +83,7 @@ export namespace etabli::edit {
         struct Terminal {
             std::size_t id;
             std::shared_ptr<TerminalSession> session;
+            std::filesystem::path workingDirectory;
             std::string title;
             std::string labelText;
             float scroll{0.0f};
@@ -126,7 +131,6 @@ export namespace etabli::edit {
             const std::string &title,
             std::size_t maxCharacters);
 
-        void addTerminal();
         void closeTerminal(std::int32_t index);
         bool restart(std::size_t index);
 

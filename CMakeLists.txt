@@ -81,9 +81,10 @@ vireo_compile_options(etabli PUBLIC)
 target_compile_features(etabli PUBLIC cxx_std_23)
 include(cmake/libraries.cmake)
 find_package(PNG REQUIRED)
+find_package(JPEG REQUIRED)
 target_link_libraries(etabli
         PUBLIC vireo_rhi std-cxx-modules
-        PRIVATE harfbuzz ICU::uc PNG::PNG nlohmann_json::nlohmann_json)
+        PRIVATE harfbuzz ICU::uc PNG::PNG JPEG::JPEG nlohmann_json::nlohmann_json)
 target_include_directories(etabli SYSTEM PRIVATE
         "$<TARGET_PROPERTY:nlohmann_json::nlohmann_json,INTERFACE_INCLUDE_DIRECTORIES>")
 target_compile_definitions(etabli PRIVATE ETABLI_SHADER_DIR="${SHADERS_BUILD_DIR}")
@@ -183,6 +184,8 @@ target_compile_definitions(edit PRIVATE
         ETABLI_EDIT_ICON_DIR="${EDIT_ICON_DIR}"
         ETABLI_EDIT_THEME_PATH="${EDIT_THEME_PATH}")
 target_link_libraries(edit PRIVATE etabli CURL::libcurl MbedTLS::mbedcrypto miniz)
-if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+if(WIN32)
+    target_link_libraries(edit PRIVATE shell32)
+elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     target_link_libraries(edit PRIVATE liblzma)
 endif()

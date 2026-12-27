@@ -10,6 +10,7 @@ export namespace etabli {
         void setDevice(const vireo::Vireo &device);
 
         const Image &load(const std::string &filename);
+        std::shared_ptr<const Image> open(const std::string &filename);
 
         std::shared_ptr<const Image> create(
             std::span<const char> png,
@@ -22,8 +23,13 @@ export namespace etabli {
         std::shared_ptr<vireo::SubmitQueue> uploadQueue;
         std::map<std::filesystem::path, std::shared_ptr<const Image>> images;
 
+        std::shared_ptr<const Image> read(
+            const std::filesystem::path &path,
+            const std::string &name);
         std::shared_ptr<const Image> upload(
-            std::span<const char> png,
+            std::span<const std::uint8_t> pixels,
+            std::uint32_t width,
+            std::uint32_t height,
             const std::string &name,
             vireo::ImageFormat format);
     };

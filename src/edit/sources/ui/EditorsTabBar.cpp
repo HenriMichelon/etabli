@@ -6,12 +6,15 @@ import etabli.edit.context;
 import etabli.edit.events;
 import etabli.edit.keymap;
 import etabli.edit.sources.source_editor;
+import etabli.edit.sources.image_editor;
 import etabli.edit.sources.source_editor_widget;
+import etabli.edit.sources.source_tool_bar;
 import etabli.edit.sources.text_position;
 import etabli.edit.ui.theme;
 import etabli.locale;
 import etabli.native_window;
 import etabli.resources.svg;
+import etabli.types;
 import etabli.ui.alignment;
 import etabli.ui.button;
 import etabli.ui.confirm_dialog;
@@ -74,13 +77,23 @@ namespace etabli::edit {
         return found == editors.end() ? nullptr : found->second.source;
     }
 
-    void EditorsTabBar::addEditor(
+    bool EditorsTabBar::hasTab(const std::filesystem::path &path) const { return editors.contains(path); }
+
+    void EditorsTabBar::addImage(
         const std::filesystem::path &path,
-        const std::shared_ptr<SourceEditor> &source) {
-        const auto &editor = source->getTextEditor();
-        const auto label = std::make_shared<ui::Text>(editor->getFileName());
+        const std::shared_ptr<ImageEditor> &image) {
+        const auto name = path.filename().u8string();
+        addTab(path, image, {}, std::string{name.begin(), name.end()});
+    }
+
+    std::shared_ptr<ui::Text> EditorsTabBar::addTab(
+        const std::filesystem::path &path,
+        const std::shared_ptr<ui::Widget> &view,
+        const std::shared_ptr<SourceEditor> &source,
+        const std::string &name) {
+        const auto label = std::make_shared<ui::Text>(name);
         const auto marker = std::make_shared<ui::Text>("•");
-        marker->setVisible(editor->isModified());
+        marker->setVisible(false);
         marker->setConsumeMouseEvent(false);
         const auto closeButton = std::make_shared<ui::Button>();
         closeButton->setSize(20.0f, 20.0f);
@@ -107,9 +120,21 @@ namespace etabli::edit {
         editors.emplace(
             path,
             EditorTab{
+                view,
                 source,
                 marker,
                 context.tooltipManager.add(label, std::string{fullPath.begin(), fullPath.end()}, true)});
+        view->setVisible(false);
+        content->add(view, ui::Alignment::FILL);
+        return marker;
+    }
+
+    void EditorsTabBar::addEditor(
+        const std::filesystem::path &path,
+        const std::shared_ptr<SourceEditor> &source) {
+        const auto &editor = source->getTextEditor();
+        const auto marker = addTab(path, source, source, editor->getFileName());
+        marker->setVisible(editor->isModified());
         editor->setOnTextChange([this, path, weak = std::weak_ptr{source}, marker] {
             if (const auto current = weak.lock()) {
                 current->documentChanged();
@@ -130,8 +155,6 @@ namespace etabli::edit {
                 publishPosition();
             }
         });
-        source->setVisible(false);
-        content->add(source, ui::Alignment::FILL);
     }
 
     int32 EditorsTabBar::findTab(const std::filesystem::path &path) const {
@@ -145,31 +168,39 @@ namespace etabli::edit {
     }
 
     void EditorsTabBar::focusEditor(const std::filesystem::path &path) {
-        const auto source = findEditor(path);
-        if (!source) {
+        const auto found = editors.find(path);
+        if (found == editors.end()) {
             return;
         }
+        const auto &tab = found->second;
         std::erase(focusHistory, path);
         focusHistory.push_back(path);
         tabBar->select(findTab(path), false);
         if (activePath != path) {
             if (activePath) {
-                findEditor(*activePath)->setVisible(false);
+                editors.at(*activePath).view->setVisible(false);
             }
             activePath = path;
-            source->setVisible(true);
+            sourceToolBar->setSource(activePath);
+            tab.view->setVisible(true);
         }
-        const auto &editor = source->getTextEditor();
-        editor->setFocus();
-        ctx().events.pushFrom(getNativeWindow().id, SAVE_AVAILABILITY_CHANGED, editor->isModified());
+        auto modified = false;
+        if (tab.source) {
+            const auto &editor = tab.source->getTextEditor();
+            editor->setFocus();
+            modified = editor->isModified();
+        } else {
+            tab.view->setFocus();
+        }
+        ctx().events.pushFrom(getNativeWindow().id, SAVE_AVAILABILITY_CHANGED, modified);
         publishPosition();
         publishUndoTarget();
     }
 
     void EditorsTabBar::publishPosition() const {
         std::optional<TextPosition> position;
-        if (activePath) {
-            const auto &editor = findEditor(*activePath)->getTextEditor();
+        if (const auto source = getActiveEditor()) {
+            const auto &editor = source->getTextEditor();
             position = TextPosition{editor->getCaret().line, editor->getCaretDisplayColumn()};
         }
         ctx().events.pushFrom(getNativeWindow().id, SOURCE_CARET_MOVED, position);
@@ -177,8 +208,8 @@ namespace etabli::edit {
 
     void EditorsTabBar::publishUndoTarget() const {
         UndoTarget target{.windowId = getNativeWindow().id, .action = {}};
-        if (activePath && !confirmingClose) {
-            const auto &editor = findEditor(*activePath)->getTextEditor();
+        if (const auto source = getActiveEditor(); source && !confirmingClose) {
+            const auto &editor = source->getTextEditor();
             if (editor->canUndo()) {
                 target.action = [weak = std::weak_ptr{editor}] {
                     if (const auto current = weak.lock()) {
@@ -192,7 +223,7 @@ namespace etabli::edit {
 
     bool EditorsTabBar::save(const std::filesystem::path &path) {
         const auto found = editors.find(path);
-        if (found == editors.end() || !found->second.source->save()) {
+        if (found == editors.end() || !found->second.source || !found->second.source->save()) {
             return false;
         }
         found->second.modified->setVisible(false);
@@ -204,7 +235,7 @@ namespace etabli::edit {
 
     bool EditorsTabBar::saveAllModified() {
         for (const auto &[path, tab] : editors) {
-            if (tab.source->getTextEditor()->isModified() && !save(path)) {
+            if (tab.source && tab.source->getTextEditor()->isModified() && !save(path)) {
                 return false;
             }
         }
@@ -218,8 +249,8 @@ namespace etabli::edit {
     }
 
     void EditorsTabBar::findActive(const bool replace) {
-        if (activePath && !confirmingClose) {
-            findEditor(*activePath)->find(replace);
+        if (const auto source = getActiveEditor(); source && !confirmingClose) {
+            source->find(replace);
         }
     }
 
@@ -272,7 +303,7 @@ namespace etabli::edit {
     }
 
     void EditorsTabBar::requestClose(const std::filesystem::path &path) {
-        if (findEditor(path) && !confirmingClose) {
+        if (hasTab(path) && !confirmingClose) {
             confirmClose(path, [this, path] { closeEditor(path); });
         }
     }
@@ -280,11 +311,12 @@ namespace etabli::edit {
     void EditorsTabBar::confirmClose(
         const std::filesystem::path &path,
         std::function<void()> onConfirmed) {
-        const auto &editor = findEditor(path)->getTextEditor();
-        if (!editor->isModified()) {
+        const auto source = findEditor(path);
+        if (!source || !source->getTextEditor()->isModified()) {
             onConfirmed();
             return;
         }
+        const auto &editor = source->getTextEditor();
         confirmingClose = true;
         publishUndoTarget();
         const auto dialog = std::make_shared<ui::ConfirmDialog>(
@@ -321,15 +353,18 @@ namespace etabli::edit {
         const auto &source = found->second.source;
         const auto wasActive = activePath == path;
         if (wasActive) {
-            source->setVisible(false);
+            found->second.view->setVisible(false);
             activePath.reset();
+            sourceToolBar->setSource(activePath);
             tabBar->select(ui::TabBar::NO_TAB, false);
         }
-        source->getTextEditor()->setOnTextChange({});
-        source->getTextEditor()->setOnCaretMove({});
-        source->getTextEditor()->setOnUndoAvailabilityChange({});
-        source->removeTooltips();
-        content->remove(source);
+        if (source) {
+            source->getTextEditor()->setOnTextChange({});
+            source->getTextEditor()->setOnCaretMove({});
+            source->getTextEditor()->setOnUndoAvailabilityChange({});
+            source->removeTooltips();
+        }
+        content->remove(found->second.view);
         context.tooltipManager.remove(found->second.tooltip);
         editors.erase(found);
         std::erase(focusHistory, path);

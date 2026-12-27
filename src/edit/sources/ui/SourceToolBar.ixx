@@ -1,9 +1,11 @@
 export module etabli.edit.sources.source_tool_bar;
 
 import std;
+import std;
 import etabli.edit.context;
 import etabli.edit.events;
 import etabli.edit.keymap;
+import etabli.edit.sources.actions;
 import etabli.edit.ui.theme;
 import etabli.edit.ui.widgets;
 import etabli.event_subscriptions;
@@ -59,9 +61,40 @@ export namespace etabli::edit {
             subscriptions.subscribe(ui::UIEvent::OnClick, find->id, [action = findBinding.action](const auto &) {
                 action();
             });
+
+            bar->skipInvisibleChildren(true);
+            const auto actions = getSourceActions();
+            for (const auto &action : actions) {
+                const auto button = widgets.addIconButton(*bar, action.icon, ui::Alignment::LEFTCENTER);
+                button->setVisible(false);
+                context.tooltipManager.add(button, _T(action.labelKey), true);
+                subscriptions.subscribe(
+                    ui::UIEvent::OnClick,
+                    button->id,
+                    [this, button, run = action.run, windowId = context.window.id](const auto &) {
+                        if (sourcePath && button->isVisible()) {
+                            run(windowId, *sourcePath);
+                        }
+                    });
+                actionButtons.push_back(button);
+            }
+        }
+
+        void setSource(const std::optional<std::filesystem::path> &path) {
+            sourcePath = path;
+            auto extension = path ? path->extension().string() : std::string{};
+            std::ranges::transform(extension, extension.begin(), [](const char character) {
+                return character >= 'A' && character <= 'Z' ? static_cast<char>(character - 'A' + 'a') : character;
+            });
+            const auto actions = getSourceActions();
+            for (std::size_t index = 0; index < actions.size(); ++index) {
+                actionButtons[index]->setVisible(std::ranges::contains(actions[index].extensions, extension));
+            }
         }
 
     private:
+        std::optional<std::filesystem::path> sourcePath;
+        std::vector<std::shared_ptr<ui::Button>> actionButtons;
         EventSubscriptions subscriptions;
     };
 }

@@ -9,6 +9,7 @@ import etabli.edit.sources.lsp_servers;
 import etabli.edit.sources.lsp_types;
 import etabli.json;
 import etabli.edit.sources.editors_tab_bar;
+import etabli.edit.sources.image_editor;
 import etabli.edit.sources.source_editor;
 import etabli.edit.sources.source_editor_widget;
 import etabli.edit.sources.text_position;
@@ -387,17 +388,27 @@ export namespace etabli::edit {
                 }
                 return;
             }
-            auto source = sourceTabs->findEditor(path);
-            if (!source) {
-                try {
-                    source = std::make_shared<SourceEditor>(path, context.tooltipManager, theme.GIT_MARKERS);
-                    sourceTabs->addEditor(path, source);
-                } catch (const std::exception &) {
-                    if (reportError) {
-                        showOpenSourceError(file);
+            try {
+                if (!sourceTabs->hasTab(path)) {
+                    if (ImageEditor::supports(path)) {
+                        sourceTabs->addImage(path, std::make_shared<ImageEditor>(path));
+                    } else {
+                        sourceTabs->addEditor(
+                            path,
+                            std::make_shared<SourceEditor>(path, context.tooltipManager, theme.GIT_MARKERS));
                     }
-                    return;
                 }
+            } catch (const std::exception &) {
+                if (reportError) {
+                    showOpenSourceError(file);
+                }
+                return;
+            }
+            const auto source = sourceTabs->findEditor(path);
+            if (!source) {
+                sourceArea->show();
+                sourceTabs->focusEditor(path);
+                return;
             }
             const auto root = project && !project->getDirectory().empty() ? project->getDirectory()
                                                                           : path.parent_path();
@@ -440,7 +451,8 @@ export namespace etabli::edit {
                     }
                     const auto path = std::filesystem::canonical(LanguageClient::uriToPath(uri));
                     const auto relative = path.lexically_relative(request.root);
-                    if (relative.empty() || *relative.begin() == ".." || !paths.insert(path).second) {
+                    if (relative.empty() || *relative.begin() == ".." || !paths.insert(path).second ||
+                        ImageEditor::supports(path)) {
                         throw std::runtime_error{_T("source_refactor_unsupported")};
                     }
                     auto source = sourceTabs->findEditor(path);

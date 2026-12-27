@@ -4,6 +4,8 @@ import etabli.context;
 import etabli.edit.events;
 import etabli.edit.keymap;
 import etabli.edit.sources.editor_font;
+import etabli.edit.term.emulator;
+import etabli.edit.term.session;
 import etabli.edit.ui.widgets;
 import etabli.locale;
 import etabli.log;
@@ -217,11 +219,16 @@ namespace etabli::edit {
         refresh();
     }
 
-    void TerminalPanel::addTerminal() {
+    void TerminalPanel::addTerminal(
+        const std::vector<std::string> &arguments,
+        const std::filesystem::path &directory) {
         const auto added = std::make_shared<TerminalSession>();
+        if (!arguments.empty()) {
+            added->setCommand(arguments);
+        }
         connectSession(added);
         saveScrollPosition();
-        terminals.push_back({.id = nextTerminalId++, .session = added});
+        terminals.push_back({.id = nextTerminalId++, .session = added, .workingDirectory = directory});
         current = terminals.size() - 1;
         session = added;
         clearSelection();
@@ -408,7 +415,8 @@ namespace etabli::edit {
         if (index == current) {
             clearSelection();
         }
-        const bool started = terminal.session->restart(projectDirectory(), columns, rows);
+        const auto directory = terminal.workingDirectory.empty() ? projectDirectory() : terminal.workingDirectory;
+        const bool started = terminal.session->restart(directory, columns, rows);
         if (!started) {
             const auto message = _T("terminal_start_failed");
             terminal.session->getEmulator().write(message + "\r\n");
@@ -495,7 +503,9 @@ namespace etabli::edit {
                 if (terminal.session->hasStarted()) {
                     continue;
                 }
-                if (!terminal.session->start(projectDirectory(), columns, rows)) {
+                const auto directory = terminal.workingDirectory.empty() ? projectDirectory()
+                                                                         : terminal.workingDirectory;
+                if (!terminal.session->start(directory, columns, rows)) {
                     const auto message = _T("terminal_start_failed");
                     terminal.session->getEmulator().write(message + "\r\n");
                     ctx().events.pushFrom(getNativeWindow().id, LOG_MESSAGE, {LogLevel::ERROR, message});
