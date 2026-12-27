@@ -14,8 +14,9 @@ export namespace etabli::edit {
         std::shared_ptr<ui::Widget> pages;
         std::vector<std::pair<std::shared_ptr<ui::TreeView::Item>, std::shared_ptr<ui::Widget>>> entries;
         virtual void addCategories() = 0;
-        void addCategory(
+        std::shared_ptr<ui::TreeView::Item> addCategory(
             const std::string &label,
-            const std::shared_ptr<ui::Widget> &page);
+            const std::shared_ptr<ui::Widget> &page,
+            const std::shared_ptr<ui::TreeView::Item> &parent = {});
     };
 }

@@ -1,8 +1,6 @@
 module etabli.edit.ui.settings.panel;
 import std;
-import etabli.edit.preferences;
 import etabli.edit.ui.theme;
-import etabli.locale;
 import etabli.ui.alignment;
 import etabli.ui.core;
 import etabli.ui.event;
@@ -10,6 +8,7 @@ import etabli.ui.text;
 import etabli.ui.modal_dialog;
 import etabli.ui.dialog_box;
 import etabli.ui.tree_view;
+import etabli.ui.selection;
 namespace etabli::edit {
     SettingsPanel::SettingsPanel(const std::string &title)
         : ui::ModalDialog{
@@ -24,6 +23,8 @@ namespace etabli::edit {
         categories = content.create<ui::TreeView>(
             "width=" + std::to_string(Theme::SETTINGS_CATEGORIES_WIDTH),
             ui::Alignment::LEFT);
+        categories->setSelectionMode(ui::SelectionMode::SINGLE);
+        categories->setFontScale(Theme::TREEVIEW_FONT_SCALE);
         pages = content.create<ui::Widget>(ui::Alignment::FILL);
         pages->setPadding(Theme::SETTINGS_PADDING);
         pages->skipInvisibleChildren(true);
@@ -40,12 +41,15 @@ namespace etabli::edit {
             }
         });
     }
-    void SettingsPanel::addCategory(
+    std::shared_ptr<ui::TreeView::Item> SettingsPanel::addCategory(
         const std::string &label,
-        const std::shared_ptr<ui::Widget> &page) {
-        const auto item = categories->addItem(std::make_shared<ui::Text>(label));
+        const std::shared_ptr<ui::Widget> &page,
+        const std::shared_ptr<ui::TreeView::Item> &parent) {
+        const auto text = std::make_shared<ui::Text>(label);
+        const auto item = parent ? categories->addItem(parent, text) : categories->addItem(text);
         page->setVisible(false);
         pages->add(page, ui::Alignment::FILL);
         entries.emplace_back(item, page);
+        return item;
     }
 }

@@ -183,6 +183,8 @@ namespace etabli::edit {
 
     Theme Theme::load() {
         Theme theme;
+        theme.MAIN_PANEL_FONT_SCALE = static_cast<float>(
+            Preferences{}.getFontScale("mainPanel", theme.MAIN_PANEL_FONT_SCALE));
         theme.TERMINAL_FONT_SCALE = static_cast<float>(
             Preferences{}.getFontScale("terminal", theme.TERMINAL_FONT_SCALE));
         const auto linearizeTerminalColors = [&theme] {

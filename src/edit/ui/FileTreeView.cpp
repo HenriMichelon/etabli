@@ -88,7 +88,6 @@ namespace etabli::edit {
                 });
         });
         setFont(loadEditorFont());
-        setFontScale(Theme::TREEVIEW_FONT_SCALE);
         subscribe(ui::UIEvent::OnDoubleClickItem, id, [this](const auto &event) {
             const auto item = std::dynamic_pointer_cast<Item>(event.payload.item);
             const auto entry = item ? std::any_cast<FileTreeEntry>(&item->getUserData()) : nullptr;

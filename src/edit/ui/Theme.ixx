@@ -38,6 +38,7 @@ export namespace etabli::edit {
         static constexpr float SEARCH_HEIGHT{550.0f};
         static constexpr float SEARCH_NAME_WIDTH{160.0f};
         static constexpr float SEARCH_CONTAINER_WIDTH{150.0f};
+        static constexpr float SOURCE_EDITOR_FONT_SCALE{0.7f};
         static constexpr float TREEVIEW_FONT_SCALE{0.56f};
         static constexpr float LOG_FONT_SCALE{0.56f};
 
@@ -52,6 +53,7 @@ export namespace etabli::edit {
         std::optional<float> INTERFACE_SDF_THRESHOLD;
         std::optional<float> MONOSPACE_SDF_THRESHOLD;
         float SDF_EDGE_WIDTH{1.0f};
+        float MAIN_PANEL_FONT_SCALE{TREEVIEW_FONT_SCALE};
         float TERMINAL_FONT_SCALE{0.7f};
         Color TERMINAL_BACKGROUND_COLOR{0.0f, 0.0f, 0.0f, 1.0f};
         Color TERMINAL_FOREGROUND_COLOR{0.09019608f, 0.94117647f, 0.09411765f, 1.0f};

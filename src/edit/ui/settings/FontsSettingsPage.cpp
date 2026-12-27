@@ -11,12 +11,18 @@ import etabli.ui.spin_box;
 import etabli.ui.number_edit;
 namespace etabli::edit {
     void FontsSettingsPage::onAttach() {
+        struct FontScaleField {
+            const char *key;
+            const char *label;
+            float fallback;
+        };
         const std::array fields{
-            std::pair{"interface", "settings_font_interface"},
-            std::pair{"terminal", "settings_font_terminal"}};
-        for (const auto &[key, label] : fields) {
+            FontScaleField{"interface", "settings_font_interface", getFontScale()},
+            FontScaleField{"terminal", "settings_font_terminal", Theme{}.TERMINAL_FONT_SCALE},
+            FontScaleField{"mainPanel", "settings_font_main_panel", Theme::TREEVIEW_FONT_SCALE},
+            FontScaleField{"sourceEditor", "settings_font_source_editor", Theme::SOURCE_EDITOR_FONT_SCALE}};
+        for (const auto &[key, label, fallback] : fields) {
             create<ui::Text>(ui::Alignment::TOP, _T(label));
-            const auto fallback = std::string_view{key} == "terminal" ? Theme{}.TERMINAL_FONT_SCALE : getFontScale();
             const auto spin = create<ui::SpinBox>(
                 "height=" + std::to_string(Theme::SETTINGS_FIELD_HEIGHT),
                 ui::Alignment::TOP,

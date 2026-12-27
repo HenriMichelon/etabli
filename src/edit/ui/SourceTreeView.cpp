@@ -23,7 +23,6 @@ namespace etabli::edit {
     void SourceTreeView::eventAttach() {
         TreeView::eventAttach();
         setFont(loadEditorFont());
-        setFontScale(Theme::TREEVIEW_FONT_SCALE);
         updateSettings(preferences.getSourceTreeSettings());
         subscribe(SOURCE_TREE_SETTINGS_CHANGED, [this](const auto &event) { updateSettings(event.payload); });
     }

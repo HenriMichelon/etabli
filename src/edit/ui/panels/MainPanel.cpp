@@ -3,6 +3,7 @@ module etabli.edit.ui.panel.main;
 import etabli.context;
 import etabli.edit.events;
 import etabli.edit.ui.panel.source_tree;
+import etabli.edit.ui.theme;
 import etabli.native_window;
 import etabli.edit.ui.widgets;
 import etabli.locale;
@@ -35,6 +36,7 @@ namespace etabli::edit {
 
     void MainPanel::eventAttach() {
         TabContainer::eventAttach();
+        setFontScale(theme.MAIN_PANEL_FONT_SCALE);
         setResources("");
         setTabBarHeight(30.0f);
         const Widgets widgets{theme};

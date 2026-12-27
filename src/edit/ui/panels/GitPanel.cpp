@@ -216,7 +216,6 @@ namespace etabli::edit {
         const auto check = content->create<CheckBox>(Alignment::LEFTCENTER);
         const auto label = content->create<Text>(Alignment::LEFTCENTER, text);
         label->setFont(loadEditorFont());
-        label->setFontScale(Theme::TREEVIEW_FONT_SCALE);
         if (color) {
             label->setTextColor(*color);
         }

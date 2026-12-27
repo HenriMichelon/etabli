@@ -64,7 +64,7 @@
     },
     "fonts": {
         "interfaceSdfThreshold": 0.38,
-        "monospaceSdfThreshold": 0.33,
+        "monospaceSdfThreshold": 0.35,
         "sdfEdgeWidth": 0.75
     }
 }
