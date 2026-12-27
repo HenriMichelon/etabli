@@ -14,6 +14,7 @@ import etabli.edit.context;
 import etabli.edit.main_tool_bar;
 import etabli.edit.preferences;
 import etabli.edit.project;
+import etabli.edit.project_factory;
 import etabli.edit.ui.dialog.search;
 import etabli.edit.project_preferences;
 import etabli.edit.status_bar;
@@ -319,7 +320,7 @@ export namespace etabli::edit {
                 dialog->close();
                 searchDialog.reset();
             }
-            project = std::make_shared<Project>(directory);
+            project = ProjectFactory::create(directory);
             mainPanel = std::make_shared<MainPanel>(
                 theme,
                 preferences,

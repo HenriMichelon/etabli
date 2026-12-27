@@ -13,6 +13,8 @@ export namespace etabli::edit {
             : directory{std::move(directory)},
               preferences{this->directory} {}
 
+        virtual ~Project() = default;
+
         const auto &getDirectory() const { return directory; }
         auto &getPreferences() { return preferences; }
         const auto &getPreferences() const { return preferences; }
