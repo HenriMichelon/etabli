@@ -1,41 +1,39 @@
 export module etabli.edit.project;
 
 import std;
-import etabli.edit.context;
-import etabli.edit.ui.panel.bottom;
-import etabli.edit.ui.theme;
-import etabli.ui.core;
+import etabli.edit.cmake_project;
 import etabli.edit.project_preferences;
 import etabli.edit.sources.lsp_types;
 import etabli.edit.ui.dialog.search;
 import etabli.types;
-import etabli.locale;
 
 export namespace etabli::edit {
+    using ProjectType = std::variant<std::shared_ptr<CMakeProject>>;
+
     class Project {
     public:
-        Project(std::filesystem::path directory)
+        Project(
+            std::filesystem::path directory,
+            std::shared_ptr<ProjectPreferences> preferences,
+            std::vector<ProjectType> projects)
             : directory{std::move(directory)},
-              preferences{this->directory} {}
-
-        virtual ~Project() = default;
-
-        virtual std::string getTypeLabel() const { return _T("project_type_directory"); }
-
-        virtual void attachBottomTabs(
-            BottomPanel &,
-            Context &,
-            const Theme &) {}
-
-        virtual std::shared_ptr<ui::Widget> createToolbar(
-            Context &,
-            const Theme &) {
-            return {};
-        }
+              preferences{std::move(preferences)},
+              projects{std::move(projects)} {}
 
         const auto &getDirectory() const { return directory; }
-        auto &getPreferences() { return preferences; }
-        const auto &getPreferences() const { return preferences; }
+        auto &getPreferences() { return *preferences; }
+        const auto &getPreferences() const { return std::as_const(*preferences); }
+        const auto &getProjects() const { return projects; }
+
+        std::string getProjectLabel(const ProjectType &project) const {
+            return std::visit(
+                [this](const auto &instance) {
+                    const auto relative = instance->getDirectory().lexically_relative(directory);
+                    const auto path = relative.generic_u8string();
+                    return instance->getTypeLabel() + " (" + std::string{path.begin(), path.end()} + ")";
+                },
+                project);
+        }
 
         void search(
             SearchDialog::Kind kind,
@@ -53,6 +51,7 @@ export namespace etabli::edit {
 
     private:
         std::filesystem::path directory;
-        ProjectPreferences preferences;
+        std::shared_ptr<ProjectPreferences> preferences;
+        std::vector<ProjectType> projects;
     };
 }

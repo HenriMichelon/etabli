@@ -26,6 +26,7 @@ export namespace etabli::edit {
             ProjectPreferences &preferences,
             std::function<void()> startSelectedTarget);
 
+        void setProjectActive(bool active);
         void onAttach() override;
         void start(
             const std::filesystem::path &directory,
@@ -77,6 +78,7 @@ export namespace etabli::edit {
         std::shared_ptr<TerminalPanel> terminal;
         bool outputLineComplete{true};
         bool breakpointKeyPressed{};
+        bool projectActive{};
 
         std::shared_ptr<ui::Button> addButton(
             ui::Widget &parent,

@@ -6,6 +6,7 @@ import etabli.edit.context;
 import etabli.edit.projects.cmake.actions;
 import etabli.edit.ui.theme;
 import etabli.edit.ui.widgets;
+import etabli.event_handler_manager;
 import etabli.event_manager;
 import etabli.locale;
 import etabli.native_window;
@@ -20,9 +21,11 @@ import etabli.window_event;
 namespace etabli::edit {
     CMakeToolBar::CMakeToolBar(
         Context &context,
-        const Theme &theme)
+        const Theme &theme,
+        EventId projectId)
         : context{context},
-          theme{theme} {}
+          theme{theme},
+          projectId{projectId} {}
 
     void CMakeToolBar::onAttach() {
         Widget::onAttach();
@@ -33,12 +36,15 @@ namespace etabli::edit {
         const auto button = [&](const char *icon, const char *label, const Event<> &action, bool showOutput) {
             const auto control = widgets.addIconButton(*this, icon, right);
             context.tooltipManager.add(control, _T(label), true);
-            subscribe(ui::UIEvent::OnClick, control->id, [id, action = &action, showOutput](const auto &) {
-                if (showOutput) {
-                    ctx().events.pushFrom(id, SHOW_CMAKE_OUTPUT);
-                }
-                ctx().events.pushFrom(id, *action);
-            });
+            subscribe(
+                ui::UIEvent::OnClick,
+                control->id,
+                [projectId = projectId, action = &action, showOutput](const auto &) {
+                    if (showOutput) {
+                        ctx().events.push(SHOW_CMAKE_OUTPUT, projectId);
+                    }
+                    ctx().events.push(*action, projectId);
+                });
             return control;
         };
         stop = button("square.svg", "toolbar_cmake_stop", CMAKE_STOP, false);
@@ -49,14 +55,10 @@ namespace etabli::edit {
         targets = widgets.addToolbarSelector(*this, right);
         targets->setPlaceHolder(_T("toolbar_cmake_target"));
         context.tooltipManager.add(targets, _T("toolbar_cmake_target"), true);
-        subscribe(ui::UIEvent::OnSelectItem, targets->id, [this, id](const auto &) {
-            ctx().events.pushFrom(id, CMAKE_SELECT_TARGET, targets->getSelectedItem());
+        subscribe(ui::UIEvent::OnSelectItem, targets->id, [this](const auto &) {
+            ctx().events.push(CMAKE_SELECT_TARGET, targets->getSelectedItem(), projectId);
         });
-        subscribe(CMAKE_STATE_CHANGED, [this, id](const auto &event) {
-            if (event.windowId == id) {
-                refreshControls(event.payload);
-            }
-        });
+        subscribe(CMAKE_STATE_CHANGED, projectId, [this](const auto &event) { refreshControls(event.payload); });
         subscribe(WindowEvent::RESIZED, [this, id](const auto &event) {
             if (event.windowId == id) {
                 resizeControls();
@@ -64,6 +66,7 @@ namespace etabli::edit {
         });
         resizeControls();
         refreshControls({});
+        ctx().events.push(CMAKE_REQUEST_STATE, projectId);
     }
 
     void CMakeToolBar::onDetach() {

@@ -3,15 +3,38 @@ module etabli.edit.project_factory;
 import std;
 import etabli.edit.cmake_project;
 import etabli.edit.project;
+import etabli.edit.project_preferences;
 
 namespace etabli::edit {
     std::shared_ptr<Project> ProjectFactory::create(const std::filesystem::path &directory) {
-        static constexpr auto detectors = std::array{&CMakeProject::detect};
-        for (const auto detect : detectors) {
-            if (auto project = detect(directory)) {
-                return project;
+        auto preferences = std::make_shared<ProjectPreferences>(directory);
+        std::vector<ProjectType> projects;
+        const auto scan = [&projects](
+                              const std::filesystem::path &path,
+                              const std::shared_ptr<ProjectPreferences> &projectPreferences) {
+            if (auto cmake = CMakeProject::detect(path, projectPreferences)) {
+                projects.emplace_back(std::move(cmake));
+            }
+        };
+        if (!directory.empty()) {
+            scan(directory, preferences);
+
+            std::vector<std::filesystem::path> children;
+            std::error_code error;
+            const std::filesystem::directory_iterator end;
+            for (std::filesystem::directory_iterator entry{directory, error}; !error && entry != end;
+                 entry.increment(error)) {
+                std::error_code statusError;
+                if (entry->is_directory(statusError)) {
+                    children.push_back(entry->path());
+                }
+            }
+            std::ranges::sort(children);
+            for (const auto &child : children) {
+                scan(child, {});
             }
         }
-        return std::make_shared<Project>(directory);
+
+        return std::make_shared<Project>(directory, std::move(preferences), std::move(projects));
     }
 }

@@ -5,10 +5,10 @@ import etabli.context;
 import etabli.deferred_actions;
 import etabli.edit.context;
 import etabli.edit.events;
-import etabli.edit.project;
 import etabli.edit.projects.cmake.actions;
 import etabli.edit.projects.cmake.bottom_tabs;
 import etabli.edit.projects.cmake.build_config;
+import etabli.edit.projects.cmake.helper;
 import etabli.edit.projects.cmake.toolbar;
 import etabli.edit.project_preferences;
 import etabli.edit.ui.panel.bottom;
@@ -21,31 +21,39 @@ import etabli.log;
 import etabli.native_window;
 import etabli.preferences_store;
 import etabli.process_runner;
+import etabli.resources.unique;
 import etabli.signal_manager;
 import etabli.types;
 import etabli.ui.core;
 
 namespace etabli::edit {
-    std::shared_ptr<Project> CMakeProject::detect(const std::filesystem::path &directory) {
+    std::shared_ptr<CMakeProject> CMakeProject::detect(
+        const std::filesystem::path &directory,
+        std::shared_ptr<ProjectPreferences> preferences) {
         auto path = directory / "CMakeLists.txt";
         std::error_code error;
         if (!std::filesystem::is_regular_file(path, error)) {
             return {};
         }
-        return std::shared_ptr<CMakeProject>{new CMakeProject{directory, std::move(path)}};
+        if (!preferences) {
+            preferences = std::make_shared<ProjectPreferences>(directory);
+        }
+        return std::shared_ptr<CMakeProject>{new CMakeProject{directory, std::move(path), std::move(preferences)}};
     }
 
     CMakeProject::CMakeProject(
         const std::filesystem::path &directory,
-        std::filesystem::path cmakeListsPath)
-        : Project{directory},
+        std::filesystem::path cmakeListsPath,
+        std::shared_ptr<ProjectPreferences> preferences)
+        : directory{directory},
           cmakeListsPath{std::move(cmakeListsPath)},
+          preferences{std::move(preferences)},
           cmake{
               directory,
               BuildConfig::buildDirectory(BuildConfig::BUILD_TYPE_DEBUG)} {
         try {
-            const PreferencesStore preferences{"etabli-edit", "preferences.json"};
-            const auto document = preferences.load();
+            const PreferencesStore store{"etabli-edit", "preferences.json"};
+            const auto document = store.load();
             BuildConfig::load(document.getRoot());
         } catch (const std::exception &error) {
             Log::warning("Could not load CMake build configurations: ", error.what());
@@ -61,42 +69,47 @@ namespace etabli::edit {
     void CMakeProject::attachBottomTabs(
         BottomPanel &panel,
         Context &context,
-        const Theme &theme) {
-        bottomTabs = std::make_unique<CMakeBottomTabs>(panel, context, theme, getDirectory(), getPreferences());
-    }
-
-    std::shared_ptr<ui::Widget> CMakeProject::createToolbar(
-        Context &context,
-        const Theme &theme) {
-        if (toolbar) {
-            return toolbar;
-        }
+        const Theme &theme,
+        const std::string &label) {
         windowId = context.window.id;
-        toolbar = std::make_shared<CMakeToolBar>(context, theme);
-        const auto output = [id = windowId](const ProcessStreamType stream, const std::string &line) {
+        bottomTabs = std::make_unique<CMakeBottomTabs>(
+            panel,
+            context,
+            theme,
+            directory,
+            *preferences,
+            eventTarget.id,
+            label);
+
+        const auto output = [id = eventTarget.id](const ProcessStreamType stream, const std::string &line) {
             const auto level = stream == ProcessStreamType::STDERR ? LogLevel::WARNING : LogLevel::INFO;
-            ctx().events.pushFrom(id, CMAKE_OUTPUT, {level, line});
+            ctx().events.push(CMAKE_OUTPUT, {level, line}, id);
         };
         cmake.setConfigureLineCallback(output);
         cmake.setBuildLineCallback(output);
         const auto action = [this](const auto &event, auto callback) {
-            subscriptions.subscribe(event, [this, callback](const auto &message) {
-                if (message.windowId == windowId) {
-                    (this->*callback)();
-                }
-            });
+            subscriptions.subscribe(event, eventTarget.id, [this, callback](const auto &) { (this->*callback)(); });
         };
         action(CMAKE_CONFIGURE, &CMakeProject::configure);
         action(CMAKE_BUILD, &CMakeProject::build);
         action(CMAKE_RUN, &CMakeProject::run);
         action(CMAKE_DEBUG, &CMakeProject::debug);
         action(CMAKE_STOP, &CMakeProject::stop);
-        subscriptions.subscribe(CMAKE_SELECT_TARGET, [this](const auto &event) {
-            if (event.windowId == windowId) {
-                selectTarget(event.payload);
-            }
+        action(CMAKE_REQUEST_STATE, &CMakeProject::publishState);
+        subscriptions.subscribe(CMAKE_SELECT_TARGET, eventTarget.id, [this](const auto &event) {
+            selectTarget(event.payload);
         });
-        configure();
+    }
+
+    void CMakeProject::setProjectActive(bool active) { bottomTabs->setProjectActive(active); }
+
+    std::shared_ptr<ui::Widget> CMakeProject::createToolbar(
+        Context &context,
+        const Theme &theme) {
+        if (!toolbar) {
+            toolbar = std::make_shared<CMakeToolBar>(context, theme, eventTarget.id);
+            configure();
+        }
         return toolbar;
     }
 
@@ -175,11 +188,11 @@ namespace etabli::edit {
             quoted << std::quoted(path);
             command = quoted.str();
 #endif
-            const auto output = [id = windowId](const ProcessStreamType stream, const std::string &line) {
-                ctx().events.pushFrom(
-                    id,
+            const auto output = [id = eventTarget.id](const ProcessStreamType stream, const std::string &line) {
+                ctx().events.push(
                     CMAKE_OUTPUT,
-                    {stream == ProcessStreamType::STDERR ? LogLevel::WARNING : LogLevel::INFO, line});
+                    {stream == ProcessStreamType::STDERR ? LogLevel::WARNING : LogLevel::INFO, line},
+                    id);
             };
             runProcess = std::make_unique<ProcessRunner>(
                 command,
@@ -198,10 +211,10 @@ namespace etabli::edit {
             return;
         }
         const auto &config = cmake.getBuildConfig();
-        ctx().events.pushFrom(
-            windowId,
+        ctx().events.push(
             CMAKE_DEBUG_TARGET,
-            {*file, getDirectory(), config.debugger, config.debuggerExecutable});
+            {*file, getDirectory(), config.debugger, config.debuggerExecutable},
+            eventTarget.id);
     }
 
     void CMakeProject::stop() {
@@ -229,17 +242,17 @@ namespace etabli::edit {
         if (operation == Operation::IDLE && std::ranges::find(targets, name) != targets.end()) {
             target = name;
             resolveExecutable(target);
-            getPreferences().setCMakeTarget(name);
+            preferences->setCMakeTarget(name);
             publishState();
         }
     }
 
     void CMakeProject::publishState() const {
         const auto idle = operation == Operation::IDLE;
-        ctx().events.pushFrom(
-            windowId,
+        ctx().events.push(
             CMAKE_STATE_CHANGED,
-            {targets, target, idle, idle && executable().has_value(), !idle && !stopRequested});
+            {targets, target, idle, idle && executable().has_value(), !idle && !stopRequested},
+            eventTarget.id);
     }
 
     std::function<void(bool)> CMakeProject::completion() {
@@ -259,7 +272,7 @@ namespace etabli::edit {
             if (previous == Operation::CONFIGURE) {
                 std::erase_if(targetExecutables, [](const auto &entry) { return entry.second.has_value(); });
                 targets = cmake.getTargets();
-                const auto saved = getPreferences().getCMakeTarget();
+                const auto saved = preferences->getCMakeTarget();
                 const auto projectName = getDirectory().filename().string();
                 if (std::ranges::find(targets, saved) != targets.end()) {
                     target = saved;
@@ -277,18 +290,18 @@ namespace etabli::edit {
                 resolveExecutable(target);
             }
         }
-        ctx().events.pushFrom(
-            windowId,
+        ctx().events.push(
             CMAKE_OUTPUT,
             {success || cancelled ? LogLevel::INFO : LogLevel::ERROR,
              _T(cancelled ? "cmake_operation_cancelled"
                 : success ? "cmake_operation_succeeded"
-                          : "cmake_operation_failed")});
+                          : "cmake_operation_failed")},
+            eventTarget.id);
         publishState();
     }
 
     void CMakeProject::fail(const std::exception &error) {
-        ctx().events.pushFrom(windowId, CMAKE_OUTPUT, {LogLevel::ERROR, error.what()});
+        ctx().events.push(CMAKE_OUTPUT, {LogLevel::ERROR, error.what()}, eventTarget.id);
         complete(false);
     }
 }

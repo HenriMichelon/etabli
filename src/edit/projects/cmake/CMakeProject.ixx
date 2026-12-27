@@ -2,7 +2,7 @@ export module etabli.edit.cmake_project;
 
 import std;
 import etabli.edit.context;
-import etabli.edit.project;
+import etabli.edit.project_preferences;
 import etabli.edit.projects.cmake.bottom_tabs;
 import etabli.edit.ui.panel.bottom;
 import etabli.edit.projects.cmake.helper;
@@ -10,32 +10,42 @@ import etabli.edit.projects.cmake.toolbar;
 import etabli.edit.ui.theme;
 import etabli.event_subscriptions;
 import etabli.process_runner;
+import etabli.resources.unique;
 import etabli.types;
 import etabli.ui.core;
 
 export namespace etabli::edit {
-    class CMakeProject : public Project, public std::enable_shared_from_this<CMakeProject> {
+    class CMakeProject : public std::enable_shared_from_this<CMakeProject> {
     public:
-        static std::shared_ptr<Project> detect(const std::filesystem::path &directory);
-        ~CMakeProject() override;
+        static std::shared_ptr<CMakeProject> detect(
+            const std::filesystem::path &directory,
+            std::shared_ptr<ProjectPreferences> preferences);
+        ~CMakeProject();
 
-        std::string getTypeLabel() const override { return "CMake"; }
+        std::string getTypeLabel() const { return "CMake"; }
 
+        const auto &getDirectory() const { return directory; }
         const std::filesystem::path &getCMakeListsPath() const { return cmakeListsPath; }
 
         void attachBottomTabs(
             BottomPanel &panel,
             Context &context,
-            const Theme &theme) override;
+            const Theme &theme,
+            const std::string &label);
+
+        void setProjectActive(bool active);
 
         std::shared_ptr<ui::Widget> createToolbar(
             Context &context,
-            const Theme &theme) override;
+            const Theme &theme);
 
     private:
         enum class Operation { IDLE, CONFIGURE, BUILD, RUN };
 
+        UniqueResource eventTarget;
+        std::filesystem::path directory;
         std::filesystem::path cmakeListsPath;
+        std::shared_ptr<ProjectPreferences> preferences;
         CMakeHelper cmake;
         std::list<std::string> targets;
         std::string target;
@@ -50,7 +60,8 @@ export namespace etabli::edit {
 
         CMakeProject(
             const std::filesystem::path &directory,
-            std::filesystem::path cmakeListsPath);
+            std::filesystem::path cmakeListsPath,
+            std::shared_ptr<ProjectPreferences> preferences);
         void configure();
         void build();
         void run();

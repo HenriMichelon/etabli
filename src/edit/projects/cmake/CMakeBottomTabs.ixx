@@ -7,6 +7,7 @@ import etabli.edit.sources.debug_panel;
 import etabli.edit.ui.panel.bottom;
 import etabli.edit.ui.panel.log;
 import etabli.edit.ui.theme;
+import etabli.event_handler_manager;
 import etabli.event_subscriptions;
 
 export namespace etabli::edit {
@@ -17,7 +18,11 @@ export namespace etabli::edit {
             Context &context,
             const Theme &theme,
             const std::filesystem::path &directory,
-            ProjectPreferences &preferences);
+            ProjectPreferences &preferences,
+            EventId projectId,
+            const std::string &label);
+
+        void setProjectActive(bool active);
 
     private:
         std::shared_ptr<LogPanel> output;

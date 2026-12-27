@@ -14,6 +14,7 @@ import etabli.edit.sources.source_editor;
 import etabli.edit.sources.source_editor_widget;
 import etabli.edit.sources.text_position;
 import etabli.edit.context;
+import etabli.edit.cmake_project;
 import etabli.edit.main_tool_bar;
 import etabli.edit.preferences;
 import etabli.edit.project;
@@ -348,9 +349,14 @@ export namespace etabli::edit {
             }
             bottomPanel->clearProjectTabs();
             project = ProjectFactory::create(directory);
-            ctx().events.pushFrom(window.id, PROJECT_TYPE_CHANGED, project->getTypeLabel());
-            project->attachBottomTabs(*bottomPanel, context, theme);
-            mainToolBar.setProject(*project);
+            for (const auto &instance : project->getProjects()) {
+                std::visit(
+                    [&](const auto &item) {
+                        item->attachBottomTabs(*bottomPanel, context, theme, project->getProjectLabel(instance));
+                    },
+                    instance);
+            }
+            mainToolBar.setProject(project);
             mainPanel = std::make_shared<MainPanel>(
                 theme,
                 preferences,

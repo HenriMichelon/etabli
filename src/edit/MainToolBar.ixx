@@ -6,6 +6,7 @@ import etabli.edit.events;
 import etabli.edit.preferences;
 import etabli.event_manager;
 import etabli.edit.context;
+import etabli.edit.cmake_project;
 import etabli.edit.keymap;
 import etabli.edit.project;
 import etabli.edit.ui.theme;
@@ -22,6 +23,7 @@ import etabli.ui.event;
 import etabli.ui.core;
 import etabli.ui.menu;
 import etabli.ui.tooltip;
+import etabli.types;
 import etabli.ui.text;
 import etabli.window_event;
 
@@ -105,26 +107,41 @@ export namespace etabli::edit {
             subscriptions.subscribe(
                 ui::UIEvent::OnClick,
                 project->id,
-                [&window, project, search = keys.SEARCH_TEXT](const auto &) {
+                [this, &window, project, search = keys.SEARCH_TEXT](const auto &) {
+                    const auto current = workspace.lock();
+                    std::vector<std::string> labels;
+                    if (current && current->getProjects().size() > 1) {
+                        for (const auto &instance : current->getProjects()) {
+                            labels.push_back(current->getProjectLabel(instance));
+                        }
+                    }
                     window.addUiWindow(
                         std::make_shared<ui::PopupMenu>(
                             project->getScreenRect(),
-                            [search](ui::MenuBox &menu) { menu.addItem(_T(search.labelKey), search.shortcut()); },
-                            [search](const auto index) {
+                            [search, labels = std::move(labels)](ui::MenuBox &menu) {
+                                menu.addItem(_T(search.labelKey), search.shortcut());
+                                for (const auto &label : labels) {
+                                    menu.addItem(label);
+                                }
+                            },
+                            [this, search, opened = std::weak_ptr{current}](int32 index) {
                                 if (index == 0) {
                                     search.action();
+                                } else if (
+                                    const auto selected = opened.lock(); selected && selected == workspace.lock()) {
+                                    selectProject(*selected, static_cast<std::size_t>(index - 1));
                                 }
                             }));
                 });
         }
 
-        void setProject(Project &project) {
-            if (projectControls) {
-                bar->remove(projectControls);
-            }
-            projectControls = project.createToolbar(context, theme);
-            if (projectControls) {
-                bar->getWidget().add(projectControls, ui::Alignment::RIGHTCENTER);
+        void setProject(const std::shared_ptr<Project> &project) {
+            workspace = project;
+            if (project->getProjects().empty()) {
+                clearProjectControls();
+                ctx().events.pushFrom(context.window.id, PROJECT_TYPE_CHANGED, _T("project_type_directory"));
+            } else {
+                selectProject(*project, 0);
             }
         }
 
@@ -134,7 +151,36 @@ export namespace etabli::edit {
         Context &context;
         const Theme &theme;
         std::shared_ptr<ui::Window> bar;
+        std::weak_ptr<Project> workspace;
         std::shared_ptr<ui::Widget> projectControls;
         EventSubscriptions subscriptions;
+
+        void clearProjectControls() {
+            if (projectControls) {
+                bar->remove(projectControls);
+                projectControls.reset();
+            }
+        }
+
+        void selectProject(
+            const Project &project,
+            std::size_t index) {
+            const auto &projects = project.getProjects();
+            const auto &instance = projects.at(index);
+            for (std::size_t projectIndex = 0; projectIndex < projects.size(); ++projectIndex) {
+                std::visit(
+                    [active = projectIndex == index](const auto &item) { item->setProjectActive(active); },
+                    projects[projectIndex]);
+            }
+            const auto controls = std::visit(
+                [this](const auto &item) { return item->createToolbar(context, theme); },
+                instance);
+            if (controls != projectControls) {
+                clearProjectControls();
+                projectControls = controls;
+                bar->getWidget().add(projectControls, ui::Alignment::RIGHTCENTER);
+            }
+            ctx().events.pushFrom(context.window.id, PROJECT_TYPE_CHANGED, project.getProjectLabel(instance));
+        }
     };
 }

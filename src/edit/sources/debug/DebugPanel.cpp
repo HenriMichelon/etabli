@@ -58,6 +58,17 @@ namespace etabli::edit {
         return button;
     }
 
+    void DebugPanel::setProjectActive(bool active) {
+        if (projectActive == active) {
+            return;
+        }
+        projectActive = active;
+        breakpointKeyPressed = false;
+        if (isAttached()) {
+            ctx().events.pushFrom(getNativeWindow().id, DEBUG_SOURCE_CHANGED);
+        }
+    }
+
     void DebugPanel::onAttach() {
         const Widgets widgets{theme};
         const auto toolbar = widgets.addPanelToolbar(*this);
@@ -146,7 +157,7 @@ namespace etabli::edit {
         const auto windowId = getNativeWindow().id;
         subscribe(QUERY_DEBUG_SOURCE, [this, windowId](const auto &signal) {
             const auto &query = signal.payload;
-            if (query.windowId != windowId) {
+            if (!projectActive || query.windowId != windowId) {
                 return;
             }
             const auto file = query.file.lexically_normal();
@@ -165,8 +176,8 @@ namespace etabli::edit {
         subscribe(KeyEvent::GLOBAL_SHORTCUT, [this, windowId](const auto &signal) {
             const auto &input = signal.payload;
             const auto &modifiers = input.key.modifiers;
-            if (input.windowId != windowId || input.handled || input.key.code != KeyCode::f9 || modifiers.ctrl ||
-                modifiers.alt || modifiers.shift || modifiers.super) {
+            if (!projectActive || input.windowId != windowId || input.handled || input.key.code != KeyCode::f9 ||
+                modifiers.ctrl || modifiers.alt || modifiers.shift || modifiers.super) {
                 return;
             }
             input.handled = true;
@@ -180,7 +191,7 @@ namespace etabli::edit {
             }
         });
         subscribe(TOGGLE_DEBUG_BREAKPOINT, [this, windowId](const auto &event) {
-            if (event.windowId != windowId) {
+            if (!projectActive || event.windowId != windowId) {
                 return;
             }
             const auto &location = event.payload;

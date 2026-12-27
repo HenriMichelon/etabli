@@ -26,6 +26,7 @@ export namespace etabli::edit {
     inline constexpr Event<> CMAKE_DEBUG;
     inline constexpr Event<> CMAKE_STOP;
     inline constexpr Event<> SHOW_CMAKE_OUTPUT;
+    inline constexpr Event<> CMAKE_REQUEST_STATE;
     inline constexpr Event<std::string> CMAKE_SELECT_TARGET;
     inline constexpr Event<CMakeToolbarState> CMAKE_STATE_CHANGED;
     inline constexpr Event<CMakeDebugTarget> CMAKE_DEBUG_TARGET;
