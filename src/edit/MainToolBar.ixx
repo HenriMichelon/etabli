@@ -7,6 +7,7 @@ import etabli.edit.preferences;
 import etabli.event_manager;
 import etabli.edit.context;
 import etabli.edit.cmake_project;
+import etabli.edit.docker_project;
 import etabli.edit.keymap;
 import etabli.edit.project;
 import etabli.edit.project_preferences;
@@ -184,10 +185,16 @@ export namespace etabli::edit {
             for (std::size_t projectIndex = 0; projectIndex < projects.size(); ++projectIndex) {
                 if (const auto cmake = std::get_if<std::shared_ptr<CMakeProject>>(&projects[projectIndex])) {
                     (*cmake)->setProjectActive(projectIndex == index);
+                } else if (const auto docker = std::get_if<std::shared_ptr<DockerProject>>(&projects[projectIndex])) {
+                    (*docker)->setProjectActive(projectIndex == index);
                 }
             }
-            const auto cmake = std::get_if<std::shared_ptr<CMakeProject>>(&instance);
-            const auto controls = cmake ? (*cmake)->createToolbar(context, theme) : nullptr;
+            std::shared_ptr<ui::Widget> controls;
+            if (const auto cmake = std::get_if<std::shared_ptr<CMakeProject>>(&instance)) {
+                controls = (*cmake)->createToolbar(context, theme);
+            } else if (const auto docker = std::get_if<std::shared_ptr<DockerProject>>(&instance)) {
+                controls = (*docker)->createToolbar(context, theme);
+            }
             if (controls != projectControls) {
                 clearProjectControls();
                 projectControls = controls;

@@ -114,6 +114,13 @@ namespace etabli::edit {
         projectTabs.push_back(content);
     }
 
+    void BottomPanel::removeProjectTab(const std::shared_ptr<ui::Widget> &content) {
+        if (const auto entry = std::ranges::find(projectTabs, content); entry != projectTabs.end()) {
+            tabs->removeTab(tabs->getIndexOf(content));
+            projectTabs.erase(entry);
+        }
+    }
+
     void BottomPanel::clearProjectTabs() {
         for (const auto &content : projectTabs | std::views::reverse) {
             tabs->removeTab(tabs->getIndexOf(content));

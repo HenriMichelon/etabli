@@ -15,6 +15,7 @@ import etabli.edit.sources.source_editor_widget;
 import etabli.edit.sources.text_position;
 import etabli.edit.context;
 import etabli.edit.cmake_project;
+import etabli.edit.docker_project;
 import etabli.edit.main_tool_bar;
 import etabli.edit.preferences;
 import etabli.edit.project;
@@ -352,6 +353,8 @@ export namespace etabli::edit {
             for (const auto &instance : project->getProjects()) {
                 if (const auto cmake = std::get_if<std::shared_ptr<CMakeProject>>(&instance)) {
                     (*cmake)->attachBottomTabs(*bottomPanel, context, theme, project->getProjectLabel(instance));
+                } else if (const auto docker = std::get_if<std::shared_ptr<DockerProject>>(&instance)) {
+                    (*docker)->attachBottomTabs(*bottomPanel, context, theme, project->getProjectLabel(instance));
                 }
             }
             mainToolBar.setProject(project);

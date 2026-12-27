@@ -2,6 +2,7 @@ module etabli.edit.project_factory;
 
 import std;
 import etabli.edit.cmake_project;
+import etabli.edit.docker_project;
 import etabli.edit.project;
 import etabli.edit.project_preferences;
 
@@ -24,7 +25,7 @@ namespace etabli::edit {
                 projects.emplace_back(FlutterProject{path});
             }
             if (std::filesystem::is_regular_file(path / "compose.yaml", error)) {
-                projects.emplace_back(DockerProject{path});
+                projects.emplace_back(std::make_shared<DockerProject>(path));
             }
         };
         if (!directory.empty()) {
