@@ -19,7 +19,8 @@ namespace etabli::edit {
     }
 
     void Preferences::setEditorTheme(const std::string &name) const {
-        if (name != "default" && name != "windows95" && name != "slate3d") {
+        if (name != "default" && name != "windows95" && name != "slate3d" && name != "slate-material" &&
+            name != "default-3d") {
             return;
         }
         try {

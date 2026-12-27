@@ -21,6 +21,7 @@ import etabli.ui.confirm_dialog;
 import etabli.ui.core;
 import etabli.ui.event;
 import etabli.ui.icon_svg;
+import etabli.ui.panel;
 import etabli.ui.tab_bar;
 import etabli.ui.text;
 import etabli.window_event;
@@ -39,7 +40,8 @@ namespace etabli::edit {
         tabBar->setReorderable(true);
         tabBar->setVisible(false);
         sourceToolBar.emplace(*this, context, theme);
-        content = create<ui::Widget>(ui::Alignment::FILL);
+        content = create<ui::Panel>(ui::Alignment::FILL);
+        content->setDrawBackground(true);
         content->skipInvisibleChildren(true);
         skipInvisibleChildren(true);
         subscribe(ui::UIEvent::OnSelectItem, tabBar->id, [this](const auto &) {
@@ -107,6 +109,7 @@ namespace etabli::edit {
         tabBar->setSize(0.0f, tabBar->getContentHeight());
         tabBar->setVisible(true);
         sourceToolBar->setVisible(true);
+        content->setDrawBackground(false);
 
         const auto &row = tabBar->getTabs()[index].row;
         const auto requestClose = [target = id, path] { ctx().events.push(CLOSE_SOURCE_TAB, path, target); };
@@ -374,6 +377,7 @@ namespace etabli::edit {
         if (editors.empty()) {
             tabBar->setVisible(false);
             sourceToolBar->setVisible(false);
+            content->setDrawBackground(true);
             ctx().events.pushFrom(getNativeWindow().id, SAVE_AVAILABILITY_CHANGED, false);
             publishPosition();
             publishUndoTarget();

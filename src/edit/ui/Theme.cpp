@@ -18,13 +18,15 @@ namespace etabli::edit {
     }
 
     namespace {
-        bool uses3DStyle(const std::string &name) { return name == "windows95" || name == "slate3d"; }
+        bool uses3DStyle(const std::string &name) {
+            return name == "windows95" || name == "slate3d" || name == "default-3d";
+        }
 
         Color sourceColor(
             const std::string &key,
             const Color &fallback) {
             static const auto name = Preferences{}.getEditorTheme();
-            if (!uses3DStyle(name)) {
+            if (name == "default" || name == "default-3d") {
                 return fallback;
             }
             try {
@@ -135,7 +137,7 @@ namespace etabli::edit {
         const auto name = Preferences{}.getEditorTheme();
         const auto classic = uses3DStyle(name);
         auto style = ui::Style::create(classic ? "3D" : "material");
-        if (classic) {
+        if (classic || name == "slate-material") {
             std::ifstream stream{std::filesystem::path{ETABLI_EDIT_THEME_PATH}.parent_path() / (name + ".json")};
             if (stream) {
                 try {
@@ -161,7 +163,15 @@ namespace etabli::edit {
                         std::pair{"styleShadowLight", "color_shadow_bright"},
                         std::pair{"styleShadowDark", "color_shadow_dark"},
                         std::pair{"highlight", "color_highlight"},
-                        std::pair{"selection", "color_selected"}};
+                        std::pair{"selection", "color_selected"},
+                        std::pair{"button", "color_button"},
+                        std::pair{"accent", "color_primary"},
+                        std::pair{"accent", "color_focus"},
+                        std::pair{"onAccent", "color_on_primary"},
+                        std::pair{"surface", "color_surface"},
+                        std::pair{"surfaceContainer", "color_surface_container"},
+                        std::pair{"outline", "color_outline"},
+                        std::pair{"outlineVariant", "color_outline_variant"}};
                     for (const auto &[key, option] : mapping) {
                         if (colors[key].isArray()) {
                             const auto values = colors[key].getValues();
@@ -260,7 +270,7 @@ namespace etabli::edit {
             }
             return Color{values[0].getFloat(), values[1].getFloat(), values[2].getFloat(), values[3].getFloat()};
         };
-        if (uses3DStyle(name)) {
+        if (uses3DStyle(name) || name == "slate-material") {
             const auto colors = document.getRoot()["colors"];
             const auto applyColor = [&](const std::string &key, Color &target) {
                 if (colors[key].isValid()) {
