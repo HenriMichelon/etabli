@@ -1,8 +1,9 @@
-export module etabli.edit.sources.debugger_gdb;
+export module etabli.edit.projects.cmake.debug.debugger_gdb;
 
 import std;
+import etabli.edit.sources.debug_types;
 import etabli.edit.projects.cmake.commands;
-import etabli.edit.sources.debugger;
+import etabli.edit.projects.cmake.debug.debugger;
 
 export namespace etabli::edit {
 

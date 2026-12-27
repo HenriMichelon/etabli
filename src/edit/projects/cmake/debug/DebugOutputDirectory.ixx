@@ -1,4 +1,4 @@
-export module etabli.edit.sources.debug_output_directory;
+export module etabli.edit.projects.cmake.debug.debug_output_directory;
 
 import std;
 

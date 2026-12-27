@@ -1,6 +1,7 @@
-module etabli.edit.sources.debugger;
+module etabli.edit.projects.cmake.debug.debugger;
 
 import std;
+import etabli.edit.sources.debug_types;
 
 namespace etabli::edit {
 
@@ -11,7 +12,9 @@ namespace etabli::edit {
         auto current = std::optional<DebugVariable>{};
         const auto flush = [&] {
             if (current.has_value()) {
-                result.push_back(DebugVariable::parse(current->name, current->value));
+                auto variable = parseVariable(current->name, current->value);
+                setVariableExpansions(variable, variable.name);
+                result.push_back(std::move(variable));
                 current.reset();
             }
         };
@@ -192,10 +195,10 @@ namespace etabli::edit {
 
     using namespace variable_detail;
 
-    DebugVariable DebugVariable::parse(
+    DebugVariable Debugger::parseVariable(
         const std::string &name,
         const std::string &value) {
-        return parseVariable(name, value, 0);
+        return variable_detail::parseVariable(name, value, 0);
     }
 
     std::vector<DebugThread> Debugger::threads(const std::string &output) {
@@ -211,10 +214,20 @@ namespace etabli::edit {
         return result;
     }
 
-    bool DebugVariable::isPointer() const {
+    void Debugger::setVariableExpansions(
+        DebugVariable &variable,
+        const std::string &expression) {
         static const auto address = std::regex{R"(^(?:\([^)]*\)\s*)?0x([0-9a-fA-F]+)(?:\s|$))"};
         auto match = std::smatch{};
-        return std::regex_search(value, match, address) && (match[1].str().find_first_not_of('0') != std::string::npos);
+        variable.expansion.reset();
+        if (variable.children.empty() && std::regex_search(variable.value, match, address) &&
+            match[1].str().find_first_not_of('0') != std::string::npos) {
+            variable.expansion = expression;
+        }
+        for (auto &child : variable.children) {
+            const auto separator = expression.empty() || child.name.starts_with("[") ? "" : ".";
+            setVariableExpansions(child, expression + separator + child.name);
+        }
     }
 
 }

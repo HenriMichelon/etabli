@@ -1,9 +1,9 @@
-module etabli.edit.sources.debugger_defaults;
+module etabli.edit.projects.cmake.debug.debugger_defaults;
 
 import std;
-import etabli.edit.sources.debuggers;
-import etabli.edit.sources.debugger_gdb;
-import etabli.edit.sources.debugger_lldb;
+import etabli.edit.projects.cmake.debug.debuggers;
+import etabli.edit.projects.cmake.debug.debugger_gdb;
+import etabli.edit.projects.cmake.debug.debugger_lldb;
 
 namespace etabli::edit {
 

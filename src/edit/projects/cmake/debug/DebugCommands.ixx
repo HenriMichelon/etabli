@@ -1,4 +1,4 @@
-export module etabli.edit.sources.debug_commands;
+export module etabli.edit.projects.cmake.debug.debug_commands;
 
 export namespace etabli::edit {
     struct DebugCommands {

@@ -11,8 +11,6 @@ import etabli.edit.projects.cmake.bottom_tabs;
 import etabli.edit.projects.cmake.build_config;
 import etabli.edit.projects.cmake.toolbar;
 import etabli.edit.project_preferences;
-import etabli.edit.sources.debug_actions;
-import etabli.edit.sources.lsp_types;
 import etabli.edit.ui.panel.bottom;
 import etabli.edit.ui.theme;
 import etabli.event_manager;
@@ -26,7 +24,6 @@ import etabli.process_runner;
 import etabli.signal_manager;
 import etabli.types;
 import etabli.ui.core;
-import etabli.window_event;
 
 namespace etabli::edit {
     std::shared_ptr<Project> CMakeProject::detect(const std::filesystem::path &directory) {
@@ -99,39 +96,8 @@ namespace etabli::edit {
                 selectTarget(event.payload);
             }
         });
-        subscriptions.subscribe(KeyEvent::GLOBAL_SHORTCUT, [this](const auto &signal) {
-            const auto &input = signal.payload;
-            const auto &modifiers = input.key.modifiers;
-            if (input.windowId != windowId || input.handled || input.key.code != KeyCode::f9 || modifiers.ctrl ||
-                modifiers.alt || modifiers.shift || modifiers.super) {
-                return;
-            }
-            input.handled = true;
-            if (!std::exchange(breakpointKeyPressed, true)) {
-                toggleBreakpointAtCaret();
-            }
-        });
-        subscriptions.subscribe(KeyEvent::KEY_RELEASED, [this](const auto &event) {
-            if (event.windowId == windowId && event.payload.code == KeyCode::f9) {
-                breakpointKeyPressed = false;
-            }
-        });
         configure();
         return toolbar;
-    }
-
-    void CMakeProject::toggleBreakpointAtCaret() const {
-        std::optional<SymbolLocation> location;
-        ctx().signals.fire(QUERY_ACTIVE_SOURCE, {windowId, location});
-        if (location) {
-            const auto relative = location->path.lexically_relative(getDirectory());
-            if (!relative.empty() && *relative.begin() != "..") {
-                ctx().events.pushFrom(
-                    windowId,
-                    TOGGLE_DEBUG_BREAKPOINT,
-                    {location->path.lexically_normal(), location->line + 1});
-            }
-        }
     }
 
     void CMakeProject::configure() {

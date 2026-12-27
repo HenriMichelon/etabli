@@ -1,8 +1,8 @@
 export module etabli.edit.sources.debug_session;
 
 import std;
-import etabli.edit.sources.debug_output_directory;
-import etabli.edit.sources.debugger;
+import etabli.edit.sources.debug_actions;
+import etabli.edit.sources.debug_types;
 import etabli.edit.term.session;
 
 export namespace etabli::edit {
@@ -11,10 +11,7 @@ export namespace etabli::edit {
     public:
         enum class State { STARTING, RUNNING, STOPPED, TERMINATED };
 
-        struct Breakpoint {
-            std::filesystem::path file;
-            std::size_t line{0};
-        };
+        using Breakpoint = DebugBreakpoint;
 
         struct Frame {
             std::size_t index{0};
@@ -33,41 +30,41 @@ export namespace etabli::edit {
         using StackCallback = std::function<void(const std::vector<Frame> &frames)>;
         using VariablesCallback = std::function<void(const std::vector<Variable> &variables)>;
 
-        DebugSession(
-            const std::shared_ptr<Debugger> &debugger,
-            const std::string &debuggerExecutable,
-            const std::filesystem::path &target,
-            const std::string &commandLineParams = {});
-
-        virtual ~DebugSession();
+        DebugSession() = default;
+        virtual ~DebugSession() = default;
 
         DebugSession(const DebugSession &) = delete;
         DebugSession &operator=(const DebugSession &) = delete;
 
-        const auto &getTerminalSession() const { return terminal; }
+        virtual std::shared_ptr<TerminalSession> getTerminalSession() const { return {}; }
 
-        virtual void launch(const std::vector<Breakpoint> &breakpoints);
-
+        virtual void launch(const std::vector<Breakpoint> &breakpoints) = 0;
         virtual void setBreakpoint(
             const std::filesystem::path &file,
             std::size_t line,
-            bool enabled);
-
+            bool enabled) = 0;
         virtual void evaluate(
-            const std::string &expression,
-            const EvaluationCallback &callback);
-        virtual void dereference(
-            const std::string &expression,
-            const std::function<void(std::optional<Variable>)> &callback);
-
-        virtual void resume();
-        virtual void pause();
-        virtual void stepInto();
-        virtual void stepOver();
-        virtual void stepOut();
-        virtual void selectFrame(std::size_t index);
-        virtual void selectThread(const std::string &id);
-        virtual void stop();
+            const std::string &,
+            const EvaluationCallback &callback) {
+            if (callback) {
+                callback({});
+            }
+        }
+        virtual void expandVariable(
+            const std::string &,
+            const std::function<void(std::optional<Variable>)> &callback) {
+            if (callback) {
+                callback(std::nullopt);
+            }
+        }
+        virtual void resume() = 0;
+        virtual void pause() = 0;
+        virtual void stepInto() = 0;
+        virtual void stepOver() = 0;
+        virtual void stepOut() = 0;
+        virtual void selectFrame(std::size_t) {}
+        virtual void selectThread(const std::string &) {}
+        virtual void stop() = 0;
 
         void setOnLocation(const LocationCallback &callback) { onLocation = callback; }
 
@@ -81,56 +78,27 @@ export namespace etabli::edit {
 
         void setOnThreads(const ThreadsCallback &callback) { onThreads = callback; }
 
-        bool isStopped() const { return stopped; }
+        State getState() const { return state; }
 
-        virtual std::string readOutput();
+        bool isStopped() const { return state == State::STOPPED; }
+
+        virtual std::string readOutput() { return {}; }
 
     protected:
-        std::shared_ptr<TerminalSession> terminal;
-        bool stopped{false};
         LocationCallback onLocation;
         LocationCallback onExecutionLocation;
         StateCallback onState;
         StackCallback onStack;
         ThreadsCallback onThreads;
         VariablesCallback onVariables;
-        void setState(State state) const;
+        void setState(State next) {
+            state = next;
+            if (onState) {
+                onState(state);
+            }
+        }
 
     private:
-        struct Command {
-            std::string text;
-            std::function<void(const std::string &output)> callback;
-            bool resumes{false};
-            bool stackTrace{false};
-            bool reportsLocation{false};
-            bool reportsExecutionLocation{false};
-        };
-
-        std::shared_ptr<Debugger> debugger;
-        std::string commandLineParams;
-        std::deque<Command> commands;
-        std::optional<Command> active;
-        std::string output;
-        bool ready{false};
-        bool stopRefreshRequested{false};
-        std::unique_ptr<DebugOutputDirectory> outputDirectory;
-        std::filesystem::path outputFile;
-        std::streamoff outputOffset{0};
-
-        void enqueue(
-            const std::string &command,
-            bool resumes = false);
-        static std::string stripTerminalSequences(const std::string &text);
-        void process(const std::string &data);
-        void completed(const std::string &response);
-        void sendNext();
-        static void reportLocation(
-            const std::string &response,
-            const LocationCallback &callback);
-        void requestStackTrace();
-        void requestThreads();
-        void requestVariables();
-        static std::vector<Frame> parseStackTrace(const std::string &response);
+        State state{State::TERMINATED};
     };
-
 }

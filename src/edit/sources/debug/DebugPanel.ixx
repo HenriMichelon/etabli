@@ -28,10 +28,8 @@ export namespace etabli::edit {
 
         void onAttach() override;
         void start(
-            const std::filesystem::path &executable,
             const std::filesystem::path &directory,
-            const std::string &debugger,
-            const std::string &debuggerExecutable);
+            const std::function<std::unique_ptr<DebugSession>()> &createSession);
         void onDetach() override;
 
     private:
@@ -44,11 +42,10 @@ export namespace etabli::edit {
             std::shared_ptr<const Variables> values;
             std::size_t first;
             std::size_t end;
-            std::string expression;
         };
 
-        struct Pointer {
-            std::string expression;
+        struct VariableExpansion {
+            std::string key;
         };
 
         static constexpr std::size_t VARIABLE_PAGE_SIZE{64};
@@ -79,6 +76,7 @@ export namespace etabli::edit {
         std::shared_ptr<ui::ListBox> outputList;
         std::shared_ptr<TerminalPanel> terminal;
         bool outputLineComplete{true};
+        bool breakpointKeyPressed{};
 
         std::shared_ptr<ui::Button> addButton(
             ui::Widget &parent,
@@ -105,12 +103,11 @@ export namespace etabli::edit {
         void addVariable(
             const std::shared_ptr<const Variables> &values,
             const DebugSession::Variable &variable,
-            const VariableRow &parent,
-            const std::string &expression);
+            const VariableRow &parent);
         void expandVariable(const VariableRow &row);
-        void expandPointer(
+        void requestVariableExpansion(
             const VariableRow &row,
-            const std::string &expression);
+            const std::string &key);
         void copyFrames() const;
         void copyVariables() const;
         static void appendVariable(
@@ -121,6 +118,7 @@ export namespace etabli::edit {
             std::string &text,
             const DebugSession::Variable &variable,
             std::size_t depth);
+        void toggleBreakpointAtCaret() const;
         void setBreakpoint(
             const DebugBreakpoint &location,
             bool enabled);

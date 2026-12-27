@@ -1,25 +1,9 @@
-export module etabli.edit.sources.debugger;
+export module etabli.edit.projects.cmake.debug.debugger;
 
 import std;
+import etabli.edit.sources.debug_types;
 
 export namespace etabli::edit {
-
-    struct DebugVariable {
-        std::string name;
-        std::string value;
-        std::vector<DebugVariable> children;
-
-        static DebugVariable parse(
-            const std::string &name,
-            const std::string &value);
-        bool isPointer() const;
-    };
-
-    struct DebugThread {
-        std::string id;
-        std::string description;
-        bool current{false};
-    };
 
     class Debugger {
     public:
@@ -79,10 +63,19 @@ export namespace etabli::edit {
             const std::string &expression,
             const std::string &output) const;
 
+        static void setVariableExpansions(
+            DebugVariable &variable,
+            const std::string &expression);
+
     protected:
         static std::vector<DebugVariable> parseVariables(
             const std::string &output,
             const std::function<std::optional<DebugVariable>(const std::string &)> &parseLine);
+
+    private:
+        static DebugVariable parseVariable(
+            const std::string &name,
+            const std::string &value);
     };
 
 }

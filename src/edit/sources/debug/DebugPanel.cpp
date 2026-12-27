@@ -6,11 +6,7 @@ import etabli.edit.events;
 import etabli.edit.project_preferences;
 import etabli.edit.sources.debug_actions;
 import etabli.edit.sources.debug_session;
-import etabli.edit.sources.debugger;
-import etabli.edit.sources.debugger_defaults;
-import etabli.edit.sources.debuggers;
 import etabli.edit.sources.lsp_types;
-import etabli.edit.term.emulator;
 import etabli.edit.term.session;
 import etabli.edit.ui.panel.terminal;
 import etabli.edit.ui.theme;
@@ -34,25 +30,28 @@ import etabli.ui.tab_container;
 import etabli.ui.text;
 import etabli.ui.tooltip;
 import etabli.ui.tree_view;
+import etabli.window_event;
 
 namespace etabli::edit {
     using namespace etabli::ui;
 
-    DebugPanel::DebugPanel(const Theme &theme,
-                           ui::TooltipManager &tooltips,
-                           const std::filesystem::path &projectDirectory,
-                           ProjectPreferences &preferences,
-                           std::function<void()> startSelectedTarget)
+    DebugPanel::DebugPanel(
+        const Theme &theme,
+        ui::TooltipManager &tooltips,
+        const std::filesystem::path &projectDirectory,
+        ProjectPreferences &preferences,
+        std::function<void()> startSelectedTarget)
         : theme{theme},
           tooltips{tooltips},
           projectDirectory{projectDirectory.lexically_normal()},
           preferences{preferences},
           startSelectedTarget{std::move(startSelectedTarget)} {}
 
-    std::shared_ptr<Button> DebugPanel::addButton(Widget &parent,
-                                                  const char *icon,
-                                                  const char *label,
-                                                  std::function<void()> callback) {
+    std::shared_ptr<Button> DebugPanel::addButton(
+        Widget &parent,
+        const char *icon,
+        const char *label,
+        std::function<void()> callback) {
         const auto button = Widgets{theme}.addIconButton(parent, std::string{icon} + ".svg", Alignment::LEFTCENTER);
         tooltips.add(button, _T(label), false);
         subscribe(UIEvent::OnClick, button->id, [callback = std::move(callback)](const auto &) { callback(); });
@@ -62,13 +61,14 @@ namespace etabli::edit {
     void DebugPanel::onAttach() {
         const Widgets widgets{theme};
         const auto toolbar = widgets.addPanelToolbar(*this);
-        constexpr std::array labels{"debug_start",
-                                    "debug_resume",
-                                    "debug_pause",
-                                    "debug_stop",
-                                    "debug_step_into",
-                                    "debug_step_over",
-                                    "debug_step_out"};
+        constexpr std::array labels{
+            "debug_start",
+            "debug_resume",
+            "debug_pause",
+            "debug_stop",
+            "debug_step_into",
+            "debug_step_over",
+            "debug_step_out"};
         constexpr std::array icons{"bug", "play", "pause", "square", "step-into", "step-over", "step-out"};
         for (std::size_t index = 0; index < labels.size(); ++index) {
             controls[index] = addButton(*toolbar, icons[index], labels[index], [this, index] {
@@ -162,6 +162,23 @@ namespace etabli::edit {
                 query.markers.executionLine = executionLocation->line;
             }
         });
+        subscribe(KeyEvent::GLOBAL_SHORTCUT, [this, windowId](const auto &signal) {
+            const auto &input = signal.payload;
+            const auto &modifiers = input.key.modifiers;
+            if (input.windowId != windowId || input.handled || input.key.code != KeyCode::f9 || modifiers.ctrl ||
+                modifiers.alt || modifiers.shift || modifiers.super) {
+                return;
+            }
+            input.handled = true;
+            if (!std::exchange(breakpointKeyPressed, true)) {
+                toggleBreakpointAtCaret();
+            }
+        });
+        subscribe(KeyEvent::KEY_RELEASED, [this, windowId](const auto &event) {
+            if (event.windowId == windowId && event.payload.code == KeyCode::f9) {
+                breakpointKeyPressed = false;
+            }
+        });
         subscribe(TOGGLE_DEBUG_BREAKPOINT, [this, windowId](const auto &event) {
             if (event.windowId != windowId) {
                 return;
@@ -182,6 +199,7 @@ namespace etabli::edit {
     }
 
     void DebugPanel::onDetach() {
+        breakpointKeyPressed = false;
         if (timer) {
             timer->stop();
         }
@@ -236,22 +254,17 @@ namespace etabli::edit {
         }
     }
 
-    void DebugPanel::start(const std::filesystem::path &executable,
-                           const std::filesystem::path &directory,
-                           const std::string &debuggerName,
-                           const std::string &debuggerExecutable) {
+    void DebugPanel::start(
+        const std::filesystem::path &directory,
+        const std::function<std::unique_ptr<DebugSession>()> &createSession) {
         if (state != DebugSession::State::TERMINATED) {
             return;
         }
         reset();
         this->directory = directory;
         try {
-            registerDefaultDebuggers();
-            const auto debugger = Debuggers::byName(debuggerName);
-            if (!debugger) {
-                throw std::runtime_error(_T("debug_unknown_debugger"));
-            }
-            session = std::make_unique<DebugSession>(debugger, debuggerExecutable, executable);
+            session = createSession();
+            setState(DebugSession::State::STARTING);
             session->setOnState([this](const auto value) { setState(value); });
             session->setOnLocation([this](const auto &file, const auto line) { openSource(file, line); });
             session->setOnExecutionLocation(
@@ -266,12 +279,8 @@ namespace etabli::edit {
                     locations.push_back({file, line});
                 }
             }
-            const auto &process = session->getTerminalSession();
-            if (!process->start(directory, TerminalEmulator::DEFAULT_COLUMNS, TerminalEmulator::DEFAULT_ROWS)) {
-                throw std::runtime_error(_T("debug_process_failed"));
-            }
-            terminal->displaySession(process);
             session->launch(locations);
+            terminal->displaySession(session->getTerminalSession());
             poll();
         } catch (const std::exception &error) {
             reset();
@@ -315,10 +324,6 @@ namespace etabli::edit {
             }
             outputLineComplete = !stream.eof();
         }
-        const bool running = session->getTerminalSession()->isRunning();
-        if (!running && state != DebugSession::State::TERMINATED) {
-            session->stop();
-        }
         if (state != DebugSession::State::TERMINATED || !data.empty()) {
             timer = ctx().timers.create(Theme::DEBUG_POLL_INTERVAL, [this] { poll(); });
         }
@@ -345,8 +350,9 @@ namespace etabli::edit {
         }
     }
 
-    void DebugPanel::setExecutionLocation(const std::filesystem::path &file,
-                                          const std::size_t line) {
+    void DebugPanel::setExecutionLocation(
+        const std::filesystem::path &file,
+        const std::size_t line) {
         if (file.empty() || !line) {
             return;
         }
@@ -359,8 +365,9 @@ namespace etabli::edit {
         openSource(path, line);
     }
 
-    void DebugPanel::openSource(const std::filesystem::path &file,
-                                const std::size_t line) const {
+    void DebugPanel::openSource(
+        const std::filesystem::path &file,
+        const std::size_t line) const {
         if (file.empty() || !line || (file.is_relative() && projectDirectory.empty())) {
             return;
         }
@@ -415,18 +422,18 @@ namespace etabli::edit {
         if (!variables || variables->empty()) {
             variableTree->addItem(std::make_shared<Text>(_T("debug_no_variables")));
         } else {
-            addVariablePage({variables, 0, variables->size(), {}}, nullptr);
+            addVariablePage({variables, 0, variables->size()}, nullptr);
         }
     }
 
-    void DebugPanel::addVariablePage(const VariablePage &page,
-                                     const VariableRow &parent) {
+    void DebugPanel::addVariablePage(
+        const VariablePage &page,
+        const VariableRow &parent) {
         const auto count = page.end - page.first;
         if (count <= VARIABLE_PAGE_SIZE) {
             for (auto index = page.first; index < page.end; ++index) {
                 const auto &variable = page.values->at(index);
-                const auto separator = page.expression.empty() || variable.name.starts_with("[") ? "" : ".";
-                addVariable(page.values, variable, parent, page.expression + separator + variable.name);
+                addVariable(page.values, variable, parent);
             }
             return;
         }
@@ -441,16 +448,16 @@ namespace etabli::edit {
             const auto label = std::make_shared<Text>(
                 std::vformat(_T("debug_variable_range"), std::make_format_args(firstNumber, end)));
             const auto row = parent ? variableTree->addItem(parent, label) : variableTree->addItem(label);
-            row->setUserData(VariablePage{page.values, first, end, page.expression});
+            row->setUserData(VariablePage{page.values, first, end});
             variableTree->addItem(row, std::make_shared<Text>(_T("debug_expand_variables")));
             first = end;
         }
     }
 
-    void DebugPanel::addVariable(const std::shared_ptr<const Variables> &values,
-                                 const DebugSession::Variable &variable,
-                                 const VariableRow &parent,
-                                 const std::string &expression) {
+    void DebugPanel::addVariable(
+        const std::shared_ptr<const Variables> &values,
+        const DebugSession::Variable &variable,
+        const VariableRow &parent) {
         constexpr std::size_t previewLimit = 256;
         auto length = std::min(variable.value.size(), previewLimit);
         if (!variable.children.empty()) {
@@ -471,11 +478,11 @@ namespace etabli::edit {
         const auto row = parent ? variableTree->addItem(parent, label) : variableTree->addItem(label);
         if (!variable.children.empty()) {
             const auto children = std::shared_ptr<const Variables>{values, &variable.children};
-            row->setUserData(VariablePage{children, 0, children->size(), expression});
+            row->setUserData(VariablePage{children, 0, children->size()});
             variableTree->addItem(row, std::make_shared<Text>(_T("debug_expand_variables")));
-        } else if (variable.isPointer()) {
-            row->setUserData(Pointer{expression});
-            variableTree->addItem(row, std::make_shared<Text>(_T("debug_dereference")));
+        } else if (variable.expansion) {
+            row->setUserData(VariableExpansion{*variable.expansion});
+            variableTree->addItem(row, std::make_shared<Text>(_T("debug_expand_variables")));
         }
     }
 
@@ -489,36 +496,37 @@ namespace etabli::edit {
             row->setUserData({});
             addVariablePage(page, row);
             variableTree->removeItem(placeholder);
-        } else if (const auto *pointer = std::any_cast<Pointer>(&row->getUserData())) {
+        } else if (const auto *expansion = std::any_cast<VariableExpansion>(&row->getUserData())) {
             if (session && session->isStopped()) {
-                expandPointer(row, pointer->expression);
+                requestVariableExpansion(row, expansion->key);
             }
         }
     }
 
-    void DebugPanel::expandPointer(const VariableRow &row,
-                                   const std::string &expression) {
+    void DebugPanel::requestVariableExpansion(
+        const VariableRow &row,
+        const std::string &key) {
         const auto revision = variablesRevision;
         const auto placeholder = std::weak_ptr{row->children.front()};
-        auto callback = [this, weakRow = std::weak_ptr{row}, placeholder, revision, expression](
-                            std::optional<DebugSession::Variable> value) {
-            const auto item = weakRow.lock();
-            const auto marker = placeholder.lock();
-            if (revision != variablesRevision || !item || !item->isAttached() || !marker) {
-                return;
-            }
-            if (!value) {
-                std::static_pointer_cast<Text>(marker->item)->setText(_T("debug_pointer_unavailable"));
-                return;
-            }
-            const auto values = std::make_shared<Variables>();
-            values->push_back(std::move(*value));
-            addVariable(values, values->front(), item, "(*(" + expression + "))");
-            variableTree->removeItem(marker);
-        };
-        const auto requestedExpression = expression;
+        auto callback =
+            [this, weakRow = std::weak_ptr{row}, placeholder, revision](std::optional<DebugSession::Variable> value) {
+                const auto item = weakRow.lock();
+                const auto marker = placeholder.lock();
+                if (revision != variablesRevision || !item || !item->isAttached() || !marker) {
+                    return;
+                }
+                if (!value) {
+                    std::static_pointer_cast<Text>(marker->item)->setText(_T("debug_expansion_unavailable"));
+                    return;
+                }
+                const auto values = std::make_shared<Variables>();
+                values->push_back(std::move(*value));
+                addVariable(values, values->front(), item);
+                variableTree->removeItem(marker);
+            };
+        const auto requestedKey = key;
         row->setUserData({});
-        session->dereference(requestedExpression, callback);
+        session->expandVariable(requestedKey, callback);
     }
 
     void DebugPanel::copyFrames() const {
@@ -533,9 +541,10 @@ namespace etabli::edit {
         }
     }
 
-    void DebugPanel::appendVariable(std::string &text,
-                                    const TreeView::Item &row,
-                                    const std::size_t depth) {
+    void DebugPanel::appendVariable(
+        std::string &text,
+        const TreeView::Item &row,
+        const std::size_t depth) {
         const auto *variable = std::any_cast<std::shared_ptr<const DebugSession::Variable>>(&row.item->getUserData());
         if (variable) {
             text += std::string(depth * 2, ' ') + (*variable)->name + " = " + (*variable)->value + "\n";
@@ -552,9 +561,10 @@ namespace etabli::edit {
         }
     }
 
-    void DebugPanel::appendVariable(std::string &text,
-                                    const DebugSession::Variable &variable,
-                                    const std::size_t depth) {
+    void DebugPanel::appendVariable(
+        std::string &text,
+        const DebugSession::Variable &variable,
+        const std::size_t depth) {
         text += std::string(depth * 2, ' ') + variable.name + " = " + variable.value + "\n";
         for (const auto &child : variable.children) {
             appendVariable(text, child, depth + 1);
@@ -574,8 +584,24 @@ namespace etabli::edit {
         }
     }
 
-    void DebugPanel::setBreakpoint(const DebugBreakpoint &location,
-                                   const bool enabled) {
+    void DebugPanel::toggleBreakpointAtCaret() const {
+        const auto windowId = getNativeWindow().id;
+        std::optional<SymbolLocation> location;
+        ctx().signals.fire(QUERY_ACTIVE_SOURCE, {windowId, location});
+        if (location) {
+            const auto relative = location->path.lexically_relative(projectDirectory);
+            if (!relative.empty() && *relative.begin() != "..") {
+                ctx().events.pushFrom(
+                    windowId,
+                    TOGGLE_DEBUG_BREAKPOINT,
+                    {location->path.lexically_normal(), location->line + 1});
+            }
+        }
+    }
+
+    void DebugPanel::setBreakpoint(
+        const DebugBreakpoint &location,
+        const bool enabled) {
         const auto &[file, line] = location;
         if (enabled) {
             breakpoints[file].insert(line);

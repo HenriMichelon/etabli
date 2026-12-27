@@ -1,8 +1,9 @@
-export module etabli.edit.sources.debugger_lldb;
+export module etabli.edit.projects.cmake.debug.debugger_lldb;
 
 import std;
+import etabli.edit.sources.debug_types;
 import etabli.edit.projects.cmake.commands;
-import etabli.edit.sources.debugger;
+import etabli.edit.projects.cmake.debug.debugger;
 import etabli.edit.projects.cmake.build_config;
 
 export namespace etabli::edit {

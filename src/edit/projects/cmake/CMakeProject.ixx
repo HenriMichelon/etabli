@@ -40,7 +40,6 @@ export namespace etabli::edit {
         std::map<std::string, std::optional<std::filesystem::path>> targetExecutables;
         Operation operation{Operation::IDLE};
         bool stopRequested{};
-        bool breakpointKeyPressed{};
         unique_id windowId{};
         EventSubscriptions subscriptions;
         std::shared_ptr<CMakeToolBar> toolbar;
@@ -50,7 +49,6 @@ export namespace etabli::edit {
         CMakeProject(
             const std::filesystem::path &directory,
             std::filesystem::path cmakeListsPath);
-        void toggleBreakpointAtCaret() const;
         void configure();
         void build();
         void run();

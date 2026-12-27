@@ -1,7 +1,7 @@
-module etabli.edit.sources.debuggers;
+module etabli.edit.projects.cmake.debug.debuggers;
 
 import std;
-import etabli.edit.sources.debugger;
+import etabli.edit.projects.cmake.debug.debugger;
 
 namespace etabli::edit {
     std::vector<std::shared_ptr<Debugger>> &Debuggers::registry() {

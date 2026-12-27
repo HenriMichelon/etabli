@@ -1,7 +1,7 @@
-export module etabli.edit.sources.debuggers;
+export module etabli.edit.projects.cmake.debug.debuggers;
 
 import std;
-import etabli.edit.sources.debugger;
+import etabli.edit.projects.cmake.debug.debugger;
 
 export namespace etabli::edit {
     class Debuggers {

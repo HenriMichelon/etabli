@@ -7,6 +7,11 @@ import etabli.event_manager;
 import etabli.edit.context;
 import etabli.edit.events;
 import etabli.edit.projects.cmake.actions;
+import etabli.edit.projects.cmake.debug.debugger;
+import etabli.edit.projects.cmake.debug.debugger_defaults;
+import etabli.edit.projects.cmake.debug.debuggers;
+import etabli.edit.projects.cmake.debug.native_session;
+import etabli.edit.sources.debug_session;
 import etabli.edit.sources.debug_panel;
 import etabli.edit.ui.panel.bottom;
 import etabli.edit.ui.panel.log;
@@ -50,7 +55,18 @@ namespace etabli::edit {
             if (event.windowId == windowId) {
                 panel.showProjectTab(debugger);
                 const auto &target = event.payload;
-                debugger->start(target.executable, target.directory, target.debugger, target.debuggerExecutable);
+                debugger->start(target.directory, [&target]() -> std::unique_ptr<DebugSession> {
+                    registerDefaultDebuggers();
+                    const auto backend = Debuggers::byName(target.debugger);
+                    if (!backend) {
+                        throw std::runtime_error(_T("debug_unknown_debugger"));
+                    }
+                    return std::make_unique<NativeDebugSession>(
+                        backend,
+                        target.debuggerExecutable,
+                        target.executable,
+                        target.directory);
+                });
             }
         });
     }

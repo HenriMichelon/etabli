@@ -1,14 +1,16 @@
-module etabli.edit.sources.debug_session;
+module etabli.edit.projects.cmake.debug.native_session;
 
 import std;
-import etabli.edit.sources.debug_output_directory;
-import etabli.edit.sources.debugger;
+import etabli.edit.projects.cmake.debug.debug_output_directory;
+import etabli.edit.projects.cmake.debug.debugger;
+import etabli.edit.sources.debug_session;
+import etabli.edit.term.emulator;
 import etabli.edit.term.session;
 import etabli.locale;
 
 namespace etabli::edit {
 
-    std::string DebugSession::stripTerminalSequences(const std::string &text) {
+    std::string NativeDebugSession::stripTerminalSequences(const std::string &text) {
         auto result = std::string{};
         result.reserve(text.size());
         for (auto index = std::size_t{0}; index < text.size();) {
@@ -31,12 +33,14 @@ namespace etabli::edit {
         return result;
     }
 
-    DebugSession::DebugSession(
+    NativeDebugSession::NativeDebugSession(
         const std::shared_ptr<Debugger> &debugger,
         const std::string &debuggerExecutable,
         const std::filesystem::path &target,
+        const std::filesystem::path &directory,
         const std::string &commandLineParams)
         : terminal{std::make_shared<TerminalSession>()},
+          directory{directory},
           debugger{debugger},
           commandLineParams{commandLineParams} {
         if (debugger != nullptr) {
@@ -45,14 +49,18 @@ namespace etabli::edit {
         terminal->setOnData([this](const std::string &data) { process(data); });
     }
 
-    DebugSession::~DebugSession() {
+    NativeDebugSession::~NativeDebugSession() {
         terminal->setOnData({});
         terminal->stop();
     }
 
-    void DebugSession::launch(const std::vector<Breakpoint> &breakpoints) {
+    void NativeDebugSession::launch(const std::vector<Breakpoint> &breakpoints) {
         if (debugger == nullptr) {
             return;
+        }
+        setState(State::STARTING);
+        if (!terminal->start(directory, TerminalEmulator::DEFAULT_COLUMNS, TerminalEmulator::DEFAULT_ROWS)) {
+            throw std::runtime_error(_T("debug_process_failed"));
         }
         if (!outputDirectory) {
             outputDirectory = std::make_unique<DebugOutputDirectory>();
@@ -64,7 +72,6 @@ namespace etabli::edit {
         }
         stream.close();
         outputOffset = 0;
-        setState(State::STARTING);
         for (const auto &command : debugger->setupCommands()) {
             enqueue(command);
         }
@@ -74,7 +81,10 @@ namespace etabli::edit {
         enqueue(debugger->runCommand(outputFile, commandLineParams), true);
     }
 
-    std::string DebugSession::readOutput() {
+    std::string NativeDebugSession::readOutput() {
+        if (getState() != State::TERMINATED && !terminal->isRunning()) {
+            stop();
+        }
         if (outputFile.empty()) {
             return {};
         }
@@ -90,7 +100,7 @@ namespace etabli::edit {
         return data;
     }
 
-    void DebugSession::setBreakpoint(
+    void NativeDebugSession::setBreakpoint(
         const std::filesystem::path &file,
         const std::size_t line,
         const bool enabled) {
@@ -100,7 +110,7 @@ namespace etabli::edit {
         enqueue(enabled ? debugger->setBreakpointCommand(file, line) : debugger->removeBreakpointCommand(file, line));
     }
 
-    void DebugSession::evaluate(
+    void NativeDebugSession::evaluate(
         const std::string &expression,
         const EvaluationCallback &callback) {
         if ((debugger == nullptr) || !stopped || expression.empty() || !callback) {
@@ -117,7 +127,7 @@ namespace etabli::edit {
         sendNext();
     }
 
-    void DebugSession::dereference(
+    void NativeDebugSession::expandVariable(
         const std::string &expression,
         const std::function<void(std::optional<Variable>)> &callback) {
         if (!callback) {
@@ -129,7 +139,7 @@ namespace etabli::edit {
         }
         commands.push_back(
             {.text = debugger->dereferenceCommand(expression),
-             .callback = [this, callback](const std::string &response) {
+             .callback = [this, callback, expression](const std::string &response) {
                  auto values = debugger->variables(response);
                  if (values.empty()) {
                      callback(std::nullopt);
@@ -137,42 +147,43 @@ namespace etabli::edit {
                  }
                  auto value = std::move(values.front());
                  value.name = "*";
+                 Debugger::setVariableExpansions(value, "(*(" + expression + "))");
                  callback(std::move(value));
              }});
         sendNext();
     }
 
-    void DebugSession::resume() {
+    void NativeDebugSession::resume() {
         if (stopped) {
             enqueue(debugger->continueCommand(), true);
         }
     }
 
-    void DebugSession::pause() {
+    void NativeDebugSession::pause() {
         if (!stopped && terminal->isRunning()) {
             terminal->write("\x03");
         }
     }
 
-    void DebugSession::stepInto() {
+    void NativeDebugSession::stepInto() {
         if (stopped) {
             enqueue(debugger->stepIntoCommand(), true);
         }
     }
 
-    void DebugSession::stepOver() {
+    void NativeDebugSession::stepOver() {
         if (stopped) {
             enqueue(debugger->stepOverCommand(), true);
         }
     }
 
-    void DebugSession::stepOut() {
+    void NativeDebugSession::stepOut() {
         if (stopped) {
             enqueue(debugger->stepOutCommand(), true);
         }
     }
 
-    void DebugSession::selectFrame(const std::size_t index) {
+    void NativeDebugSession::selectFrame(const std::size_t index) {
         if (!stopped) {
             return;
         }
@@ -183,7 +194,7 @@ namespace etabli::edit {
         sendNext();
     }
 
-    void DebugSession::selectThread(const std::string &id) {
+    void NativeDebugSession::selectThread(const std::string &id) {
         if (!stopped || id.empty()) {
             return;
         }
@@ -196,7 +207,7 @@ namespace etabli::edit {
         sendNext();
     }
 
-    void DebugSession::stop() {
+    void NativeDebugSession::stop() {
         commands.clear();
         active.reset();
         stopped = false;
@@ -213,7 +224,7 @@ namespace etabli::edit {
         }
     }
 
-    void DebugSession::enqueue(
+    void NativeDebugSession::enqueue(
         const std::string &command,
         const bool resumes) {
         if (command.empty()) {
@@ -223,7 +234,7 @@ namespace etabli::edit {
         sendNext();
     }
 
-    void DebugSession::process(const std::string &data) {
+    void NativeDebugSession::process(const std::string &data) {
         output += data;
         if (active.has_value() && active->stackTrace) {
             const auto streamedFrames = parseStackTrace(output);
@@ -280,7 +291,7 @@ namespace etabli::edit {
         }
     }
 
-    void DebugSession::completed(const std::string &response) {
+    void NativeDebugSession::completed(const std::string &response) {
         if (!active.has_value()) {
             return;
         }
@@ -290,7 +301,7 @@ namespace etabli::edit {
         active.reset();
     }
 
-    void DebugSession::sendNext() {
+    void NativeDebugSession::sendNext() {
         if (!ready || active.has_value() || commands.empty() || !terminal->isRunning()) {
             return;
         }
@@ -311,7 +322,7 @@ namespace etabli::edit {
 #endif
     }
 
-    void DebugSession::reportLocation(
+    void NativeDebugSession::reportLocation(
         const std::string &response,
         const LocationCallback &callback) {
         if (!callback) {
@@ -336,7 +347,7 @@ namespace etabli::edit {
         }
     }
 
-    void DebugSession::requestThreads() {
+    void NativeDebugSession::requestThreads() {
         commands.push_front({.text = debugger->threadsCommand(), .callback = [this](const std::string &response) {
                                  if (onThreads) {
                                      onThreads(Debugger::threads(response));
@@ -344,7 +355,7 @@ namespace etabli::edit {
                              }});
     }
 
-    void DebugSession::requestStackTrace() {
+    void NativeDebugSession::requestStackTrace() {
         commands.push_front(
             {.text = debugger->stackTraceCommand(),
              .callback =
@@ -357,7 +368,7 @@ namespace etabli::edit {
              .stackTrace = true});
     }
 
-    void DebugSession::requestVariables() {
+    void NativeDebugSession::requestVariables() {
         const auto variableCommands = debugger->variableCommands();
         if (variableCommands.empty()) {
             if (onVariables) {
@@ -396,13 +407,7 @@ namespace etabli::edit {
         }
     }
 
-    void DebugSession::setState(const State state) const {
-        if (onState) {
-            onState(state);
-        }
-    }
-
-    std::vector<DebugSession::Frame> DebugSession::parseStackTrace(const std::string &response) {
+    std::vector<NativeDebugSession::Frame> NativeDebugSession::parseStackTrace(const std::string &response) {
         const auto clean = stripTerminalSequences(response);
         auto frames = std::vector<Frame>{};
         auto stream = std::istringstream{clean};
