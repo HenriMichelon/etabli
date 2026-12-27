@@ -17,6 +17,7 @@ import etabli.native_window;
 import etabli.renderers.vector_2d;
 import etabli.ui.alignment;
 import etabli.ui.box;
+import etabli.ui.core;
 import etabli.ui.line;
 import etabli.ui.text;
 import etabli.utils;
@@ -29,40 +30,66 @@ export namespace etabli::edit {
             NativeWindow &window,
             const Theme &theme) {
             const auto bar = window.createUiWindow(Rect{0.0f, 0.0f, VECTOR_2D_SCREEN_SIZE, 30.0f});
-            bar->setWidget(std::make_shared<ui::Box>(), theme.INSET_CONTAINER, theme.COMPACT_PADDING);
+            bar->setWidget(std::make_shared<ui::Box>(), theme.INSET_CONTAINER);
+            bar->getWidget().skipInvisibleChildren(true);
             bar->setFontScale(bar->getFontScale() * theme.SECONDARY_TEXT_SCALE);
-            bar->create<ui::Text>(ui::Alignment::LEFTCENTER, GIT_VERSION)->setTextColor(theme.SECONDARY_TEXT_COLOR);
             const auto separatorResource = "color=" + to_string(theme.SEPARATOR_COLOR);
-            const auto versionSeparator = bar->create<ui::VLine>(separatorResource, ui::Alignment::LEFT);
-            bar->create<ui::Text>(ui::Alignment::LEFTCENTER, getBackendName(window.handles().system))
-                ->setTextColor(theme.SECONDARY_TEXT_COLOR);
-            const auto messageSeparator = bar->create<ui::VLine>(separatorResource, ui::Alignment::LEFT);
-            const auto projectType = bar->create<ui::Text>(ui::Alignment::RIGHTCENTER);
+            const auto versionSection = bar->create<ui::Widget>(ui::Alignment::LEFT);
+            versionSection->setDrawBackground(false);
+            const auto versionSeparator = versionSection->create<ui::VLine>(
+                separatorResource,
+                ui::Alignment::RIGHTCENTER);
+            const auto version = versionSection->create<ui::Text>(ui::Alignment::CENTER, GIT_VERSION);
+            version->setTextColor(theme.SECONDARY_TEXT_COLOR);
+            const auto projectSection = bar->create<ui::Widget>(ui::Alignment::RIGHT);
+            projectSection->setDrawBackground(false);
+            const auto projectSeparator = projectSection->create<ui::VLine>(
+                separatorResource,
+                ui::Alignment::LEFTCENTER);
+            const auto projectType = projectSection->create<ui::Text>(ui::Alignment::CENTER);
             projectType->setTextColor(theme.SECONDARY_TEXT_COLOR);
-            const auto projectSeparator = bar->create<ui::VLine>(separatorResource, ui::Alignment::RIGHT);
-            projectSeparator->setVisible(false);
+            projectSection->setVisible(false);
+            const auto content = bar->create<ui::Widget>(ui::Alignment::FILL);
+            content->setDrawBackground(false);
+            content->setPadding(theme.COMPACT_PADDING);
+            content->create<ui::Text>(ui::Alignment::LEFTCENTER, getBackendName(window.handles().system))
+                ->setTextColor(theme.SECONDARY_TEXT_COLOR);
+            const auto messageSeparator = content->create<ui::VLine>(separatorResource, ui::Alignment::LEFT);
+            const auto resizeSections = [bar,
+                                         versionSection,
+                                         versionSeparator,
+                                         version,
+                                         projectSection,
+                                         projectSeparator,
+                                         projectType,
+                                         messageSeparator,
+                                         width = theme.SEPARATOR_WIDTH,
+                                         padding = theme.COMPACT_PADDING] {
+                const auto separatorWidth = width / bar->getAspectRatio();
+                const auto verticalInset = bar->getWidget().getVBorder() + padding;
+                const auto separatorHeight = std::max(0.0f, bar->getHeight() - 2.0f * verticalInset);
+                versionSeparator->setSize(separatorWidth, separatorHeight);
+                projectSeparator->setSize(separatorWidth, separatorHeight);
+                messageSeparator->setSize(separatorWidth, 0.0f);
+                versionSection->setSize(version->getRequestedWidth() + separatorWidth + 2.0f * padding, 0.0f);
+                projectSection->setSize(projectType->getRequestedWidth() + separatorWidth + 2.0f * padding, 0.0f);
+            };
+            resizeSections();
             subscriptions.subscribe(
                 PROJECT_TYPE_CHANGED,
-                [id = window.id, projectType, projectSeparator](const auto &event) {
+                [id = window.id, projectType, projectSection, resizeSections](const auto &event) {
                     if (event.windowId == id) {
                         projectType->setText(event.payload);
-                        projectSeparator->setVisible(!event.payload.empty());
+                        resizeSections();
+                        projectSection->setVisible(!event.payload.empty());
                     }
                 });
-            const auto resizeSeparators =
-                [bar, versionSeparator, messageSeparator, projectSeparator, width = theme.SEPARATOR_WIDTH] {
-                    const auto separatorWidth = width / bar->getAspectRatio();
-                    versionSeparator->setSize(separatorWidth, 0.0f);
-                    messageSeparator->setSize(separatorWidth, 0.0f);
-                    projectSeparator->setSize(separatorWidth, 0.0f);
-                };
-            resizeSeparators();
-            subscriptions.subscribe(WindowEvent::RESIZED, [id = window.id, resizeSeparators](const auto &event) {
+            subscriptions.subscribe(WindowEvent::RESIZED, [id = window.id, resizeSections](const auto &event) {
                 if (event.windowId == id) {
-                    resizeSeparators();
+                    resizeSections();
                 }
             });
-            const auto position = bar->create<ui::Text>(ui::Alignment::RIGHTCENTER);
+            const auto position = content->create<ui::Text>(ui::Alignment::RIGHTCENTER);
             position->setTextColor(theme.SECONDARY_TEXT_COLOR);
             subscriptions.subscribe(SOURCE_CARET_MOVED, [id = window.id, position](const auto &event) {
                 if (event.windowId != id) {
@@ -76,7 +103,7 @@ export namespace etabli::edit {
                     position->setText("");
                 }
             });
-            const auto message = bar->create<ui::Text>(ui::Alignment::LEFTCENTER);
+            const auto message = content->create<ui::Text>(ui::Alignment::LEFTCENTER);
             subscriptions.subscribe(
                 LOG_MESSAGE,
                 [this, message, color = theme.SECONDARY_TEXT_COLOR](const auto &event) {
