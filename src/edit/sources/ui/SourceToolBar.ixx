@@ -25,7 +25,8 @@ export namespace etabli::edit {
             Context &context,
             const Theme &theme) {
             const Widgets widgets{theme};
-            const auto bar = widgets.addPanelToolbar(parent, true);
+            bar = widgets.addPanelToolbar(parent, true);
+            bar->setVisible(false);
 
             const auto save = widgets.addIconButton(*bar, "save.svg", ui::Alignment::LEFTCENTER);
             save->setEnabled(false);
@@ -80,6 +81,8 @@ export namespace etabli::edit {
             }
         }
 
+        void setVisible(bool visible) { bar->setVisible(visible); }
+
         void setSource(const std::optional<std::filesystem::path> &path) {
             sourcePath = path;
             auto extension = path ? path->extension().string() : std::string{};
@@ -93,6 +96,7 @@ export namespace etabli::edit {
         }
 
     private:
+        std::shared_ptr<ui::Widget> bar;
         std::optional<std::filesystem::path> sourcePath;
         std::vector<std::shared_ptr<ui::Button>> actionButtons;
         EventSubscriptions subscriptions;

@@ -106,6 +106,7 @@ namespace etabli::edit {
         tabBar->setUserData(index, path);
         tabBar->setSize(0.0f, tabBar->getContentHeight());
         tabBar->setVisible(true);
+        sourceToolBar->setVisible(true);
 
         const auto &row = tabBar->getTabs()[index].row;
         const auto requestClose = [target = id, path] { ctx().events.push(CLOSE_SOURCE_TAB, path, target); };
@@ -372,6 +373,7 @@ namespace etabli::edit {
         tabBar->setSize(0.0f, tabBar->getContentHeight());
         if (editors.empty()) {
             tabBar->setVisible(false);
+            sourceToolBar->setVisible(false);
             ctx().events.pushFrom(getNativeWindow().id, SAVE_AVAILABILITY_CHANGED, false);
             publishPosition();
             publishUndoTarget();
