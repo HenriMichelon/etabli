@@ -53,6 +53,7 @@ export namespace etabli::edit {
     inline constexpr Signal<SaveModifiedSourcesRequest> SAVE_MODIFIED_SOURCES;
     inline constexpr Signal<ProjectDirectoryQuery> QUERY_PROJECT_DIRECTORY;
     inline constexpr Event<std::string> PROJECT_TYPE_CHANGED;
+    inline constexpr Event<std::filesystem::path> OPEN_PROJECT;
     inline constexpr Event<> TOGGLE_BOTTOM_PANEL;
     inline constexpr Event<std::filesystem::path> OPEN_SOURCE_FILE;
     enum class FileAction { CREATE_DIRECTORY, CREATE_FILE, RENAME, REMOVE, DUPLICATE };

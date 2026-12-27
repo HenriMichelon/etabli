@@ -78,6 +78,7 @@ export namespace etabli::edit {
               mainToolBar{
                   context,
                   theme,
+                  preferences,
                   [this] { selectProject(); }} {
             context.languageServers.configure(preferences.getLanguageServerCommands());
             sidebar->setMinimumSize(160.0f, DOCK_TOP - DOCK_BOTTOM);
@@ -107,6 +108,11 @@ export namespace etabli::edit {
             subscriptions.subscribe(QUERY_PROJECT_DIRECTORY, [this](const auto &signal) {
                 if (signal.payload.windowId == window.id && project) {
                     signal.payload.directory = project->getDirectory();
+                }
+            });
+            subscriptions.subscribe(OPEN_PROJECT, [this](const auto &event) {
+                if (event.windowId == window.id) {
+                    openProject(event.payload);
                 }
             });
             subscriptions.subscribe(OPEN_SOURCE_FILE, [this](const auto &event) {
@@ -526,24 +532,29 @@ export namespace etabli::edit {
                     if (path.empty()) {
                         return;
                     }
-                    std::error_code error;
-                    const auto directory = std::filesystem::canonical(
-                        std::filesystem::path{std::u8string{path.begin(), path.end()}},
-                        error);
-                    if (error || !std::filesystem::is_directory(directory, error) ||
-                        (project && directory == project->getDirectory())) {
-                        return;
-                    }
-                    sourceTabs->confirmCloseAll([this, directory] {
-                        saveProjectPreferences();
-                        sourceTabs->closeAll();
-                        sourceArea->hide();
-                        showProject(directory);
-                        preferences.setLastProject(directory);
-                    });
+                    openProject(std::filesystem::path{std::u8string{path.begin(), path.end()}});
                 },
                 {location.begin(), location.end()},
                 _T("open_project"));
+        }
+
+        void openProject(const std::filesystem::path &path) {
+            std::error_code error;
+            const auto directory = std::filesystem::canonical(path, error);
+            if (error || !std::filesystem::is_directory(directory, error)) {
+                return;
+            }
+            if (project && directory == project->getDirectory()) {
+                preferences.setLastProject(directory);
+                return;
+            }
+            sourceTabs->confirmCloseAll([this, directory] {
+                saveProjectPreferences();
+                sourceTabs->closeAll();
+                sourceArea->hide();
+                showProject(directory);
+                preferences.setLastProject(directory);
+            });
         }
     };
 }

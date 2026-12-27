@@ -1,12 +1,43 @@
 module etabli.edit.preferences;
 
+import std;
 import etabli.context;
+import etabli.event_manager;
 import etabli.edit.events;
 import etabli.json;
 import etabli.log;
 
 namespace etabli::edit {
     namespace {
+        constexpr std::size_t MAX_RECENT_PROJECTS{10};
+
+        std::vector<std::string> readRecentProjects(const JsonValue &root) {
+            std::vector<std::string> projects;
+            const auto entries = root["recentProjects"];
+            if (entries.isArray()) {
+                for (const auto &entry : entries.getValues()) {
+                    if (!entry.isString()) {
+                        continue;
+                    }
+                    auto path = entry.getString();
+                    if (path.empty() || std::ranges::contains(projects, path)) {
+                        continue;
+                    }
+                    projects.push_back(std::move(path));
+                    if (projects.size() == MAX_RECENT_PROJECTS) {
+                        break;
+                    }
+                }
+            }
+            if (projects.empty()) {
+                auto path = root.getString("lastProject", "");
+                if (!path.empty()) {
+                    projects.push_back(std::move(path));
+                }
+            }
+            return projects;
+        }
+
         constexpr std::array categoryKeys{
             std::pair{SymbolCategory::NAMESPACE, "namespace"},
             std::pair{SymbolCategory::TYPE, "type"},
@@ -66,11 +97,34 @@ namespace etabli::edit {
         }
     }
 
+    std::vector<std::string> Preferences::getRecentProjects() const {
+        try {
+            const auto document = store.load();
+            return readRecentProjects(document.getRoot());
+        } catch (const std::exception &error) {
+            Log::warning("Could not load Edit preferences: ", error.what());
+            return {};
+        }
+    }
+
     void Preferences::setLastProject(const std::filesystem::path &directory) const {
         try {
-            const auto path = directory.u8string();
+            const auto utf8 = directory.u8string();
+            const std::string path{utf8.begin(), utf8.end()};
             const auto document = store.load();
-            document.getRoot().set("lastProject", std::string{path.begin(), path.end()});
+            const auto root = document.getRoot();
+            auto projects = readRecentProjects(root);
+            std::erase(projects, path);
+            projects.insert(projects.begin(), path);
+            if (projects.size() > MAX_RECENT_PROJECTS) {
+                projects.pop_back();
+            }
+
+            const auto entries = root.setArray("recentProjects");
+            for (const auto &project : projects) {
+                entries.add(project);
+            }
+            root.set("lastProject", path);
             store.save(document);
         } catch (const std::exception &error) {
             Log::warning("Could not save Edit preferences: ", error.what());

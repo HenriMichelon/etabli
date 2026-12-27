@@ -35,6 +35,7 @@ export namespace etabli::edit {
     class Preferences {
     public:
         std::filesystem::path getLastProject() const;
+        std::vector<std::string> getRecentProjects() const;
         void setLastProject(const std::filesystem::path &directory) const;
         DockedPanelDimensions getDockedPanelDimensions(DockedPanelDimensions defaults) const;
         void setSidebarWidth(float width) const;

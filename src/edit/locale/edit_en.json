@@ -16,6 +16,7 @@
     "toolbar_editor": "Editor",
     "toolbar_project": "Project",
     "open_project": "Open Project…",
+    "recent_projects": "Recent Projects",
     "files_tab": "Files",
     "tab_terminal": "Terminal",
     "hint_terminal_clear": "Clear terminal screen and scrollback",

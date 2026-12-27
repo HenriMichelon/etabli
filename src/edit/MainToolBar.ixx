@@ -1,6 +1,10 @@
 export module etabli.edit.main_tool_bar;
 
 import std;
+import etabli.context;
+import etabli.edit.events;
+import etabli.edit.preferences;
+import etabli.event_manager;
 import etabli.edit.context;
 import etabli.edit.keymap;
 import etabli.edit.project;
@@ -18,6 +22,7 @@ import etabli.ui.event;
 import etabli.ui.core;
 import etabli.ui.menu;
 import etabli.ui.tooltip;
+import etabli.ui.text;
 import etabli.window_event;
 
 export namespace etabli::edit {
@@ -26,6 +31,7 @@ export namespace etabli::edit {
         MainToolBar(
             Context &context,
             const Theme &theme,
+            const Preferences &preferences,
             std::function<void()> openProject)
             : context{context},
               theme{theme} {
@@ -59,18 +65,40 @@ export namespace etabli::edit {
             subscriptions.subscribe(
                 ui::UIEvent::OnClick,
                 editor->id,
-                [&window, editor, quit = keys.QUIT, openProject = std::move(openProject)](const auto &) {
+                [&window, &preferences, editor, quit = keys.QUIT, openProject = std::move(openProject)](const auto &) {
                     window.addUiWindow(
                         std::make_shared<ui::PopupMenu>(
                             editor->getScreenRect(),
-                            [quit](ui::MenuBox &menu) {
+                            [quit, windowId = window.id, recentProjects = preferences.getRecentProjects()](
+                                ui::MenuBox &menu) {
                                 menu.addItem(_T("open_project"));
+                                const auto recentMenu = menu.getParent()->create<ui::MenuBox>(ui::Alignment::NONE);
+                                recentMenu->setResources();
+                                for (const auto &path : recentProjects) {
+                                    recentMenu->addItem(path);
+                                }
+                                const auto recentIndex = menu.addSubmenu(_T("recent_projects"), recentMenu);
+                                menu.getItem(recentIndex)->setEnabled(!recentProjects.empty());
+                                menu.getItemShortcut(recentIndex)->setEnabled(!recentProjects.empty());
+
+                                auto &popup = menu.getWindow();
+                                popup.subscribe(
+                                    ui::UIEvent::OnSelectItem,
+                                    recentMenu->id,
+                                    [&popup, windowId, recentProjects](const auto &event) {
+                                        const auto &path = recentProjects.at(event.payload.index);
+                                        ctx().events.pushFrom(
+                                            windowId,
+                                            OPEN_PROJECT,
+                                            std::filesystem::path{std::u8string{path.begin(), path.end()}});
+                                        popup.close();
+                                    });
                                 menu.addItem(_T(quit.labelKey), quit.shortcut());
                             },
                             [openProject, quit](const auto index) {
                                 if (index == 0) {
                                     openProject();
-                                } else if (index == 1) {
+                                } else if (index == 2) {
                                     quit.action();
                                 }
                             }));
