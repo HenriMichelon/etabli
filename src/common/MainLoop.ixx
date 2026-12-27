@@ -16,8 +16,12 @@ export namespace etabli {
         EventManager &events = ctx().events;
         SignalManager &signals = ctx().signals;
 
-        int run(NativeWindow &window);
-        int run(std::span<NativeWindow *const> windows);
+        int run(
+            NativeWindow &window,
+            const std::function<bool()> &isInterrupted = {});
+        int run(
+            std::span<NativeWindow *const> windows,
+            const std::function<bool()> &isInterrupted = {});
         void requestQuit() { quitRequested = true; }
 
     private:

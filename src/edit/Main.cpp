@@ -1,3 +1,4 @@
+#include <csignal>
 import std;
 import vireo;
 import etabli.context;
@@ -7,13 +8,23 @@ import etabli.locale;
 import etabli.log;
 import etabli.native_window;
 
+namespace {
+    std::atomic_flag interrupted;
+
+    void handleInterrupt(int) { interrupted.test_and_set(std::memory_order_relaxed); }
+}
+
 int etabliMain() try {
+    if (std::signal(SIGINT, handleInterrupt) == SIG_ERR) {
+        throw std::runtime_error("Unable to install the SIGINT handler");
+    }
+
     etabli::Locale::load("common");
     etabli::Locale::load("edit");
 
     const etabli::ContextConfiguration contextConfiguration{
         .backendConfiguration = {.backend = vireo::Backend::VULKAN}};
-        
+
     const etabli::NativeWindowConfiguration windowConfiguration{
         .title = "Etabli Edit",
         .size = {800, 600},
@@ -23,11 +34,11 @@ int etabliMain() try {
             .format = vireo::ImageFormat::B8G8R8A8_SRGB,
             .presentMode = vireo::PresentMode::VSYNC,
             .framesInFlight = 1}};
-            
+
     etabli::Context context{contextConfiguration};
-    
+
     etabli::Log::init({.loggingMode = etabli::LOGGING_MODE_STDOUT | etabli::LOGGING_MODE_CALLBACK});
-    
+
     const auto shutdownLog = [](etabli::Context *activeContext) {
         activeContext->asyncTasks._waitAll();
         etabli::Log::setLogCallback({});
@@ -42,9 +53,9 @@ int etabliMain() try {
         const auto message = std::string_view{line}.substr(prefixLength);
         events.push(etabli::edit::LOG_MESSAGE, {level, std::string{message}, line});
     });
-    
+
     etabli::edit::Edit edit{windowConfiguration};
-    return edit.run();
+    return edit.run([] { return interrupted.test(std::memory_order_relaxed); });
 } catch (const std::exception &error) {
     std::cerr << error.what() << '\n';
     return 1;

@@ -2,17 +2,23 @@ module etabli.main_loop;
 
 import std;
 import etabli.context;
+import etabli.event_manager;
 import etabli.native_window;
+import etabli.signal_manager;
 import etabli.window_backend;
 import etabli.window_event;
 
 namespace etabli {
-    int MainLoop::run(NativeWindow &window) {
+    int MainLoop::run(
+        NativeWindow &window,
+        const std::function<bool()> &isInterrupted) {
         const std::array windows{&window};
-        return run(windows);
+        return run(windows, isInterrupted);
     }
 
-    int MainLoop::run(std::span<NativeWindow *const> windows) {
+    int MainLoop::run(
+        std::span<NativeWindow *const> windows,
+        const std::function<bool()> &isInterrupted) {
         std::vector<NativeWindow *> active;
         for (auto *window : windows) {
             if (!window || std::ranges::find(active, window) != active.end()) {
@@ -24,6 +30,9 @@ namespace etabli {
         }
 
         while (!quitRequested && !active.empty()) {
+            if (isInterrupted && isInterrupted()) {
+                break;
+            }
             bool receivedEvent = false;
             for (auto current = active.begin(); current != active.end() && !quitRequested;) {
                 auto &window = **current;

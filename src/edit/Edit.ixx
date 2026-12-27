@@ -1,5 +1,6 @@
 export module etabli.edit;
 
+import std;
 import etabli.edit.window;
 import etabli.main_loop;
 import etabli.native_window;
@@ -12,7 +13,9 @@ export namespace etabli::edit {
                   configuration,
                   [this] { mainLoop.requestQuit(); }} {}
 
-        int run() { return mainLoop.run(window.getNativeWindow()); }
+        int run(const std::function<bool()> &isInterrupted = {}) {
+            return mainLoop.run(window.getNativeWindow(), isInterrupted);
+        }
 
     private:
         MainLoop mainLoop;
