@@ -45,7 +45,7 @@ namespace etabli::edit {
         const std::string &label) {
         bottomPanel = &panel;
         logs = std::make_shared<LogPanel>(theme, context.tooltipManager, false);
-        logsLabel = _T("tab_flutter_logs") + " — " + label;
+        panel.addProjectTab(logs, "flutter.svg", _T("tab_flutter_logs") + " — " + label);
         debugger = std::make_shared<DebugPanel>(theme, context.tooltipManager, directory, preferences, [this] {
             ctx().events.push(FLUTTER_COMMAND, {FlutterOperation::DEBUG, selectedDevice}, eventTarget.id);
         });
@@ -96,11 +96,7 @@ namespace etabli::edit {
         active = selected;
         debugger->setProjectActive(active);
         if (active) {
-            logs->setVisible(false);
-            bottomPanel->addProjectTab(logs, "flutter.svg", logsLabel);
             bottomPanel->selectProjectTab(logs);
-        } else {
-            bottomPanel->removeProjectTab(logs);
         }
     }
 

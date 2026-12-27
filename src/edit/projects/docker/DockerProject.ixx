@@ -37,7 +37,6 @@ export namespace etabli::edit {
         DockerHelper docker;
         BottomPanel *bottomPanel{};
         std::shared_ptr<DockerLogsPanel> logsPanel;
-        std::string logsLabel;
         unique_id windowId{};
         bool active{};
         std::size_t logGeneration{};

@@ -44,7 +44,6 @@ export namespace etabli::edit {
         BottomPanel *bottomPanel{};
         std::shared_ptr<LogPanel> logs;
         std::shared_ptr<DebugPanel> debugger;
-        std::string logsLabel;
         bool active{};
         bool debugging{};
         std::vector<FlutterDevice> devices;

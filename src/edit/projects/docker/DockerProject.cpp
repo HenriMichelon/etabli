@@ -33,7 +33,7 @@ namespace etabli::edit {
         bottomPanel = &panel;
         windowId = context.window.id;
         logsPanel = std::make_shared<DockerLogsPanel>(theme, context.tooltipManager);
-        logsLabel = _T("tab_docker_logs") + " — " + label;
+        panel.addProjectTab(logsPanel, "docker.svg", _T("tab_docker_logs") + " — " + label);
 
         subscriptions.subscribe(DOCKER_REQUEST_STATE, eventTarget.id, [this](const auto &) { publishState(); });
         subscriptions.subscribe(DOCKER_COMMAND, eventTarget.id, [this](const auto &event) { run(event.payload); });
@@ -72,13 +72,11 @@ namespace etabli::edit {
         }
         active = selected;
         if (active) {
-            bottomPanel->addProjectTab(logsPanel, "docker.svg", logsLabel);
             bottomPanel->selectProjectTab(logsPanel);
             readServices();
         } else {
             ++logGeneration;
             logProcesses.clear();
-            bottomPanel->removeProjectTab(logsPanel);
         }
     }
 

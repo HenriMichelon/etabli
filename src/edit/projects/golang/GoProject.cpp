@@ -45,7 +45,7 @@ namespace etabli::edit {
         const std::string &label) {
         bottomPanel = &panel;
         output = std::make_shared<GoOutputPanel>(theme, context.tooltipManager);
-        outputLabel = _T("tab_go_output") + " — " + label;
+        panel.addProjectTab(output, "golang.svg", _T("tab_go_output") + " — " + label);
         debugger = std::make_shared<DebugPanel>(theme, context.tooltipManager, directory, preferences, [this] {
             ctx().events.push(GO_DEBUG, selectedCommand, eventTarget.id);
         });
@@ -116,10 +116,7 @@ namespace etabli::edit {
         active = selected;
         debugger->setProjectActive(active);
         if (active) {
-            bottomPanel->addProjectTab(output, "golang.svg", outputLabel);
             bottomPanel->selectProjectTab(output);
-        } else {
-            bottomPanel->removeProjectTab(output);
         }
     }
 

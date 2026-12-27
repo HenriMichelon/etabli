@@ -47,7 +47,6 @@ export namespace etabli::edit {
         BottomPanel *bottomPanel{};
         std::shared_ptr<GoOutputPanel> output;
         std::shared_ptr<DebugPanel> debugger;
-        std::string outputLabel;
         bool active{};
         bool reloadEnabled{};
         std::string selectedCommand;
