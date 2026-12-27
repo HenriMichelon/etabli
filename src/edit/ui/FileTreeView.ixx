@@ -41,7 +41,7 @@ export namespace etabli::edit {
         bool expandingAll{false};
 
         void updateGitColors(const std::list<std::shared_ptr<Item>> &items) const;
-        Color gitColor(const std::filesystem::path &path) const;
+        Color entryColor(const FileTreeEntry &entry) const;
         void requestListing(const std::filesystem::path &directory);
         void acceptListing(
             const std::filesystem::path &directory,

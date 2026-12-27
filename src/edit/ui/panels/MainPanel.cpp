@@ -60,7 +60,7 @@ namespace etabli::edit {
             watcher = std::make_unique<DirectoryWatcher>(
                 root,
                 DirectoryWatcher::Options{
-                    .ignoredPaths = ignores->getPatterns(),
+                    .ignoredPaths = ignores->getTreePatterns(),
                     .alwaysInclude = {".git/HEAD", ".git/index", ".git/logs/HEAD", ".gitignore", ".editignore"}});
         }
         files->setRoot(root, ignores, std::move(expandedDirectories));
@@ -119,12 +119,13 @@ namespace etabli::edit {
                         }
                     }
                 }
-                if (updatedRules->getPatterns() != ignores->getPatterns()) {
+                if (updatedRules->getTreePatterns() != ignores->getTreePatterns()) {
+                    watcher->setIgnoredPaths(updatedRules->getTreePatterns());
+                }
+                if (rulesChanged) {
                     ignores = updatedRules;
-                    watcher->setIgnoredPaths(ignores->getPatterns());
                     files->setIgnorePatterns(ignores);
-                } else if (batch->rescan) {
-                    files->refreshLoadedDirectories();
+
                 } else {
                     files->refreshDirectories(directories);
                 }
