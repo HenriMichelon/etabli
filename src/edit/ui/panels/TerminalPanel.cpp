@@ -107,6 +107,8 @@ namespace etabli::edit {
         mouseMoveOnFocus = true;
     }
 
+    void TerminalPanel::setOnHiddenOutput(std::function<void()> callback) { onHiddenOutput = std::move(callback); }
+
     void TerminalPanel::onAttach() {
         if (const auto font = loadEditorFont()) {
             const auto gridFont = font->clone();
@@ -512,6 +514,9 @@ namespace etabli::edit {
         if (title != it->title) {
             it->title = title;
             fitTabs();
+        }
+        if (!isVisible() && onHiddenOutput) {
+            onHiddenOutput();
         }
         if (source != session) {
             return;

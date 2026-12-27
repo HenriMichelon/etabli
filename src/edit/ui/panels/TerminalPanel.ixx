@@ -21,6 +21,8 @@ export namespace etabli::edit {
             const Theme &theme,
             ui::TooltipManager &tooltips);
 
+        void setOnHiddenOutput(std::function<void()> callback);
+
         void onShow() override;
 
         void onDetach() override;
@@ -83,6 +85,7 @@ export namespace etabli::edit {
 
         const Theme &theme;
         ui::TooltipManager &tooltips;
+        std::function<void()> onHiddenOutput;
         std::vector<Terminal> terminals;
         std::size_t current{0};
         std::size_t nextTerminalId{1};

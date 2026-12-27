@@ -27,10 +27,12 @@ export namespace etabli::edit {
         ui::TooltipManager &tooltips;
         std::shared_ptr<ui::TabContainer> tabs;
         std::shared_ptr<ui::IconSVG> toggleIcon;
-        std::shared_ptr<ui::Text> unreadMarker;
+        std::shared_ptr<ui::Text> logsMarker;
+        std::shared_ptr<ui::Text> terminalMarker;
         float expandedHeight;
         bool collapsed{};
 
         void setCollapsed(bool collapse);
+        void clearSelectedMarker() const;
     };
 }

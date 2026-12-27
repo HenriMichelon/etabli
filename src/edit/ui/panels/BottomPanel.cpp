@@ -1,10 +1,13 @@
 module etabli.edit.ui.panel.bottom;
 
+import std;
 import etabli.context;
 import etabli.edit.events;
 import etabli.edit.ui.panel.log;
 import etabli.edit.ui.panel.terminal;
+import etabli.edit.ui.theme;
 import etabli.edit.ui.widgets;
+import etabli.geometry_2d;
 import etabli.locale;
 import etabli.native_window;
 import etabli.ui.alignment;
@@ -12,6 +15,9 @@ import etabli.ui.button;
 import etabli.ui.core;
 import etabli.ui.event;
 import etabli.ui.tab_bar;
+import etabli.ui.tab_container;
+import etabli.ui.text;
+import etabli.ui.tooltip;
 import etabli.window_event;
 
 namespace etabli::edit {
@@ -52,18 +58,26 @@ namespace etabli::edit {
         });
 
         const auto logs = std::make_shared<LogPanel>(theme, tooltips);
+        logs->setName("logs");
         const auto logIcon = widgets.createIcon("logs.svg");
-        unreadMarker = std::make_shared<ui::Text>("•");
-        unreadMarker->setConsumeMouseEvent(false);
-        tabs->addTab(logIcon, logs, "", nullptr, unreadMarker);
-        unreadMarker->setVisible(false);
+        logsMarker = std::make_shared<ui::Text>("•");
+        logsMarker->setConsumeMouseEvent(false);
+        tabs->addTab(logIcon, logs, "", nullptr, logsMarker);
+        logsMarker->setVisible(false);
         tooltips.add(logIcon, _T("log_tab"), false);
-        logs->setOnHiddenLine([marker = unreadMarker] { marker->setVisible(true); });
+        logs->setOnHiddenLine([marker = logsMarker] { marker->setVisible(true); });
 
         const auto terminal = std::make_shared<TerminalPanel>(theme, tooltips);
+        terminal->setName("terminal");
         const auto terminalIcon = widgets.createIcon("terminal.svg");
-        tabs->addTab(terminalIcon, terminal);
+        terminalMarker = std::make_shared<ui::Text>("•");
+        terminalMarker->setConsumeMouseEvent(false);
+        tabs->addTab(terminalIcon, terminal, "", nullptr, terminalMarker);
+        terminalMarker->setVisible(false);
         tooltips.add(terminalIcon, _T("tab_terminal"), false);
+        terminal->setOnHiddenOutput([marker = terminalMarker] { marker->setVisible(true); });
+
+        subscribe(ui::UIEvent::OnSelectItem, tabs->id, [this](const auto &) { clearSelectedMarker(); });
 
         subscribe(ui::UIEvent::OnMouseDown, tabBar->id, [this, tabBar, requestToggle](const auto &event) {
             const auto &[button, x, y] = event.payload;
@@ -76,8 +90,21 @@ namespace etabli::edit {
     void BottomPanel::onDetach() {
         tabs.reset();
         toggleIcon.reset();
-        unreadMarker.reset();
+        logsMarker.reset();
+        terminalMarker.reset();
         DockedPanel::onDetach();
+    }
+
+    void BottomPanel::clearSelectedMarker() const {
+        const auto selected = tabs->getSelectedContent();
+        if (!selected || !selected->isVisible()) {
+            return;
+        }
+        if (selected->getName() == "logs") {
+            logsMarker->setVisible(false);
+        } else if (selected->getName() == "terminal") {
+            terminalMarker->setVisible(false);
+        }
     }
 
     void BottomPanel::setCollapsed(const bool collapse) {
@@ -101,7 +128,7 @@ namespace etabli::edit {
         setHeight(collapsed ? minimumHeight : expandedHeight);
         pages->setVisible(!collapsed);
         if (!collapsed) {
-            unreadMarker->setVisible(false);
+            clearSelectedMarker();
         }
         toggleIcon->setSVG(
             ETABLI_EDIT_ICON_DIR "/" + std::string{collapsed ? "arrow-up.svg" : "arrow-down.svg"},
