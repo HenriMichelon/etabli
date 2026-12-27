@@ -16,6 +16,7 @@ export module etabli.platform.wayland;
 
 import std;
 import etabli.window_backend;
+import etabli.window_event;
 import etabli.window_handles;
 
 export namespace etabli {
@@ -99,6 +100,26 @@ export namespace etabli {
             return WindowSize{width, height};
         }
 
+        void requestClipboardText(std::function<void(std::string)> receive) override {
+            if (!selection.offer || !selection.mime) {
+                return;
+            }
+            auto &transfer = clipboardReads.emplace_back(std::move(receive));
+            int pipeFds[2];
+            if (pipe2(pipeFds, O_CLOEXEC) != 0) {
+                clipboardReads.pop_back();
+                return;
+            }
+            transfer.fd = pipeFds[0];
+            if (fcntl(transfer.fd, F_SETFL, O_NONBLOCK) < 0) {
+                close(pipeFds[1]);
+                clipboardReads.pop_back();
+                return;
+            }
+            wl_data_offer_receive(selection.offer.get(), selection.mime, pipeFds[1]);
+            close(pipeFds[1]);
+        }
+
         void setClipboardText(const std::string &text) override {
             if (!dataDevice || !clipboardSerial) {
                 return;
@@ -169,6 +190,23 @@ export namespace etabli {
         }
 
     private:
+        struct ClipboardOffer {
+            std::unique_ptr<wl_data_offer, decltype(&wl_data_offer_destroy)> offer{nullptr, wl_data_offer_destroy};
+            const char *mime = nullptr;
+        };
+
+        struct ClipboardRead {
+            std::function<void(std::string)> receive;
+            std::string text;
+            int fd = -1;
+
+            ~ClipboardRead() {
+                if (fd >= 0) {
+                    close(fd);
+                }
+            }
+        };
+
         std::unique_ptr<wl_display, decltype(&wl_display_disconnect)> display{
             wl_display_connect(nullptr), wl_display_disconnect};
         std::unique_ptr<wl_registry, decltype(&wl_registry_destroy)> registry{nullptr, wl_registry_destroy};
@@ -187,6 +225,9 @@ export namespace etabli {
         bool configured = false;
         bool closeRequested = false;
         std::unique_ptr<wl_seat, decltype(&wl_seat_destroy)> seat{nullptr, wl_seat_destroy};
+        ClipboardOffer pendingOffer;
+        ClipboardOffer selection;
+        std::list<ClipboardRead> clipboardReads;
         static constexpr char CLIPBOARD_MIME[] = "text/plain;charset=utf-8";
         std::unique_ptr<wl_data_device_manager, decltype(&wl_data_device_manager_destroy)> dataDeviceManager{
             nullptr, wl_data_device_manager_destroy};
@@ -217,24 +258,50 @@ export namespace etabli {
             }
             static constexpr wl_data_device_listener listener{
                 .data_offer =
-                    [](void *, wl_data_device *, wl_data_offer *offer) {
+                    [](void *context, wl_data_device *, wl_data_offer *offer) {
+                        auto &self = *static_cast<WaylandWindow *>(context);
                         static constexpr wl_data_offer_listener mimeListener{
-                            .offer = [](void *, wl_data_offer *, const char *) {}};
-                        wl_data_offer_add_listener(offer, &mimeListener, nullptr);
+                            .offer = [](void *context, wl_data_offer *offer, const char *mime) {
+                                auto &pending = static_cast<WaylandWindow *>(context)->pendingOffer;
+                                if (pending.offer.get() != offer) {
+                                    return;
+                                }
+                                const std::string_view type{mime};
+                                if (type == CLIPBOARD_MIME) {
+                                    pending.mime = CLIPBOARD_MIME;
+                                } else if (type == "UTF8_STRING" && pending.mime != CLIPBOARD_MIME) {
+                                    pending.mime = "UTF8_STRING";
+                                } else if (type == "text/plain" && !pending.mime) {
+                                    pending.mime = "text/plain";
+                                }
+                            }};
+                        self.pendingOffer = ClipboardOffer{};
+                        self.pendingOffer.offer.reset(offer);
+                        wl_data_offer_add_listener(offer, &mimeListener, context);
                     },
                 .enter =
-                    [](void *, wl_data_device *, uint32_t, wl_surface *, wl_fixed_t, wl_fixed_t, wl_data_offer *offer) {
-                        if (offer) {
-                            wl_data_offer_destroy(offer);
+                    [](void *context,
+                       wl_data_device *,
+                       uint32_t,
+                       wl_surface *,
+                       wl_fixed_t,
+                       wl_fixed_t,
+                       wl_data_offer *offer) {
+                        auto &self = *static_cast<WaylandWindow *>(context);
+                        if (offer && self.pendingOffer.offer.get() == offer) {
+                            self.pendingOffer = ClipboardOffer{};
                         }
                     },
                 .leave = [](void *, wl_data_device *) {},
                 .motion = [](void *, wl_data_device *, uint32_t, wl_fixed_t, wl_fixed_t) {},
                 .drop = [](void *, wl_data_device *) {},
                 .selection =
-                    [](void *, wl_data_device *, wl_data_offer *offer) {
-                        if (offer) {
-                            wl_data_offer_destroy(offer);
+                    [](void *context, wl_data_device *, wl_data_offer *offer) {
+                        auto &self = *static_cast<WaylandWindow *>(context);
+                        if (offer && self.pendingOffer.offer.get() == offer) {
+                            self.selection = std::exchange(self.pendingOffer, ClipboardOffer{});
+                        } else {
+                            self.selection = ClipboardOffer{};
                         }
                     }};
             dataDevice.reset(wl_data_device_manager_get_data_device(dataDeviceManager.get(), seat.get()));
@@ -518,6 +585,9 @@ export namespace etabli {
             uint32_t name) {
             auto &self = *static_cast<WaylandWindow *>(context);
             if (self.seat && name == self.seatName) {
+                self.pendingOffer = ClipboardOffer{};
+                self.selection = ClipboardOffer{};
+                self.clipboardReads.clear();
                 self.dataDevice.reset();
                 self.dataSource.reset();
                 self.clipboardText.reset();
@@ -530,10 +600,16 @@ export namespace etabli {
         }
 
         void readEvents(bool wait) {
+            std::vector<pollfd> fds;
+            fds.reserve(1 + clipboardReads.size());
+            fds.push_back({wl_display_get_fd(display.get()), POLLIN, 0});
+            for (const auto &transfer : clipboardReads) {
+                fds.push_back({transfer.fd, POLLIN, 0});
+            }
             if (wl_display_prepare_read(display.get()) != 0) {
                 return;
             }
-            pollfd fd{wl_display_get_fd(display.get()), POLLIN, 0};
+            auto &fd = fds.front();
             if (wl_display_flush(display.get()) < 0) {
                 if (errno != EAGAIN) {
                     wl_display_cancel_read(display.get());
@@ -542,19 +618,40 @@ export namespace etabli {
                 fd.events |= POLLOUT;
             }
 
-            const int ready = poll(&fd, 1, wait ? -1 : 0);
+            const int ready = poll(fds.data(), fds.size(), wait ? -1 : 0);
+            const int pollError = errno;
             if (ready > 0 && (fd.revents & POLLIN)) {
                 checkDispatch(wl_display_read_events(display.get()));
-                return;
+            } else {
+                wl_display_cancel_read(display.get());
             }
-            const int pollError = errno;
-            wl_display_cancel_read(display.get());
             if ((ready < 0 && pollError != EINTR) || (fd.revents & (POLLERR | POLLHUP | POLLNVAL))) {
                 throw std::runtime_error("Wayland connection lost");
             }
             if ((fd.revents & POLLOUT) && wl_display_flush(display.get()) < 0 && errno != EAGAIN) {
                 throw std::runtime_error("Cannot flush Wayland connection");
             }
+            auto transfer = clipboardReads.begin();
+            for (const auto &pipe : std::span{fds}.subspan(1)) {
+                const auto current = transfer++;
+                if (pipe.revents && readClipboard(*current)) {
+                    clipboardReads.erase(current);
+                }
+            }
+        }
+
+        static bool readClipboard(ClipboardRead &transfer) {
+            char buffer[65536];
+            const auto size = read(transfer.fd, buffer, sizeof(buffer));
+            if (size > 0) {
+                transfer.text.append(buffer, static_cast<std::size_t>(size));
+                return false;
+            }
+            if (size == 0) {
+                transfer.receive(std::move(transfer.text));
+                return true;
+            }
+            return errno != EAGAIN && errno != EINTR;
         }
 
         void checkDispatch(int result) {

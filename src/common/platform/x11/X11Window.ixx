@@ -59,6 +59,8 @@ export namespace etabli {
             utf8String = atom("UTF8_STRING");
             plainText = atom("text/plain;charset=utf-8");
             incremental = atom("INCR");
+            clipboardProperty = atom("ETABLI_CLIPBOARD");
+            plainTextFallback = atom("text/plain");
             protocols = atom("WM_PROTOCOLS");
             deleteWindow = atom("WM_DELETE_WINDOW");
             check(xcb_change_property_checked(
@@ -192,6 +194,19 @@ export namespace etabli {
                     }
                     break;
                 }
+                case XCB_SELECTION_NOTIFY: {
+                    xcb_selection_notify_event_t selection;
+                    std::memcpy(&selection, event.get(), sizeof selection);
+                    if (!clipboardReads.empty() && !receivingChunks && selection.requestor == window &&
+                        selection.selection == clipboard && selection.target == clipboardTarget) {
+                        if (selection.property == clipboardProperty) {
+                            readClipboardProperty();
+                        } else {
+                            requestNextClipboardTarget();
+                        }
+                    }
+                    break;
+                }
                 case XCB_SELECTION_REQUEST: {
                     xcb_selection_request_event_t request;
                     std::memcpy(&request, event.get(), sizeof request);
@@ -203,6 +218,8 @@ export namespace etabli {
                     std::memcpy(&property, event.get(), sizeof property);
                     if (property.state == XCB_PROPERTY_DELETE) {
                         sendClipboardChunk(property.window, property.atom);
+                    } else if (receivingChunks && property.window == window && property.atom == clipboardProperty) {
+                        readClipboardProperty();
                     }
                     break;
                 }
@@ -232,6 +249,13 @@ export namespace etabli {
         }
 
         WindowHandles handles() const override { return {WindowSystem::x11, connection.get(), nullptr, window}; }
+
+        void requestClipboardText(std::function<void(std::string)> receive) override {
+            clipboardReads.push(std::move(receive));
+            if (clipboardReads.size() == 1) {
+                convertClipboard(utf8String);
+            }
+        }
 
         void setClipboardText(const std::string &text) override {
             clipboardText = std::make_shared<const std::string>(text);
@@ -288,6 +312,12 @@ export namespace etabli {
         xcb_atom_t utf8String{};
         xcb_atom_t plainText{};
         xcb_atom_t incremental{};
+        xcb_atom_t clipboardProperty{};
+        xcb_atom_t plainTextFallback{};
+        xcb_atom_t clipboardTarget{};
+        bool receivingChunks = false;
+        std::string receivedClipboard;
+        std::queue<std::function<void(std::string)>> clipboardReads;
         std::shared_ptr<const std::string> clipboardText;
         std::map<std::pair<xcb_window_t, xcb_atom_t>, ClipboardTransfer> clipboardTransfers;
         std::unique_ptr<xcb_connection_t, decltype(&xcb_disconnect)> connection{nullptr, xcb_disconnect};
@@ -465,6 +495,81 @@ export namespace etabli {
             return NativeWindowEvent{
                 .type = pressed ? Type::mouseButtonPressed : Type::mouseButtonReleased,
                 .mouse = mouse};
+        }
+
+        void convertClipboard(xcb_atom_t target) {
+            clipboardTarget = target;
+            xcb_convert_selection(connection.get(), window, clipboard, target, clipboardProperty, XCB_CURRENT_TIME);
+            xcb_flush(connection.get());
+        }
+
+        void requestNextClipboardTarget() {
+            if (clipboardTarget == utf8String) {
+                convertClipboard(plainText);
+            } else if (clipboardTarget == plainText) {
+                convertClipboard(plainTextFallback);
+            } else if (clipboardTarget == plainTextFallback) {
+                convertClipboard(XCB_ATOM_STRING);
+            } else {
+                finishClipboardRead({});
+            }
+        }
+
+        void readClipboardProperty() {
+            const auto request = xcb_get_property(
+                connection.get(),
+                true,
+                window,
+                clipboardProperty,
+                XCB_GET_PROPERTY_TYPE_ANY,
+                0,
+                std::numeric_limits<std::int32_t>::max() / 4);
+            const std::unique_ptr<xcb_get_property_reply_t, decltype(&std::free)> reply{
+                xcb_get_property_reply(connection.get(), request, nullptr),
+                std::free};
+            if (reply && !receivingChunks && reply->type == incremental && reply->format == 32 &&
+                reply->value_len == 1 && reply->bytes_after == 0) {
+                receivingChunks = true;
+                return;
+            }
+            if (!reply || reply->type != clipboardTarget || reply->format != 8 || reply->bytes_after != 0) {
+                xcb_delete_property(connection.get(), window, clipboardProperty);
+                xcb_flush(connection.get());
+                if (receivingChunks) {
+                    finishClipboardRead({});
+                } else {
+                    requestNextClipboardTarget();
+                }
+                return;
+            }
+
+            const auto *text = static_cast<const char *>(xcb_get_property_value(reply.get()));
+            if (clipboardTarget == XCB_ATOM_STRING) {
+                for (const unsigned char character : std::string_view{text, reply->value_len}) {
+                    if (character < 0x80) {
+                        receivedClipboard.push_back(static_cast<char>(character));
+                    } else {
+                        receivedClipboard.push_back(static_cast<char>(0xc0 | (character >> 6)));
+                        receivedClipboard.push_back(static_cast<char>(0x80 | (character & 0x3f)));
+                    }
+                }
+            } else {
+                receivedClipboard.append(text, reply->value_len);
+            }
+            if (!receivingChunks || reply->value_len == 0) {
+                finishClipboardRead(std::exchange(receivedClipboard, {}));
+            }
+        }
+
+        void finishClipboardRead(std::string text) {
+            auto receive = std::move(clipboardReads.front());
+            clipboardReads.pop();
+            receivingChunks = false;
+            receivedClipboard.clear();
+            if (!clipboardReads.empty()) {
+                convertClipboard(utf8String);
+            }
+            receive(std::move(text));
         }
 
         void sendClipboard(const xcb_selection_request_event_t &request) {

@@ -1,7 +1,13 @@
 module etabli.ui.text_edit;
 
 import std;
+import etabli.context;
+import etabli.event_manager;
+import etabli.native_window;
 import etabli.ui.alignment;
+import etabli.ui.core;
+import etabli.ui.event;
+import etabli.window_event;
 
 namespace etabli::ui {
 
@@ -369,12 +375,14 @@ namespace etabli::ui {
             return true;
         }
         if (ctrl && (key == KeyCode::v) && !isReadOnly()) {
-            auto clipText = ctx().clipboardText;
-            std::erase(clipText, '\r');
-            std::erase(clipText, '\n');
-            if (!clipText.empty()) {
-                insertText(clipText);
-            }
+            getNativeWindow().requestClipboardText([target = weak_from_this()](std::string text) {
+                const auto edit = std::static_pointer_cast<TextEdit>(target.lock());
+                std::erase(text, '\r');
+                std::erase(text, '\n');
+                if (edit && edit->isFocused() && !edit->isReadOnly() && !text.empty()) {
+                    edit->insertText(text);
+                }
+            });
             return true;
         }
 

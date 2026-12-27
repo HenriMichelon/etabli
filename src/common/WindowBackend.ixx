@@ -31,6 +31,7 @@ export namespace etabli {
         virtual std::optional<NativeWindowEvent> nextEvent(bool wait) = 0;
         virtual WindowHandles handles() const = 0;
         virtual std::optional<WindowSize> getConfiguredSize() const { return std::nullopt; }
+        virtual void requestClipboardText(std::function<void(std::string)> receive) = 0;
         virtual void setClipboardText(const std::string &text) = 0;
         virtual void setMouseCursor(MouseCursor cursor) = 0;
 

@@ -1,5 +1,6 @@
 module etabli.edit.ui.panel.terminal;
 
+import std;
 import etabli.context;
 import etabli.edit.events;
 import etabli.edit.keymap;
@@ -787,10 +788,14 @@ namespace etabli::edit {
         if (session == nullptr) {
             return;
         }
-        const auto text = ctx().clipboardText;
-        if (!text.empty()) {
-            session->paste(text);
-        }
+        getNativeWindow().requestClipboardText(
+            [target = weak_from_this(), original = std::weak_ptr{session}](std::string text) {
+                const auto panel = std::static_pointer_cast<const TerminalPanel>(target.lock());
+                const auto terminal = original.lock();
+                if (panel && terminal && panel->session == terminal) {
+                    terminal->paste(text);
+                }
+            });
     }
 
     bool TerminalPanel::scrollWithWheel(

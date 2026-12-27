@@ -7,6 +7,7 @@ module etabli.ui.core;
 
 import std;
 import etabli.context;
+import etabli.deferred_actions;
 import etabli.window_backend;
 import etabli.window_event;
 import etabli.window_handles;
@@ -204,10 +205,20 @@ namespace etabli {
         }
     }
 
-    void NativeWindow::setClipboardText(std::string text) {
-        ctx().clipboardText = std::move(text);
+    void NativeWindow::requestClipboardText(std::function<void(std::string)> receive) {
         if (backend) {
-            backend->setClipboardText(ctx().clipboardText);
+            backend->requestClipboardText([receive = std::move(receive)](std::string text) mutable {
+                if (!text.empty()) {
+                    ctx().defer.push(
+                        [receive = std::move(receive), text = std::move(text)]() mutable { receive(std::move(text)); });
+                }
+            });
+        }
+    }
+
+    void NativeWindow::setClipboardText(std::string text) {
+        if (backend) {
+            backend->setClipboardText(text);
         }
     }
 

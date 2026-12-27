@@ -32,7 +32,6 @@ export namespace etabli {
 
     public:
         ImageManager images;
-        std::string clipboardText;
         EventManager events;
         SignalManager signals;
         DeferredActions defer;

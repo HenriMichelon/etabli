@@ -1,8 +1,13 @@
 module etabli.ui.number_edit;
 
-import etabli.context;
 import std;
+import etabli.context;
+import etabli.event_manager;
+import etabli.native_window;
+import etabli.ui.core;
 import etabli.ui.event;
+import etabli.ui.text_edit;
+import etabli.window_event;
 
 namespace etabli::ui {
 
@@ -184,12 +189,15 @@ namespace etabli::ui {
             const auto ctrl = getNativeWindow().getInputModifiers().ctrl;
             if (ctrl && key == KeyCode::v) {
                 Widget::eventKeyDown(key);
-                auto clipboard = ctx().clipboardText;
-                std::erase(clipboard, '\r');
-                std::erase(clipboard, '\n');
-                if (!clipboard.empty() && acceptsInsertion(clipboard)) {
-                    insertText(clipboard);
-                }
+                getNativeWindow().requestClipboardText([target = weak_from_this()](std::string text) {
+                    const auto edit = std::static_pointer_cast<NumberEdit>(target.lock());
+                    std::erase(text, '\r');
+                    std::erase(text, '\n');
+                    if (edit && edit->isFocused() && !edit->isReadOnly() && !text.empty() &&
+                        edit->acceptsInsertion(text)) {
+                        edit->insertText(text);
+                    }
+                });
                 return true;
             }
         }

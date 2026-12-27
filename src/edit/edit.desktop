@@ -2,6 +2,10 @@
 Type=Application
 Name=Etabli Edit
 Exec=edit
-Icon=etabli-edit
+Icon=icons/edit.png
 StartupWMClass=etabli-edit
 Categories=Development;IDE;
+Comment=
+Path=
+Terminal=false
+StartupNotify=false

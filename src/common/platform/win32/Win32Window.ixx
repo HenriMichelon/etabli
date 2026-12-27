@@ -101,6 +101,47 @@ export namespace etabli {
             return WindowSize{static_cast<int>(client.right), static_cast<int>(client.bottom)};
         }
 
+        void requestClipboardText(std::function<void(std::string)> receive) override {
+            if (!OpenClipboard(window)) {
+                return;
+            }
+            const auto close = [](void *) { CloseClipboard(); };
+            const std::unique_ptr<void, decltype(close)> clipboard{this, close};
+            const auto memory = GetClipboardData(CF_UNICODETEXT);
+            if (!memory) {
+                return;
+            }
+            const auto *wide = static_cast<const wchar_t *>(GlobalLock(memory));
+            if (!wide) {
+                return;
+            }
+            const auto unlock = [memory](const wchar_t *) { GlobalUnlock(memory); };
+            const std::unique_ptr<const wchar_t, decltype(unlock)> locked{wide, unlock};
+            const auto capacity = GlobalSize(memory) / sizeof(wchar_t);
+            const auto *end = std::find(wide, wide + capacity, L'\0');
+            if (end == wide + capacity || end - wide > std::numeric_limits<int>::max()) {
+                return;
+            }
+            const auto length = static_cast<int>(end - wide);
+            const auto
+                size = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, wide, length, nullptr, 0, nullptr, nullptr);
+            if (size <= 0) {
+                return;
+            }
+            std::string text(static_cast<std::size_t>(size), '\0');
+            if (WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, wide, length, text.data(), size, nullptr, nullptr) >
+                0) {
+                std::size_t written = 0;
+                for (std::size_t index = 0; index < text.size(); ++index) {
+                    if (text[index] != '\r' || index + 1 == text.size() || text[index + 1] != '\n') {
+                        text[written++] = text[index];
+                    }
+                }
+                text.resize(written);
+                receive(std::move(text));
+            }
+        }
+
         void setClipboardText(const std::string &text) override {
             std::string normalized;
             normalized.reserve(text.size());

@@ -1383,10 +1383,12 @@ namespace etabli::edit {
         if (readOnly) {
             return;
         }
-        const auto text = ctx().clipboardText;
-        if (!text.empty()) {
-            insertText(text);
-        }
+        getNativeWindow().requestClipboardText([target = weak_from_this()](std::string text) {
+            const auto editor = std::static_pointer_cast<TextEditor>(target.lock());
+            if (editor && editor->isFocused() && !editor->readOnly) {
+                editor->insertText(text);
+            }
+        });
     }
 
     void TextEditor::dismissCompletion() {
