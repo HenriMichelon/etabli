@@ -32,30 +32,38 @@ import etabli.ui.dialog;
 export namespace etabli::edit {
     class EditWindow {
     public:
-        EditWindow(const NativeWindowConfiguration &configuration,
-                   std::function<void()> requestQuit)
+        EditWindow(
+            const NativeWindowConfiguration &configuration,
+            std::function<void()> requestQuit)
             : theme{Theme::load()},
               window{configuration},
-              context{window,
-                      std::move(requestQuit)},
-              statusBar{window,
-                        theme},
-              sidebar{std::make_shared<DockedPanel>(Rect{0.0f,
-                                                         DOCK_BOTTOM,
-                                                         DEFAULT_SIDEBAR_WIDTH,
-                                                         DOCK_TOP - DOCK_BOTTOM},
-                                                    theme,
-                                                    _T("files_tab"),
-                                                    ui::Window::RESIZEABLE_RIGHT)},
-              bottomPanel{std::make_shared<BottomPanel>(Rect{DEFAULT_SIDEBAR_WIDTH,
-                                                             DOCK_BOTTOM,
-                                                             VECTOR_2D_SCREEN_SIZE - DEFAULT_SIDEBAR_WIDTH,
-                                                             DEFAULT_BOTTOM_HEIGHT},
-                                                        theme,
-                                                        context.tooltipManager)},
-              mainToolBar{context,
-                          theme,
-                          [this] { selectProject(); }} {
+              context{
+                  window,
+                  std::move(requestQuit)},
+              statusBar{
+                  window,
+                  theme},
+              sidebar{std::make_shared<DockedPanel>(
+                  Rect{
+                      0.0f,
+                      DOCK_BOTTOM,
+                      DEFAULT_SIDEBAR_WIDTH,
+                      DOCK_TOP - DOCK_BOTTOM},
+                  theme,
+                  _T("files_tab"),
+                  ui::Window::RESIZEABLE_RIGHT)},
+              bottomPanel{std::make_shared<BottomPanel>(
+                  Rect{
+                      DEFAULT_SIDEBAR_WIDTH,
+                      DOCK_BOTTOM,
+                      VECTOR_2D_SCREEN_SIZE - DEFAULT_SIDEBAR_WIDTH,
+                      DEFAULT_BOTTOM_HEIGHT},
+                  theme,
+                  context.tooltipManager)},
+              mainToolBar{
+                  context,
+                  theme,
+                  [this] { selectProject(); }} {
             context.languageServers.configure(preferences.getLanguageServerCommands());
             sidebar->setMinimumSize(160.0f, DOCK_TOP - DOCK_BOTTOM);
             sidebar->setMaximumSize(VECTOR_2D_SCREEN_SIZE - 160.0f, DOCK_TOP - DOCK_BOTTOM);
@@ -84,6 +92,15 @@ export namespace etabli::edit {
             subscriptions.subscribe(OPEN_SOURCE_FILE, [this](const auto &event) {
                 if (event.windowId == window.id) {
                     openSource(event.payload, 0);
+                }
+            });
+
+            subscriptions.subscribe(LANGUAGE_SERVER_INSTALLED, [this](const auto &event) {
+                if (event.windowId == window.id) {
+                    const auto &[root, path] = event.payload;
+                    if (const auto source = sourceTabs->findEditor(path)) {
+                        connectLanguageServer(path, source, root);
+                    }
                 }
             });
 
@@ -156,18 +173,20 @@ export namespace etabli::edit {
         }
 
         void showProject(const std::filesystem::path &directory) {
-            sidebar->setContent(std::make_shared<FileSystemsPanel>(
-                theme,
-                context.tooltipManager,
-                directory,
-                [this](const std::filesystem::path &file, std::size_t line) { openSource(file, line); }));
+            sidebar->setContent(
+                std::make_shared<FileSystemsPanel>(
+                    theme,
+                    context.tooltipManager,
+                    directory,
+                    [this](const std::filesystem::path &file, std::size_t line) { openSource(file, line); }));
             sidebar->show();
             projectDirectory = directory;
         }
 
-        void openSource(const std::filesystem::path &file,
-                        const std::size_t line,
-                        const std::optional<std::size_t> utf16Column = {}) {
+        void openSource(
+            const std::filesystem::path &file,
+            const std::size_t line,
+            const std::optional<std::size_t> utf16Column = {}) {
             std::error_code error;
             const auto path = std::filesystem::canonical(file, error);
             if (error) {
@@ -184,7 +203,8 @@ export namespace etabli::edit {
                     return;
                 }
             }
-            connectLanguageServer(path, source);
+            const auto project = std::filesystem::canonical(projectDirectory, error);
+            connectLanguageServer(path, source, error ? path.parent_path() : project);
             sourceArea->show();
             sourceTabs->focusEditor(path);
             if (line > 0) {
@@ -192,13 +212,12 @@ export namespace etabli::edit {
             }
         }
 
-        void connectLanguageServer(const std::filesystem::path &path,
-                                   const std::shared_ptr<SourceEditor> &source) {
-            std::error_code error;
-            const auto project = std::filesystem::canonical(projectDirectory, error);
-            const auto workspace = error ? path.parent_path() : project;
+        void connectLanguageServer(
+            const std::filesystem::path &path,
+            const std::shared_ptr<SourceEditor> &source,
+            const std::filesystem::path &workspace) {
             try {
-                source->connectLanguageServer(context.languageServers.forFile(workspace, path), workspace);
+                source->connectLanguageServer(context.languageServers.forFile(workspace, path, window.id), workspace);
             } catch (const std::exception &error) {
                 ctx().events.push(LOG_MESSAGE, {LogLevel::ERROR, error.what()});
             }
@@ -290,10 +309,11 @@ export namespace etabli::edit {
 
         void showOpenSourceError(const std::filesystem::path &file) {
             const auto filename = file.filename().u8string();
-            const auto dialog = std::make_shared<ui::ModalDialog>(std::string{filename.begin(), filename.end()},
-                                                                  std::vector<std::string>{_T("git_close")},
-                                                                  800.0f,
-                                                                  180.0f);
+            const auto dialog = std::make_shared<ui::ModalDialog>(
+                std::string{filename.begin(), filename.end()},
+                std::vector<std::string>{_T("git_close")},
+                800.0f,
+                180.0f);
             dialog->add(*sidebar);
             auto &box = dialog->getDialog();
             box.setCancelButton(0);

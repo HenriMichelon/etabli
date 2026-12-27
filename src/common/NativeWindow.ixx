@@ -55,6 +55,7 @@ export namespace etabli {
         WindowHandles handles() const;
         bool isOpen() const { return static_cast<bool>(backend); }
         void close();
+        void setClipboardText(std::string text);
         void setMouseCursor(MouseCursor cursor);
 
         void renderUi();

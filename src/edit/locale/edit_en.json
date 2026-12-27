@@ -1,4 +1,5 @@
 {
+    "source_lsp_install_failed": "Could not install language server {}: {}",
     "toolbar_editor": "Editor",
     "open_project": "Open Project…",
     "files_tab": "Files",

@@ -4,19 +4,35 @@ import std;
 import etabli.edit.sources.lsp_client;
 import etabli.edit.sources.lsp_types;
 import etabli.event_subscriptions;
+import etabli.types;
 
 export namespace etabli::edit {
     class LanguageServers {
     public:
         LanguageServers();
-        void configure(std::map<std::string,
-                                std::vector<std::string>> commands);
-        std::shared_ptr<LanguageClient> forFile(const std::filesystem::path &root,
-                                                const std::filesystem::path &path);
+        ~LanguageServers();
+        void configure(
+            std::map<
+                std::string,
+                std::vector<std::string>> commands);
+        std::shared_ptr<LanguageClient> forFile(
+            const std::filesystem::path &root,
+            const std::filesystem::path &path,
+            unique_id windowId);
 
     private:
         std::map<std::string, std::vector<std::string>> commands;
         std::map<std::pair<std::filesystem::path, std::string>, std::shared_ptr<LanguageClient>> clients;
+        std::stop_source installationStop;
+        std::set<std::string> attemptedInstallations;
+        std::map<std::string, std::future<void>> installations;
+        std::map<std::string, std::set<std::tuple<unique_id, std::filesystem::path, std::filesystem::path>>>
+            pendingDocuments;
         EventSubscriptions subscriptions;
+
+        void requestInstallation(
+            const std::string &name,
+            const std::filesystem::path &node);
+        void updateInstallations();
     };
 }

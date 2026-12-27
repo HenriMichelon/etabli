@@ -111,7 +111,7 @@ namespace etabli::edit {
             text += messages[index].text;
         }
         if (!text.empty()) {
-            ctx().clipboardText = std::move(text);
+            getNativeWindow().setClipboardText(std::move(text));
         }
     }
 

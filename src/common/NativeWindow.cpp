@@ -1,6 +1,7 @@
 module etabli.ui.core;
 
 import std;
+import etabli.context;
 import etabli.window_backend;
 #ifdef _WIN32
 import etabli.platform.win32;
@@ -122,6 +123,13 @@ namespace etabli {
         closing = false;
         if (error) {
             std::rethrow_exception(error);
+        }
+    }
+
+    void NativeWindow::setClipboardText(std::string text) {
+        ctx().clipboardText = std::move(text);
+        if (backend) {
+            backend->setClipboardText(ctx().clipboardText);
         }
     }
 

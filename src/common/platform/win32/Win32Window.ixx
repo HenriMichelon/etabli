@@ -88,6 +88,49 @@ export namespace etabli {
             return WindowSize{static_cast<int>(client.right), static_cast<int>(client.bottom)};
         }
 
+        void setClipboardText(const std::string &text) override {
+            std::string normalized;
+            normalized.reserve(text.size());
+            for (std::size_t index{}; index < text.size(); ++index) {
+                if (text[index] == '\n' && (index == 0 || text[index - 1] != '\r')) {
+                    normalized += '\r';
+                }
+                normalized += text[index];
+            }
+            if (normalized.size() > static_cast<std::size_t>(std::numeric_limits<int>::max())) {
+                return;
+            }
+            const auto length = static_cast<int>(normalized.size());
+            const auto size = MultiByteToWideChar(CP_UTF8, 0, normalized.data(), length, nullptr, 0);
+            if (length != 0 && size == 0) {
+                return;
+            }
+            const auto memory = GlobalAlloc(GMEM_MOVEABLE, (static_cast<std::size_t>(size) + 1) * sizeof(wchar_t));
+            if (!memory) {
+                return;
+            }
+            auto *wide = static_cast<wchar_t *>(GlobalLock(memory));
+            if (!wide) {
+                GlobalFree(memory);
+                return;
+            }
+            if (size != 0) {
+                MultiByteToWideChar(CP_UTF8, 0, normalized.data(), length, wide, size);
+            }
+            wide[size] = L'\0';
+            GlobalUnlock(memory);
+
+            if (!OpenClipboard(window)) {
+                GlobalFree(memory);
+                return;
+            }
+            const auto published = EmptyClipboard() && SetClipboardData(CF_UNICODETEXT, memory);
+            CloseClipboard();
+            if (!published) {
+                GlobalFree(memory);
+            }
+        }
+
         void setMouseCursor(MouseCursor cursor) override {
             mouseCursor = cursor;
             unsigned int resource = 32512;

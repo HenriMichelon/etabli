@@ -16,6 +16,11 @@ export namespace etabli::edit {
         std::string text;
     };
 
+    struct LanguageServerInstalled {
+        std::filesystem::path root;
+        std::filesystem::path path;
+    };
+
     struct SourceWorkspaceEdit {
         unique_id windowId;
         std::filesystem::path root;
@@ -24,6 +29,7 @@ export namespace etabli::edit {
         JsonValue edit;
     };
 
+    inline constexpr Event<LanguageServerInstalled> LANGUAGE_SERVER_INSTALLED;
     inline constexpr Event<LogMessage> LOG_MESSAGE;
     inline constexpr Event<> TOGGLE_BOTTOM_PANEL;
     inline constexpr Event<std::filesystem::path> OPEN_SOURCE_FILE;

@@ -181,4 +181,7 @@ vireo_compile_options(edit PRIVATE)
 target_compile_definitions(edit PRIVATE
         ETABLI_EDIT_ICON_DIR="${EDIT_ICON_DIR}"
         ETABLI_EDIT_THEME_PATH="${EDIT_THEME_PATH}")
-target_link_libraries(edit PRIVATE etabli)
+target_link_libraries(edit PRIVATE etabli CURL::libcurl MbedTLS::mbedcrypto miniz)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    target_link_libraries(edit PRIVATE liblzma)
+endif()

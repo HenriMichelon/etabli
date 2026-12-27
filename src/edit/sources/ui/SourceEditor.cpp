@@ -37,9 +37,10 @@ namespace etabli::edit {
         }
     }
 
-    SourceEditor::SourceEditor(const std::filesystem::path &path,
-                               ui::TooltipManager &tooltips,
-                               const GitMarkerColors &gitPalette)
+    SourceEditor::SourceEditor(
+        const std::filesystem::path &path,
+        ui::TooltipManager &tooltips,
+        const GitMarkerColors &gitPalette)
         : Widget{WIDGET},
           path{path},
           tooltips{tooltips},
@@ -49,6 +50,7 @@ namespace etabli::edit {
         editor->setFileName({filename.begin(), filename.end()});
         editor->setText(onDisk.starts_with(UTF8_BOM) ? onDisk.substr(UTF8_BOM.size()) : onDisk);
         savedLines = editor->getLines();
+        editor->setOnLanguageAction([this](auto action, auto position) { requestLanguageAction(action, position); });
     }
 
     void SourceEditor::onAttach() {
@@ -113,17 +115,18 @@ namespace etabli::edit {
     }
 
     void SourceEditor::refreshGitMarkers(const std::size_t generation) {
-        gitMarkers.sourceChanges(path,
-                                 editor->getText(),
-                                 editor->getLineCount(),
-                                 [weak = weak_from_this(), generation, revision = editor->getTextRevision()](
-                                     std::vector<GitLineChange> markers) {
-                                     if (const auto source = std::static_pointer_cast<SourceEditor>(weak.lock());
-                                         source && generation == source->gitGeneration &&
-                                         revision == source->editor->getTextRevision() && source->isVisible()) {
-                                         source->editor->setGitLineMarkers(std::move(markers));
-                                     }
-                                 });
+        gitMarkers.sourceChanges(
+            path,
+            editor->getText(),
+            editor->getLineCount(),
+            [weak = weak_from_this(), generation, revision = editor->getTextRevision()](
+                std::vector<GitLineChange> markers) {
+                if (const auto source = std::static_pointer_cast<SourceEditor>(weak.lock());
+                    source && generation == source->gitGeneration && revision == source->editor->getTextRevision() &&
+                    source->isVisible()) {
+                    source->editor->setGitLineMarkers(std::move(markers));
+                }
+            });
     }
 
     void SourceEditor::find(const bool replace) {
@@ -214,8 +217,9 @@ namespace etabli::edit {
                 client->saveDocument(path);
             }
             const auto &name = editor->getFileName();
-            ctx().events.push(LOG_MESSAGE,
-                              {LogLevel::INFO, std::vformat(_T("source_saved"), std::make_format_args(name))});
+            ctx().events.push(
+                LOG_MESSAGE,
+                {LogLevel::INFO, std::vformat(_T("source_saved"), std::make_format_args(name))});
             return true;
         } catch (const std::exception &error) {
             const auto &name = editor->getFileName();
@@ -227,8 +231,9 @@ namespace etabli::edit {
         }
     }
 
-    void SourceEditor::connectLanguageServer(const std::shared_ptr<LanguageClient> &client,
-                                             const std::filesystem::path &root) {
+    void SourceEditor::connectLanguageServer(
+        const std::shared_ptr<LanguageClient> &client,
+        const std::filesystem::path &root) {
         if (!client || languageClient.lock() == client) {
             return;
         }
@@ -243,7 +248,6 @@ namespace etabli::edit {
         editor->setOnCompletionRequest(
             [this](auto generation, auto position) { requestCompletion(generation, position); });
         editor->setOnHoverRequest([this](auto generation, auto position) { requestHover(generation, position); });
-        editor->setOnLanguageAction([this](auto action, auto position) { requestLanguageAction(action, position); });
     }
 
     void SourceEditor::synchronizeLanguageServer() {
@@ -294,27 +298,30 @@ namespace etabli::edit {
         return LanguageClient::utf16Column(std::string_view{editor->getLine(position.line)}.substr(0, position.column));
     }
 
-    void SourceEditor::requestCompletion(const std::size_t generation,
-                                         const TextEditor::Position position) {
+    void SourceEditor::requestCompletion(
+        const std::size_t generation,
+        const TextEditor::Position position) {
         const auto client = languageClient.lock();
         if (!client || !client->isRunning()) {
             editor->showCompletion(generation, {});
             return;
         }
         synchronizeLanguageServer();
-        client->requestCompletion(path,
-                                  position.line,
-                                  utf16Column(position),
-                                  [weak = weak_from_this(), generation](const auto &items) {
-                                      if (const auto source = std::static_pointer_cast<SourceEditor>(weak.lock());
-                                          source && source->isVisible()) {
-                                          source->editor->showCompletion(generation, items);
-                                      }
-                                  });
+        client->requestCompletion(
+            path,
+            position.line,
+            utf16Column(position),
+            [weak = weak_from_this(), generation](const auto &items) {
+                if (const auto source = std::static_pointer_cast<SourceEditor>(weak.lock());
+                    source && source->isVisible()) {
+                    source->editor->showCompletion(generation, items);
+                }
+            });
     }
 
-    void SourceEditor::requestHover(const std::size_t generation,
-                                    const TextEditor::Position position) {
+    void SourceEditor::requestHover(
+        const std::size_t generation,
+        const TextEditor::Position position) {
         std::string diagnostic;
         for (const auto &item : diagnostics) {
             if (position >= TextEditor::Position{item.line, item.column} &&
@@ -337,16 +344,17 @@ namespace etabli::edit {
                 [weak = weak_from_this(), generation, diagnostic = std::move(diagnostic)](const auto &documentation) {
                     if (const auto source = std::static_pointer_cast<SourceEditor>(weak.lock());
                         source && source->isVisible() && !documentation.empty()) {
-                        source->editor->showHover(generation,
-                                                  diagnostic.empty() ? documentation
-                                                                     : diagnostic + "\n\n" + documentation);
+                        source->editor->showHover(
+                            generation,
+                            diagnostic.empty() ? documentation : diagnostic + "\n\n" + documentation);
                     }
                 });
         }
     }
 
-    void SourceEditor::requestLanguageAction(const LanguageAction action,
-                                             const TextEditor::Position position) {
+    void SourceEditor::requestLanguageAction(
+        const LanguageAction action,
+        const TextEditor::Position position) {
         const auto client = languageClient.lock();
         if (!client || !client->isRunning()) {
             if (action != LanguageAction::SIGNATURE) {
@@ -383,11 +391,13 @@ namespace etabli::edit {
                     std::vector<std::pair<std::string, SymbolLocation>> rows;
                     for (const auto &location : references) {
                         const auto filename = location.path.filename().u8string();
-                        rows.emplace_back(std::format("{}  {}:{}",
-                                                      std::string{filename.begin(), filename.end()},
-                                                      location.line + 1,
-                                                      location.column + 1),
-                                          location);
+                        rows.emplace_back(
+                            std::format(
+                                "{}  {}:{}",
+                                std::string{filename.begin(), filename.end()},
+                                location.line + 1,
+                                location.column + 1),
+                            location);
                     }
                     source->showLocations(_T("source_references"), rows);
                 }
@@ -399,8 +409,9 @@ namespace etabli::edit {
                     std::vector<std::pair<std::string, SymbolLocation>> rows;
                     const auto append = [&](const auto &self, const auto &entries, const std::string &prefix) -> void {
                         for (const auto &symbol : entries) {
-                            rows.emplace_back(prefix + symbol.name,
-                                              SymbolLocation{source->path, symbol.line, symbol.column});
+                            rows.emplace_back(
+                                prefix + symbol.name,
+                                SymbolLocation{source->path, symbol.line, symbol.column});
                             self(self, symbol.children, prefix + "  ");
                         }
                     };
@@ -423,23 +434,23 @@ namespace etabli::edit {
             break;
         case LanguageAction::FORMAT:
             if (!editor->isReadOnly()) {
-                client->requestFormatting(path,
-                                          editor->getTabSize(),
-                                          editor->isInsertSpaces(),
-                                          [getSource](const auto &edits) {
-                                              if (const auto source = getSource(); source && edits.isArray()) {
-                                                  try {
-                                                      const auto text = source->editor->getText();
-                                                      const auto formatted = LanguageClient::applyTextEdits(text,
-                                                                                                            edits);
-                                                      if (formatted != text) {
-                                                          source->editor->replaceText(formatted);
-                                                      }
-                                                  } catch (const std::exception &error) {
-                                                      ctx().events.push(LOG_MESSAGE, {LogLevel::ERROR, error.what()});
-                                                  }
-                                              }
-                                          });
+                client->requestFormatting(
+                    path,
+                    editor->getTabSize(),
+                    editor->isInsertSpaces(),
+                    [getSource](const auto &edits) {
+                        if (const auto source = getSource(); source && edits.isArray()) {
+                            try {
+                                const auto text = source->editor->getText();
+                                const auto formatted = LanguageClient::applyTextEdits(text, edits);
+                                if (formatted != text) {
+                                    source->editor->replaceText(formatted);
+                                }
+                            } catch (const std::exception &error) {
+                                ctx().events.push(LOG_MESSAGE, {LogLevel::ERROR, error.what()});
+                            }
+                        }
+                    });
             }
             break;
         case LanguageAction::RENAME:
@@ -520,9 +531,9 @@ namespace etabli::edit {
                         current && current->isVisible()) {
                         std::vector<std::pair<std::string, SymbolLocation>> rows;
                         for (const auto &symbol : symbols) {
-                            rows.emplace_back(symbol.container.empty() ? symbol.name
-                                                                       : symbol.container + "::" + symbol.name,
-                                              symbol.location);
+                            rows.emplace_back(
+                                symbol.container.empty() ? symbol.name : symbol.container + "::" + symbol.name,
+                                symbol.location);
                         }
                         current->showLocations(_T("source_workspace_symbols"), rows);
                     }
@@ -538,17 +549,20 @@ namespace etabli::edit {
         dialog->show();
     }
 
-    void SourceEditor::showLocations(const std::string &title,
-                                     const std::vector<std::pair<std::string,
-                                                                 SymbolLocation>> &locations) {
+    void SourceEditor::showLocations(
+        const std::string &title,
+        const std::vector<std::pair<
+            std::string,
+            SymbolLocation>> &locations) {
         if (locations.empty()) {
             ctx().events.push(LOG_MESSAGE, {LogLevel::INFO, _T("source_no_locations")});
             return;
         }
-        const auto dialog = std::make_shared<ui::ModalDialog>(title,
-                                                              std::vector<std::string>{_T("git_close")},
-                                                              850.0f,
-                                                              530.0f);
+        const auto dialog = std::make_shared<ui::ModalDialog>(
+            title,
+            std::vector<std::string>{_T("git_close")},
+            850.0f,
+            530.0f);
         dialog->add(*this);
         auto &box = dialog->getDialog();
         box.setCancelButton(0);
@@ -559,17 +573,17 @@ namespace etabli::edit {
             }
         });
         const auto windowId = getNativeWindow().id;
-        dialog->subscribe(ui::UIEvent::OnDoubleClickItem,
-                          tree->id,
-                          [weak = std::weak_ptr{dialog}, windowId](const auto &event) {
-                              const auto item = std::dynamic_pointer_cast<ui::TreeView::Item>(event.payload.item);
-                              const auto location = item ? std::any_cast<SymbolLocation>(&item->getUserData())
-                                                         : nullptr;
-                              if (const auto current = weak.lock(); current && location && !location->path.empty()) {
-                                  current->close();
-                                  ctx().events.pushFrom(windowId, NAVIGATE_SOURCE, *location);
-                              }
-                          });
+        dialog->subscribe(
+            ui::UIEvent::OnDoubleClickItem,
+            tree->id,
+            [weak = std::weak_ptr{dialog}, windowId](const auto &event) {
+                const auto item = std::dynamic_pointer_cast<ui::TreeView::Item>(event.payload.item);
+                const auto location = item ? std::any_cast<SymbolLocation>(&item->getUserData()) : nullptr;
+                if (const auto current = weak.lock(); current && location && !location->path.empty()) {
+                    current->close();
+                    ctx().events.pushFrom(windowId, NAVIGATE_SOURCE, *location);
+                }
+            });
         dialog->subscribe(ui::UIEvent::OnSelectItem, box.id, [weak = std::weak_ptr{dialog}](const auto &) {
             if (const auto current = weak.lock()) {
                 current->close();

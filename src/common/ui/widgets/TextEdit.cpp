@@ -354,13 +354,13 @@ namespace etabli::ui {
         }
         if (ctrl && (key == KeyCode::c)) {
             if (hasSelection()) {
-                ctx().clipboardText = getSelectedText();
+                getNativeWindow().setClipboardText(getSelectedText());
             }
             return true;
         }
         if (ctrl && (key == KeyCode::x) && !isReadOnly()) {
             if (hasSelection()) {
-                ctx().clipboardText = getSelectedText();
+                getNativeWindow().setClipboardText(getSelectedText());
                 setFreezed(true);
                 deleteSelection();
                 setFreezed(false);

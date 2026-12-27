@@ -33,7 +33,8 @@ export namespace etabli {
             window = xcb_generate_id(connection.get());
             constexpr auto eventMask = XCB_EVENT_MASK_STRUCTURE_NOTIFY | XCB_EVENT_MASK_KEY_PRESS |
                                        XCB_EVENT_MASK_KEY_RELEASE | XCB_EVENT_MASK_BUTTON_PRESS |
-                                       XCB_EVENT_MASK_BUTTON_RELEASE | XCB_EVENT_MASK_POINTER_MOTION;
+                                       XCB_EVENT_MASK_BUTTON_RELEASE | XCB_EVENT_MASK_POINTER_MOTION |
+                                       XCB_EVENT_MASK_PROPERTY_CHANGE;
             const std::uint32_t values[] = {screen.data->black_pixel, eventMask};
             check(xcb_create_window_checked(
                 connection.get(),
@@ -49,6 +50,11 @@ export namespace etabli {
                 XCB_COPY_FROM_PARENT,
                 XCB_CW_BACK_PIXEL | XCB_CW_EVENT_MASK,
                 values));
+            clipboard = atom("CLIPBOARD");
+            targets = atom("TARGETS");
+            utf8String = atom("UTF8_STRING");
+            plainText = atom("text/plain;charset=utf-8");
+            incremental = atom("INCR");
             protocols = atom("WM_PROTOCOLS");
             deleteWindow = atom("WM_DELETE_WINDOW");
             check(xcb_change_property_checked(
@@ -163,8 +169,31 @@ export namespace etabli {
                     }
                     break;
                 }
-                case XCB_DESTROY_NOTIFY:
-                    return NativeWindowEvent{NativeWindowEvent::Type::closeRequested};
+                case XCB_SELECTION_REQUEST: {
+                    xcb_selection_request_event_t request;
+                    std::memcpy(&request, event.get(), sizeof request);
+                    sendClipboard(request);
+                    break;
+                }
+                case XCB_PROPERTY_NOTIFY: {
+                    xcb_property_notify_event_t property;
+                    std::memcpy(&property, event.get(), sizeof property);
+                    if (property.state == XCB_PROPERTY_DELETE) {
+                        sendClipboardChunk(property.window, property.atom);
+                    }
+                    break;
+                }
+                case XCB_DESTROY_NOTIFY: {
+                    xcb_destroy_notify_event_t destroyed;
+                    std::memcpy(&destroyed, event.get(), sizeof destroyed);
+                    if (destroyed.window == window) {
+                        return NativeWindowEvent{NativeWindowEvent::Type::closeRequested};
+                    }
+                    std::erase_if(clipboardTransfers, [&destroyed](const auto &entry) {
+                        return entry.first.first == destroyed.window;
+                    });
+                    break;
+                }
                 case XCB_CONFIGURE_NOTIFY: {
                     xcb_configure_notify_event_t size;
                     std::memcpy(&size, event.get(), sizeof size);
@@ -180,6 +209,12 @@ export namespace etabli {
         }
 
         WindowHandles handles() const override { return {WindowSystem::x11, connection.get(), nullptr, window}; }
+
+        void setClipboardText(const std::string &text) override {
+            clipboardText = std::make_shared<const std::string>(text);
+            xcb_set_selection_owner(connection.get(), window, clipboard, XCB_CURRENT_TIME);
+            xcb_flush(connection.get());
+        }
 
         void setMouseCursor(MouseCursor cursor) override {
             const auto source = xcb_generate_id(connection.get());
@@ -218,6 +253,20 @@ export namespace etabli {
         }
 
     private:
+        struct ClipboardTransfer {
+            std::shared_ptr<const std::string> text;
+            xcb_atom_t target;
+            std::size_t offset{};
+        };
+
+        static constexpr std::size_t CLIPBOARD_CHUNK_SIZE = 64 * 1024;
+        xcb_atom_t clipboard{};
+        xcb_atom_t targets{};
+        xcb_atom_t utf8String{};
+        xcb_atom_t plainText{};
+        xcb_atom_t incremental{};
+        std::shared_ptr<const std::string> clipboardText;
+        std::map<std::pair<xcb_window_t, xcb_atom_t>, ClipboardTransfer> clipboardTransfers;
         std::unique_ptr<xcb_connection_t, decltype(&xcb_disconnect)> connection{nullptr, xcb_disconnect};
         std::uint32_t window = 0;
         std::uint32_t protocols = 0;
@@ -353,6 +402,113 @@ export namespace etabli {
             return NativeWindowEvent{
                 .type = pressed ? Type::mouseButtonPressed : Type::mouseButtonReleased,
                 .mouse = mouse};
+        }
+
+        void sendClipboard(const xcb_selection_request_event_t &request) {
+            const auto property = request.property == XCB_ATOM_NONE ? request.target : request.property;
+            xcb_selection_notify_event_t reply{};
+            reply.response_type = XCB_SELECTION_NOTIFY;
+            reply.time = request.time;
+            reply.requestor = request.requestor;
+            reply.selection = request.selection;
+            reply.target = request.target;
+
+            if (request.owner == window && request.selection == clipboard && clipboardText) {
+                if (request.target == targets) {
+                    const xcb_atom_t supported[]{targets, utf8String, plainText};
+                    xcb_change_property(
+                        connection.get(),
+                        XCB_PROP_MODE_REPLACE,
+                        request.requestor,
+                        property,
+                        XCB_ATOM_ATOM,
+                        32,
+                        std::size(supported),
+                        supported);
+                    reply.property = property;
+                } else if (request.target == utf8String || request.target == plainText) {
+                    if (clipboardText->size() <= CLIPBOARD_CHUNK_SIZE) {
+                        xcb_change_property(
+                            connection.get(),
+                            XCB_PROP_MODE_REPLACE,
+                            request.requestor,
+                            property,
+                            request.target,
+                            8,
+                            clipboardText->size(),
+                            clipboardText->data());
+                        reply.property = property;
+                    } else if (clipboardText->size() <= std::numeric_limits<std::uint32_t>::max()) {
+                        constexpr std::uint32_t mask = XCB_EVENT_MASK_PROPERTY_CHANGE | XCB_EVENT_MASK_STRUCTURE_NOTIFY;
+                        if (request.requestor == window || listenForClipboardTransfer(request.requestor, mask)) {
+                            clipboardTransfers.insert_or_assign(
+                                {request.requestor, property},
+                                ClipboardTransfer{clipboardText, request.target});
+                            const auto size = static_cast<std::uint32_t>(clipboardText->size());
+                            xcb_change_property(
+                                connection.get(),
+                                XCB_PROP_MODE_REPLACE,
+                                request.requestor,
+                                property,
+                                incremental,
+                                32,
+                                1,
+                                &size);
+                            reply.property = property;
+                        }
+                    }
+                }
+            }
+
+            std::array<char, 32> event{};
+            std::memcpy(event.data(), &reply, sizeof reply);
+            xcb_send_event(connection.get(), false, request.requestor, XCB_EVENT_MASK_NO_EVENT, event.data());
+            xcb_flush(connection.get());
+        }
+
+        bool listenForClipboardTransfer(
+            const xcb_window_t requestor,
+            const std::uint32_t mask) {
+            const auto cookie = xcb_change_window_attributes_checked(
+                connection.get(),
+                requestor,
+                XCB_CW_EVENT_MASK,
+                &mask);
+            const std::unique_ptr<xcb_generic_error_t, decltype(&std::free)> error{
+                xcb_request_check(connection.get(), cookie),
+                std::free};
+            return !error;
+        }
+
+        void sendClipboardChunk(
+            const xcb_window_t requestor,
+            const xcb_atom_t property) {
+            const auto found = clipboardTransfers.find({requestor, property});
+            if (found == clipboardTransfers.end()) {
+                return;
+            }
+            auto &transfer = found->second;
+            const auto size = std::min(CLIPBOARD_CHUNK_SIZE, transfer.text->size() - transfer.offset);
+            xcb_change_property(
+                connection.get(),
+                XCB_PROP_MODE_REPLACE,
+                requestor,
+                property,
+                transfer.target,
+                8,
+                size,
+                transfer.text->data() + transfer.offset);
+            transfer.offset += size;
+            if (size == 0) {
+                clipboardTransfers.erase(found);
+                if (requestor != window && std::ranges::none_of(clipboardTransfers, [requestor](const auto &entry) {
+                        return entry.first.first == requestor;
+                    })) {
+                    const std::uint32_t mask = XCB_EVENT_MASK_NO_EVENT;
+                    xcb_change_window_attributes(connection.get(), requestor, XCB_CW_EVENT_MASK, &mask);
+                }
+            }
+            xcb_flush(connection.get());
         }
 
         void check(xcb_void_cookie_t cookie) {

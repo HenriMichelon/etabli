@@ -1,8 +1,11 @@
 module;
 #include "xdg-shell-client-protocol.h"
 #include <cerrno>
+#include <fcntl.h>
 #include <linux/input-event-codes.h>
 #include <poll.h>
+#include <pthread.h>
+#include <signal.h>
 #include <sys/mman.h>
 #include <unistd.h>
 #include <wayland-client.h>
@@ -92,6 +95,35 @@ export namespace etabli {
             return WindowSize{width, height};
         }
 
+        void setClipboardText(const std::string &text) override {
+            if (!dataDevice || !clipboardSerial) {
+                return;
+            }
+            auto data = std::make_shared<const std::string>(text);
+            auto *source = wl_data_device_manager_create_data_source(dataDeviceManager.get());
+            if (!source) {
+                return;
+            }
+            static constexpr wl_data_source_listener listener{
+                .target = [](void *, wl_data_source *, const char *) {},
+                .send = onClipboardSend,
+                .cancelled =
+                    [](void *context, wl_data_source *cancelled) {
+                        auto &self = *static_cast<WaylandWindow *>(context);
+                        if (cancelled == self.dataSource.get()) {
+                            self.dataSource.reset();
+                            self.clipboardText.reset();
+                        }
+                    }};
+            wl_data_source_add_listener(source, &listener, this);
+            wl_data_source_offer(source, CLIPBOARD_MIME);
+            wl_data_source_offer(source, "text/plain");
+            wl_data_device_set_selection(dataDevice.get(), source, *clipboardSerial);
+            dataSource.reset(source);
+            clipboardText = std::move(data);
+            wl_display_flush(display.get());
+        }
+
         void setMouseCursor(MouseCursor cursor) override {
             mouseCursor = cursor;
             if (!pointerSerial || !pointer) return;
@@ -151,6 +183,14 @@ export namespace etabli {
         bool configured = false;
         bool closeRequested = false;
         std::unique_ptr<wl_seat, decltype(&wl_seat_destroy)> seat{nullptr, wl_seat_destroy};
+        static constexpr char CLIPBOARD_MIME[] = "text/plain;charset=utf-8";
+        std::unique_ptr<wl_data_device_manager, decltype(&wl_data_device_manager_destroy)> dataDeviceManager{
+            nullptr, wl_data_device_manager_destroy};
+        std::unique_ptr<wl_data_device, decltype(&wl_data_device_destroy)> dataDevice{nullptr, wl_data_device_destroy};
+        std::unique_ptr<wl_data_source, decltype(&wl_data_source_destroy)> dataSource{nullptr, wl_data_source_destroy};
+        std::optional<uint32_t> clipboardSerial;
+        std::shared_ptr<const std::string> clipboardText;
+        std::list<std::pair<std::shared_ptr<std::atomic<bool>>, std::jthread>> clipboardTransfers;
         std::unique_ptr<wl_keyboard, decltype(&wl_keyboard_destroy)> keyboard{nullptr, wl_keyboard_destroy};
         std::unique_ptr<wl_pointer, decltype(&wl_pointer_destroy)> pointer{nullptr, wl_pointer_destroy};
         std::unique_ptr<wl_cursor_theme, decltype(&wl_cursor_theme_destroy)> cursorTheme{
@@ -166,6 +206,101 @@ export namespace etabli {
         uint32_t seatName = 0;
 
         using Type = NativeWindowEvent::Type;
+
+        void bindDataDevice() {
+            if (!seat || !dataDeviceManager || dataDevice) {
+                return;
+            }
+            static constexpr wl_data_device_listener listener{
+                .data_offer =
+                    [](void *, wl_data_device *, wl_data_offer *offer) {
+                        static constexpr wl_data_offer_listener mimeListener{
+                            .offer = [](void *, wl_data_offer *, const char *) {}};
+                        wl_data_offer_add_listener(offer, &mimeListener, nullptr);
+                    },
+                .enter =
+                    [](void *, wl_data_device *, uint32_t, wl_surface *, wl_fixed_t, wl_fixed_t, wl_data_offer *offer) {
+                        if (offer) {
+                            wl_data_offer_destroy(offer);
+                        }
+                    },
+                .leave = [](void *, wl_data_device *) {},
+                .motion = [](void *, wl_data_device *, uint32_t, wl_fixed_t, wl_fixed_t) {},
+                .drop = [](void *, wl_data_device *) {},
+                .selection =
+                    [](void *, wl_data_device *, wl_data_offer *offer) {
+                        if (offer) {
+                            wl_data_offer_destroy(offer);
+                        }
+                    }};
+            dataDevice.reset(wl_data_device_manager_get_data_device(dataDeviceManager.get(), seat.get()));
+            if (dataDevice) {
+                wl_data_device_add_listener(dataDevice.get(), &listener, this);
+            }
+        }
+
+        static void onClipboardSend(
+            void *context,
+            wl_data_source *,
+            const char *,
+            int fd) noexcept {
+            auto &self = *static_cast<WaylandWindow *>(context);
+            if (!self.clipboardText) {
+                close(fd);
+                return;
+            }
+            try {
+                std::erase_if(self.clipboardTransfers, [](const auto &transfer) { return transfer.first->load(); });
+                auto done = std::make_shared<std::atomic<bool>>(false);
+                self.clipboardTransfers.emplace_back(done, std::jthread{});
+                try {
+                    self.clipboardTransfers.back().second = std::jthread{
+                        [fd, text = self.clipboardText, done](std::stop_token stop) {
+                            writeClipboard(fd, *text, stop);
+                            close(fd);
+                            done->store(true);
+                        }};
+                } catch (...) {
+                    self.clipboardTransfers.pop_back();
+                    throw;
+                }
+            } catch (...) {
+                close(fd);
+            }
+        }
+
+        static void writeClipboard(
+            const int fd,
+            const std::string &text,
+            const std::stop_token stop) {
+            sigset_t signals;
+            sigemptyset(&signals);
+            sigaddset(&signals, SIGPIPE);
+            const auto flags = fcntl(fd, F_GETFL);
+            if (flags == -1 || fcntl(fd, F_SETFL, flags | O_NONBLOCK) == -1 ||
+                pthread_sigmask(SIG_BLOCK, &signals, nullptr) != 0) {
+                return;
+            }
+            auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{10};
+            std::size_t offset{};
+            while (offset < text.size() && !stop.stop_requested() && std::chrono::steady_clock::now() < deadline) {
+                pollfd pending{fd, POLLOUT, 0};
+                const auto ready = poll(&pending, 1, 100);
+                if (ready == 0 || (ready < 0 && errno == EINTR)) {
+                    continue;
+                }
+                if (ready < 0 || !(pending.revents & POLLOUT)) {
+                    break;
+                }
+                const auto sent = write(fd, text.data() + offset, std::min<std::size_t>(65536, text.size() - offset));
+                if (sent > 0) {
+                    offset += static_cast<std::size_t>(sent);
+                    deadline = std::chrono::steady_clock::now() + std::chrono::seconds{10};
+                } else if (sent == 0 || (errno != EAGAIN && errno != EINTR)) {
+                    break;
+                }
+            }
+        }
 
         void queueInput(NativeWindowEvent event) noexcept {
             try {
@@ -249,10 +384,13 @@ export namespace etabli {
                             }
                         },
                     .key =
-                        [](void *context, wl_keyboard *, uint32_t, uint32_t, uint32_t key, uint32_t state) {
+                        [](void *context, wl_keyboard *, uint32_t serial, uint32_t, uint32_t key, uint32_t state) {
                             auto &self = *static_cast<WaylandWindow *>(context);
                             const auto type = state == WL_KEYBOARD_KEY_STATE_PRESSED ? Type::keyPressed
                                                                                      : Type::keyReleased;
+                            if (type == Type::keyPressed) {
+                                self.clipboardSerial = serial;
+                            }
                             const auto symbol = self.keyState
                                                     ? xkb_keysym_to_utf32(
                                                           xkb_state_key_get_one_sym(self.keyState.get(), key + 8))
@@ -337,7 +475,7 @@ export namespace etabli {
         static void onPointerButton(
             void *context,
             wl_pointer *,
-            uint32_t,
+            uint32_t serial,
             uint32_t,
             uint32_t button,
             uint32_t state) {
@@ -364,6 +502,9 @@ export namespace etabli {
             }
             const auto type = state == WL_POINTER_BUTTON_STATE_PRESSED ? Type::mouseButtonPressed
                                                                        : Type::mouseButtonReleased;
+            if (type == Type::mouseButtonPressed) {
+                self.clipboardSerial = serial;
+            }
             self.queueInput({.type = type, .mouse = mouse});
         }
 
@@ -373,6 +514,10 @@ export namespace etabli {
             uint32_t name) {
             auto &self = *static_cast<WaylandWindow *>(context);
             if (self.seat && name == self.seatName) {
+                self.dataDevice.reset();
+                self.dataSource.reset();
+                self.clipboardText.reset();
+                self.clipboardSerial.reset();
                 self.keyboard.reset();
                 self.pointer.reset();
                 self.keyState.reset();
@@ -437,7 +582,13 @@ export namespace etabli {
                 if (self.seat) {
                     self.seatName = name;
                     wl_seat_add_listener(self.seat.get(), &listener, &self);
+                    self.bindDataDevice();
                 }
+            } else if (interfaceName == "wl_data_device_manager" && !self.dataDeviceManager) {
+                self.dataDeviceManager.reset(
+                    static_cast<wl_data_device_manager *>(
+                        wl_registry_bind(registry, name, &wl_data_device_manager_interface, 1)));
+                self.bindDataDevice();
             } else if (interfaceName == "xdg_wm_base" && !self.shell) {
                 self.shell.reset(
                     static_cast<xdg_wm_base *>(wl_registry_bind(registry, name, &xdg_wm_base_interface, 1)));
