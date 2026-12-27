@@ -41,7 +41,8 @@ namespace etabli::edit {
         tabBar->setReorderable(true);
         tabBar->setVisible(false);
         sourceToolBar.emplace(*this, context, theme);
-        content = create<ui::Panel>(ui::Alignment::FILL);
+        const auto treeBackground = getStyle().getOption("color_tree_background");
+        content = create<ui::Panel>(treeBackground.empty() ? "" : "color=" + treeBackground, ui::Alignment::FILL);
         content->setDrawBackground(true);
         content->skipInvisibleChildren(true);
         skipInvisibleChildren(true);
