@@ -44,11 +44,17 @@ namespace etabli::edit {
     void GoOutputPanel::showCommand(const std::string &name) {
         auto command = std::ranges::find(commands, name, &GoOutputTab::name);
         if (command == commands.end()) {
-            auto log = tabs->createTab<LogPanel>(name, theme, tooltips, false);
+            auto log = std::make_shared<LogPanel>(theme, tooltips, false);
+            if (tabs) {
+                tabs->addTab(name, log);
+            }
             commands.push_back({name, std::move(log)});
             command = std::prev(commands.end());
         }
-        tabs->select(tabs->getIndexOf(command->log));
+        selectedCommand = name;
+        if (tabs) {
+            tabs->select(tabs->getIndexOf(command->log));
+        }
     }
 
     void GoOutputPanel::append(

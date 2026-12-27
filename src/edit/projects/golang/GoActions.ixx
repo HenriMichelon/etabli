@@ -9,6 +9,12 @@ export namespace etabli::edit {
         std::string name;
         bool running{};
         bool stopping{};
+        bool reloadEnabled{};
+    };
+
+    struct GoToolbarState {
+        std::vector<GoCommandState> commands;
+        std::string selection;
     };
 
     struct GoOutputLine {
@@ -22,7 +28,8 @@ export namespace etabli::edit {
     };
 
     inline constexpr Event<> GO_REQUEST_STATE;
-    inline constexpr Event<std::vector<GoCommandState>> GO_STATE_CHANGED;
+    inline constexpr Event<GoToolbarState> GO_STATE_CHANGED;
+    inline constexpr Event<std::string> GO_SELECT_COMMAND;
     inline constexpr Event<std::string> GO_RUN;
     inline constexpr Event<std::string> GO_STOP;
     inline constexpr Event<GoOutputLine> GO_OUTPUT_LINE;

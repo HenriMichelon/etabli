@@ -48,15 +48,21 @@ namespace etabli::edit {
             }
         });
         subscribe(ui::UIEvent::OnClick, stopButton->id, [this](const auto &) {
-            if (const auto *command = selectedCommand(); command && command->running && !command->stopping) {
+            if (const auto *command = selectedCommand();
+                command && (command->reloadEnabled || (command->running && !command->stopping))) {
                 ctx().events.push(GO_STOP, command->name, projectId);
             }
         });
-        subscribe(ui::UIEvent::OnSelectItem, selector->id, [this](const auto &) { updateButtons(); });
+        subscribe(ui::UIEvent::OnSelectItem, selector->id, [this](const auto &event) {
+            if (event.payload.index == selector->getSelectedIndex()) {
+                if (const auto *command = selectedCommand()) {
+                    ctx().events.push(GO_SELECT_COMMAND, command->name, projectId);
+                }
+                updateButtons();
+            }
+        });
         subscribe(GO_STATE_CHANGED, projectId, [this](const auto &event) {
-            const auto *selected = selectedCommand();
-            const auto name = selected ? selected->name : std::string{};
-            const auto &state = event.payload;
+            const auto &[state, name] = event.payload;
             if (!std::ranges::equal(commands, state, {}, &GoCommandState::name, &GoCommandState::name)) {
                 std::vector<std::string> names;
                 for (const auto &command : state) {
@@ -100,7 +106,7 @@ namespace etabli::edit {
     void GoToolBar::updateButtons() const {
         const auto *command = selectedCommand();
         runButton->setEnabled(command && !command->running);
-        stopButton->setEnabled(command && command->running && !command->stopping);
+        stopButton->setEnabled(command && (command->reloadEnabled || (command->running && !command->stopping)));
     }
 
     const GoCommandState *GoToolBar::selectedCommand() const {

@@ -1,6 +1,7 @@
 export module etabli.edit.golang_project;
 
 import std;
+import etabli.directory_watcher;
 import etabli.edit.context;
 import etabli.edit.projects.golang.helper;
 import etabli.edit.projects.golang.output_panel;
@@ -9,6 +10,7 @@ import etabli.edit.ui.theme;
 import etabli.event_subscriptions;
 import etabli.process_runner;
 import etabli.resources.unique;
+import etabli.timer;
 import etabli.ui.core;
 
 export namespace etabli::edit {
@@ -20,6 +22,7 @@ export namespace etabli::edit {
     class GoProject {
     public:
         GoProject(std::filesystem::path directory);
+        ~GoProject();
 
         const std::filesystem::path &getDirectory() const { return directory; }
         std::string getTypeLabel() const { return "Golang"; }
@@ -42,12 +45,22 @@ export namespace etabli::edit {
         std::shared_ptr<GoOutputPanel> output;
         std::string outputLabel;
         bool active{};
+        bool reloadEnabled{};
+        std::string selectedCommand;
+        std::string pendingRestart;
+        std::unique_ptr<DirectoryWatcher> watcher;
+        std::shared_ptr<Timer> watchTimer;
         std::vector<std::string> commands;
         EventSubscriptions subscriptions;
         std::map<std::string, GoExecution> executions;
 
         void publishState() const;
-        void run(const std::string &name);
+        void refreshCommands();
+        void pollChanges();
+        void selectCommand(const std::string &name);
+        void run(
+            const std::string &name,
+            bool revealOutput);
         void stop(const std::string &name);
     };
 }
