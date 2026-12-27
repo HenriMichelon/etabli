@@ -7,6 +7,7 @@ export module etabli.platform.x11;
 
 import std;
 import etabli.window_backend;
+import etabli.window_event;
 import etabli.window_handles;
 
 export namespace etabli {
@@ -16,7 +17,10 @@ export namespace etabli {
             const std::string &title,
             int width,
             int height,
-            bool maximized = false) {
+            bool maximized = false,
+            WindowSize iconSize = {},
+            std::span<const std::uint32_t> iconPixels = {},
+            const std::string &appId = {}) {
             int screenIndex = 0;
             connection.reset(xcb_connect(nullptr, &screenIndex));
             if (!connection || xcb_connection_has_error(connection.get())) {
@@ -84,6 +88,24 @@ export namespace etabli {
                 8,
                 title.size(),
                 title.data()));
+            if (!appId.empty()) {
+                auto windowClass = appId;
+                windowClass.push_back('\0');
+                windowClass += appId;
+                windowClass.push_back('\0');
+                check(xcb_change_property_checked(
+                    connection.get(),
+                    XCB_PROP_MODE_REPLACE,
+                    window,
+                    XCB_ATOM_WM_CLASS,
+                    XCB_ATOM_STRING,
+                    8,
+                    static_cast<std::uint32_t>(windowClass.size()),
+                    windowClass.data()));
+            }
+            if (!iconPixels.empty()) {
+                setWindowIcon(iconSize, iconPixels);
+            }
             if (maximized) {
                 const xcb_atom_t states[]{atom("_NET_WM_STATE_MAXIMIZED_VERT"), atom("_NET_WM_STATE_MAXIMIZED_HORZ")};
                 check(xcb_change_property_checked(
@@ -557,6 +579,33 @@ export namespace etabli {
                 std::free(error);
                 throw std::runtime_error("X11 rejected a window request");
             }
+        }
+
+        void setWindowIcon(
+            WindowSize size,
+            std::span<const std::uint32_t> pixels) {
+            const auto [width, height] = size;
+            const auto step = width > 128 || height > 128 ? 2 : 1;
+            const auto iconWidth = (width + step - 1) / step;
+            const auto iconHeight = (height + step - 1) / step;
+            std::vector<std::uint32_t> property{
+                static_cast<std::uint32_t>(iconWidth),
+                static_cast<std::uint32_t>(iconHeight)};
+            property.reserve(2 + iconWidth * iconHeight);
+            for (int y = 0; y < height; y += step) {
+                for (int x = 0; x < width; x += step) {
+                    property.push_back(pixels[y * width + x]);
+                }
+            }
+            check(xcb_change_property_checked(
+                connection.get(),
+                XCB_PROP_MODE_REPLACE,
+                window,
+                atom("_NET_WM_ICON"),
+                XCB_ATOM_CARDINAL,
+                32,
+                static_cast<std::uint32_t>(property.size()),
+                property.data()));
         }
 
         std::uint32_t atom(std::string_view name) {

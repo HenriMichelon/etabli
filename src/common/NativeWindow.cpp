@@ -1,8 +1,15 @@
+module;
+#if defined(_WIN32) || defined(USE_X11)
+#include <png.h>
+#endif
+
 module etabli.ui.core;
 
 import std;
 import etabli.context;
 import etabli.window_backend;
+import etabli.window_event;
+import etabli.window_handles;
 #ifdef _WIN32
 import etabli.platform.win32;
 #endif
@@ -14,6 +21,50 @@ import etabli.platform.x11;
 #endif
 
 namespace etabli {
+#if defined(_WIN32) || defined(USE_X11)
+    namespace {
+        struct WindowIcon {
+            WindowSize size{};
+            std::vector<std::uint32_t> pixels;
+        };
+
+        WindowIcon loadWindowIcon(const std::filesystem::path &path) {
+            if (path.empty()) {
+                return {};
+            }
+
+            std::ifstream file{path, std::ios::binary};
+            if (!file) {
+                return {};
+            }
+
+            const std::vector<char> bytes{std::istreambuf_iterator<char>{file}, std::istreambuf_iterator<char>{}};
+            png_image image{};
+            image.version = PNG_IMAGE_VERSION;
+            const std::unique_ptr<png_image, decltype(&png_image_free)> cleanup{&image, png_image_free};
+            if (!png_image_begin_read_from_memory(&image, bytes.data(), bytes.size()) || image.width == 0 ||
+                image.height == 0 || image.width > 256 || image.height > 256) {
+                return {};
+            }
+
+            image.format = PNG_FORMAT_RGBA;
+            std::vector<std::uint8_t> rgba(PNG_IMAGE_SIZE(image));
+            if (!png_image_finish_read(&image, nullptr, rgba.data(), 0, nullptr)) {
+                return {};
+            }
+
+            WindowIcon icon{{static_cast<int>(image.width), static_cast<int>(image.height)}, {}};
+            icon.pixels.resize(rgba.size() / 4);
+            for (std::size_t index = 0; index < icon.pixels.size(); ++index) {
+                const auto *pixel = rgba.data() + index * 4;
+                icon.pixels[index] = (std::uint32_t{pixel[3]} << 24) | (std::uint32_t{pixel[0]} << 16) |
+                                     (std::uint32_t{pixel[1]} << 8) | pixel[2];
+            }
+            return icon;
+        }
+    }
+#endif
+
     NativeWindow::NativeWindow(const NativeWindowConfiguration &configuration) {
         const auto [width, height] = configuration.size;
         if (width <= 0 || height <= 0 || width > 65535 || height > 65535 ||
@@ -49,20 +100,33 @@ namespace etabli {
         const auto maximized = configuration.mode == NativeWindowMode::MAXIMIZED;
 #ifdef _WIN32
         if (system == WindowSystem::automatic || system == WindowSystem::win32) {
-            backend = std::make_unique<Win32Window>(title, width, height, maximized);
+            const auto icon = loadWindowIcon(configuration.iconPath);
+            backend = std::make_unique<Win32Window>(title, width, height, maximized, icon.size, icon.pixels);
             return;
         }
 #else
 #ifdef USE_WAYLAND
         if (system == WindowSystem::wayland) {
-            backend = std::make_unique<WaylandWindow>(title, width, height, configuration.withUi, maximized);
+            backend = std::make_unique<WaylandWindow>(
+                title,
+                width,
+                height,
+                configuration.withUi,
+                maximized,
+                configuration.appId);
             return;
         }
         if (system == WindowSystem::automatic) {
 #ifdef USE_X11
             if (std::getenv("WAYLAND_DISPLAY") || std::getenv("WAYLAND_SOCKET")) {
                 try {
-                    backend = std::make_unique<WaylandWindow>(title, width, height, configuration.withUi, maximized);
+                    backend = std::make_unique<WaylandWindow>(
+                        title,
+                        width,
+                        height,
+                        configuration.withUi,
+                        maximized,
+                        configuration.appId);
                     return;
                 } catch (const std::runtime_error &) {
                     if (!std::getenv("DISPLAY")) {
@@ -71,14 +135,28 @@ namespace etabli {
                 }
             }
 #else
-            backend = std::make_unique<WaylandWindow>(title, width, height, configuration.withUi, maximized);
+            backend = std::make_unique<WaylandWindow>(
+                title,
+                width,
+                height,
+                configuration.withUi,
+                maximized,
+                configuration.appId);
             return;
 #endif
         }
 #endif
 #ifdef USE_X11
         if (system == WindowSystem::automatic || system == WindowSystem::x11) {
-            backend = std::make_unique<X11Window>(title, width, height, maximized);
+            const auto icon = loadWindowIcon(configuration.iconPath);
+            backend = std::make_unique<X11Window>(
+                title,
+                width,
+                height,
+                maximized,
+                icon.size,
+                icon.pixels,
+                configuration.appId);
             return;
         }
 #endif

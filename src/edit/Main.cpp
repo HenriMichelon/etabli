@@ -25,15 +25,25 @@ int etabliMain() try {
     const etabli::ContextConfiguration contextConfiguration{
         .backendConfiguration = {.backend = vireo::Backend::VULKAN}};
 
+    std::filesystem::path iconPath{ETABLI_EDIT_ICON_DIR "/edit.png"};
+#ifdef __linux__
+    std::error_code iconError;
+    if (!std::filesystem::exists(iconPath, iconError)) {
+        iconPath = ETABLI_EDIT_INSTALLED_ICON;
+    }
+#endif
+
     const etabli::NativeWindowConfiguration windowConfiguration{
         .title = "Etabli Edit",
         .size = {800, 600},
         .mode = etabli::NativeWindowMode::MAXIMIZED,
         .rendererConfiguration = {.clearColor = {0.032f, 0.036f, 0.045f, 1.0f}},
-        .swapChainConfiguration = {
-            .format = vireo::ImageFormat::B8G8R8A8_SRGB,
-            .presentMode = vireo::PresentMode::VSYNC,
-            .framesInFlight = 1}};
+        .swapChainConfiguration =
+            {.format = vireo::ImageFormat::B8G8R8A8_SRGB,
+             .presentMode = vireo::PresentMode::VSYNC,
+             .framesInFlight = 1},
+        .iconPath = std::move(iconPath),
+        .appId = "etabli-edit"};
 
     etabli::Context context{contextConfiguration};
 

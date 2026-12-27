@@ -8,6 +8,7 @@ import etabli.geometry_2d;
 import etabli.renderers.vector_2d;
 import etabli.resources.unique;
 export import etabli.window_backend;
+import etabli.window_event;
 export import etabli.window_handles;
 
 export namespace etabli {
@@ -34,6 +35,8 @@ export namespace etabli {
         bool withUi = true;
         UiRendererConfiguration rendererConfiguration;
         SwapChainConfiguration swapChainConfiguration;
+        std::filesystem::path iconPath;
+        std::string appId;
     };
 
     class NativeWindow : public UniqueResource {

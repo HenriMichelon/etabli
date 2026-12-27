@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Etabli Edit
+Exec=edit
+Icon=etabli-edit
+StartupWMClass=etabli-edit
+Categories=Development;IDE;

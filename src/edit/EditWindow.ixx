@@ -613,7 +613,6 @@ export namespace etabli::edit {
             sourceTabs->confirmCloseAll([this, directory] {
                 saveProjectPreferences();
                 sourceTabs->closeAll();
-                sourceArea->hide();
                 showProject(directory);
                 preferences.setLastProject(directory);
             });

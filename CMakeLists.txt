@@ -96,7 +96,7 @@ set(UI_SRC_DIR "${SRC_DIR}/ui")
 file(GLOB_RECURSE ETABLI_UI_SOURCES CONFIGURE_DEPENDS "${UI_SRC_DIR}/*.cpp")
 file(GLOB_RECURSE ETABLI_UI_MODULES CONFIGURE_DEPENDS "${UI_SRC_DIR}/*.ixx")
 if(WIN32)
-    target_link_libraries(etabli PRIVATE ole32 uuid advapi32)
+    target_link_libraries(etabli PRIVATE ole32 uuid advapi32 gdi32)
 else()
     list(FILTER ETABLI_UI_SOURCES EXCLUDE REGEX "/platform/win32/")
 endif()
@@ -111,7 +111,8 @@ set(EDIT_ICON_DIR "${CMAKE_CURRENT_BINARY_DIR}/icons")
 file(GLOB EDIT_ICONS
         RELATIVE "${EDIT_SRC_DIR}/icons"
         CONFIGURE_DEPENDS
-        "${EDIT_SRC_DIR}/icons/*.svg")
+        "${EDIT_SRC_DIR}/icons/*.svg"
+        "${EDIT_SRC_DIR}/icons/edit.png")
 foreach(EDIT_ICON IN LISTS EDIT_ICONS)
     configure_file("${EDIT_SRC_DIR}/icons/${EDIT_ICON}" "${EDIT_ICON_DIR}/${EDIT_ICON}" COPYONLY)
 endforeach()
@@ -191,5 +192,13 @@ target_link_libraries(edit PRIVATE etabli CURL::libcurl MbedTLS::mbedcrypto mini
 if(WIN32)
     target_link_libraries(edit PRIVATE shell32 ws2_32)
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    include(GNUInstallDirs)
+    set(EDIT_ICON_INSTALL_DIR "${CMAKE_INSTALL_DATADIR}/icons/hicolor/256x256/apps")
+    target_compile_definitions(edit PRIVATE
+            ETABLI_EDIT_INSTALLED_ICON="${CMAKE_INSTALL_FULL_DATADIR}/icons/hicolor/256x256/apps/etabli-edit.png")
     target_link_libraries(edit PRIVATE liblzma)
+    install(FILES "${EDIT_SRC_DIR}/edit.desktop"
+            DESTINATION "${CMAKE_INSTALL_DATADIR}/applications" RENAME etabli-edit.desktop)
+    install(FILES "${EDIT_SRC_DIR}/icons/edit.png"
+            DESTINATION "${EDIT_ICON_INSTALL_DIR}" RENAME etabli-edit.png)
 endif()

@@ -26,7 +26,8 @@ export namespace etabli {
             int width,
             int height,
             bool useVulkan,
-            bool maximized = false)
+            bool maximized = false,
+            const std::string &appId = {})
             : useVulkan{useVulkan},
               width(width),
               height(height),
@@ -65,6 +66,9 @@ export namespace etabli {
             xdg_surface_add_listener(shellSurface.get(), &surfaceListener, this);
             xdg_toplevel_add_listener(toplevel.get(), &toplevelListener, this);
             xdg_toplevel_set_title(toplevel.get(), title.c_str());
+            if (!appId.empty()) {
+                xdg_toplevel_set_app_id(toplevel.get(), appId.c_str());
+            }
             if (maximized) {
                 xdg_toplevel_set_maximized(toplevel.get());
             }

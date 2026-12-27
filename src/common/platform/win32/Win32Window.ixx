@@ -9,6 +9,7 @@ export module etabli.platform.win32;
 
 import std;
 import etabli.window_backend;
+import etabli.window_event;
 import etabli.window_handles;
 
 export namespace etabli {
@@ -18,7 +19,9 @@ export namespace etabli {
             const std::string &title,
             int width,
             int height,
-            bool maximized = false)
+            bool maximized = false,
+            WindowSize iconSize = {},
+            std::span<const std::uint32_t> iconPixels = {})
             : width(width),
               height(height) {
             const auto titleWide = wideTitle(title);
@@ -43,12 +46,22 @@ export namespace etabli {
             if (!window) {
                 throw std::runtime_error("Cannot create Win32 window");
             }
+            if (!iconPixels.empty()) {
+                icon = createIcon(iconSize, iconPixels);
+                if (icon) {
+                    SendMessageW(window, WM_SETICON, ICON_BIG, reinterpret_cast<LPARAM>(icon));
+                    SendMessageW(window, WM_SETICON, ICON_SMALL, reinterpret_cast<LPARAM>(icon));
+                }
+            }
             ShowWindow(window, maximized ? SW_SHOWMAXIMIZED : SW_SHOWNORMAL);
         }
 
         ~Win32Window() override {
             if (window) {
                 DestroyWindow(window);
+            }
+            if (icon) {
+                DestroyIcon(icon);
             }
         }
 
@@ -149,6 +162,7 @@ export namespace etabli {
 
     private:
         HWND window = nullptr;
+        HICON icon = nullptr;
         MouseCursor mouseCursor = MouseCursor::arrow;
         wchar_t highSurrogate = 0;
         std::exception_ptr callbackError;
@@ -156,6 +170,41 @@ export namespace etabli {
         int height;
 
         using Type = NativeWindowEvent::Type;
+
+        static HICON createIcon(
+            WindowSize size,
+            std::span<const std::uint32_t> pixels) {
+            const auto [width, height] = size;
+            BITMAPINFO bitmap{};
+            bitmap.bmiHeader.biSize = sizeof(bitmap.bmiHeader);
+            bitmap.bmiHeader.biWidth = width;
+            bitmap.bmiHeader.biHeight = -height;
+            bitmap.bmiHeader.biPlanes = 1;
+            bitmap.bmiHeader.biBitCount = 32;
+            bitmap.bmiHeader.biCompression = BI_RGB;
+
+            void *data = nullptr;
+            const auto color = CreateDIBSection(nullptr, &bitmap, DIB_RGB_COLORS, &data, nullptr, 0);
+            if (!color) {
+                return nullptr;
+            }
+            std::ranges::copy(pixels, static_cast<std::uint32_t *>(data));
+            const std::array<std::uint8_t, 256 * 256 / 8> maskData{};
+            const auto mask = CreateBitmap(width, height, 1, 1, maskData.data());
+            if (!mask) {
+                DeleteObject(color);
+                return nullptr;
+            }
+
+            ICONINFO info{};
+            info.fIcon = TRUE;
+            info.hbmMask = mask;
+            info.hbmColor = color;
+            const auto result = CreateIconIndirect(&info);
+            DeleteObject(mask);
+            DeleteObject(color);
+            return result;
+        }
 
         static KeyModifiers modifiers() {
             const auto down = [](int key) { return GetKeyState(key) < 0; };
