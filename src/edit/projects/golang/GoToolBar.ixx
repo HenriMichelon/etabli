@@ -26,6 +26,7 @@ export namespace etabli::edit {
         EventId projectId;
         std::shared_ptr<ui::DropDownList> selector;
         std::shared_ptr<ui::Button> runButton;
+        std::shared_ptr<ui::Button> debugButton;
         std::shared_ptr<ui::Button> stopButton;
         std::vector<GoCommandState> commands;
 

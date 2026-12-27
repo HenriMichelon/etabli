@@ -3,8 +3,10 @@ export module etabli.edit.golang_project;
 import std;
 import etabli.directory_watcher;
 import etabli.edit.context;
+import etabli.edit.project_preferences;
 import etabli.edit.projects.golang.helper;
 import etabli.edit.projects.golang.output_panel;
+import etabli.edit.sources.debug_panel;
 import etabli.edit.ui.panel.bottom;
 import etabli.edit.ui.theme;
 import etabli.event_subscriptions;
@@ -31,6 +33,7 @@ export namespace etabli::edit {
             BottomPanel &panel,
             Context &context,
             const Theme &theme,
+            ProjectPreferences &preferences,
             const std::string &label);
         void setProjectActive(bool selected);
         std::shared_ptr<ui::Widget> createToolbar(
@@ -43,6 +46,7 @@ export namespace etabli::edit {
         GoHelper go;
         BottomPanel *bottomPanel{};
         std::shared_ptr<GoOutputPanel> output;
+        std::shared_ptr<DebugPanel> debugger;
         std::string outputLabel;
         bool active{};
         bool reloadEnabled{};

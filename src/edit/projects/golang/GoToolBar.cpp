@@ -34,8 +34,10 @@ namespace etabli::edit {
         const Widgets widgets{theme};
         constexpr auto right = ui::Alignment::RIGHTCENTER;
         stopButton = widgets.addIconButton(*this, "square.svg", right);
+        debugButton = widgets.addIconButton(*this, "bug.svg", right);
         runButton = widgets.addIconButton(*this, "play.svg", right);
         context.tooltipManager.add(stopButton, _T("toolbar_go_stop"), true);
+        context.tooltipManager.add(debugButton, _T("toolbar_go_debug"), true);
         context.tooltipManager.add(runButton, _T("toolbar_go_run"), true);
 
         selector = widgets.addToolbarSelector(*this, right);
@@ -50,6 +52,13 @@ namespace etabli::edit {
         };
         subscribe(ui::UIEvent::OnClick, runButton->id, run);
         subscribe(RUN_PROJECT, id, run);
+        const auto debug = [this](const auto &) {
+            if (const auto *command = selectedCommand(); debugButton->isEnabled() && command) {
+                ctx().events.push(GO_DEBUG, command->name, projectId);
+            }
+        };
+        subscribe(ui::UIEvent::OnClick, debugButton->id, debug);
+        subscribe(DEBUG_PROJECT, id, debug);
         subscribe(ui::UIEvent::OnClick, stopButton->id, [this](const auto &) {
             if (const auto *command = selectedCommand();
                 command && (command->reloadEnabled || (command->running && !command->stopping))) {
@@ -91,6 +100,7 @@ namespace etabli::edit {
         Widget::onDetach();
         selector.reset();
         runButton.reset();
+        debugButton.reset();
         stopButton.reset();
         commands.clear();
     }
@@ -100,15 +110,17 @@ namespace etabli::edit {
         const auto height = Theme::MAIN_TOOLBAR_ICON_SIZE;
         const auto width = height / aspect;
         const auto selectorWidth = Theme::TOOLBAR_SELECTOR_WIDTH / aspect;
-        setSize(selectorWidth + 2.0f * width, height);
+        setSize(selectorWidth + 3.0f * width, height);
         selector->setSize(selectorWidth, height);
         runButton->setSize(width, height);
+        debugButton->setSize(width, height);
         stopButton->setSize(width, height);
     }
 
     void GoToolBar::updateButtons() const {
         const auto *command = selectedCommand();
         runButton->setEnabled(command && !command->running);
+        debugButton->setEnabled(command && !command->running);
         stopButton->setEnabled(command && (command->reloadEnabled || (command->running && !command->stopping)));
     }
 

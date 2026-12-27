@@ -5,10 +5,14 @@ import etabli.context;
 import etabli.directory_watcher;
 import etabli.edit.context;
 import etabli.edit.events;
+import etabli.edit.project_preferences;
 import etabli.edit.projects.golang.actions;
+import etabli.edit.projects.golang.debug.session;
 import etabli.edit.projects.golang.helper;
 import etabli.edit.projects.golang.output_panel;
 import etabli.edit.projects.golang.toolbar;
+import etabli.edit.sources.debug_panel;
+import etabli.edit.sources.debug_session;
 import etabli.edit.ui.panel.bottom;
 import etabli.edit.ui.theme;
 import etabli.event_manager;
@@ -20,6 +24,7 @@ import etabli.resources.unique;
 import etabli.timer;
 import etabli.timers;
 import etabli.ui.core;
+import etabli.ui.tooltip;
 
 namespace etabli::edit {
     GoProject::GoProject(std::filesystem::path directory)
@@ -36,10 +41,27 @@ namespace etabli::edit {
         BottomPanel &panel,
         Context &context,
         const Theme &theme,
+        ProjectPreferences &preferences,
         const std::string &label) {
         bottomPanel = &panel;
         output = std::make_shared<GoOutputPanel>(theme, context.tooltipManager);
         outputLabel = _T("tab_go_output") + " — " + label;
+        debugger = std::make_shared<DebugPanel>(theme, context.tooltipManager, directory, preferences, [this] {
+            ctx().events.push(GO_DEBUG, selectedCommand, eventTarget.id);
+        });
+        panel.addProjectTab(debugger, "bug.svg", _T("tab_debug") + " — " + label);
+
+        subscriptions.subscribe(GO_DEBUG, eventTarget.id, [this](const auto &event) {
+            const auto &name = event.payload;
+            if (!active || executions.contains(name) || !std::ranges::binary_search(commands, name)) {
+                return;
+            }
+            selectCommand(name);
+            bottomPanel->showProjectTab(debugger);
+            debugger->start(directory, [this, &name]() -> std::unique_ptr<DebugSession> {
+                return std::make_unique<DelveDebugSession>(directory, name);
+            });
+        });
 
         subscriptions.subscribe(GO_REQUEST_STATE, eventTarget.id, [this](const auto &) {
             refreshCommands();
@@ -92,6 +114,7 @@ namespace etabli::edit {
             return;
         }
         active = selected;
+        debugger->setProjectActive(active);
         if (active) {
             bottomPanel->addProjectTab(output, "golang.svg", outputLabel);
             bottomPanel->selectProjectTab(output);

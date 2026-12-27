@@ -185,7 +185,7 @@ target_compile_definitions(edit PRIVATE
         ETABLI_EDIT_THEME_PATH="${EDIT_THEME_PATH}")
 target_link_libraries(edit PRIVATE etabli CURL::libcurl MbedTLS::mbedcrypto miniz)
 if(WIN32)
-    target_link_libraries(edit PRIVATE shell32)
+    target_link_libraries(edit PRIVATE shell32 ws2_32)
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     target_link_libraries(edit PRIVATE liblzma)
 endif()

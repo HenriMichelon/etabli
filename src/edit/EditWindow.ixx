@@ -358,7 +358,12 @@ export namespace etabli::edit {
                 } else if (const auto docker = std::get_if<std::shared_ptr<DockerProject>>(&instance)) {
                     (*docker)->attachBottomTabs(*bottomPanel, context, theme, project->getProjectLabel(instance));
                 } else if (const auto go = std::get_if<std::shared_ptr<GoProject>>(&instance)) {
-                    (*go)->attachBottomTabs(*bottomPanel, context, theme, project->getProjectLabel(instance));
+                    (*go)->attachBottomTabs(
+                        *bottomPanel,
+                        context,
+                        theme,
+                        project->getPreferences(),
+                        project->getProjectLabel(instance));
                 } else if (const auto flutter = std::get_if<std::shared_ptr<FlutterProject>>(&instance)) {
                     (*flutter)->attachBottomTabs(*bottomPanel, context, theme, project->getProjectLabel(instance));
                 }
