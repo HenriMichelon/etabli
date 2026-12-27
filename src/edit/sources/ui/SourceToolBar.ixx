@@ -60,6 +60,13 @@ export namespace etabli::edit {
                     undo->setEnabled(event.payload);
                 }
             });
+
+            const auto find = Widgets{theme}.addIconButton(*bar, "search-text.svg", ui::Alignment::LEFTCENTER);
+            const auto &findBinding = context.keymap.getKeyMap().FIND_SOURCE;
+            context.tooltipManager.add(find, _T(findBinding.labelKey) + " (" + findBinding.shortcut() + ")", true);
+            subscriptions.subscribe(ui::UIEvent::OnClick, find->id, [action = findBinding.action](const auto &) {
+                action();
+            });
         }
 
     private:

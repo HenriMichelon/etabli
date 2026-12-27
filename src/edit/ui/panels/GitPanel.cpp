@@ -35,16 +35,15 @@ namespace etabli::edit {
 
     void GitPanel::eventAttach() {
         Widget::eventAttach();
-        const auto bar = create<Widget>(Alignment::TOP);
-        bar->setSize(VECTOR_2D_SCREEN_SIZE, 30.0f);
-        bar->setDrawBackground(false);
-        bar->setPadding(theme.COMPACT_PADDING);
-        const auto button = [this, &bar](const std::string &icon, const char *key, std::function<void()> action) {
-            const auto value = Widgets{theme}.addIconButton(*bar, icon, Alignment::LEFTCENTER);
-            tooltips.add(value, _T(key), true);
-            subscribe(UIEvent::OnClick, value->id, [action = std::move(action)](const auto &) { action(); });
-            return value;
-        };
+        const Widgets widgets{theme};
+        const auto bar = widgets.addPanelToolbar(*this);
+        const auto button =
+            [this, &bar, &widgets](const std::string &icon, const char *key, std::function<void()> action) {
+                const auto value = widgets.addIconButton(*bar, icon, Alignment::LEFTCENTER);
+                tooltips.add(value, _T(key), true);
+                subscribe(UIEvent::OnClick, value->id, [action = std::move(action)](const auto &) { action(); });
+                return value;
+            };
         refreshButton = button("refresh.svg", "git_refresh", [this] { reload(); });
         selectAllButton = button("list-checks.svg", "git_select_all", [this] { selectAll(); });
         actionButtons = {

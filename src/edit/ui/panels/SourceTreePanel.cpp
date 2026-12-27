@@ -23,22 +23,18 @@ namespace etabli::edit {
     void SourceTreePanel::eventAttach() {
         Widget::eventAttach();
         setPadding(0.0f);
-        const auto bar = create<Widget>(Alignment::TOP);
         const Widgets widgets{theme};
+        const auto bar = widgets.addPanelToolbar(*this);
         const auto addButton = [&](const char *icon, const char *hint) {
             const auto button = widgets.addIconButton(*bar, icon, Alignment::LEFTCENTER);
             tooltips.add(button, _T(hint), true);
             return button;
         };
-        const auto collapse = addButton("collapse-all.svg", "hint_collapse_all");
-        const auto expand = addButton("expand-all.svg", "hint_expand_all");
         const auto sort = addButton("sort.svg", "hint_sort_symbols");
         const auto filter = addButton("funnel.svg", "hint_filter_symbols");
-        bar->setSize(0.0f, collapse->getRequestedHeight());
         view = create<SourceTreeView>(Alignment::FILL, theme, preferences);
 
-        subscribe(UIEvent::OnClick, collapse->id, [this](const auto &) { view->expandAll(false); });
-        subscribe(UIEvent::OnClick, expand->id, [this](const auto &) { view->expandAll(true); });
+        subscribe(SET_SOURCE_TREE_EXPANDED, id, [this](const auto &event) { view->expandAll(event.payload); });
         subscribe(UIEvent::OnClick, sort->id, [this, sort](const auto &) { toggleMenu(*sort, true); });
         subscribe(UIEvent::OnClick, filter->id, [this, filter](const auto &) { toggleMenu(*filter, false); });
         subscribe(ACTIVE_SOURCE_SYMBOLS_CHANGED, [this](const auto &event) {

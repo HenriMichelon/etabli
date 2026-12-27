@@ -14,6 +14,7 @@ export namespace etabli::edit {
 
         Widgets(const Theme &theme) : theme{theme} {}
 
+        std::shared_ptr<ui::Widget> addPanelToolbar(ui::Widget &parent) const;
         std::shared_ptr<ui::IconSVG> createIcon(const std::string &iconName) const;
         std::shared_ptr<ui::IconSVG> addIcon(
             ui::Widget &parent,
@@ -24,6 +25,7 @@ export namespace etabli::edit {
             ui::Alignment alignment) const;
 
     private:
+        static constexpr float PANEL_TOOLBAR_HEIGHT{30.0f};
         const Theme &theme;
     };
 }

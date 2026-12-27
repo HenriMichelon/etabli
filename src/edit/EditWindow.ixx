@@ -56,7 +56,7 @@ export namespace etabli::edit {
                       DEFAULT_SIDEBAR_WIDTH,
                       DOCK_TOP - DOCK_BOTTOM},
                   theme,
-                  _T("files_tab"),
+                  std::string{},
                   ui::Window::RESIZEABLE_RIGHT)},
               bottomPanel{std::make_shared<BottomPanel>(
                   Rect{
