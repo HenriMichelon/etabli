@@ -108,7 +108,7 @@ target_sources(etabli
 set(EDIT_SRC_DIR "${CMAKE_CURRENT_SOURCE_DIR}/src/edit")
 set(EDIT_ICON_DIR "${CMAKE_CURRENT_BINARY_DIR}/icons")
 foreach(EDIT_ICON IN ITEMS
-        cog-pencil.svg expand-all.svg collapse-all.svg folder.svg
+        cog-pencil.svg project.svg expand-all.svg collapse-all.svg folder.svg
         refresh.svg list-checks.svg plus.svg git-commit-horizontal.svg undo.svg arrow-down.svg arrow-up.svg
         logs.svg copy.svg trash.svg sort.svg funnel.svg dependencies.svg search-text.svg search-symbols.svg search-files.svg)
     configure_file("${EDIT_SRC_DIR}/icons/${EDIT_ICON}" "${EDIT_ICON_DIR}/${EDIT_ICON}" COPYONLY)

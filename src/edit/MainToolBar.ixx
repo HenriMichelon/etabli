@@ -34,35 +34,55 @@ export namespace etabli::edit {
                 bar->getWidget(),
                 "cog-pencil.svg",
                 ui::Alignment::LEFTCENTER);
-            const auto resizeButton = [bar, editor] { editor->setSize(ICON_SIZE / bar->getAspectRatio(), ICON_SIZE); };
-            resizeButton();
-            subscriptions.subscribe(WindowEvent::RESIZED, [id = window.id, resizeButton](const auto &event) {
+            const auto project = Widgets{theme}.addIconButton(
+                bar->getWidget(),
+                "project.svg",
+                ui::Alignment::LEFTCENTER);
+            const auto resizeButtons = [bar, editor, project] {
+                const auto width = ICON_SIZE / bar->getAspectRatio();
+                editor->setSize(width, ICON_SIZE);
+                project->setSize(width, ICON_SIZE);
+            };
+            resizeButtons();
+            subscriptions.subscribe(WindowEvent::RESIZED, [id = window.id, resizeButtons](const auto &event) {
                 if (event.windowId == id) {
-                    resizeButton();
+                    resizeButtons();
                 }
             });
             context.tooltipManager.add(editor, _T("toolbar_editor"), true);
 
             const auto &keys = context.keymap.getKeyMap();
-            const std::array bindings{keys.QUIT, keys.SEARCH_TEXT, keys.SEARCH_FILES, keys.SEARCH_SYMBOLS};
+            context.tooltipManager.add(project, _T("toolbar_project"), true);
             subscriptions.subscribe(
                 ui::UIEvent::OnClick,
                 editor->id,
-                [&window, editor, bindings, openProject = std::move(openProject)](const auto &) {
+                [&window, editor, quit = keys.QUIT, openProject = std::move(openProject)](const auto &) {
                     window.addUiWindow(
                         std::make_shared<ui::PopupMenu>(
                             editor->getScreenRect(),
-                            [bindings](ui::MenuBox &menu) {
+                            [quit](ui::MenuBox &menu) {
                                 menu.addItem(_T("open_project"));
-                                for (const auto &binding : bindings) {
-                                    menu.addItem(_T(binding.labelKey), binding.shortcut());
-                                }
+                                menu.addItem(_T(quit.labelKey), quit.shortcut());
                             },
-                            [openProject, bindings](const auto index) {
+                            [openProject, quit](const auto index) {
                                 if (index == 0) {
                                     openProject();
-                                } else if (index > 0 && static_cast<std::size_t>(index) <= bindings.size()) {
-                                    bindings[index - 1].action();
+                                } else if (index == 1) {
+                                    quit.action();
+                                }
+                            }));
+                });
+            subscriptions.subscribe(
+                ui::UIEvent::OnClick,
+                project->id,
+                [&window, project, search = keys.SEARCH_TEXT](const auto &) {
+                    window.addUiWindow(
+                        std::make_shared<ui::PopupMenu>(
+                            project->getScreenRect(),
+                            [search](ui::MenuBox &menu) { menu.addItem(_T(search.labelKey), search.shortcut()); },
+                            [search](const auto index) {
+                                if (index == 0) {
+                                    search.action();
                                 }
                             }));
                 });

@@ -14,6 +14,7 @@
     "hint_sort_symbols": "Sort symbols",
     "source_lsp_install_failed": "Could not install language server {}: {}",
     "toolbar_editor": "Editor",
+    "toolbar_project": "Project",
     "open_project": "Open Project…",
     "files_tab": "Files",
     "log_tab": "Journal",
