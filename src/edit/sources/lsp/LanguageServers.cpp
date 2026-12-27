@@ -9,6 +9,7 @@ import etabli.main_loop;
 import etabli.context;
 import etabli.edit.events;
 import etabli.edit.sources.lsp_server_installer;
+import etabli.json;
 import etabli.locale;
 import etabli.log;
 
@@ -112,7 +113,143 @@ namespace etabli::edit {
             }
             return {};
         }
-        std::filesystem::path resolveClangd() {
+        constexpr std::string_view COMPILATION_DATABASE_OPTION{"--compile-commands-dir"};
+
+        struct CompilationDatabase {
+            std::filesystem::path directory;
+            std::filesystem::path compiler;
+            bool containsFile{};
+        };
+
+        std::filesystem::path commandCompiler(const JsonValue &entry) {
+            const auto arguments = entry["arguments"];
+            if (arguments.isArray() && arguments.getSize() > 0) {
+                return pathFromUtf8(arguments[std::size_t{0}].getString());
+            }
+            const auto command = entry["command"].getString();
+            const auto start = command.find_first_not_of(" \t");
+            if (start == std::string::npos) {
+                return {};
+            }
+            if (command[start] == '"' || command[start] == '\'') {
+                const auto end = command.find(command[start], start + 1);
+                return pathFromUtf8(command.substr(start + 1, end - start - 1));
+            }
+            return pathFromUtf8(command.substr(start, command.find_first_of(" \t", start) - start));
+        }
+
+        CompilationDatabase readCompilationDatabase(
+            const std::filesystem::path &directory,
+            const std::filesystem::path &workspace,
+            const std::filesystem::path &source) {
+            const auto file = directory / "compile_commands.json";
+            std::error_code error;
+            if (!std::filesystem::is_regular_file(file, error)) {
+                return {};
+            }
+            JsonDocument database;
+            try {
+                database = JsonDocument::load(file);
+            } catch (const std::exception &) {
+                return {};
+            }
+            const auto entries = database.getRoot();
+            CompilationDatabase result;
+            if (!entries.isArray()) {
+                return result;
+            }
+            for (std::size_t index{}; index < entries.getSize(); ++index) {
+                const auto entry = entries[index];
+                const auto path = pathFromUtf8(entry["file"].getString());
+                if (path.empty()) {
+                    continue;
+                }
+                const auto workingDirectory = pathFromUtf8(entry["directory"].getString());
+                const auto absolute = (directory / workingDirectory / path).lexically_normal();
+                const auto relative = absolute.lexically_relative(workspace);
+                if (relative.empty() || *relative.begin() == "..") {
+                    continue;
+                }
+                if (result.directory.empty()) {
+                    result = {directory, commandCompiler(entry), false};
+                }
+                if (absolute == source) {
+                    return {directory, commandCompiler(entry), true};
+                }
+            }
+            return result;
+        }
+
+        CompilationDatabase findCompilationDatabase(
+            const std::filesystem::path &workspace,
+            const std::filesystem::path &source) {
+            for (auto directory = source.parent_path(); !directory.empty(); directory = directory.parent_path()) {
+                const auto database = readCompilationDatabase(directory, workspace, source);
+                if (!database.directory.empty()) {
+                    return database;
+                }
+                if (directory == workspace || directory == directory.root_path()) {
+                    break;
+                }
+            }
+
+            std::vector<std::filesystem::path> directories;
+            const auto collect = [&directories](const std::filesystem::path &parent) {
+                std::error_code error;
+                auto entry = std::filesystem::directory_iterator{parent, error};
+                for (; !error && entry != std::filesystem::directory_iterator{}; entry.increment(error)) {
+                    std::error_code status;
+                    if (entry->is_directory(status)) {
+                        directories.push_back(entry->path());
+                    }
+                }
+            };
+            collect(workspace);
+            collect(workspace / "build");
+            collect(workspace / "out" / "build");
+            std::ranges::sort(directories);
+
+            CompilationDatabase fallback;
+            for (const auto &directory : directories) {
+                auto database = readCompilationDatabase(directory, workspace, source);
+                if (database.containsFile) {
+                    return database;
+                }
+                if (fallback.directory.empty()) {
+                    fallback = std::move(database);
+                }
+            }
+            return fallback;
+        }
+
+        std::filesystem::path matchingClangd(const std::filesystem::path &compiler) {
+            const auto stemUtf8 = compiler.stem().u8string();
+            std::string_view stem{reinterpret_cast<const char *>(stemUtf8.data()), stemUtf8.size()};
+            if (!stem.starts_with("clang")) {
+                return {};
+            }
+            stem.remove_prefix(5);
+            if (stem.starts_with("++") || stem.starts_with("-cl")) {
+                stem.remove_prefix(stem.starts_with("++") ? 2 : 3);
+            }
+            if (!stem.empty() && (!stem.starts_with('-') || stem.size() == 1 ||
+                                  stem.substr(1).find_first_not_of("0123456789") != std::string_view::npos)) {
+                return {};
+            }
+            const auto name = std::string{"clangd"} + std::string{stem};
+            if (compiler.is_absolute()) {
+                const auto sibling = (compiler.parent_path() / name).u8string();
+                if (auto executable = resolveExecutable({sibling.begin(), sibling.end()}); !executable.empty()) {
+                    return executable;
+                }
+            }
+            return resolveExecutable(name);
+        }
+
+        std::filesystem::path resolveClangd(const std::filesystem::path &compiler) {
+            if (auto executable = matchingClangd(compiler); !executable.empty()) {
+                return executable;
+            }
             for (const auto *name : {"clangd-23", "clangd-22", "clangd-21", "clangd"}) {
                 if (auto executable = resolveExecutable(name); !executable.empty()) {
                     return executable;
@@ -246,11 +383,35 @@ namespace etabli::edit {
         if (description.command.empty()) {
             return {};
         }
-        const auto defaultClangd = description.languageId == "cpp" && configured == commands.end() && !hasOverride;
-        auto executable = defaultClangd ? resolveClangd() : resolveExecutable(description.command.front());
-        if (!defaultClangd && description.languageId == "cpp" && executable.empty()) {
-            executable = resolveClangd();
-            description.command = server->description.command;
+        CompilationDatabase database;
+        const auto cpp = description.languageId == "cpp";
+        const auto databaseArgument = std::ranges::find_if(description.command, [](const auto &argument) {
+            return argument == COMPILATION_DATABASE_OPTION || (argument.starts_with(COMPILATION_DATABASE_OPTION) &&
+                                                               argument.size() > COMPILATION_DATABASE_OPTION.size() &&
+                                                               argument[COMPILATION_DATABASE_OPTION.size()] == '=');
+        });
+        if (cpp) {
+            if (databaseArgument == description.command.end()) {
+                database = findCompilationDatabase(workspace, path);
+            } else {
+                const auto value = *databaseArgument == COMPILATION_DATABASE_OPTION
+                                       ? (std::next(databaseArgument) == description.command.end()
+                                              ? std::string_view{}
+                                              : std::string_view{*std::next(databaseArgument)})
+                                       : std::string_view{*databaseArgument}.substr(
+                                             COMPILATION_DATABASE_OPTION.size() + 1);
+                if (!value.empty()) {
+                    database = readCompilationDatabase(workspace / pathFromUtf8(value), workspace, path);
+                }
+            }
+        }
+        const auto explicitDatabase = databaseArgument != description.command.end();
+        const auto defaultClangd = cpp && configured == commands.end() && !hasOverride;
+        auto executable = defaultClangd ? resolveClangd(database.compiler)
+                                        : resolveExecutable(description.command.front());
+        if (!defaultClangd && cpp && executable.empty()) {
+            executable = resolveClangd(database.compiler);
+            description.command.front() = server->description.command.front();
         }
 #ifdef _WIN32
         if (executable.empty() && description.command.front() == "typescript-language-server") {
@@ -291,11 +452,15 @@ namespace etabli::edit {
                 }
                 return {};
             }
-            installed.insert(
-                installed.end(),
-                std::next(server->description.command.begin()),
-                server->description.command.end());
+            const auto &arguments = cpp ? description.command : server->description.command;
+            installed.insert(installed.end(), std::next(arguments.begin()), arguments.end());
             description.command = std::move(installed);
+        }
+
+        if (cpp && !explicitDatabase && !database.directory.empty()) {
+            const auto directory = database.directory.u8string();
+            description.command.push_back(
+                std::string{COMPILATION_DATABASE_OPTION} + "=" + std::string{directory.begin(), directory.end()});
         }
 
         auto client = std::make_shared<LanguageClient>(description);

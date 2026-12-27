@@ -187,14 +187,30 @@ namespace etabli::edit {
         const auto onScroll = [this](const EventMessage<UIEventValue> &) {
             dismissCompletion();
             dismissHover();
+            updateDefinitionHover();
             refresh();
         };
+        const auto nativeId = getNativeWindow().id;
+        subscribe(KeyEvent::KEY_PRESSED, [this, nativeId](const auto &event) {
+            if (event.windowId == nativeId && !isFocused()) {
+                updateDefinitionControl(event.payload.code, true);
+            }
+        });
+        subscribe(KeyEvent::KEY_RELEASED, [this, nativeId](const auto &event) {
+            if (event.windowId == nativeId && !isFocused()) {
+                updateDefinitionControl(event.payload.code, false);
+            }
+        });
         subscribe(UIEvent::OnValueChange, vScroll->id, onScroll);
         subscribe(UIEvent::OnValueChange, hScroll->id, onScroll);
         updateMetrics();
         updateScrollBars();
     }
     void TextEditor::onDetach() {
+        definitionPointer.reset();
+        definitionControlKeys = 0;
+        definitionControlHeld = false;
+        dismissDefinitionHover();
         dismissCompletion();
         dismissHover();
         textArea.reset();
@@ -204,6 +220,7 @@ namespace etabli::edit {
     }
 
     void TextEditor::onResize() {
+        dismissDefinitionHover();
         dismissCompletion();
         dismissHover();
         updateMetrics();
@@ -217,6 +234,10 @@ namespace etabli::edit {
     void TextEditor::onGotFocus() { refresh(); }
 
     void TextEditor::onLostFocus() {
+        definitionPointer.reset();
+        definitionControlKeys = 0;
+        definitionControlHeld = false;
+        dismissDefinitionHover();
         dismissCompletion();
         dismissHover();
         selecting = false;
@@ -224,6 +245,7 @@ namespace etabli::edit {
     }
 
     void TextEditor::setText(const std::string &text) {
+        dismissDefinitionHover();
         dismissCompletion();
         dismissHover();
         ++textRevision;
@@ -426,6 +448,7 @@ namespace etabli::edit {
         const std::size_t count) {
         dismissCompletion();
         dismissHover();
+        dismissDefinitionHover();
         diagnostics.clear();
         ++textRevision;
         updateHighlighting(from, count);
@@ -1361,6 +1384,7 @@ namespace etabli::edit {
             return;
         }
         completionRequested = true;
+        dismissDefinitionHover();
         if (immediate) {
             onCompletionRequest(completionGeneration, caret);
             return;
@@ -1554,6 +1578,9 @@ namespace etabli::edit {
     }
 
     bool TextEditor::onKeyDown(const KeyCode key) {
+        if (updateDefinitionControl(key, true)) {
+            return false;
+        }
         const auto modifiers = getNativeWindow().getInputModifiers();
         const auto ctrl = modifiers.ctrl;
         const auto shift = modifiers.shift;
@@ -1766,6 +1793,11 @@ namespace etabli::edit {
         return !ctrl && !alt && (key != KeyCode::escape);
     }
 
+    bool TextEditor::onKeyUp(const KeyCode key) {
+        updateDefinitionControl(key, false);
+        return false;
+    }
+
     bool TextEditor::scrollWithWheel(
         const etabli::MouseButton button,
         const float x,
@@ -1803,6 +1835,8 @@ namespace etabli::edit {
         }
         dismissCompletion();
         dismissHover();
+        definitionPointer.reset();
+        dismissDefinitionHover();
         if (onLanguageAction && getNativeWindow().getInputModifiers().ctrl) {
             if (const auto position = hoverPositionAt(x, y)) {
                 onLanguageAction(LanguageAction::DEFINITION, *position);
@@ -1892,6 +1926,18 @@ namespace etabli::edit {
         const std::uint32_t buttonsState,
         const float x,
         const float y) {
+        definitionPointer = buttonsState == 0 ? std::optional{Point2D{x, y}} : std::nullopt;
+        definitionControlHeld = getNativeWindow().getInputModifiers().ctrl;
+        if (!definitionControlHeld) {
+            definitionControlKeys = 0;
+        }
+        updateDefinitionHover();
+        if (definitionControlHeld && definitionRange) {
+            if (hoverPosition || hoverTooltip) {
+                dismissHover();
+            }
+            return false;
+        }
         if (buttonsState == 0 && !completionRequested && showGitMarkerHint(x, y)) {
             return false;
         }
@@ -1984,11 +2030,107 @@ namespace etabli::edit {
     }
 
     void TextEditor::onHide() {
+        definitionPointer.reset();
+        definitionControlKeys = 0;
+        definitionControlHeld = false;
+        dismissDefinitionHover();
         dismissCompletion();
         dismissHover();
     }
 
-    void TextEditor::onMouseLeave() { dismissHover(); }
+    void TextEditor::onMouseLeave() {
+        definitionPointer.reset();
+        dismissDefinitionHover();
+        dismissHover();
+    }
+
+    void TextEditor::setOnDefinitionRequest(HoverRequest callback) {
+        if (!callback && !onDefinitionRequest) {
+            return;
+        }
+        dismissDefinitionHover();
+        onDefinitionRequest = std::move(callback);
+        updateDefinitionHover();
+    }
+
+    bool TextEditor::updateDefinitionControl(
+        const KeyCode key,
+        const bool pressed) {
+        constexpr auto leftControl = static_cast<KeyCode>(29);
+        constexpr auto rightControl = static_cast<KeyCode>(97);
+        if (key != leftControl && key != rightControl) {
+            return false;
+        }
+        const auto mask = key == leftControl ? 1u : 2u;
+        if (pressed) {
+            definitionControlKeys |= mask;
+        } else {
+            definitionControlKeys &= ~mask;
+        }
+        definitionControlHeld = definitionControlKeys != 0;
+        updateDefinitionHover();
+        return true;
+    }
+
+    void TextEditor::updateDefinitionHover() {
+        if (!definitionPointer || !definitionControlHeld || !onDefinitionRequest || completionRequested ||
+            !isAttached() || !isEnabled() || !isVisible()) {
+            dismissDefinitionHover();
+            return;
+        }
+        const auto position = hoverPositionAt(definitionPointer->x, definitionPointer->y);
+        if (!position) {
+            dismissDefinitionHover();
+            return;
+        }
+        const auto range = definitionSymbolRange(*position);
+        if (definitionRange == range) {
+            return;
+        }
+        dismissDefinitionHover();
+        dismissHover();
+        definitionRange = range;
+        onDefinitionRequest(definitionGeneration, *position);
+    }
+
+    std::pair<
+        TextEditor::Position,
+        TextEditor::Position>
+    TextEditor::definitionSymbolRange(const Position position) const {
+        const auto &line = lines[position.line];
+        auto start = position.column;
+        auto end = nextChar(line, start);
+        const auto identifierByte = [](const char byte) {
+            return isWordChar(byte) || static_cast<unsigned char>(byte) >= 0x80;
+        };
+        if (identifierByte(line[start])) {
+            while (start > 0 && identifierByte(line[start - 1])) {
+                --start;
+            }
+            while (end < line.size() && identifierByte(line[end])) {
+                end = nextChar(line, end);
+            }
+        }
+        return {{position.line, start}, {position.line, end}};
+    }
+
+    void TextEditor::showDefinitionHover(const std::size_t generation) {
+        if (generation == definitionGeneration && definitionRange && definitionControlHeld && isAttached() &&
+            isEnabled() && isVisible() && !completionRequested) {
+            definitionResolved = true;
+            refresh();
+        }
+    }
+
+    void TextEditor::dismissDefinitionHover() {
+        if (definitionRange) {
+            ++definitionGeneration;
+            definitionRange.reset();
+        }
+        if (std::exchange(definitionResolved, false) && isAttached()) {
+            refresh();
+        }
+    }
 
     void TextEditor::dismissHover() {
         ++hoverGeneration;
@@ -2267,6 +2409,19 @@ namespace etabli::edit {
                      lineY(line - first),
                      static_cast<float>(std::max(from + 1, to) - from) * charWidth,
                      std::max(1.0f, lineHeight / 13.0f)});
+            }
+        }
+
+        if (definitionResolved && definitionRange && !completionRequested) {
+            const auto &[start, end] = *definitionRange;
+            if (start.line >= first && start.line < first + rows) {
+                const auto row = start.line - first;
+                const auto from = std::max(column, columnAt(displayed[row], start.column));
+                const auto to = std::min(lastColumn, columnAt(displayed[row], end.column));
+                if (to > from) {
+                    renderer.setPenColor(TEXT_COLOR);
+                    fill({columnX(from), lineY(row), static_cast<float>(to - from) * charWidth, lineHeight / 16.0f});
+                }
             }
         }
 

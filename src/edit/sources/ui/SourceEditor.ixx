@@ -14,9 +14,10 @@ import etabli.ui.tooltip;
 export namespace etabli::edit {
     class SourceEditor : public ui::Widget {
     public:
-        SourceEditor(const std::filesystem::path &path,
-                     ui::TooltipManager &tooltips,
-                     const GitMarkerColors &gitPalette);
+        SourceEditor(
+            const std::filesystem::path &path,
+            ui::TooltipManager &tooltips,
+            const GitMarkerColors &gitPalette);
 
         void onAttach() override;
         void onDetach() override;
@@ -24,8 +25,9 @@ export namespace etabli::edit {
         void onHide() override;
         const auto &getTextEditor() const { return editor; }
         void find(bool replace);
-        void connectLanguageServer(const std::shared_ptr<LanguageClient> &client,
-                                   const std::filesystem::path &root);
+        void connectLanguageServer(
+            const std::shared_ptr<LanguageClient> &client,
+            const std::filesystem::path &root);
         void synchronizeLanguageServer();
         void documentChanged();
         void removeTooltips();
@@ -53,17 +55,25 @@ export namespace etabli::edit {
         void refreshGitMarkers(std::size_t generation);
 
         void updateLanguageServer();
-        void requestCompletion(std::size_t generation,
-                               TextEditor::Position position);
-        void requestHover(std::size_t generation,
-                          TextEditor::Position position);
-        void requestLanguageAction(LanguageAction action,
-                                   TextEditor::Position position);
+        void requestCompletion(
+            std::size_t generation,
+            TextEditor::Position position);
+        void requestHover(
+            std::size_t generation,
+            TextEditor::Position position);
+        void requestDefinitionHover(
+            std::size_t generation,
+            TextEditor::Position position);
+        void requestLanguageAction(
+            LanguageAction action,
+            TextEditor::Position position);
         void requestRename(TextEditor::Position position);
         void requestWorkspaceSymbols();
-        void showLocations(const std::string &title,
-                           const std::vector<std::pair<std::string,
-                                                       SymbolLocation>> &locations);
+        void showLocations(
+            const std::string &title,
+            const std::vector<std::pair<
+                std::string,
+                SymbolLocation>> &locations);
         std::size_t utf16Column(TextEditor::Position position) const;
 
         std::string diskText(const std::string &text) const;

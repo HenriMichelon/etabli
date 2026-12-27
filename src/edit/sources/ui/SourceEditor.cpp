@@ -83,6 +83,7 @@ namespace etabli::edit {
             client->closeDocument(path);
         }
         languageClient.reset();
+        editor->setOnDefinitionRequest({});
         searchBar.reset();
     }
 
@@ -248,6 +249,8 @@ namespace etabli::edit {
         editor->setOnCompletionRequest(
             [this](auto generation, auto position) { requestCompletion(generation, position); });
         editor->setOnHoverRequest([this](auto generation, auto position) { requestHover(generation, position); });
+        editor->setOnDefinitionRequest(
+            [this](auto generation, auto position) { requestDefinitionHover(generation, position); });
     }
 
     void SourceEditor::synchronizeLanguageServer() {
@@ -260,7 +263,8 @@ namespace etabli::edit {
 
     void SourceEditor::updateLanguageServer() {
         const auto client = languageClient.lock();
-        if (!client) {
+        if (!client || !client->isRunning()) {
+            editor->setOnDefinitionRequest({});
             if (diagnosticState) {
                 diagnosticState.reset();
                 diagnostics.clear();
@@ -350,6 +354,29 @@ namespace etabli::edit {
                     }
                 });
         }
+    }
+
+    void SourceEditor::requestDefinitionHover(
+        const std::size_t generation,
+        const TextEditor::Position position) {
+        const auto client = languageClient.lock();
+        if (!client || !client->isRunning()) {
+            return;
+        }
+        synchronizeLanguageServer();
+        client->requestDefinition(
+            path,
+            position.line,
+            utf16Column(position),
+            [weak = weak_from_this(), server = std::weak_ptr{client}, generation, revision = editor->getTextRevision()](
+                const auto &location) {
+                const auto source = std::static_pointer_cast<SourceEditor>(weak.lock());
+                const auto client = server.lock();
+                if (location && !location->path.empty() && source && client && client->isRunning() &&
+                    source->languageClient.lock() == client && source->editor->getTextRevision() == revision) {
+                    source->editor->showDefinitionHover(generation);
+                }
+            });
     }
 
     void SourceEditor::requestLanguageAction(

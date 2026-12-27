@@ -97,9 +97,10 @@ export namespace etabli::edit {
         auto getCaret() const { return caret; }
         auto getCaretDisplayColumn() const { return columnOf(lines[caret.line], caret.column); }
 
-        void setCaret(const Position &position,
-                      bool extendSelection = false,
-                      bool navigate = true);
+        void setCaret(
+            const Position &position,
+            bool extendSelection = false,
+            bool navigate = true);
 
         using NavigationCallback = std::function<void(Position, Position)>;
 
@@ -108,8 +109,9 @@ export namespace etabli::edit {
             onLineDoubleClick = std::move(callback);
         }
 
-        void goToLine(std::size_t line,
-                      std::optional<std::size_t> utf16Column = {});
+        void goToLine(
+            std::size_t line,
+            std::optional<std::size_t> utf16Column = {});
         bool hasSelection() const { return caret != anchor; }
 
         Position getSelectionStart() const { return std::min(caret, anchor); }
@@ -167,12 +169,16 @@ export namespace etabli::edit {
 
         void setOnCompletionRequest(CompletionRequest callback) { onCompletionRequest = std::move(callback); }
         void setOnHoverRequest(HoverRequest callback) { onHoverRequest = std::move(callback); }
+        void setOnDefinitionRequest(HoverRequest callback);
         void setOnLanguageAction(LanguageActionHandler callback) { onLanguageAction = std::move(callback); }
 
-        void showCompletion(std::size_t generation,
-                            const std::vector<CompletionItem> &items);
-        void showHover(std::size_t generation,
-                       const std::string &text);
+        void showCompletion(
+            std::size_t generation,
+            const std::vector<CompletionItem> &items);
+        void showDefinitionHover(std::size_t generation);
+        void showHover(
+            std::size_t generation,
+            const std::string &text);
         void showSignature(const std::string &text);
         void setDiagnostics(std::vector<Diagnostic> diagnostics);
 
@@ -187,29 +193,35 @@ export namespace etabli::edit {
         void onLostFocus() override;
         void onHide() override;
         void onMouseLeave() override;
-        bool onMouseMove(std::uint32_t buttonsState,
-                         float x,
-                         float y) override;
+        bool onMouseMove(
+            std::uint32_t buttonsState,
+            float x,
+            float y) override;
 
         bool onKeyDown(etabli::KeyCode key) override;
+        bool onKeyUp(etabli::KeyCode key) override;
 
         bool onTextInput(const std::string &text) override;
 
-        bool onMouseDown(etabli::MouseButton button,
-                         float x,
-                         float y) override;
+        bool onMouseDown(
+            etabli::MouseButton button,
+            float x,
+            float y) override;
 
-        bool onMouseUp(etabli::MouseButton button,
-                       float x,
-                       float y) override;
+        bool onMouseUp(
+            etabli::MouseButton button,
+            float x,
+            float y) override;
 
-        void draw(etabli::ui::UIResource &resources,
-                  etabli::Vector2DRenderer &renderer,
-                  bool before) const override;
+        void draw(
+            etabli::ui::UIResource &resources,
+            etabli::Vector2DRenderer &renderer,
+            bool before) const override;
 
-        bool eventMouseMove(std::uint32_t buttonsState,
-                            float x,
-                            float y) override;
+        bool eventMouseMove(
+            std::uint32_t buttonsState,
+            float x,
+            float y) override;
 
     private:
         static constexpr float LINE_HEIGHT_SCALE{1.25f};
@@ -284,6 +296,13 @@ export namespace etabli::edit {
 
         CompletionRequest onCompletionRequest;
         HoverRequest onHoverRequest;
+        HoverRequest onDefinitionRequest;
+        std::optional<etabli::Point2D> definitionPointer;
+        std::optional<std::pair<Position, Position>> definitionRange;
+        std::size_t definitionGeneration{};
+        unsigned int definitionControlKeys{};
+        bool definitionControlHeld{};
+        bool definitionResolved{};
         LanguageActionHandler onLanguageAction;
         std::size_t completionGeneration{0};
         std::size_t hoverGeneration{0};
@@ -301,24 +320,39 @@ export namespace etabli::edit {
         void dismissCompletion();
         void acceptCompletion();
         void dismissHover();
-        bool showGitMarkerHint(float x,
-                               float y);
-        void showLanguageMenu(float x,
-                              float y);
-        std::optional<Position> hoverPositionAt(float x,
-                                                float y) const;
+        bool updateDefinitionControl(
+            etabli::KeyCode key,
+            bool pressed);
+        void updateDefinitionHover();
+        void dismissDefinitionHover();
+        std::pair<
+            Position,
+            Position>
+        definitionSymbolRange(Position position) const;
+        bool showGitMarkerHint(
+            float x,
+            float y);
+        void showLanguageMenu(
+            float x,
+            float y);
+        std::optional<Position> hoverPositionAt(
+            float x,
+            float y) const;
 
         static bool isContinuation(char character);
-        static std::size_t previousChar(const std::string &line,
-                                        std::size_t index);
-        static std::size_t nextChar(const std::string &line,
-                                    std::size_t index);
+        static std::size_t previousChar(
+            const std::string &line,
+            std::size_t index);
+        static std::size_t nextChar(
+            const std::string &line,
+            std::size_t index);
         static bool isWordChar(char character);
         static bool isSpaceChar(char character);
         static bool isSymbolChar(char character);
         static std::vector<std::string> splitLines(const std::string &text);
-        static std::size_t leadingIndentSize(std::string_view line,
-                                             std::size_t tabSize);
+        static std::size_t leadingIndentSize(
+            std::string_view line,
+            std::size_t tabSize);
         std::size_t documentLine(std::size_t line) const;
 
         void updateMetrics();
@@ -337,49 +371,59 @@ export namespace etabli::edit {
 
         void rebuildHighlighting();
 
-        void updateHighlighting(std::size_t from,
-                                std::size_t count = 1);
+        void updateHighlighting(
+            std::size_t from,
+            std::size_t count = 1);
 
-        void textChanged(std::size_t from,
-                         std::size_t count = 1);
+        void textChanged(
+            std::size_t from,
+            std::size_t count = 1);
 
-        void updateLongestLine(std::size_t from,
-                               std::size_t to);
+        void updateLongestLine(
+            std::size_t from,
+            std::size_t to);
 
         void recomputeLongestLine();
 
-        std::size_t columnOf(const std::string &line,
-                             std::size_t index) const;
+        std::size_t columnOf(
+            const std::string &line,
+            std::size_t index) const;
 
-        std::size_t indexOf(const std::string &line,
-                            std::size_t column) const;
+        std::size_t indexOf(
+            const std::string &line,
+            std::size_t column) const;
 
         DisplayLine expand(const std::string &line) const;
 
-        Position positionAt(float x,
-                            float y) const;
+        Position positionAt(
+            float x,
+            float y) const;
 
         Position clampPosition(const Position &position) const;
 
-        Position wordBoundary(const Position &from,
-                              bool forward) const;
+        Position wordBoundary(
+            const Position &from,
+            bool forward) const;
 
         Position endPosition() const;
 
-        void moveCaret(const Position &position,
-                       bool extend);
+        void moveCaret(
+            const Position &position,
+            bool extend);
 
         void caretMoved();
 
         void pushUndo(EditKind kind);
 
-        void applyHistory(std::vector<UndoEntry> &from,
-                          std::vector<UndoEntry> &to);
+        void applyHistory(
+            std::vector<UndoEntry> &from,
+            std::vector<UndoEntry> &to);
 
         void insertNewLine();
 
-        std::pair<std::size_t,
-                  std::size_t>
+        std::pair<
+            std::size_t,
+            std::size_t>
         selectedLines() const;
 
         void duplicateLines(bool currentLineOnly);
@@ -388,11 +432,13 @@ export namespace etabli::edit {
 
         void insertLineAbove();
 
-        Position insertAt(const Position &at,
-                          const std::string &text);
+        Position insertAt(
+            const Position &at,
+            const std::string &text);
 
-        void deleteRange(const Position &from,
-                         const Position &to);
+        void deleteRange(
+            const Position &from,
+            const Position &to);
 
         void deleteCurrentLine();
 
@@ -400,17 +446,19 @@ export namespace etabli::edit {
 
         void deleteAfter(bool word = false);
 
-        bool scrollWithWheel(etabli::MouseButton button,
-                             float x,
-                             float y,
-                             float notches) const;
+        bool scrollWithWheel(
+            etabli::MouseButton button,
+            float x,
+            float y,
+            float notches) const;
 
         std::uint32_t clickCountAt(const Position &position);
 
         void toggleLineComment(const std::string &prefix);
 
-        void toggleBlockComment(const std::string &open,
-                                const std::string &close);
+        void toggleBlockComment(
+            const std::string &open,
+            const std::string &close);
     };
 
 }
