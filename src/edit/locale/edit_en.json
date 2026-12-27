@@ -250,5 +250,13 @@
     "debug_terminated": "Terminated",
     "debug_value_ellipsis": "…",
     "debug_variable_range": "Entries {}–{}",
-    "debug_no_target": "Build an executable target before starting the debugger."
+    "debug_no_target": "Build an executable target before starting the debugger.",
+    "settings_editor_title": "Editor Settings",
+    "settings_appearance": "Appearance",
+    "settings_fonts": "Fonts",
+    "settings_theme": "Theme",
+    "settings_theme_default": "Default",
+    "settings_restart": "Restart the editor to apply changes.",
+    "settings_font_interface": "Interface font scale",
+    "settings_font_terminal": "Terminal font scale"
 }

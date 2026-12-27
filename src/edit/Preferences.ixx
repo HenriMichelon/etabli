@@ -34,6 +34,14 @@ export namespace etabli::edit {
 
     class Preferences {
     public:
+        std::string getEditorTheme() const;
+        void setEditorTheme(const std::string &name) const;
+        double getFontScale(
+            const std::string &key,
+            double fallback) const;
+        void setFontScale(
+            const std::string &key,
+            double value) const;
         std::filesystem::path getLastProject() const;
         std::vector<std::string> getRecentProjects() const;
         void setLastProject(const std::filesystem::path &directory) const;

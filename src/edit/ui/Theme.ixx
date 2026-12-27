@@ -1,6 +1,7 @@
 export module etabli.edit.ui.theme;
 
 import std;
+import etabli.ui.core;
 import etabli.edit.sources.syntax;
 import etabli.geometry_2d;
 
@@ -14,6 +15,12 @@ export namespace etabli::edit {
 
     class Theme {
     public:
+        static constexpr float SETTINGS_WIDTH{620.0f};
+        static constexpr float SETTINGS_HEIGHT{480.0f};
+        static constexpr float SETTINGS_CATEGORIES_WIDTH{180.0f};
+        static constexpr float SETTINGS_FIELD_HEIGHT{30.0f};
+        static constexpr float SETTINGS_PADDING{8.0f};
+        static std::shared_ptr<ui::Style> loadUiStyle();
         static constexpr float MAIN_TOOLBAR_HEIGHT{38.0f};
         static constexpr float MAIN_TOOLBAR_ICON_SIZE{32.0f};
         static constexpr float DEBUG_POLL_INTERVAL{0.05f};
@@ -42,6 +49,9 @@ export namespace etabli::edit {
         static constexpr float TERMINAL_MIN_CURSOR_THICKNESS{1.0f};
         static constexpr float TERMINAL_STRIKE_OFFSET{0.45f};
 
+        std::optional<float> INTERFACE_SDF_THRESHOLD;
+        std::optional<float> MONOSPACE_SDF_THRESHOLD;
+        float SDF_EDGE_WIDTH{1.0f};
         float TERMINAL_FONT_SCALE{0.7f};
         Color TERMINAL_BACKGROUND_COLOR{0.0f, 0.0f, 0.0f, 1.0f};
         Color TERMINAL_FOREGROUND_COLOR{0.09019608f, 0.94117647f, 0.09411765f, 1.0f};
@@ -51,6 +61,8 @@ export namespace etabli::edit {
         const char *INSET_CONTAINER{"style=LOWERED"};
         float COMPACT_PADDING{3.0f};
         float SECONDARY_TEXT_SCALE{0.75f};
+        Color WARNING_TEXT_COLOR{1.0f, 0.75f, 0.39f, 1.0f};
+        Color ERROR_TEXT_COLOR{1.0f, 0.49f, 0.49f, 1.0f};
         Color SECONDARY_TEXT_COLOR{0.55f, 0.61f, 0.69f, 1.0f};
         float SEPARATOR_WIDTH{8.0f};
         Color SEPARATOR_COLOR{0.23f, 0.27f, 0.34f, 1.0f};
@@ -58,6 +70,12 @@ export namespace etabli::edit {
         float ICON_STROKE_WIDTH{1.5f};
 
         GitMarkerColors GIT_MARKERS;
+        GitMarkerColors GIT_PANEL_COLORS{
+            .added = {0.54f, 0.78f, 0.52f, 1.0f},
+            .modified = {0.55f, 0.73f, 0.97f, 1.0f},
+            .deleted = {0.95f, 0.49f, 0.49f, 1.0f},
+            .untracked = {0.91f, 0.74f, 0.43f, 1.0f},
+        };
         std::map<std::string, Color> SYMBOL_COLORS{
             {"namespace", {0.86f, 0.68f, 0.95f, 1.00f}},
             {"type", {0.55f, 0.85f, 0.90f, 1.00f}},

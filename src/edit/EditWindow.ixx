@@ -56,7 +56,9 @@ export namespace etabli::edit {
             : theme{Theme::load()},
               window{configuration},
               context{
-                  window,
+                  configureWindowStyle(
+                      window,
+                      theme),
                   std::move(requestQuit)},
               statusBar{
                   window,
@@ -85,6 +87,8 @@ export namespace etabli::edit {
                   theme,
                   preferences,
                   [this] { selectProject(); }} {
+            window.setUiDefaultFontScale(
+                static_cast<float>(preferences.getFontScale("interface", window.getUiDefaultFontScale())));
             context.languageServers.configure(preferences.getLanguageServerCommands());
             sidebar->setMinimumSize(160.0f, DOCK_TOP - DOCK_BOTTOM);
             sidebar->setMaximumSize(VECTOR_2D_SCREEN_SIZE - 160.0f, DOCK_TOP - DOCK_BOTTOM);
@@ -221,6 +225,17 @@ export namespace etabli::edit {
         std::shared_ptr<ui::Window> sourceArea;
         std::shared_ptr<EditorsTabBar> sourceTabs;
         EventSubscriptions subscriptions;
+
+        static NativeWindow &configureWindowStyle(
+            NativeWindow &window,
+            const Theme &theme) {
+            window.setUiDefaultStyle(Theme::loadUiStyle());
+            if (theme.INTERFACE_SDF_THRESHOLD) {
+                window.setUiDefaultFontSdfThreshold(*theme.INTERFACE_SDF_THRESHOLD);
+            }
+            window.setUiDefaultFontSdfEdgeWidth(theme.SDF_EDGE_WIDTH);
+            return window;
+        }
 
         Rect sourceAreaRect() const {
             const auto x = sidebar->getRect().x + sidebar->getWidth();

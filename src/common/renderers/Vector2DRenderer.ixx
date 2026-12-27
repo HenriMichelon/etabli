@@ -99,7 +99,7 @@ export namespace etabli {
             Color color;
             Point2D distanceRange;
             float threshold;
-            std::uint32_t glyph;
+            float glyphEdgeWidth;
         };
         static_assert(sizeof(TextureConstants) == 64);
         static constexpr vireo::PushConstantsDesc textureConstants{.size = sizeof(TextureConstants)};

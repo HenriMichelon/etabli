@@ -65,6 +65,11 @@ export namespace etabli {
         std::shared_ptr<ui::Window> createUiWindow(const Rect &rect);
         void removeUiWindow(const std::shared_ptr<ui::Window> &window);
         std::shared_ptr<ui::Window> findUiWindow(const std::string &name) const;
+        float getUiDefaultFontScale() const;
+        void setUiDefaultFontScale(float scale);
+        void setUiDefaultFontSdfThreshold(float threshold);
+        void setUiDefaultFontSdfEdgeWidth(float width);
+        void setUiDefaultStyle(const std::shared_ptr<ui::Style> &style);
 
     private:
         friend class ui::Window;
@@ -86,7 +91,6 @@ export namespace etabli {
 
         void updateUiModalWindow();
         void setUiFocusedWindow(const std::shared_ptr<ui::Window> &window);
-        float getUiDefaultFontScale() const;
         ui::Style &getUiDefaultStyle() const;
         Vector2DRenderer &getUiRenderer() const;
     };

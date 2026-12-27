@@ -1,6 +1,21 @@
 module etabli.ui.style_classic;
 
+import std;
+import etabli.geometry_2d;
+import etabli.renderers.vector_2d;
 import etabli.types;
+import etabli.ui.button;
+import etabli.ui.check_box;
+import etabli.ui.core;
+import etabli.ui.frame;
+import etabli.ui.knob;
+import etabli.ui.line;
+import etabli.ui.panel;
+import etabli.ui.progress_bar;
+import etabli.ui.radio_button;
+import etabli.ui.style_resource;
+import etabli.ui.tab_bar;
+import etabli.ui.toggle_button;
 import etabli.ui.check_widget;
 
 namespace etabli::ui {
@@ -30,11 +45,9 @@ namespace etabli::ui {
         const auto w = widget.getRect().width;
         const auto h = widget.getRect().height;
         if (widget.isDrawBackground()) {
-            if (pressedBackground) {
-                renderer.setPenColor(fade(fgDown, widget));
-            } else {
-                renderer.setPenColor(fade(resources.customColor ? resources.color : fgUp, widget));
-            }
+            const auto background = resources.customColor ? resources.color : fgUp;
+            renderer.setPenColor(
+                fade(pressedBackground && getOption("color_shadow_deep").empty() ? fgDown : background, widget));
             renderer.drawRect(x, y, w, h);
         }
         if (resources.style != StyleResource::FLAT) {
@@ -48,12 +61,21 @@ namespace etabli::ui {
             sb.a = widget.getTransparency();
             auto sd = shadowDark;
             sd.a = widget.getTransparency();
-            renderer.setPenColor(resources.style == StyleResource::LOWERED ? sd : sb);
+            const auto lowered = resources.style == StyleResource::LOWERED;
+            const auto deepShadow = fade(extractColor("color_shadow_deep", shadowDark), widget);
+            renderer.setPenColor(lowered ? sd : sb);
             renderer.drawRect(x, y + h - pixelHeight, w, pixelHeight);
             renderer.drawRect(x, y + pixelHeight, pixelWidth, h - 2.0f * pixelHeight);
-            renderer.setPenColor(resources.style == StyleResource::LOWERED ? sb : sd);
+            renderer.setPenColor(lowered ? sb : deepShadow);
             renderer.drawRect(x, y, w, pixelHeight);
             renderer.drawRect(x + w - pixelWidth, y + pixelHeight, pixelWidth, h - 2.0f * pixelHeight);
+            if (!getOption("color_shadow_deep").empty() && w > 4.0f * pixelWidth && h > 4.0f * pixelHeight) {
+                renderer.setPenColor(lowered ? deepShadow : sd);
+                const auto innerX = lowered ? x + pixelWidth : x + w - 2.0f * pixelWidth;
+                const auto innerY = lowered ? y + h - 2.0f * pixelHeight : y + pixelHeight;
+                renderer.drawRect(x + pixelWidth, innerY, w - 2.0f * pixelWidth, pixelHeight);
+                renderer.drawRect(innerX, y + 2.0f * pixelHeight, pixelWidth, h - 4.0f * pixelHeight);
+            }
         }
     }
 
@@ -251,6 +273,10 @@ namespace etabli::ui {
         const auto py = std::min(rect.height, static_cast<float>(pixel.y));
         const auto lineY = onTop ? rect.y : rect.y + rect.height - py;
         const auto lineEnd = rect.x + rect.width;
+        if (!getOption("color_tab_bar").empty()) {
+            renderer.setPenColor(fade(extractColor("color_tab_bar", fgUp), widget));
+            renderer.drawRect(rect);
+        }
         renderer.setPenColor(onTop ? sb : sd);
         if (const auto selected = widget.getSelected();
             selected == TabBar::NO_TAB || !widget.getTabs()[selected].row->isVisible()) {
@@ -282,7 +308,9 @@ namespace etabli::ui {
             }
             if (widget.isDrawBackground()) {
                 const auto c = !widget.isEnabled() ? shadowDark
-                               : selected ? (resources.customColor ? resources.color : fgDown)
+                               : selected          ? extractColor(
+                                                         "color_tab_selected",
+                                                         resources.customColor ? resources.color : fgDown)
                                           : (index == widget.getPointed() ? extractColor("color_tab_hover", highlight)
                                                                           : extractColor("color_tab_inactive", fgUp));
                 renderer.setPenColor(fade(c, widget));
@@ -294,8 +322,12 @@ namespace etabli::ui {
             renderer.drawRect(x, sideY, px, h - py);
             renderer.setPenColor(onTop ? sb : sd);
             renderer.drawRect(x, edgeY, w, py);
-            renderer.setPenColor(sd);
+            renderer.setPenColor(fade(extractColor("color_shadow_deep", shadowDark), widget));
             renderer.drawRect(x + w - px, sideY, px, h - py);
+            if (!getOption("color_shadow_deep").empty()) {
+                renderer.setPenColor(sd);
+                renderer.drawRect(x + w - 2.0f * px, sideY, px, h - py);
+            }
         }
     }
 

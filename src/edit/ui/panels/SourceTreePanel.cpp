@@ -24,7 +24,7 @@ namespace etabli::edit {
         Widget::eventAttach();
         setPadding(0.0f);
         const Widgets widgets{theme};
-        const auto bar = widgets.addPanelToolbar(*this);
+        const auto bar = widgets.addPanelToolbar(*this, true);
         const auto addButton = [&](const char *icon, const char *hint) {
             const auto button = widgets.addIconButton(*bar, icon, Alignment::LEFTCENTER);
             tooltips.add(button, _T(hint), true);

@@ -135,8 +135,8 @@ namespace etabli::edit {
             if (!lineIds.empty()) {
                 text += '\n';
             }
-            const auto color = message.level >= LogLevel::ERROR     ? Color{1.0f, 0.49f, 0.49f, 1.0f}
-                               : message.level == LogLevel::WARNING ? Color{1.0f, 0.75f, 0.39f, 1.0f}
+            const auto color = message.level >= LogLevel::ERROR     ? theme.ERROR_TEXT_COLOR
+                               : message.level == LogLevel::WARNING ? theme.WARNING_TEXT_COLOR
                                                                     : theme.SECONDARY_TEXT_COLOR;
             text += "[color=" + to_string(color) + "]";
             lineIds.push_back(id);

@@ -6,7 +6,7 @@ struct Quad {
     float4 color;
     float2 distanceRange;
     float threshold;
-    uint glyph;
+    float glyphEdgeWidth;
 };
 
 #ifdef __SPIRV__
@@ -39,13 +39,13 @@ VertexOutput vertexMain(uint vertex : SV_VertexID) {
 
 float4 fragmentMain(VertexOutput input) : SV_Target {
     const float4 texel = image.Sample(imageSampler, input.uv);
-    if (quad.glyph == 0) {
+    if (quad.glyphEdgeWidth == 0.0) {
         return texel * quad.color;
     }
 
     const float distance = max(min(texel.r, texel.g), min(max(texel.r, texel.g), texel.b));
     const float2 pixelsPerUv = 1.0 / max(fwidth(input.uv), 1.0e-6);
     const float pixelRange = max(0.5 * dot(quad.distanceRange, pixelsPerUv), 1.0);
-    const float coverage = saturate((distance - quad.threshold) * pixelRange + 0.5);
+    const float coverage = saturate((distance - quad.threshold) * pixelRange / quad.glyphEdgeWidth + 0.5);
     return float4(quad.color.rgb, quad.color.a * coverage);
 }

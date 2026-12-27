@@ -71,7 +71,7 @@ namespace etabli::edit {
 
     void DebugPanel::onAttach() {
         const Widgets widgets{theme};
-        const auto toolbar = widgets.addPanelToolbar(*this);
+        const auto toolbar = widgets.addPanelToolbar(*this, true);
         constexpr std::array labels{
             "debug_start",
             "debug_resume",
@@ -96,7 +96,7 @@ namespace etabli::edit {
         };
         const auto stackPage = std::make_shared<Widget>();
         addTab("list-checks", "debug_stack", stackPage);
-        const auto stackBar = widgets.addPanelToolbar(*stackPage);
+        const auto stackBar = widgets.addPanelToolbar(*stackPage, true);
         addButton(*stackBar, "copy", "debug_copy", [this] { copyFrames(); });
         threadList = stackBar->create<DropDownList>(Alignment::FILL);
         threadList->setPlaceHolder(_T("debug_no_threads"));
@@ -122,7 +122,7 @@ namespace etabli::edit {
 
         const auto variablesPage = std::make_shared<Widget>();
         addTab("dependencies", "debug_variables", variablesPage);
-        const auto variablesBar = widgets.addPanelToolbar(*variablesPage);
+        const auto variablesBar = widgets.addPanelToolbar(*variablesPage, true);
         addButton(*variablesBar, "copy", "debug_copy", [this] { copyVariables(); });
         variableTree = variablesPage->create<TreeView>(Alignment::FILL);
         subscribe(UIEvent::OnShow, variableTree->id, [this](const auto &) { rebuildVariables(); });
@@ -139,7 +139,7 @@ namespace etabli::edit {
 
         const auto breakpointPage = std::make_shared<Widget>();
         addTab("dot", "debug_breakpoints", breakpointPage);
-        const auto breakpointBar = widgets.addPanelToolbar(*breakpointPage);
+        const auto breakpointBar = widgets.addPanelToolbar(*breakpointPage, true);
         addButton(*breakpointBar, "trash", "debug_remove_breakpoint", [this] {
             if (const auto item = breakpointList->getSelectedItem(); item && item->getUserData().has_value()) {
                 setBreakpoint(item->getUserData<DebugBreakpoint>(), false);

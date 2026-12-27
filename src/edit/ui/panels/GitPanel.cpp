@@ -38,7 +38,7 @@ namespace etabli::edit {
     void GitPanel::eventAttach() {
         Widget::eventAttach();
         const Widgets widgets{theme};
-        const auto bar = widgets.addPanelToolbar(*this);
+        const auto bar = widgets.addPanelToolbar(*this, true);
         const auto button =
             [this, &bar, &widgets](const std::string &icon, const char *key, std::function<void()> action) {
                 const auto value = widgets.addIconButton(*bar, icon, Alignment::LEFTCENTER);
@@ -272,17 +272,17 @@ namespace etabli::edit {
                     const auto &entry = repo.status.entries[entryIndex];
                     std::optional<Color> color;
                     if (entry.status == "??") {
-                        color = Color{0.91f, 0.74f, 0.43f, 1.0f};
+                        color = theme.GIT_PANEL_COLORS.untracked;
                     } else {
                         switch (GitHelper::kind(entry.status)) {
                         case GitHelper::ChangeKind::DELETED:
-                            color = Color{0.95f, 0.49f, 0.49f, 1.0f};
+                            color = theme.GIT_PANEL_COLORS.deleted;
                             break;
                         case GitHelper::ChangeKind::MODIFIED:
-                            color = Color{0.55f, 0.73f, 0.97f, 1.0f};
+                            color = theme.GIT_PANEL_COLORS.modified;
                             break;
                         case GitHelper::ChangeKind::ADDED:
-                            color = Color{0.54f, 0.78f, 0.52f, 1.0f};
+                            color = theme.GIT_PANEL_COLORS.added;
                             break;
                         case GitHelper::ChangeKind::UNKNOWN:
                             break;
@@ -610,11 +610,11 @@ namespace etabli::edit {
                 }
                 const auto label = std::make_shared<Text>(line.empty() ? " " : line);
                 if (line.starts_with("@@ ")) {
-                    label->setTextColor(Color{0.55f, 0.73f, 0.97f, 1.0f});
+                    label->setTextColor(theme.GIT_PANEL_COLORS.modified);
                 } else if (line.starts_with("+")) {
-                    label->setTextColor(Color{0.54f, 0.78f, 0.52f, 1.0f});
+                    label->setTextColor(theme.GIT_PANEL_COLORS.added);
                 } else if (line.starts_with("-")) {
-                    label->setTextColor(Color{0.95f, 0.49f, 0.49f, 1.0f});
+                    label->setTextColor(theme.GIT_PANEL_COLORS.deleted);
                 }
                 lines->addItem(label)->setUserData(target);
             }

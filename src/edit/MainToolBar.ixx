@@ -1,6 +1,7 @@
 export module etabli.edit.main_tool_bar;
 
 import std;
+import etabli.edit.ui.settings.editor;
 import etabli.context;
 import etabli.edit.events;
 import etabli.edit.preferences;
@@ -112,12 +113,15 @@ export namespace etabli::edit {
                                             std::filesystem::path{std::u8string{path.begin(), path.end()}});
                                         popup.close();
                                     });
+                                menu.addItem(_T("settings_editor_title"));
                                 menu.addItem(_T(quit.labelKey), quit.shortcut());
                             },
-                            [openProject, quit](const auto index) {
+                            [openProject, quit, &window](const auto index) {
                                 if (index == 0) {
                                     openProject();
                                 } else if (index == 2) {
+                                    window.addUiWindow(std::make_shared<EditorSettingsPanel>());
+                                } else if (index == 3) {
                                     quit.action();
                                 }
                             }));

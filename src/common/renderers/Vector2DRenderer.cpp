@@ -273,7 +273,7 @@ namespace etabli {
                     .color = color,
                     .distanceRange = font ? font->pxRange : Point2D{},
                     .threshold = font ? font->threshold : 0.0f,
-                    .glyph = font ? 1u : 0u,
+                    .glyphEdgeWidth = font ? font->sdfEdgeWidth : 0.0f,
                 },
                 std::move(binding),
             });

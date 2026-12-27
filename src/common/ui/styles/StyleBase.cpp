@@ -225,6 +225,9 @@ namespace etabli::ui {
             } else if (widget.getType() == Widget::PANEL && !getOption("color_panel").empty()) {
                 res->color = extractColor("color_panel", fgDown);
                 res->customColor = true;
+            } else if (widget.getType() == Widget::RICHTEXTAREA && !getOption("color_rich_text_background").empty()) {
+                res->color = extractColor("color_rich_text_background", fgDown);
+                res->customColor = true;
             }
         }
         widget.setResource(res);

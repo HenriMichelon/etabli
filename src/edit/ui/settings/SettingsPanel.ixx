@@ -1,0 +1,21 @@
+export module etabli.edit.ui.settings.panel;
+import std;
+import etabli.ui.core;
+import etabli.ui.modal_dialog;
+import etabli.ui.tree_view;
+export namespace etabli::edit {
+    class SettingsPanel : public ui::ModalDialog {
+    public:
+        SettingsPanel(const std::string &title);
+        void onAttach() override;
+
+    protected:
+        std::shared_ptr<ui::TreeView> categories;
+        std::shared_ptr<ui::Widget> pages;
+        std::vector<std::pair<std::shared_ptr<ui::TreeView::Item>, std::shared_ptr<ui::Widget>>> entries;
+        virtual void addCategories() = 0;
+        void addCategory(
+            const std::string &label,
+            const std::shared_ptr<ui::Widget> &page);
+    };
+}

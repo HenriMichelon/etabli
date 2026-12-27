@@ -32,6 +32,7 @@ export namespace etabli {
         float roundedInterior{0.75f};
         /** Blend between sharp MSDF (0) and smooth SDF (1) for the outline. */
         float roundedOutline{0.75f};
+        float sdfEdgeWidth{1.0f};
     };
 
     struct PredefinedFontParams {
@@ -293,6 +294,8 @@ export namespace etabli {
         void setRoundedOutline(float roundedOutline);
 
         void setRoundedInterior(float roundedInterior);
+
+        void setSdfEdgeWidth(float width) { params.sdfEdgeWidth = width; }
 
     private:
         struct ShapingFont;

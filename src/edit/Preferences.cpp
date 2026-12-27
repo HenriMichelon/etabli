@@ -8,6 +8,61 @@ import etabli.json;
 import etabli.log;
 
 namespace etabli::edit {
+    std::string Preferences::getEditorTheme() const {
+        try {
+            const auto document = store.load();
+            return document.getRoot().getString("editorTheme", "default");
+        } catch (const std::exception &error) {
+            Log::warning("Could not load editor theme: ", error.what());
+            return "default";
+        }
+    }
+
+    void Preferences::setEditorTheme(const std::string &name) const {
+        if (name != "default" && name != "windows95") {
+            return;
+        }
+        try {
+            const auto document = store.load();
+            document.getRoot().set("editorTheme", name);
+            store.save(document);
+        } catch (const std::exception &error) {
+            Log::warning("Could not save editor theme: ", error.what());
+        }
+    }
+
+    double Preferences::getFontScale(
+        const std::string &key,
+        double fallback) const {
+        try {
+            const auto document = store.load();
+            const auto value = document.getRoot()["fontScales"].getDouble(key, fallback);
+            return std::isfinite(value) && value > 0.0 ? value : fallback;
+        } catch (const std::exception &error) {
+            Log::warning("Could not load font scale: ", error.what());
+            return fallback;
+        }
+    }
+
+    void Preferences::setFontScale(
+        const std::string &key,
+        double value) const {
+        if (!std::isfinite(value) || value <= 0.0) {
+            return;
+        }
+        try {
+            const auto document = store.load();
+            auto scales = document.getRoot()["fontScales"];
+            if (!scales.isObject()) {
+                scales = document.getRoot().setObject("fontScales");
+            }
+            scales.set(key, value);
+            store.save(document);
+        } catch (const std::exception &error) {
+            Log::warning("Could not save font scale: ", error.what());
+        }
+    }
+
     namespace {
         constexpr std::size_t MAX_RECENT_PROJECTS{10};
 
