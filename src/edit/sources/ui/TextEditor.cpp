@@ -7,6 +7,7 @@ import etabli.edit.ui.theme;
 import etabli.geometry_2d;
 import etabli.renderers.vector_2d;
 import etabli.window_event;
+import etabli.edit.sources.indentation;
 import etabli.edit.sources.indentation_defaults;
 import etabli.edit.sources.indentations;
 import etabli.edit.sources.syntax;
@@ -26,6 +27,7 @@ import etabli.edit.sources.syntax_python;
 import etabli.edit.sources.syntax_slang;
 import etabli.edit.sources.syntax_svg;
 import etabli.edit.sources.syntax_xml;
+import etabli.edit.sources.syntax_yaml;
 import etabli.context;
 import etabli.edit.sources.lsp_client;
 import etabli.locale;
@@ -47,6 +49,7 @@ namespace etabli::edit {
             SyntaxHighlighters::add(std::make_shared<PythonSyntaxHighlighter>());
             SyntaxHighlighters::add(std::make_shared<JsSyntaxHighlighter>());
             SyntaxHighlighters::add(std::make_shared<JsonSyntaxHighlighter>());
+            SyntaxHighlighters::add(std::make_shared<YamlSyntaxHighlighter>());
             SyntaxHighlighters::add(std::make_shared<SlangSyntaxHighlighter>());
             SyntaxHighlighters::add(std::make_shared<CMakeSyntaxHighlighter>());
             SyntaxHighlighters::add(std::make_shared<IgnoreSyntaxHighlighter>());
@@ -1143,7 +1146,8 @@ namespace etabli::edit {
                 }
             }
             if (indentation->shouldIndentAfter(code)) {
-                const auto unit = insertSpaces ? std::string(tabSize, ' ') : std::string{"\t"};
+                const auto useSpaces = insertSpaces || indentation->getLanguage() == "YAML";
+                const auto unit = useSpaces ? std::string(tabSize, ' ') : std::string{"\t"};
                 insertion += unit;
                 if (indentation->shouldOutdent(std::string_view{line}.substr(column))) {
                     indentedCaret = Position{lineIndex + 1, indent.size() + unit.size()};

@@ -9,6 +9,7 @@ import etabli.edit.sources.indentation_json;
 import etabli.edit.sources.indentation_lua;
 import etabli.edit.sources.indentation_python;
 import etabli.edit.sources.indentation_slang;
+import etabli.edit.sources.indentation_yaml;
 
 namespace etabli::edit {
 
@@ -17,6 +18,7 @@ namespace etabli::edit {
             Indentations::add(std::make_shared<CMakeIndentationRules>());
             Indentations::add(std::make_shared<CppIndentationRules>());
             Indentations::add(std::make_shared<JsonIndentationRules>());
+            Indentations::add(std::make_shared<YamlIndentationRules>());
             Indentations::add(std::make_shared<LuaIndentationRules>());
             Indentations::add(std::make_shared<PythonIndentationRules>());
             Indentations::add(std::make_shared<SlangIndentationRules>());
