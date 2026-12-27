@@ -3,6 +3,7 @@ export module etabli.edit.main_tool_bar;
 import std;
 import etabli.edit.context;
 import etabli.edit.keymap;
+import etabli.edit.project;
 import etabli.edit.ui.theme;
 import etabli.edit.ui.widgets;
 import etabli.event_subscriptions;
@@ -14,6 +15,7 @@ import etabli.ui.alignment;
 import etabli.ui.box;
 import etabli.ui.button;
 import etabli.ui.event;
+import etabli.ui.core;
 import etabli.ui.menu;
 import etabli.ui.tooltip;
 import etabli.window_event;
@@ -24,10 +26,11 @@ export namespace etabli::edit {
         MainToolBar(
             Context &context,
             const Theme &theme,
-            std::function<void()> openProject) {
+            std::function<void()> openProject)
+            : context{context},
+              theme{theme} {
             auto &window = context.window;
-            const auto bar = window.createUiWindow(
-                Rect{0.0f, VECTOR_2D_SCREEN_SIZE - HEIGHT, VECTOR_2D_SCREEN_SIZE, HEIGHT});
+            bar = window.createUiWindow(Rect{0.0f, VECTOR_2D_SCREEN_SIZE - HEIGHT, VECTOR_2D_SCREEN_SIZE, HEIGHT});
             bar->setWidget(std::make_shared<ui::Box>(), "", theme.COMPACT_PADDING);
 
             const auto editor = Widgets{theme}.addIconButton(
@@ -38,7 +41,7 @@ export namespace etabli::edit {
                 bar->getWidget(),
                 "project.svg",
                 ui::Alignment::LEFTCENTER);
-            const auto resizeButtons = [bar, editor, project] {
+            const auto resizeButtons = [this, editor, project] {
                 const auto width = ICON_SIZE / bar->getAspectRatio();
                 editor->setSize(width, ICON_SIZE);
                 project->setSize(width, ICON_SIZE);
@@ -88,9 +91,23 @@ export namespace etabli::edit {
                 });
         }
 
+        void setProject(Project &project) {
+            if (projectControls) {
+                bar->remove(projectControls);
+            }
+            projectControls = project.createToolbar(context, theme);
+            if (projectControls) {
+                bar->getWidget().add(projectControls, ui::Alignment::RIGHTCENTER);
+            }
+        }
+
     private:
-        static constexpr float HEIGHT{38.0f};
-        static constexpr float ICON_SIZE{32.0f};
+        static constexpr float HEIGHT{Theme::MAIN_TOOLBAR_HEIGHT};
+        static constexpr float ICON_SIZE{Theme::MAIN_TOOLBAR_ICON_SIZE};
+        Context &context;
+        const Theme &theme;
+        std::shared_ptr<ui::Window> bar;
+        std::shared_ptr<ui::Widget> projectControls;
         EventSubscriptions subscriptions;
     };
 }

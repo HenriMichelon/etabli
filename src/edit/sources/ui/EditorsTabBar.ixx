@@ -32,6 +32,7 @@ export namespace etabli::edit {
         void focusEditor(const std::filesystem::path &path);
         std::shared_ptr<SourceEditor> getActiveEditor() const { return activePath ? findEditor(*activePath) : nullptr; }
         void saveActive();
+        bool saveAllModified();
         void findActive(bool replace);
         void closeActive();
         std::vector<std::filesystem::path> getOpenSources() const;

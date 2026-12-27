@@ -1,5 +1,8 @@
 module etabli.edit.project_preferences;
 
+import std;
+import etabli.edit.sources.debug_actions;
+import etabli.json;
 import etabli.log;
 
 namespace etabli::edit {
@@ -20,22 +23,27 @@ namespace etabli::edit {
         }
     }
 
+    std::optional<std::filesystem::path> ProjectPreferences::readRelativePath(const std::string &value) {
+        if (value.empty() || value.find('\0') != std::string::npos) {
+            return {};
+        }
+        try {
+            const auto path = std::filesystem::path{std::u8string{value.begin(), value.end()}}.lexically_normal();
+            if (!path.empty() && !path.has_root_path() && path != "." && *path.begin() != "..") {
+                return path;
+            }
+        } catch (const std::filesystem::filesystem_error &error) {
+            Log::warning("Could not read project preference path: ", error.what());
+        }
+        return {};
+    }
+
     std::vector<std::filesystem::path> ProjectPreferences::readPaths(const JsonValue array) {
         std::vector<std::filesystem::path> paths;
         if (array.isArray()) {
             for (const auto &entry : array.getValues()) {
-                const auto value = entry.getString();
-                if (value.empty() || value.find('\0') != std::string::npos) {
-                    continue;
-                }
-                try {
-                    const auto path = std::filesystem::path{std::u8string{value.begin(), value.end()}}
-                                          .lexically_normal();
-                    if (!path.empty() && !path.has_root_path() && path != "." && *path.begin() != "..") {
-                        paths.push_back(path);
-                    }
-                } catch (const std::filesystem::filesystem_error &error) {
-                    Log::warning("Could not read project preference path: ", error.what());
+                if (auto path = readRelativePath(entry.getString())) {
+                    paths.push_back(std::move(*path));
                 }
             }
         }
@@ -99,6 +107,59 @@ namespace etabli::edit {
         const auto history = node.setArray("history");
         for (const auto &entry : options.history) {
             history.add(entry);
+        }
+        dirty = true;
+        save();
+    }
+
+    std::string ProjectPreferences::getCMakeTarget() const { return document.getRoot().getString("cmakeTarget", ""); }
+
+    void ProjectPreferences::setCMakeTarget(const std::string &target) {
+        if (target != getCMakeTarget()) {
+            document.getRoot().set("cmakeTarget", target);
+            dirty = true;
+            save();
+        }
+    }
+
+    ProjectBreakpoints ProjectPreferences::loadDebugBreakpoints(const std::filesystem::path &directory) const {
+        ProjectBreakpoints breakpoints;
+        for (const auto &entry : document.getRoot()["debug"]["breakpoints"].getValues()) {
+            const auto relative = readRelativePath(entry.getString("file"));
+            if (!relative) {
+                continue;
+            }
+            const auto file = (directory / *relative).lexically_normal();
+            std::error_code error;
+            if (!std::filesystem::is_regular_file(file, error)) {
+                continue;
+            }
+            for (const auto &value : entry["lines"].getValues()) {
+                const auto line = value.getInteger();
+                if (line > 0 && std::in_range<std::size_t>(line)) {
+                    breakpoints[file].insert(static_cast<std::size_t>(line));
+                }
+            }
+        }
+        return breakpoints;
+    }
+
+    void ProjectPreferences::saveDebugBreakpoints(
+        const std::filesystem::path &directory,
+        const ProjectBreakpoints &breakpoints) {
+        const auto entries = document.getRoot().setObject("debug").setArray("breakpoints");
+        for (const auto &[file, lines] : breakpoints) {
+            const auto relative = file.lexically_relative(directory);
+            if (relative.empty() || relative.has_root_path() || *relative.begin() == ".." || lines.empty()) {
+                continue;
+            }
+            const auto utf8 = relative.generic_u8string();
+            const auto entry = entries.addObject();
+            entry.set("file", std::string{utf8.begin(), utf8.end()});
+            const auto storedLines = entry.setArray("lines");
+            for (const auto line : lines) {
+                storedLines.add(line);
+            }
         }
         dirty = true;
         save();

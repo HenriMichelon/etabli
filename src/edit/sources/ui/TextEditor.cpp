@@ -1,6 +1,12 @@
 module etabli.edit.sources.source_editor_widget;
 
+import std;
 import etabli.edit.keymap;
+import etabli.edit.sources.debug_actions;
+import etabli.edit.ui.theme;
+import etabli.geometry_2d;
+import etabli.renderers.vector_2d;
+import etabli.window_event;
 import etabli.edit.sources.indentation_defaults;
 import etabli.edit.sources.indentations;
 import etabli.edit.sources.syntax_cmake;
@@ -387,6 +393,26 @@ namespace etabli::edit {
         }
     }
 
+    void TextEditor::setOnBreakpointToggle(std::function<void(std::size_t)> callback) {
+        onBreakpointToggle = std::move(callback);
+    }
+
+    void TextEditor::setDebugMarkers(DebugSourceMarkers markers) {
+        const auto resize = debugMarkers.enabled != markers.enabled;
+        if (!resize && debugMarkers.breakpoints == markers.breakpoints &&
+            debugMarkers.executionLine == markers.executionLine) {
+            return;
+        }
+        debugMarkers = std::move(markers);
+        if (isAttached()) {
+            if (resize) {
+                updateMetrics();
+                updateScrollBars();
+            }
+            refresh();
+        }
+    }
+
     void TextEditor::setLineNumbers(const bool show) {
         if (lineNumbers == show) {
             return;
@@ -493,7 +519,8 @@ namespace etabli::edit {
         const auto scale = getFontScale();
         lineHeight = font->getSize("Ag", scale).y * LINE_HEIGHT_SCALE;
         charWidth = font->getWidth('M', scale) / getAspectRatio();
-        gutterWidth = 0.0f;
+        breakpointGutterWidth = debugMarkers.enabled ? Theme::BREAKPOINT_GUTTER_COLUMNS * charWidth : 0.0f;
+        gutterWidth = breakpointGutterWidth;
         if (lineNumbers) {
             const auto digits = std::to_string(lines.size()).size();
             gutterWidth += static_cast<float>(digits) * charWidth + 2.0f * GUTTER_PADDING / getAspectRatio();
@@ -1851,6 +1878,15 @@ namespace etabli::edit {
         if ((textArea == nullptr) || !textArea->getRect().contains(x, y)) {
             return false;
         }
+        const auto gutterLeft = codeRect.x - gutterWidth;
+        if (onBreakpointToggle && lineHeight > 0.0f && x >= gutterLeft && x < gutterLeft + breakpointGutterWidth) {
+            const auto row = static_cast<std::size_t>(std::max(0.0f, (codeRect.y + codeRect.height - y) / lineHeight));
+            const auto line = firstLine() + row;
+            if (line < lines.size()) {
+                onBreakpointToggle(line + 1);
+            }
+            return true;
+        }
         dismissCompletion();
         dismissHover();
         definitionPointer.reset();
@@ -2302,6 +2338,11 @@ namespace etabli::edit {
             fill({codeRect.x, lineY(caret.line - first), codeRect.width, lineHeight});
         }
 
+        if (const auto line = debugMarkers.executionLine; line && *line > first && *line - first <= rows) {
+            renderer.setPenColor(Theme::EXECUTION_LINE_COLOR);
+            fill({codeRect.x, lineY(*line - first - 1), codeRect.width, lineHeight});
+        }
+
         if (!searchRanges.empty()) {
             auto color = HIGHLIGHT_COLOR;
             color.a *= 0.45f;
@@ -2366,6 +2407,21 @@ namespace etabli::edit {
                     continue;
                 }
                 fill({columnX(from), lineY(row), static_cast<float>(to - from) * charWidth, lineHeight});
+            }
+        }
+
+        if (breakpointGutterWidth > 0.0f) {
+            renderer.setPenColor(Theme::BREAKPOINT_COLOR);
+            const auto radius = std::min(
+                lineHeight * Theme::BREAKPOINT_RADIUS_LINE_RATIO,
+                breakpointGutterWidth * getAspectRatio() * Theme::BREAKPOINT_RADIUS_GUTTER_RATIO);
+            for (auto point = debugMarkers.breakpoints.upper_bound(first);
+                 point != debugMarkers.breakpoints.end() && *point - first <= rows;
+                 ++point) {
+                const auto y = lineY(*point - first - 1) + lineHeight * 0.5f;
+                if (y - radius >= gutter.y && y + radius <= gutter.y + gutter.height) {
+                    renderer.drawCircle({gutter.x + breakpointGutterWidth * 0.5f, y}, radius);
+                }
             }
         }
 

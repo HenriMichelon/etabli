@@ -98,9 +98,11 @@ namespace etabli::edit {
 
     TerminalPanel::TerminalPanel(
         const Theme &theme,
-        ui::TooltipManager &tooltips)
+        ui::TooltipManager &tooltips,
+        bool externalSession)
         : theme{theme},
-          tooltips{tooltips} {
+          tooltips{tooltips},
+          externalSession{externalSession} {
         customDraw = true;
         allowFocus = true;
         consumeMouseEvent = true;
@@ -122,31 +124,33 @@ namespace etabli::edit {
         setFontScale(theme.TERMINAL_FONT_SCALE);
         setTabStop(false);
         setLayoutDirection(TextDirection::LTR);
-        const Widgets widgets{theme};
-        const auto toolbar = widgets.addPanelToolbar(*this);
-        const auto clear = widgets.addIconButton(*toolbar, "broom.svg", ui::Alignment::RIGHTCENTER);
-        const auto restartButton = widgets.addIconButton(*toolbar, "refresh.svg", ui::Alignment::RIGHTCENTER);
-        const auto add = widgets.addIconButton(*toolbar, "plus.svg", ui::Alignment::RIGHTCENTER);
-        tooltips.add(clear, _T("hint_terminal_clear"), false);
-        tooltips.add(restartButton, _T("hint_terminal_restart"), false);
-        tooltips.add(add, _T("hint_terminal_new"), false);
-        subscribe(ui::UIEvent::OnClick, clear->id, [this](const auto &) {
-            clearScrollback();
-            setFocus();
-        });
-        subscribe(ui::UIEvent::OnClick, restartButton->id, [this](const auto &) {
-            restart(current);
-            setFocus();
-        });
-        subscribe(ui::UIEvent::OnClick, add->id, [this](const auto &) { addTerminal(); });
+        if (!externalSession) {
+            const Widgets widgets{theme};
+            const auto toolbar = widgets.addPanelToolbar(*this);
+            const auto clear = widgets.addIconButton(*toolbar, "broom.svg", ui::Alignment::RIGHTCENTER);
+            const auto restartButton = widgets.addIconButton(*toolbar, "refresh.svg", ui::Alignment::RIGHTCENTER);
+            const auto add = widgets.addIconButton(*toolbar, "plus.svg", ui::Alignment::RIGHTCENTER);
+            tooltips.add(clear, _T("hint_terminal_clear"), false);
+            tooltips.add(restartButton, _T("hint_terminal_restart"), false);
+            tooltips.add(add, _T("hint_terminal_new"), false);
+            subscribe(ui::UIEvent::OnClick, clear->id, [this](const auto &) {
+                clearScrollback();
+                setFocus();
+            });
+            subscribe(ui::UIEvent::OnClick, restartButton->id, [this](const auto &) {
+                restart(current);
+                setFocus();
+            });
+            subscribe(ui::UIEvent::OnClick, add->id, [this](const auto &) { addTerminal(); });
 
-        tabBar = toolbar->create<ui::TabBar>(ui::Alignment::FILL, ui::TabPlacement::TOP);
-        tabBar->setTabPadding(theme.COMPACT_PADDING);
-        subscribe(ui::UIEvent::OnSelectItem, tabBar->id, [this](const auto &event) {
-            if (event.payload.index == tabBar->getSelected()) {
-                showTerminal(static_cast<std::size_t>(event.payload.index));
-            }
-        });
+            tabBar = toolbar->create<ui::TabBar>(ui::Alignment::FILL, ui::TabPlacement::TOP);
+            tabBar->setTabPadding(theme.COMPACT_PADDING);
+            subscribe(ui::UIEvent::OnSelectItem, tabBar->id, [this](const auto &event) {
+                if (event.payload.index == tabBar->getSelected()) {
+                    showTerminal(static_cast<std::size_t>(event.payload.index));
+                }
+            });
+        }
 
         scrollBar = create<ui::VScrollBar>(ui::Alignment::RIGHT);
         scrollBar->setTabStop(false);
@@ -169,7 +173,7 @@ namespace etabli::edit {
         if (terminalArea == nullptr || !isVisible()) {
             return;
         }
-        if (terminals.empty()) {
+        if (terminals.empty() && !externalSession) {
             addTerminal();
         } else {
             setFocus();
@@ -190,6 +194,23 @@ namespace etabli::edit {
         std::filesystem::path directory;
         ctx().signals.fire(QUERY_PROJECT_DIRECTORY, {getNativeWindow().id, directory});
         return directory;
+    }
+
+    void TerminalPanel::displaySession(const std::shared_ptr<TerminalSession> &source) {
+        if (session) {
+            session->setOnOutput({});
+        }
+        terminals.clear();
+        current = 0;
+        session = source;
+        clearSelection();
+        if (source) {
+            terminals.push_back({.id = nextTerminalId++, .session = source});
+            connectSession(source);
+        }
+        updateMetrics();
+        updateScrollBar(true);
+        refresh();
     }
 
     void TerminalPanel::addTerminal() {
@@ -446,7 +467,7 @@ namespace etabli::edit {
     }
 
     void TerminalPanel::scheduleStart() {
-        if (startScheduled || !isVisible() || gridRect.width <= 0.0f || gridRect.height <= 0.0f) {
+        if (externalSession || startScheduled || !isVisible() || gridRect.width <= 0.0f || gridRect.height <= 0.0f) {
             return;
         }
         const auto pending = std::ranges::any_of(terminals, [](const Terminal &terminal) {

@@ -1,8 +1,23 @@
 module etabli.edit.ui.widgets;
 
+import std;
+import etabli.edit.ui.theme;
 import etabli.renderers.vector_2d;
+import etabli.ui.alignment;
+import etabli.ui.button;
+import etabli.ui.core;
+import etabli.ui.drop_down_list;
+import etabli.ui.icon_svg;
+import etabli.ui.tab_container;
 
 namespace etabli::edit {
+    std::shared_ptr<ui::TabContainer> Widgets::addPanelTabs(ui::Widget &parent) const {
+        const auto tabs = parent.create<ui::TabContainer>(ui::Alignment::FILL);
+        tabs->setResources("");
+        tabs->setTabBarHeight(Theme::DEBUG_TAB_HEIGHT);
+        return tabs;
+    }
+
     std::shared_ptr<ui::Widget> Widgets::addPanelToolbar(ui::Widget &parent) const {
         const auto bar = parent.create<ui::Widget>(ui::Alignment::TOP);
         bar->setSize(VECTOR_2D_SCREEN_SIZE, PANEL_TOOLBAR_HEIGHT);
@@ -29,6 +44,14 @@ namespace etabli::edit {
         button->setSize(ICON_SIZE, ICON_SIZE);
         addIcon(*button, iconName);
         return button;
+    }
+
+    std::shared_ptr<ui::DropDownList> Widgets::addToolbarSelector(
+        ui::Widget &parent,
+        ui::Alignment alignment) const {
+        auto selector = parent.create<ui::DropDownList>(alignment);
+        selector->setSize(Theme::TOOLBAR_SELECTOR_WIDTH / parent.getAspectRatio(), ICON_SIZE);
+        return selector;
     }
 
     std::shared_ptr<ui::Button> Widgets::addIconButton(

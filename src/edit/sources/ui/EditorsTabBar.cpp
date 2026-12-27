@@ -1,14 +1,20 @@
 module etabli.edit.sources.editors_tab_bar;
 
+import std;
 import etabli.context;
+import etabli.edit.context;
 import etabli.edit.events;
+import etabli.edit.sources.source_editor;
+import etabli.edit.sources.source_editor_widget;
 import etabli.edit.sources.text_position;
+import etabli.edit.ui.theme;
 import etabli.locale;
 import etabli.native_window;
 import etabli.resources.svg;
 import etabli.ui.alignment;
 import etabli.ui.button;
 import etabli.ui.confirm_dialog;
+import etabli.ui.core;
 import etabli.ui.event;
 import etabli.ui.icon_svg;
 import etabli.ui.text;
@@ -169,6 +175,15 @@ namespace etabli::edit {
         found->second.modified->setVisible(false);
         if (activePath == path) {
             ctx().events.pushFrom(getNativeWindow().id, SAVE_AVAILABILITY_CHANGED, false);
+        }
+        return true;
+    }
+
+    bool EditorsTabBar::saveAllModified() {
+        for (const auto &[path, tab] : editors) {
+            if (tab.source->getTextEditor()->isModified() && !save(path)) {
+                return false;
+            }
         }
         return true;
     }

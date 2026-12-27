@@ -1,5 +1,10 @@
 module etabli.edit.ui.panel.log;
 
+import std;
+import etabli.edit.events;
+import etabli.event_manager;
+import etabli.edit.ui.theme;
+import etabli.ui.tooltip;
 import etabli.edit.keymap;
 import etabli.context;
 import etabli.edit.sources.editor_font;
@@ -17,9 +22,11 @@ import etabli.utils;
 namespace etabli::edit {
     LogPanel::LogPanel(
         const Theme &theme,
-        ui::TooltipManager &tooltips)
+        ui::TooltipManager &tooltips,
+        bool listenToApplicationLog)
         : theme{theme},
-          tooltips{tooltips} {}
+          tooltips{tooltips},
+          listenToApplicationLog{listenToApplicationLog} {}
 
     void LogPanel::setOnHiddenLine(std::function<void()> callback) { onHiddenLine = std::move(callback); }
 
@@ -41,7 +48,9 @@ namespace etabli::edit {
 
         output = create<ui::RichTextArea>(theme.INSET_CONTAINER, ui::Alignment::FILL);
         output->setResources("");
-        subscribe(LOG_MESSAGE, [this](const auto &event) { append(event.payload); });
+        if (listenToApplicationLog) {
+            subscribe(LOG_MESSAGE, [this](const auto &event) { append(event.payload); });
+        }
     }
 
     void LogPanel::onDetach() {

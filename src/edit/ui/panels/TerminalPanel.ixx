@@ -19,7 +19,10 @@ export namespace etabli::edit {
     public:
         TerminalPanel(
             const Theme &theme,
-            ui::TooltipManager &tooltips);
+            ui::TooltipManager &tooltips,
+            bool externalSession = false);
+
+        void displaySession(const std::shared_ptr<TerminalSession> &source);
 
         void setOnHiddenOutput(std::function<void()> callback);
 
@@ -85,6 +88,7 @@ export namespace etabli::edit {
 
         const Theme &theme;
         ui::TooltipManager &tooltips;
+        bool externalSession;
         std::function<void()> onHiddenOutput;
         std::vector<Terminal> terminals;
         std::size_t current{0};

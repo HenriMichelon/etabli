@@ -1,6 +1,7 @@
 export module etabli.edit.project_preferences;
 
 import std;
+import etabli.edit.sources.debug_actions;
 import etabli.json;
 
 export namespace etabli::edit {
@@ -28,6 +29,12 @@ export namespace etabli::edit {
         void saveSearchPreferences(
             const std::string &query,
             SearchProjectPreferences options);
+        std::string getCMakeTarget() const;
+        void setCMakeTarget(const std::string &target);
+        ProjectBreakpoints loadDebugBreakpoints(const std::filesystem::path &directory) const;
+        void saveDebugBreakpoints(
+            const std::filesystem::path &directory,
+            const ProjectBreakpoints &breakpoints);
         void save();
 
     private:
@@ -35,6 +42,7 @@ export namespace etabli::edit {
         JsonDocument document;
         bool dirty{false};
 
+        static std::optional<std::filesystem::path> readRelativePath(const std::string &value);
         static std::vector<std::filesystem::path> readPaths(JsonValue array);
         static void writePaths(
             JsonValue array,

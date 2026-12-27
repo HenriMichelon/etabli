@@ -1,6 +1,10 @@
 export module etabli.edit.project;
 
 import std;
+import etabli.edit.context;
+import etabli.edit.ui.panel.bottom;
+import etabli.edit.ui.theme;
+import etabli.ui.core;
 import etabli.edit.project_preferences;
 import etabli.edit.sources.lsp_types;
 import etabli.edit.ui.dialog.search;
@@ -14,6 +18,17 @@ export namespace etabli::edit {
               preferences{this->directory} {}
 
         virtual ~Project() = default;
+
+        virtual void attachBottomTabs(
+            BottomPanel &,
+            Context &,
+            const Theme &) {}
+
+        virtual std::shared_ptr<ui::Widget> createToolbar(
+            Context &,
+            const Theme &) {
+            return {};
+        }
 
         const auto &getDirectory() const { return directory; }
         auto &getPreferences() { return preferences; }

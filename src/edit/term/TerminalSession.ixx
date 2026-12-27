@@ -19,6 +19,10 @@ export namespace etabli::edit {
         TerminalSession(const TerminalSession &) = delete;
         TerminalSession &operator=(const TerminalSession &) = delete;
 
+        void setCommand(const std::vector<std::string> &arguments);
+        void setOnData(std::function<void(const std::string &)> callback);
+        void appendOutput(const std::string &data);
+
         bool start(
             const std::filesystem::path &workingDirectory,
             std::size_t columns,
@@ -68,6 +72,7 @@ export namespace etabli::edit {
         std::thread reader;
         std::shared_ptr<Pending> pending;
         OutputCallback onOutput;
+        std::function<void(const std::string &)> onData;
 
         void readLoop(const std::shared_ptr<Pending> &shared);
 

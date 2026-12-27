@@ -14,8 +14,10 @@ export namespace etabli::edit {
     public:
         LogPanel(
             const Theme &theme,
-            ui::TooltipManager &tooltips);
+            ui::TooltipManager &tooltips,
+            bool listenToApplicationLog = true);
 
+        void append(const LogMessage &message);
         void setOnHiddenLine(std::function<void()> callback);
         void onAttach() override;
         void onDetach() override;
@@ -29,13 +31,13 @@ export namespace etabli::edit {
 
         const Theme &theme;
         ui::TooltipManager &tooltips;
+        bool listenToApplicationLog;
         std::deque<LogMessage> messages;
         std::size_t firstLineId{};
         bool refreshQueued{};
         std::shared_ptr<ui::RichTextArea> output;
         std::function<void()> onHiddenLine;
 
-        void append(const LogMessage &message);
         void updateOutput();
         void clearOutput();
         void copyOutput() const;

@@ -1,6 +1,7 @@
 export module etabli.edit.sources.source_editor_widget;
 
 import std;
+import etabli.edit.sources.debug_actions;
 import etabli.edit.sources.git_line_diff;
 import etabli.edit.ui.theme;
 import etabli.ui;
@@ -83,6 +84,8 @@ export namespace etabli::edit {
         void setGitLineMarkers(std::vector<GitLineChange> markers);
 
         void setLineNumbers(bool show);
+        void setOnBreakpointToggle(std::function<void(std::size_t)> callback);
+        void setDebugMarkers(DebugSourceMarkers markers);
 
         auto hasLineNumbers() const { return lineNumbers; }
 
@@ -294,6 +297,9 @@ export namespace etabli::edit {
         float lineHeight{0.0f};
         float charWidth{0.0f};
         float gutterWidth{0.0f};
+        float breakpointGutterWidth{};
+        DebugSourceMarkers debugMarkers;
+        std::function<void(std::size_t)> onBreakpointToggle;
         etabli::Rect codeRect{};
         etabli::Rect gitMarkerRect{};
         GitMarkerColors gitPalette;

@@ -91,7 +91,7 @@ namespace etabli::ui {
             etabli::ui::UIEvent::OnMouseMove,
             parent->getNativeWindow().id,
             [this, parent, tooltip, below](const EventMessage<UIEventMouseMove> &e) {
-                if (parent->isAttached()) {
+                if (parent->isAttached() && parent->isVisible()) {
                     const auto &mouse = e.payload;
                     const auto rect = parent->getScreenRect();
                     if (rect.contains(mouse.x, mouse.y)) {
@@ -101,7 +101,7 @@ namespace etabli::ui {
                             }
                             current = tooltip;
                             timerShow = ctx().timers.create(TIME_BEFORE_SHOW, [parent, tooltip, rect, below] {
-                                if (!parent->isAttached()) {
+                                if (!parent->isAttached() || !parent->isVisible()) {
                                     return;
                                 }
                                 tooltip->setVisible(true);

@@ -1,6 +1,11 @@
 module etabli.edit.sources.source_editor;
 
+import std;
 import etabli.edit.keymap;
+import etabli.edit.sources.debug_actions;
+import etabli.edit.sources.source_editor_widget;
+import etabli.event_manager;
+import etabli.signal_manager;
 import etabli.context;
 import etabli.edit.events;
 import etabli.edit.project_preferences;
@@ -72,6 +77,15 @@ namespace etabli::edit {
         skipInvisibleChildren(true);
         searchBar = create<SearchBar>(ui::Alignment::TOP, *editor, tooltips);
         add(editor, ui::Alignment::FILL);
+        editor->setOnBreakpointToggle([this](std::size_t line) {
+            ctx().events.pushFrom(getNativeWindow().id, TOGGLE_DEBUG_BREAKPOINT, {path.lexically_normal(), line});
+        });
+        subscribe(DEBUG_SOURCE_CHANGED, [this](const auto &event) {
+            if (event.windowId == getNativeWindow().id) {
+                refreshDebugMarkers();
+            }
+        });
+        refreshDebugMarkers();
         subscribe(MainLoop::PROCESS, [this](const auto &) { updateLanguageServer(); });
         subscribe(SOURCE_GIT_STATE_CHANGED, [this](const auto &event) {
             if (!isVisible() || event.windowId != getNativeWindow().id) {
@@ -86,7 +100,14 @@ namespace etabli::edit {
         });
     }
 
+    void SourceEditor::refreshDebugMarkers() const {
+        DebugSourceMarkers markers;
+        ctx().signals.fire(QUERY_DEBUG_SOURCE, {getNativeWindow().id, path, markers});
+        editor->setDebugMarkers(std::move(markers));
+    }
+
     void SourceEditor::onDetach() {
+        editor->setOnBreakpointToggle({});
         cancelGitMarkers();
         if (const auto client = languageClient.lock()) {
             client->closeDocument(path);

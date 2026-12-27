@@ -27,6 +27,7 @@ export namespace etabli::edit {
         bool onShortcutKey(
             const Key &key,
             const ui::Widget &focusedWidget) override;
+        const std::filesystem::path &getPath() const { return path; }
         const auto &getTextEditor() const { return editor; }
         const auto &getDocumentSymbols() const { return documentSymbols; }
         void find(bool replace);
@@ -59,6 +60,7 @@ export namespace etabli::edit {
         std::optional<std::size_t> requestedSymbolRevision;
         std::chrono::steady_clock::time_point symbolsChangedAt{};
 
+        void refreshDebugMarkers() const;
         void publishDocumentSymbols() const;
         void updateDocumentSymbols(const std::shared_ptr<LanguageClient> &client);
 

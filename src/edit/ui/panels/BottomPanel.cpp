@@ -7,6 +7,7 @@ import etabli.edit.ui.panel.log;
 import etabli.edit.ui.panel.terminal;
 import etabli.edit.ui.theme;
 import etabli.edit.ui.widgets;
+import etabli.event_manager;
 import etabli.geometry_2d;
 import etabli.locale;
 import etabli.native_window;
@@ -88,11 +89,39 @@ namespace etabli::edit {
     }
 
     void BottomPanel::onDetach() {
+        projectTabs.clear();
         tabs.reset();
         toggleIcon.reset();
         logsMarker.reset();
         terminalMarker.reset();
         DockedPanel::onDetach();
+    }
+
+    void BottomPanel::addProjectTab(
+        const std::shared_ptr<ui::Widget> &content,
+        const std::string &icon,
+        const std::string &label) {
+        const auto tabIcon = Widgets{theme}.createIcon(icon);
+        tabs->addTab(tabIcon, content);
+        tooltips.add(tabIcon, label, false);
+        projectTabs.push_back(content);
+    }
+
+    void BottomPanel::clearProjectTabs() {
+        for (const auto &content : projectTabs | std::views::reverse) {
+            tabs->removeTab(tabs->getIndexOf(content));
+        }
+        projectTabs.clear();
+    }
+
+    void BottomPanel::showProjectTab(const std::shared_ptr<ui::Widget> &content) {
+        if (tabs) {
+            const auto index = tabs->getIndexOf(content);
+            if (index != ui::TabContainer::NO_TAB) {
+                setCollapsed(false);
+                tabs->select(index);
+            }
+        }
     }
 
     void BottomPanel::clearSelectedMarker() const {
@@ -108,6 +137,9 @@ namespace etabli::edit {
     }
 
     void BottomPanel::setCollapsed(const bool collapse) {
+        if (collapsed == collapse) {
+            return;
+        }
         collapsed = collapse;
         const auto pages = tabs->getContentArea();
         if (collapsed) {

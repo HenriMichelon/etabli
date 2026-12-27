@@ -107,10 +107,11 @@ target_sources(etabli
 #######################################################
 set(EDIT_SRC_DIR "${CMAKE_CURRENT_SOURCE_DIR}/src/edit")
 set(EDIT_ICON_DIR "${CMAKE_CURRENT_BINARY_DIR}/icons")
-foreach(EDIT_ICON IN ITEMS
-        cog-pencil.svg project.svg expand-all.svg collapse-all.svg folder.svg
-        refresh.svg list-checks.svg plus.svg git-commit-horizontal.svg undo.svg arrow-down.svg arrow-up.svg
-        logs.svg terminal.svg broom.svg x.svg copy.svg trash.svg sort.svg funnel.svg dependencies.svg search-text.svg search-symbols.svg search-files.svg)
+file(GLOB EDIT_ICONS
+        RELATIVE "${EDIT_SRC_DIR}/icons"
+        CONFIGURE_DEPENDS
+        "${EDIT_SRC_DIR}/icons/*.svg")
+foreach(EDIT_ICON IN LISTS EDIT_ICONS)
     configure_file("${EDIT_SRC_DIR}/icons/${EDIT_ICON}" "${EDIT_ICON_DIR}/${EDIT_ICON}" COPYONLY)
 endforeach()
 set(EDIT_THEME_PATH "${CMAKE_CURRENT_BINARY_DIR}/themes/default.json")

@@ -1,6 +1,10 @@
 module etabli.edit.term.session;
 
+import std;
 import etabli.context;
+import etabli.deferred_actions;
+import etabli.edit.term.emulator;
+import etabli.edit.term.shell;
 
 namespace etabli::edit {
 
@@ -9,6 +13,23 @@ namespace etabli::edit {
     }
 
     TerminalSession::~TerminalSession() { stop(); }
+
+    void TerminalSession::setCommand(const std::vector<std::string> &arguments) {
+        command.clear();
+        command.reserve(arguments.size());
+        for (const auto &argument : arguments) {
+            command.push_back(std::filesystem::path{std::u8string{argument.begin(), argument.end()}}.native());
+        }
+    }
+
+    void TerminalSession::setOnData(std::function<void(const std::string &)> callback) { onData = std::move(callback); }
+
+    void TerminalSession::appendOutput(const std::string &data) {
+        emulator.write(data);
+        if (onOutput) {
+            onOutput();
+        }
+    }
 
     bool TerminalSession::start(
         const std::filesystem::path &workingDirectory,
@@ -143,6 +164,9 @@ namespace etabli::edit {
         }
         if (!data.empty()) {
             emulator.write(data);
+            if (onData) {
+                onData(data);
+            }
         }
         if (exited && running) {
             running = false;

@@ -13,6 +13,16 @@ export namespace etabli::edit {
 
     class Theme {
     public:
+        static constexpr float MAIN_TOOLBAR_HEIGHT{38.0f};
+        static constexpr float MAIN_TOOLBAR_ICON_SIZE{32.0f};
+        static constexpr float DEBUG_POLL_INTERVAL{0.05f};
+        static constexpr float DEBUG_TAB_HEIGHT{30.0f};
+        static constexpr float BREAKPOINT_GUTTER_COLUMNS{2.0f};
+        static constexpr float BREAKPOINT_RADIUS_LINE_RATIO{0.28f};
+        static constexpr float BREAKPOINT_RADIUS_GUTTER_RATIO{0.4f};
+        static constexpr Color BREAKPOINT_COLOR{0.95f, 0.32f, 0.34f, 1.0f};
+        static constexpr Color EXECUTION_LINE_COLOR{0.38f, 0.32f, 0.15f, 0.55f};
+        static constexpr float TOOLBAR_SELECTOR_WIDTH{192.0f};
         static constexpr float SEARCH_ROW_HEIGHT{26.0f};
         static constexpr float SEARCH_DOUBLE_CLICK_DELAY{0.4f};
         static constexpr float SEARCH_WIDTH{650.0f};

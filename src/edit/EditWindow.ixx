@@ -10,11 +10,16 @@ import etabli.edit.sources.lsp_types;
 import etabli.json;
 import etabli.edit.sources.editors_tab_bar;
 import etabli.edit.sources.source_editor;
+import etabli.edit.sources.source_editor_widget;
+import etabli.edit.sources.text_position;
 import etabli.edit.context;
 import etabli.edit.main_tool_bar;
 import etabli.edit.preferences;
 import etabli.edit.project;
 import etabli.edit.project_factory;
+import etabli.event_manager;
+import etabli.event_subscriptions;
+import etabli.signal_manager;
 import etabli.edit.ui.dialog.search;
 import etabli.edit.project_preferences;
 import etabli.edit.status_bar;
@@ -147,6 +152,20 @@ export namespace etabli::edit {
                 }
             });
             sourceAction(SAVE_SOURCE, [this] { sourceTabs->saveActive(); });
+            subscriptions.subscribe(QUERY_ACTIVE_SOURCE, [this](const auto &signal) {
+                const auto &query = signal.payload;
+                if (query.windowId == window.id) {
+                    if (const auto source = sourceTabs->getActiveEditor()) {
+                        const auto caret = source->getTextEditor()->getCaret();
+                        query.location = SymbolLocation{source->getPath(), caret.line, caret.column};
+                    }
+                }
+            });
+            subscriptions.subscribe(SAVE_MODIFIED_SOURCES, [this](const auto &event) {
+                if (event.payload.windowId == window.id) {
+                    event.payload.saved = sourceTabs->saveAllModified();
+                }
+            });
             sourceAction(FIND_SOURCE, [this] { sourceTabs->findActive(false); });
             sourceAction(REPLACE_SOURCE, [this] { sourceTabs->findActive(true); });
             sourceAction(CLOSE_ACTIVE_SOURCE, [this] { sourceTabs->closeActive(); });
@@ -170,7 +189,7 @@ export namespace etabli::edit {
 
     private:
         static constexpr float DOCK_BOTTOM{30.0f};
-        static constexpr float DOCK_TOP{VECTOR_2D_SCREEN_SIZE - 38.0f};
+        static constexpr float DOCK_TOP{VECTOR_2D_SCREEN_SIZE - Theme::MAIN_TOOLBAR_HEIGHT};
         static constexpr float DEFAULT_SIDEBAR_WIDTH{360.0f};
         static constexpr float DEFAULT_BOTTOM_HEIGHT{210.0f};
         static constexpr float MIN_WORKSPACE_HEIGHT{140.0f};
@@ -320,7 +339,10 @@ export namespace etabli::edit {
                 dialog->close();
                 searchDialog.reset();
             }
+            bottomPanel->clearProjectTabs();
             project = ProjectFactory::create(directory);
+            project->attachBottomTabs(*bottomPanel, context, theme);
+            mainToolBar.setProject(*project);
             mainPanel = std::make_shared<MainPanel>(
                 theme,
                 preferences,

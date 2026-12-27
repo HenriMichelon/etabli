@@ -4,6 +4,7 @@ import std;
 import etabli.edit.ui.panel.docked;
 import etabli.edit.ui.theme;
 import etabli.geometry_2d;
+import etabli.ui.core;
 import etabli.ui.icon_svg;
 import etabli.ui.tab_container;
 import etabli.ui.text;
@@ -20,6 +21,13 @@ export namespace etabli::edit {
         void onAttach() override;
         void onDetach() override;
 
+        void addProjectTab(
+            const std::shared_ptr<ui::Widget> &content,
+            const std::string &icon,
+            const std::string &label);
+        void clearProjectTabs();
+        void showProjectTab(const std::shared_ptr<ui::Widget> &content);
+
     private:
         static constexpr float TAB_HEIGHT{30.0f};
         static constexpr float MIN_EXPANDED_HEIGHT{100.0f};
@@ -29,6 +37,7 @@ export namespace etabli::edit {
         std::shared_ptr<ui::IconSVG> toggleIcon;
         std::shared_ptr<ui::Text> logsMarker;
         std::shared_ptr<ui::Text> terminalMarker;
+        std::vector<std::shared_ptr<ui::Widget>> projectTabs;
         float expandedHeight;
         bool collapsed{};
 

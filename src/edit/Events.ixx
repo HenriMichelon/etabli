@@ -39,6 +39,18 @@ export namespace etabli::edit {
         std::filesystem::path &directory;
     };
 
+    struct ActiveSourceQuery {
+        unique_id windowId;
+        std::optional<SymbolLocation> &location;
+    };
+
+    struct SaveModifiedSourcesRequest {
+        unique_id windowId;
+        bool &saved;
+    };
+
+    inline constexpr Signal<ActiveSourceQuery> QUERY_ACTIVE_SOURCE;
+    inline constexpr Signal<SaveModifiedSourcesRequest> SAVE_MODIFIED_SOURCES;
     inline constexpr Signal<ProjectDirectoryQuery> QUERY_PROJECT_DIRECTORY;
     inline constexpr Event<> TOGGLE_BOTTOM_PANEL;
     inline constexpr Event<std::filesystem::path> OPEN_SOURCE_FILE;
