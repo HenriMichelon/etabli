@@ -3,6 +3,7 @@ export module etabli.edit.window;
 import std;
 import etabli.context;
 import etabli.edit.events;
+import etabli.edit.file_actions;
 import etabli.edit.sources.lsp_client;
 import etabli.edit.sources.lsp_servers;
 import etabli.edit.sources.lsp_types;
@@ -66,6 +67,7 @@ export namespace etabli::edit {
                       DEFAULT_BOTTOM_HEIGHT},
                   theme,
                   context.tooltipManager)},
+              fileActions{*sidebar},
               undoManager{window.id},
               mainToolBar{
                   context,
@@ -177,6 +179,7 @@ export namespace etabli::edit {
         std::shared_ptr<Project> project;
         std::weak_ptr<SearchDialog> searchDialog;
         std::shared_ptr<MainPanel> mainPanel;
+        FileActions fileActions;
         UndoManager undoManager;
         MainToolBar mainToolBar;
         std::shared_ptr<ui::Window> sourceArea;

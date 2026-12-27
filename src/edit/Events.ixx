@@ -35,6 +35,16 @@ export namespace etabli::edit {
     inline constexpr Event<LogMessage> LOG_MESSAGE;
     inline constexpr Event<> TOGGLE_BOTTOM_PANEL;
     inline constexpr Event<std::filesystem::path> OPEN_SOURCE_FILE;
+    enum class FileAction { CREATE_DIRECTORY, CREATE_FILE, RENAME, REMOVE, DUPLICATE };
+
+    struct FileActionRequest {
+        FileAction action;
+        std::filesystem::path path;
+        std::vector<std::filesystem::path> selection;
+    };
+
+    inline constexpr Event<FileActionRequest> FILE_ACTION_REQUESTED;
+
     inline constexpr Event<std::filesystem::path> SOURCE_GIT_STATE_CHANGED;
     struct SourceSymbols {
         std::filesystem::path path;

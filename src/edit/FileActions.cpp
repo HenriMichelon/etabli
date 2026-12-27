@@ -1,0 +1,169 @@
+module;
+
+#if defined(_WIN32)
+#include <windows.h>
+#else
+#include <errno.h>
+#include <fcntl.h>
+#include <stdio.h>
+#include <unistd.h>
+#endif
+
+module etabli.edit.file_actions;
+
+import std;
+import etabli.context;
+import etabli.locale;
+import etabli.log;
+import etabli.native_window;
+import etabli.ui.confirm_dialog;
+import etabli.ui.text_input_dialog;
+
+namespace etabli::edit {
+    namespace {
+        void reportError(const std::error_code &error) {
+            if (error) {
+                ctx().events.push(LOG_MESSAGE, {LogLevel::ERROR, _T("file_action_failed") + error.message()});
+            }
+        }
+
+        void createFile(
+            const std::filesystem::path &path,
+            std::error_code &error) {
+#if defined(_WIN32)
+            const auto
+                file = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+            if (file == INVALID_HANDLE_VALUE || !CloseHandle(file)) {
+                error.assign(static_cast<int>(GetLastError()), std::system_category());
+            }
+#else
+            const auto file = open(path.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0666);
+            if (file == -1 || close(file) == -1) {
+                error.assign(errno, std::generic_category());
+            }
+#endif
+        }
+
+        void renameFile(
+            const std::filesystem::path &from,
+            const std::filesystem::path &to,
+            std::error_code &error) {
+#if defined(_WIN32)
+            if (!MoveFileExW(from.c_str(), to.c_str(), 0)) {
+                error.assign(static_cast<int>(GetLastError()), std::system_category());
+            }
+#else
+            if (renameat2(AT_FDCWD, from.c_str(), AT_FDCWD, to.c_str(), RENAME_NOREPLACE) == -1) {
+                error.assign(errno, std::generic_category());
+            }
+#endif
+        }
+    }
+
+    FileActions::FileActions(ui::Window &owner) : owner{owner} {
+        subscriptions.subscribe(FILE_ACTION_REQUESTED, [this](const auto &event) {
+            if (event.windowId != this->owner.getNativeWindow().id) {
+                return;
+            }
+            const auto &request = event.payload;
+            switch (request.action) {
+            case FileAction::CREATE_DIRECTORY:
+            case FileAction::CREATE_FILE:
+            case FileAction::RENAME:
+                requestName(request);
+                break;
+            case FileAction::REMOVE:
+                confirmRemoval(request.selection);
+                break;
+            case FileAction::DUPLICATE:
+                duplicateFile(request.path);
+                break;
+            }
+        });
+    }
+
+    void FileActions::requestName(const FileActionRequest &request) const {
+        const auto rename = request.action == FileAction::RENAME;
+        const auto title = rename                                           ? _T("file_treeview_menu_rename")
+                           : request.action == FileAction::CREATE_DIRECTORY ? _T("file_action_new_directory")
+                                                                            : _T("file_action_new_file");
+        const auto dialog = std::make_shared<ui::TextInputDialog>(
+            title,
+            std::vector<std::string>{rename ? title : _T("file_action_create"), _T("dialog_cancel")},
+            [request, rename](const std::string &name) -> std::string {
+                if (name.find_first_not_of(" \t\r\n") == std::string::npos || name.find('\0') != std::string::npos) {
+                    return _T("file_action_invalid_name");
+                }
+#if defined(_WIN32)
+                if (name.find_first_of("<>:\"|?*") != std::string::npos || name.back() == '.' || name.back() == ' ') {
+                    return _T("file_action_invalid_name");
+                }
+#endif
+                const auto filename = std::filesystem::path{std::u8string{name.begin(), name.end()}};
+                if (filename.has_root_path() || filename != filename.filename() || filename == "." ||
+                    filename == "..") {
+                    return _T("file_action_invalid_name");
+                }
+                const auto destination = (rename ? request.path.parent_path() : request.path) / filename;
+                std::error_code error;
+                if (rename) {
+                    if (filename.native() != request.path.filename().native()) {
+                        renameFile(request.path, destination, error);
+                    }
+                } else if (request.action == FileAction::CREATE_DIRECTORY) {
+                    if (!std::filesystem::create_directory(destination, error) && !error) {
+                        error = std::make_error_code(std::errc::file_exists);
+                    }
+                } else {
+                    createFile(destination, error);
+                }
+                return error ? _T("file_action_failed") + error.message() : std::string{};
+            });
+        if (rename) {
+            const auto name = request.path.filename().u8string();
+            dialog->setText({name.begin(), name.end()});
+        }
+        dialog->add(owner);
+        dialog->show();
+    }
+
+    void FileActions::confirmRemoval(const std::vector<std::filesystem::path> &selection) const {
+        if (selection.empty()) {
+            return;
+        }
+        const auto count = selection.size();
+        const auto dialog = std::make_shared<ui::ConfirmDialog>(
+            _T("file_treeview_menu_remove"),
+            std::vformat(_T("file_action_confirm_remove"), std::make_format_args(count)),
+            std::vector<std::string>{_T("file_treeview_menu_remove"), _T("dialog_cancel")},
+            [selection](const int32 button) {
+                if (button == ui::ConfirmDialog::BUTTON_CONFIRM) {
+                    for (const auto &path : selection) {
+                        std::error_code error;
+                        std::filesystem::remove_all(path, error);
+                        reportError(error);
+                    }
+                }
+            });
+        dialog->add(owner);
+        dialog->show();
+    }
+
+    void FileActions::duplicateFile(const std::filesystem::path &path) const {
+        const auto stem = path.stem().u8string();
+        const auto extension = path.extension().u8string();
+        for (std::size_t suffix = 1;; ++suffix) {
+            const auto number = std::to_string(suffix);
+            const auto name = stem + u8"_" + std::u8string{number.begin(), number.end()} + extension;
+            const auto destination = path.parent_path() / std::filesystem::path{name};
+            std::error_code error;
+            if (std::filesystem::copy_file(path, destination, std::filesystem::copy_options::none, error)) {
+                return;
+            }
+            if (error != std::errc::file_exists) {
+                reportError(error);
+                return;
+            }
+        }
+    }
+}

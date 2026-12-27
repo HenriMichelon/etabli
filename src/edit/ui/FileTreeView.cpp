@@ -4,11 +4,10 @@ import etabli.context;
 import etabli.edit.events;
 import etabli.edit.sources.editor_font;
 import etabli.edit.ui.theme;
+import etabli.edit.ui.menu.file_tree_view;
+import etabli.ui.selection;
 import etabli.native_window;
-import etabli.locale;
-import etabli.geometry_2d;
 import etabli.ui.popup;
-import etabli.ui.menu;
 import etabli.ui.event;
 import etabli.ui.text;
 
@@ -45,21 +44,37 @@ namespace etabli::edit {
 
     void FileTreeView::eventAttach() {
         TreeView::eventAttach();
+        setSelectionMode(ui::SelectionMode::MULTI);
         setContextMenu([this](const auto &item, const float x, const float y) -> std::shared_ptr<ui::Popup> {
             const auto entry = item ? std::any_cast<FileTreeEntry>(&item->getUserData()) : nullptr;
-            if (item && (!entry || !entry->directory)) {
+            if (root.empty() || (item && !entry)) {
                 return nullptr;
             }
-            const auto rect = getWindow().getRect();
-            const auto windowId = getNativeWindow().id;
-            getNativeWindow().addUiWindow(
-                std::make_shared<ui::PopupMenu>(
-                    Rect{rect.x + x, rect.y + y, 0.0f, 0.0f},
-                    [](ui::MenuBox &menu) { menu.addItem(_T("search_menu_directory")); },
-                    [windowId, directory = entry ? entry->path : root](int32) {
-                        ctx().events.pushFrom(windowId, SEARCH_DIRECTORY, directory);
-                    }));
-            return nullptr;
+            for (const auto &selected : contextSelection) {
+                select(selected, true, false);
+            }
+            std::vector<std::filesystem::path> paths;
+            for (const auto &selected : getSelectedItems()) {
+                if (const auto value = std::any_cast<FileTreeEntry>(&selected->getUserData())) {
+                    paths.push_back(value->path);
+                }
+            }
+            const auto directory = !entry ? root : entry->directory ? entry->path : std::filesystem::path{};
+            std::error_code error;
+            const auto isFile = entry && !entry->directory && std::filesystem::is_regular_file(entry->path, error);
+            return std::make_shared<FileTreeViewMenu>(
+                x,
+                y,
+                getNativeWindow().id,
+                entry ? entry->path : std::filesystem::path{},
+                directory,
+                std::move(paths),
+                isFile,
+                [weak = weak_from_this()] {
+                    if (const auto tree = std::static_pointer_cast<FileTreeView>(weak.lock())) {
+                        tree->closeContextMenu();
+                    }
+                });
         });
         setFont(loadEditorFont());
         setFontScale(Theme::TREEVIEW_FONT_SCALE);
@@ -92,10 +107,26 @@ namespace etabli::edit {
         });
     }
 
+    bool FileTreeView::eventMouseDown(
+        const MouseButton button,
+        const float x,
+        const float y) {
+        if (button == MouseButton::right) {
+            if (const auto item = getItemAt(x, y); item && item->selected) {
+                const auto selected = getSelectedItems();
+                contextSelection.assign(selected.begin(), selected.end());
+            }
+        }
+        const auto handled = TreeView::eventMouseDown(button, x, y);
+        contextSelection.clear();
+        return handled;
+    }
+
     void FileTreeView::setRoot(
         const std::filesystem::path &directory,
         std::shared_ptr<const IgnoreRules> rules,
         std::set<std::filesystem::path> expandedDirectories) {
+        closeContextMenu();
         root = directory;
         pendingExpansion = std::move(expandedDirectories);
         expandingAll = false;

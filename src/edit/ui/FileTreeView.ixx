@@ -1,6 +1,7 @@
 export module etabli.edit.ui.file_tree_view;
 
 import std;
+import etabli.window_event;
 import etabli.edit.ignore_rules;
 import etabli.ui.tree_view;
 
@@ -13,6 +14,10 @@ export namespace etabli::edit {
     class FileTreeView : public ui::TreeView {
     public:
         void eventAttach() override;
+        bool eventMouseDown(
+            MouseButton button,
+            float x,
+            float y) override;
         void setRoot(
             const std::filesystem::path &root,
             std::shared_ptr<const IgnoreRules> rules,
@@ -25,6 +30,7 @@ export namespace etabli::edit {
 
     private:
         std::filesystem::path root;
+        std::vector<std::shared_ptr<Item>> contextSelection;
         std::shared_ptr<const IgnoreRules> ignores;
         std::map<std::filesystem::path, std::size_t> pending;
         std::set<std::filesystem::path> loaded;
