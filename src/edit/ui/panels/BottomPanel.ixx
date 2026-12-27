@@ -27,6 +27,7 @@ export namespace etabli::edit {
             const std::string &label);
         void removeProjectTab(const std::shared_ptr<ui::Widget> &content);
         void clearProjectTabs();
+        void selectProjectTab(const std::shared_ptr<ui::Widget> &content);
         void showProjectTab(const std::shared_ptr<ui::Widget> &content);
 
     private:

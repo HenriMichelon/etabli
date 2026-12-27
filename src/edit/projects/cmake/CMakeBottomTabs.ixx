@@ -25,6 +25,7 @@ export namespace etabli::edit {
         void setProjectActive(bool active);
 
     private:
+        BottomPanel &panel;
         std::shared_ptr<LogPanel> output;
         std::shared_ptr<DebugPanel> debugger;
         EventSubscriptions subscriptions;

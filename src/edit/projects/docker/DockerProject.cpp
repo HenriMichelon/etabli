@@ -73,6 +73,7 @@ namespace etabli::edit {
         active = selected;
         if (active) {
             bottomPanel->addProjectTab(logsPanel, "docker.svg", logsLabel);
+            bottomPanel->selectProjectTab(logsPanel);
             readServices();
         } else {
             ++logGeneration;

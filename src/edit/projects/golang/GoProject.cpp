@@ -57,6 +57,7 @@ namespace etabli::edit {
         active = selected;
         if (active) {
             bottomPanel->addProjectTab(output, "golang.svg", outputLabel);
+            bottomPanel->selectProjectTab(output);
         } else {
             bottomPanel->removeProjectTab(output);
         }

@@ -128,6 +128,15 @@ namespace etabli::edit {
         projectTabs.clear();
     }
 
+    void BottomPanel::selectProjectTab(const std::shared_ptr<ui::Widget> &content) {
+        if (tabs) {
+            const auto index = tabs->getIndexOf(content);
+            if (index != ui::TabContainer::NO_TAB && tabs->getSelected() != index) {
+                tabs->select(index);
+            }
+        }
+    }
+
     void BottomPanel::showProjectTab(const std::shared_ptr<ui::Widget> &content) {
         if (tabs) {
             const auto index = tabs->getIndexOf(content);

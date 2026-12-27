@@ -148,9 +148,10 @@ namespace etabli::ui {
         refresh();
     }
 
-    void TabContainer::onTabSelect(const UIEventItem &event) {
-        displayContent(event.index);
-        ctx().events.push(UIEvent::OnSelectItem, {.index = event.index, .item = getContent(event.index)}, id);
+    void TabContainer::onTabSelect(const UIEventItem &) {
+        const auto index = getSelected();
+        displayContent(index);
+        ctx().events.push(UIEvent::OnSelectItem, {.index = index, .item = getContent(index)}, id);
     }
 
 }

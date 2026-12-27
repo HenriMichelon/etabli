@@ -18,6 +18,7 @@ import etabli.edit.ui.panel.log;
 import etabli.edit.ui.theme;
 import etabli.event_subscriptions;
 import etabli.locale;
+import etabli.ui.core;
 import etabli.ui.tooltip;
 
 namespace etabli::edit {
@@ -29,7 +30,8 @@ namespace etabli::edit {
         ProjectPreferences &preferences,
         EventId projectId,
         const std::string &label)
-        : output{std::make_shared<LogPanel>(
+        : panel{panel},
+          output{std::make_shared<LogPanel>(
               theme,
               context.tooltipManager,
               false)},
@@ -64,5 +66,10 @@ namespace etabli::edit {
         });
     }
 
-    void CMakeBottomTabs::setProjectActive(bool active) { debugger->setProjectActive(active); }
+    void CMakeBottomTabs::setProjectActive(bool active) {
+        debugger->setProjectActive(active);
+        if (active) {
+            panel.selectProjectTab(output);
+        }
+    }
 }
