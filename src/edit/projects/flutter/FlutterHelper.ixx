@@ -16,6 +16,11 @@ export namespace etabli::edit {
             const std::string &device,
             ProcessRunner::LineCallback onLine,
             ProcessRunner::ExitCallback onExit) const;
+        static std::string_view buildTarget(std::string_view platform);
+        std::unique_ptr<ProcessRunner> build(
+            std::string_view platform,
+            ProcessRunner::LineCallback onLine,
+            ProcessRunner::ExitCallback onExit) const;
         static bool send(
             const ProcessRunner &process,
             int requestId,

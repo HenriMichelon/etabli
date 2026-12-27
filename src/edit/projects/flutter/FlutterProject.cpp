@@ -48,6 +48,14 @@ namespace etabli::edit {
             receiveOutput(event.payload);
         });
         subscriptions.subscribe(FLUTTER_EXIT, eventTarget.id, [this](const auto &event) { complete(event.payload); });
+        subscriptions.subscribe(FLUTTER_BUILD_EXIT, eventTarget.id, [this](const auto &event) {
+            buildProcess.reset();
+            const auto code = event.payload;
+            append(
+                code == 0 ? LogLevel::INFO : LogLevel::ERROR,
+                std::vformat(_T("flutter_build_exit"), std::make_format_args(code)));
+            publishState();
+        });
         subscriptions.subscribe(FLUTTER_DEVICES, eventTarget.id, [this](const auto &event) {
             discovery.reset();
             const auto &result = event.payload;
@@ -95,7 +103,8 @@ namespace etabli::edit {
              static_cast<bool>(discovery),
              static_cast<bool>(session),
              stopping,
-             started && !stopping && !hotRestartRequest},
+             started && !stopping && !hotRestartRequest,
+             static_cast<bool>(buildProcess)},
             eventTarget.id);
     }
 
@@ -110,13 +119,24 @@ namespace etabli::edit {
         case FlutterOperation::SELECT:
             if (std::ranges::contains(devices, command.device, &FlutterDevice::id)) {
                 selectedDevice = command.device;
+                publishState();
             }
             break;
         case FlutterOperation::RUN:
-            if (!session && !discovery && std::ranges::contains(devices, command.device, &FlutterDevice::id)) {
+            if (!session && !discovery && !buildProcess &&
+                std::ranges::contains(devices, command.device, &FlutterDevice::id)) {
                 selectedDevice = command.device;
                 bottomPanel->showProjectTab(logs);
                 launch(command.device);
+            }
+            break;
+        case FlutterOperation::BUILD:
+            if (const auto device = std::ranges::find(devices, command.device, &FlutterDevice::id);
+                !session && !discovery && !buildProcess && device != devices.end() &&
+                !FlutterHelper::buildTarget(device->platform).empty()) {
+                selectedDevice = device->id;
+                bottomPanel->showProjectTab(logs);
+                build(*device);
             }
             break;
         case FlutterOperation::STOP:
@@ -132,7 +152,7 @@ namespace etabli::edit {
     }
 
     void FlutterProject::refresh() {
-        if (active && !discovery && !session) {
+        if (active && !discovery && !session && !buildProcess) {
             try {
                 discovery = flutter.discover(
                     [id = eventTarget.id](ProcessStreamType stream, const std::string &line) {
@@ -159,6 +179,22 @@ namespace etabli::edit {
                 [id = eventTarget.id](int code) { ctx().events.push(FLUTTER_EXIT, code, id); });
             runningDevice = device;
             nextRequestId = 0;
+        } catch (const std::exception &error) {
+            append(LogLevel::ERROR, error.what());
+        }
+        publishState();
+    }
+
+    void FlutterProject::build(const FlutterDevice &device) {
+        const auto target = FlutterHelper::buildTarget(device.platform);
+        append(LogLevel::INFO, std::vformat(_T("flutter_build_start"), std::make_format_args(target)));
+        try {
+            buildProcess = flutter.build(
+                device.platform,
+                [id = eventTarget.id](ProcessStreamType stream, const std::string &line) {
+                    ctx().events.push(FLUTTER_OUTPUT, {stream, line}, id);
+                },
+                [id = eventTarget.id](int code) { ctx().events.push(FLUTTER_BUILD_EXIT, code, id); });
         } catch (const std::exception &error) {
             append(LogLevel::ERROR, error.what());
         }
@@ -216,7 +252,7 @@ namespace etabli::edit {
     }
 
     void FlutterProject::receiveOutput(const FlutterOutput &output) {
-        if (output.stream == ProcessStreamType::STDOUT && output.line.starts_with('[')) {
+        if (!buildProcess && output.stream == ProcessStreamType::STDOUT && output.line.starts_with('[')) {
             const auto document = JsonDocument::tryParse(output.line);
             if (document && document->getRoot().isArray()) {
                 for (const auto message : document->getRoot().getValues()) {

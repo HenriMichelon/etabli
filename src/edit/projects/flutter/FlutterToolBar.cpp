@@ -3,7 +3,9 @@ module etabli.edit.projects.flutter.toolbar;
 import std;
 import etabli.context;
 import etabli.edit.context;
+import etabli.edit.events;
 import etabli.edit.projects.flutter.actions;
+import etabli.edit.projects.flutter.helper;
 import etabli.edit.ui.theme;
 import etabli.edit.ui.widgets;
 import etabli.event_handler_manager;
@@ -36,13 +38,24 @@ namespace etabli::edit {
             const auto control = widgets.addIconButton(*this, icon, right);
             control->setEnabled(false);
             context.tooltipManager.add(control, _T(label), true);
-            subscribe(ui::UIEvent::OnClick, control->id, [this, operation](const auto &) { send(operation); });
+            const auto execute = [this, control, operation](const auto &) {
+                if (control->isEnabled()) {
+                    send(operation);
+                }
+            };
+            subscribe(ui::UIEvent::OnClick, control->id, execute);
+            if (operation == FlutterOperation::RUN) {
+                subscribe(RUN_PROJECT, id, execute);
+            } else if (operation == FlutterOperation::BUILD) {
+                subscribe(BUILD_PROJECT, id, execute);
+            }
             return control;
         };
         hotRestartButton = button("bolt.svg", "toolbar_flutter_hot_restart", FlutterOperation::HOT_RESTART);
         restartButton = button("refresh.svg", "toolbar_flutter_restart", FlutterOperation::RESTART);
         stopButton = button("square.svg", "toolbar_flutter_stop", FlutterOperation::STOP);
         runButton = button("play.svg", "toolbar_flutter_run", FlutterOperation::RUN);
+        buildButton = button("hammer.svg", "toolbar_flutter_build", FlutterOperation::BUILD);
         refreshButton = button("undo.svg", "toolbar_flutter_refresh", FlutterOperation::REFRESH);
         selector = widgets.addToolbarSelector(*this, right);
         selector->setPlaceHolder(_T("toolbar_flutter_discovering"));
@@ -68,6 +81,7 @@ namespace etabli::edit {
         selector.reset();
         refreshButton.reset();
         runButton.reset();
+        buildButton.reset();
         stopButton.reset();
         restartButton.reset();
         hotRestartButton.reset();
@@ -79,7 +93,7 @@ namespace etabli::edit {
         const auto height = Theme::MAIN_TOOLBAR_ICON_SIZE;
         const auto width = height / aspect;
         const auto selectorWidth = Theme::TOOLBAR_SELECTOR_WIDTH / aspect;
-        const std::array buttons{refreshButton, runButton, stopButton, restartButton, hotRestartButton};
+        const std::array buttons{refreshButton, buildButton, runButton, stopButton, restartButton, hotRestartButton};
         setSize(selectorWidth + width * buttons.size(), height);
         selector->setSize(selectorWidth, height);
         for (const auto &button : buttons) {
@@ -102,7 +116,11 @@ namespace etabli::edit {
         }
         state = std::move(next);
         selector->setPlaceHolder(_T(state.discovering ? "toolbar_flutter_discovering" : "toolbar_flutter_no_devices"));
-        const auto idle = !state.discovering && !state.running;
+        const auto idle = !state.discovering && !state.running && !state.building;
+        const auto index = selector->getSelectedIndex();
+        buildButton->setEnabled(
+            idle && index >= 0 && static_cast<std::size_t>(index) < state.devices.size() &&
+            !FlutterHelper::buildTarget(state.devices[index].platform).empty());
         selector->setEnabled(idle && !state.devices.empty());
         refreshButton->setEnabled(idle);
         runButton->setEnabled(idle && !state.devices.empty());

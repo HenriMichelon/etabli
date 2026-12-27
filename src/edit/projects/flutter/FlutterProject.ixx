@@ -55,11 +55,13 @@ export namespace etabli::edit {
         EventSubscriptions subscriptions;
         std::unique_ptr<ProcessRunner> discovery;
         std::unique_ptr<ProcessRunner> session;
+        std::unique_ptr<ProcessRunner> buildProcess;
 
         void publishState() const;
         void dispatch(const FlutterCommand &command);
         void refresh();
         void launch(const std::string &device);
+        void build(const FlutterDevice &device);
         void stop(bool restart);
         void hotRestart();
         void complete(int code);

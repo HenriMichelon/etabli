@@ -3,6 +3,8 @@ module etabli.edit.keymap;
 import std;
 import etabli.context;
 import etabli.edit.events;
+import etabli.event_manager;
+import etabli.event_subscriptions;
 import etabli.native_window;
 import etabli.types;
 import etabli.window_event;
@@ -199,6 +201,8 @@ namespace etabli::edit {
             }
         } else if (std::get<KeyCode>(key) == KeyCode::escape) {
             label = "Esc";
+        } else if (const auto code = std::get<KeyCode>(key); code >= KeyCode::f5 && code <= KeyCode::f7) {
+            label = std::format("F{}", static_cast<int>(code) - static_cast<int>(KeyCode::f5) + 5);
         }
         if (label.empty()) {
             return {};
@@ -232,6 +236,18 @@ namespace etabli::edit {
               "bottom_panel_collapse",
               KeyCode::escape,
               {.shift = true}},
+          RUN_PROJECT{
+              [windowId] { ctx().events.pushFrom(windowId, edit::RUN_PROJECT); },
+              "toolbar_cmake_run",
+              KeyCode::f5},
+          DEBUG_PROJECT{
+              [windowId] { ctx().events.pushFrom(windowId, edit::DEBUG_PROJECT); },
+              "toolbar_cmake_debug",
+              KeyCode::f6},
+          BUILD_PROJECT{
+              [windowId] { ctx().events.pushFrom(windowId, edit::BUILD_PROJECT); },
+              "toolbar_cmake_build",
+              KeyCode::f7},
           SAVE_SOURCE{
               [windowId] { ctx().events.pushFrom(windowId, edit::SAVE_SOURCE); },
               "source_save",
@@ -281,10 +297,17 @@ namespace etabli::edit {
               std::move(requestQuit)} {
         subscriptions.subscribe(KeyEvent::GLOBAL_SHORTCUT, [this, id = window.id](const auto &signal) {
             const auto &input = signal.payload;
-            if (input.windowId == id && !input.handled && keymap.TOGGLE_BOTTOM_PANEL.matches(input.key)) {
-                input.handled = true;
-                if (pressedKeys.insert(input.key.code).second) {
-                    keymap.TOGGLE_BOTTOM_PANEL.action();
+            if (input.windowId != id || input.handled) {
+                return;
+            }
+            for (const auto *binding :
+                 {&keymap.TOGGLE_BOTTOM_PANEL, &keymap.RUN_PROJECT, &keymap.DEBUG_PROJECT, &keymap.BUILD_PROJECT}) {
+                if (binding->matches(input.key)) {
+                    input.handled = true;
+                    if (pressedKeys.insert(input.key.code).second) {
+                        binding->action();
+                    }
+                    return;
                 }
             }
         });

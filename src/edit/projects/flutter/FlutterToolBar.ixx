@@ -27,6 +27,7 @@ export namespace etabli::edit {
         std::shared_ptr<ui::DropDownList> selector;
         std::shared_ptr<ui::Button> refreshButton;
         std::shared_ptr<ui::Button> runButton;
+        std::shared_ptr<ui::Button> buildButton;
         std::shared_ptr<ui::Button> stopButton;
         std::shared_ptr<ui::Button> restartButton;
         std::shared_ptr<ui::Button> hotRestartButton;

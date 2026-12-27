@@ -77,6 +77,9 @@ export namespace etabli::edit {
 
         KeymapBinding QUIT;
         KeymapBinding TOGGLE_BOTTOM_PANEL;
+        KeymapBinding RUN_PROJECT;
+        KeymapBinding DEBUG_PROJECT;
+        KeymapBinding BUILD_PROJECT;
         KeymapBinding SAVE_SOURCE;
         KeymapBinding UNDO;
         KeymapBinding FIND_SOURCE;

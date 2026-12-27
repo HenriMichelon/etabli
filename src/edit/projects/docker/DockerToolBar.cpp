@@ -3,6 +3,7 @@ module etabli.edit.projects.docker.toolbar;
 import std;
 import etabli.context;
 import etabli.edit.context;
+import etabli.edit.events;
 import etabli.edit.projects.docker.actions;
 import etabli.edit.ui.theme;
 import etabli.edit.ui.widgets;
@@ -36,13 +37,20 @@ namespace etabli::edit {
             const auto control = widgets.addIconButton(*this, icon, right);
             control->setEnabled(false);
             context.tooltipManager.add(control, _T(label), true);
-            subscribe(ui::UIEvent::OnClick, control->id, [this, operation](const auto &) {
+            const auto execute = [this, control, operation](const auto &) {
+                if (!control->isEnabled()) {
+                    return;
+                }
                 const auto index = services->getSelectedIndex();
                 if (index >= 0 && static_cast<std::size_t>(index) <= serviceNames.size()) {
                     const auto service = index == 0 ? std::string{} : serviceNames[index - 1];
                     ctx().events.push(DOCKER_COMMAND, {operation, service}, projectId);
                 }
-            });
+            };
+            subscribe(ui::UIEvent::OnClick, control->id, execute);
+            if (operation == DockerOperation::RUN) {
+                subscribe(RUN_PROJECT, id, execute);
+            }
             return control;
         };
         buttons = {

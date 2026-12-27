@@ -3,6 +3,7 @@ module etabli.edit.projects.golang.toolbar;
 import std;
 import etabli.context;
 import etabli.edit.context;
+import etabli.edit.events;
 import etabli.edit.projects.golang.actions;
 import etabli.edit.ui.theme;
 import etabli.edit.ui.widgets;
@@ -42,11 +43,13 @@ namespace etabli::edit {
         selector->setEnabled(false);
         updateButtons();
 
-        subscribe(ui::UIEvent::OnClick, runButton->id, [this](const auto &) {
-            if (const auto *command = selectedCommand(); command && !command->running) {
+        const auto run = [this](const auto &) {
+            if (const auto *command = selectedCommand(); runButton->isEnabled() && command && !command->running) {
                 ctx().events.push(GO_RUN, command->name, projectId);
             }
-        });
+        };
+        subscribe(ui::UIEvent::OnClick, runButton->id, run);
+        subscribe(RUN_PROJECT, id, run);
         subscribe(ui::UIEvent::OnClick, stopButton->id, [this](const auto &) {
             if (const auto *command = selectedCommand();
                 command && (command->reloadEnabled || (command->running && !command->stopping))) {

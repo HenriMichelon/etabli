@@ -3,6 +3,7 @@ module etabli.edit.projects.cmake.toolbar;
 import std;
 import etabli.context;
 import etabli.edit.context;
+import etabli.edit.events;
 import etabli.edit.projects.cmake.actions;
 import etabli.edit.ui.theme;
 import etabli.edit.ui.widgets;
@@ -33,24 +34,32 @@ namespace etabli::edit {
         const Widgets widgets{theme};
         const auto id = context.window.id;
         constexpr auto right = ui::Alignment::RIGHTCENTER;
-        const auto button = [&](const char *icon, const char *label, const Event<> &action, bool showOutput) {
+        const auto button = [&](const char *icon,
+                                const char *label,
+                                const Event<> &action,
+                                bool showOutput,
+                                const Event<> *shortcut = nullptr) {
             const auto control = widgets.addIconButton(*this, icon, right);
             context.tooltipManager.add(control, _T(label), true);
-            subscribe(
-                ui::UIEvent::OnClick,
-                control->id,
-                [projectId = projectId, action = &action, showOutput](const auto &) {
-                    if (showOutput) {
-                        ctx().events.push(SHOW_CMAKE_OUTPUT, projectId);
-                    }
-                    ctx().events.push(*action, projectId);
-                });
+            const auto execute = [control, projectId = projectId, action = &action, showOutput](const auto &) {
+                if (!control->isEnabled()) {
+                    return;
+                }
+                if (showOutput) {
+                    ctx().events.push(SHOW_CMAKE_OUTPUT, projectId);
+                }
+                ctx().events.push(*action, projectId);
+            };
+            subscribe(ui::UIEvent::OnClick, control->id, execute);
+            if (shortcut) {
+                subscribe(*shortcut, this->id, execute);
+            }
             return control;
         };
         stop = button("square.svg", "toolbar_cmake_stop", CMAKE_STOP, false);
-        debug = button("bug.svg", "toolbar_cmake_debug", CMAKE_DEBUG, false);
-        run = button("play.svg", "toolbar_cmake_run", CMAKE_RUN, true);
-        build = button("hammer.svg", "toolbar_cmake_build", CMAKE_BUILD, true);
+        debug = button("bug.svg", "toolbar_cmake_debug", CMAKE_DEBUG, false, &DEBUG_PROJECT);
+        run = button("play.svg", "toolbar_cmake_run", CMAKE_RUN, true, &RUN_PROJECT);
+        build = button("hammer.svg", "toolbar_cmake_build", CMAKE_BUILD, true, &BUILD_PROJECT);
         configure = button("cog.svg", "toolbar_cmake_configure", CMAKE_CONFIGURE, true);
         targets = widgets.addToolbarSelector(*this, right);
         targets->setPlaceHolder(_T("toolbar_cmake_target"));

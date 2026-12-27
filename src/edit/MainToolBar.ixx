@@ -72,6 +72,14 @@ export namespace etabli::edit {
             });
             context.tooltipManager.add(editor, _T("toolbar_editor"), true);
 
+            for (const auto *action : {&RUN_PROJECT, &DEBUG_PROJECT, &BUILD_PROJECT}) {
+                subscriptions.subscribe(*action, [this, action, id = window.id](const auto &event) {
+                    if (event.windowId == id && projectControls && !workspace.expired()) {
+                        ctx().events.push(*action, projectControls->id);
+                    }
+                });
+            }
+
             const auto &keys = context.keymap.getKeyMap();
             context.tooltipManager.add(project, _T("toolbar_project"), true);
             subscriptions.subscribe(

@@ -60,6 +60,9 @@ export namespace etabli::edit {
 
     inline constexpr Event<TerminalCommand> RUN_TERMINAL_COMMAND;
     inline constexpr Event<> TOGGLE_BOTTOM_PANEL;
+    inline constexpr Event<> RUN_PROJECT;
+    inline constexpr Event<> DEBUG_PROJECT;
+    inline constexpr Event<> BUILD_PROJECT;
     inline constexpr Event<std::filesystem::path> OPEN_SOURCE_FILE;
     enum class FileAction { CREATE_DIRECTORY, CREATE_FILE, RENAME, REMOVE, DUPLICATE };
 

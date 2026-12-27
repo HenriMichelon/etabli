@@ -107,6 +107,40 @@ namespace etabli::edit {
         return std::make_unique<ProcessRunner>(command.str(), directory, std::move(onLine), std::move(onExit), true);
     }
 
+    std::string_view FlutterHelper::buildTarget(std::string_view platform) {
+        if (platform.starts_with("android-")) {
+            return "apk";
+        }
+        if (platform == "web" || platform == "web-javascript") {
+            return "web";
+        }
+#if defined(_WIN32)
+        if (platform.starts_with("windows-")) {
+            return "windows";
+        }
+#elif defined(__linux__)
+        if (platform.starts_with("linux-")) {
+            return "linux";
+        }
+#endif
+        return {};
+    }
+
+    std::unique_ptr<ProcessRunner> FlutterHelper::build(
+        std::string_view platform,
+        ProcessRunner::LineCallback onLine,
+        ProcessRunner::ExitCallback onExit) const {
+        const auto target = buildTarget(platform);
+        if (target.empty()) {
+            throw std::invalid_argument("Unsupported Flutter build platform");
+        }
+        return std::make_unique<ProcessRunner>(
+            std::format("{} build {}", flutter, target),
+            directory,
+            std::move(onLine),
+            std::move(onExit));
+    }
+
     bool FlutterHelper::send(
         const ProcessRunner &process,
         int requestId,
