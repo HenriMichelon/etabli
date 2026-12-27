@@ -9,6 +9,7 @@ import etabli.edit.context;
 import etabli.edit.cmake_project;
 import etabli.edit.keymap;
 import etabli.edit.project;
+import etabli.edit.project_preferences;
 import etabli.edit.ui.theme;
 import etabli.edit.ui.widgets;
 import etabli.event_subscriptions;
@@ -129,6 +130,8 @@ export namespace etabli::edit {
                 if (const auto project = workspace.lock(); project && index < project->getProjects().size() &&
                                                            event.payload.index == projectSelector->getSelectedIndex()) {
                     selectProject(*project, index);
+                    project->getPreferences().setSelectedProject(
+                        project->getProjectSelection(project->getProjects()[index]));
                 }
             });
         }
@@ -140,13 +143,18 @@ export namespace etabli::edit {
                 projectSelector->setEnabled(false);
                 clearProjectControls();
             } else {
+                const auto saved = project->getPreferences().getSelectedProject();
+                std::size_t selectedIndex{};
                 std::vector<std::string> labels;
                 for (const auto &instance : project->getProjects()) {
+                    if (project->getProjectSelection(instance) == saved) {
+                        selectedIndex = labels.size();
+                    }
                     labels.push_back(project->getProjectLabel(instance));
                 }
-                projectSelector->setItems(labels, labels.front());
+                projectSelector->setItems(labels, labels[selectedIndex]);
                 projectSelector->setEnabled(true);
-                selectProject(*project, 0);
+                selectProject(*project, selectedIndex);
             }
         }
 

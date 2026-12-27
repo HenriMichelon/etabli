@@ -46,21 +46,26 @@ export namespace etabli::edit {
         const auto &getPreferences() const { return std::as_const(*preferences); }
         const auto &getProjects() const { return projects; }
 
-        std::string getProjectLabel(const ProjectType &project) const {
+        ProjectSelection getProjectSelection(const ProjectType &project) const {
             return std::visit(
                 [this](const auto &instance) {
-                    const auto label = [this](const auto &item) {
+                    const auto selection = [this](const auto &item) -> ProjectSelection {
                         const auto relative = item.getDirectory().lexically_relative(directory);
                         const auto path = relative.generic_u8string();
-                        return item.getTypeLabel() + " (" + std::string{path.begin(), path.end()} + ")";
+                        return {item.getTypeLabel(), {path.begin(), path.end()}};
                     };
                     if constexpr (std::is_same_v<std::decay_t<decltype(instance)>, std::shared_ptr<CMakeProject>>) {
-                        return label(*instance);
+                        return selection(*instance);
                     } else {
-                        return label(instance);
+                        return selection(instance);
                     }
                 },
                 project);
+        }
+
+        std::string getProjectLabel(const ProjectType &project) const {
+            const auto selection = getProjectSelection(project);
+            return selection.type + " (" + selection.relativePath + ")";
         }
 
         void search(

@@ -17,6 +17,13 @@ export namespace etabli::edit {
         bool searchUser{true};
     };
 
+    struct ProjectSelection {
+        std::string type;
+        std::string relativePath;
+
+        bool operator==(const ProjectSelection &) const = default;
+    };
+
     class ProjectPreferences {
     public:
         ProjectPreferences(const std::filesystem::path &directory);
@@ -29,6 +36,8 @@ export namespace etabli::edit {
         void saveSearchPreferences(
             const std::string &query,
             SearchProjectPreferences options);
+        ProjectSelection getSelectedProject() const;
+        void setSelectedProject(const ProjectSelection &selection);
         std::string getCMakeTarget() const;
         void setCMakeTarget(const std::string &target);
         ProjectBreakpoints loadDebugBreakpoints(const std::filesystem::path &directory) const;

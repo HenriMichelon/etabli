@@ -112,6 +112,21 @@ namespace etabli::edit {
         save();
     }
 
+    ProjectSelection ProjectPreferences::getSelectedProject() const {
+        const auto selection = document.getRoot()["selectedProject"];
+        return {selection.getString("type", ""), selection.getString("path", "")};
+    }
+
+    void ProjectPreferences::setSelectedProject(const ProjectSelection &selection) {
+        if (selection != getSelectedProject()) {
+            const auto entry = document.getRoot().setObject("selectedProject");
+            entry.set("type", selection.type);
+            entry.set("path", selection.relativePath);
+            dirty = true;
+            save();
+        }
+    }
+
     std::string ProjectPreferences::getCMakeTarget() const { return document.getRoot().getString("cmakeTarget", ""); }
 
     void ProjectPreferences::setCMakeTarget(const std::string &target) {
