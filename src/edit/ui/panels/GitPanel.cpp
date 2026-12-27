@@ -52,9 +52,13 @@ namespace etabli::edit {
             button("plus.svg", "git_add", [this] { startAction(Action::ADD); }),
             button("git-commit-horizontal.svg", "git_commit", [this] { startAction(Action::COMMIT); }),
             button("undo.svg", "git_restore", [this] { startAction(Action::RESTORE); }),
-            button("arrow-down.svg", "git_pull", [this] { startAction(Action::PULL); }),
-            button("arrow-up.svg", "git_push", [this] { startAction(Action::PUSH); }),
         };
+        actionButtons[static_cast<std::size_t>(Action::PUSH)] = button("arrow-up.svg", "git_push", [this] {
+            startAction(Action::PUSH);
+        });
+        actionButtons[static_cast<std::size_t>(Action::PULL)] = button("arrow-down.svg", "git_pull", [this] {
+            startAction(Action::PULL);
+        });
         loading = !projectDirectory.empty();
         if (loading) {
             Log::info(_T("git_loading"));

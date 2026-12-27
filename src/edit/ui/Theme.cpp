@@ -1,9 +1,19 @@
 module etabli.edit.ui.theme;
 
 import std;
+import etabli.geometry_2d;
 import etabli.json;
 
 namespace etabli::edit {
+    namespace {
+        Color srgbToLinear(const Color &color) {
+            const auto convert = [](const float component) {
+                return component <= 0.04045f ? component / 12.92f : std::pow((component + 0.055f) / 1.055f, 2.4f);
+            };
+            return {convert(color.r), convert(color.g), convert(color.b), color.a};
+        }
+    }
+
     Color Theme::terminalPaletteColor(const std::uint8_t index) const {
         static constexpr std::array<Color, 16> ansiColors{{
             {0.0f, 0.0f, 0.0f, 1.0f},
@@ -24,7 +34,7 @@ namespace etabli::edit {
             {1.0f, 1.0f, 1.0f, 1.0f},
         }};
         if (index < ansiColors.size()) {
-            return ansiColors[index];
+            return srgbToLinear(ansiColors[index]);
         }
         if (index < 232) {
             constexpr std::uint8_t levels[]{0, 95, 135, 175, 215, 255};
@@ -40,13 +50,23 @@ namespace etabli::edit {
         const std::uint8_t green,
         const std::uint8_t blue) const {
         constexpr float scale{1.0f / 255.0f};
-        return {red * scale, green * scale, blue * scale, 1.0f};
+        return srgbToLinear({red * scale, green * scale, blue * scale, 1.0f});
     }
 
     Theme Theme::load() {
         Theme theme;
+        const auto linearizeTerminalColors = [&theme] {
+            for (auto *color :
+                 {&theme.TERMINAL_BACKGROUND_COLOR,
+                  &theme.TERMINAL_FOREGROUND_COLOR,
+                  &theme.TERMINAL_CURSOR_COLOR,
+                  &theme.TERMINAL_SELECTION_COLOR}) {
+                *color = srgbToLinear(*color);
+            }
+        };
         std::ifstream stream{ETABLI_EDIT_THEME_PATH};
-        if (!stream) {
+        if (!(stream >> std::ws) || stream.eof()) {
+            linearizeTerminalColors();
             return theme;
         }
 
@@ -107,6 +127,7 @@ namespace etabli::edit {
                 color = readColor(colors, key, color);
             }
         }
+        linearizeTerminalColors();
         return theme;
     }
 }

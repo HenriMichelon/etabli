@@ -1,7 +1,11 @@
 module etabli.edit.keymap;
 
+import std;
 import etabli.context;
 import etabli.edit.events;
+import etabli.native_window;
+import etabli.types;
+import etabli.window_event;
 
 namespace etabli::edit {
     namespace {
@@ -268,6 +272,15 @@ namespace etabli::edit {
         : keymap{
               window.id,
               std::move(requestQuit)} {
+        subscriptions.subscribe(KeyEvent::GLOBAL_SHORTCUT, [this, id = window.id](const auto &signal) {
+            const auto &input = signal.payload;
+            if (input.windowId == id && !input.handled && keymap.TOGGLE_BOTTOM_PANEL.matches(input.key)) {
+                input.handled = true;
+                if (pressedKeys.insert(input.key.code).second) {
+                    keymap.TOGGLE_BOTTOM_PANEL.action();
+                }
+            }
+        });
         subscriptions.subscribe(KeyEvent::KEY_PRESSED, [this, id = window.id](const auto &event) {
             if (event.windowId == id) {
                 onKeyPressed(event.payload);
@@ -286,7 +299,6 @@ namespace etabli::edit {
         }
         for (const auto *binding :
              {&keymap.QUIT,
-              &keymap.TOGGLE_BOTTOM_PANEL,
               &keymap.SAVE_SOURCE,
               &keymap.UNDO,
               &keymap.FIND_SOURCE,

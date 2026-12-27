@@ -2,6 +2,8 @@ export module etabli.window_event;
 
 import std;
 import etabli.event_manager;
+import etabli.signal_manager;
+import etabli.types;
 
 export namespace etabli {
     struct WindowSize {
@@ -63,6 +65,12 @@ export namespace etabli {
         char32_t symbol = 0;
     };
 
+    struct GlobalShortcutInput {
+        unique_id windowId;
+        const Key &key;
+        bool &handled;
+    };
+
     enum class MouseButton { unknown = 0, left = 1, middle = 2, right = 4, back = 8, forward = 16, wheel = 32 };
 
     enum class MouseCursor { arrow, resizeHorizontal, resizeVertical };
@@ -83,6 +91,7 @@ export namespace etabli {
     };
 
     struct KeyEvent {
+        inline static const Signal<GlobalShortcutInput> GLOBAL_SHORTCUT;
         inline static const Event<Key> KEY_PRESSED;
         inline static const Event<Key> KEY_RELEASED;
         inline static const Event<std::string> TEXT_INPUT;

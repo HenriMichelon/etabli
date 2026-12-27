@@ -3,6 +3,7 @@ module etabli.main_loop;
 import std;
 import etabli.context;
 import etabli.native_window;
+import etabli.window_backend;
 import etabli.window_event;
 
 namespace etabli {
@@ -78,6 +79,13 @@ namespace etabli {
         NativeWindow &window,
         const NativeWindowEvent &event) {
         using Type = NativeWindowEvent::Type;
+        if (event.type == Type::keyPressed) {
+            bool handled = false;
+            signals.fire(KeyEvent::GLOBAL_SHORTCUT, {window.id, event.key, handled});
+            if (handled) {
+                return true;
+            }
+        }
         const auto consumed = window.dispatchUiEvent(event);
         if (event.type == Type::keyReleased) {
             events.pushFrom(window.id, KeyEvent::KEY_RELEASED, event.key);

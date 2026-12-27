@@ -30,9 +30,9 @@ export namespace etabli::edit {
         static constexpr float TERMINAL_MIN_CURSOR_THICKNESS{1.0f};
         static constexpr float TERMINAL_STRIKE_OFFSET{0.45f};
 
-        float TERMINAL_FONT_SCALE{1.0f};
+        float TERMINAL_FONT_SCALE{0.7f};
         Color TERMINAL_BACKGROUND_COLOR{0.0f, 0.0f, 0.0f, 1.0f};
-        Color TERMINAL_FOREGROUND_COLOR{23.0f / 255.0f, 240.0f / 255.0f, 24.0f / 255.0f, 1.0f};
+        Color TERMINAL_FOREGROUND_COLOR{0.09019608f, 0.94117647f, 0.09411765f, 1.0f};
         Color TERMINAL_CURSOR_COLOR{TERMINAL_FOREGROUND_COLOR};
         Color TERMINAL_SELECTION_COLOR{0.20f, 0.32f, 0.56f, 1.0f};
 

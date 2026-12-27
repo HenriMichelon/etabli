@@ -282,12 +282,12 @@ namespace etabli::edit {
         tabBar->removeAllTabs();
         for (auto i = std::size_t{0}; i < terminals.size(); i++) {
             const auto closeMark = Widgets{theme}.createIconButton("x.svg");
-            tooltips.add(closeMark, _T("hint_terminal_close"), false);
             closeMark->setConsumeMouseEvent(true);
             auto &terminal = terminals[i];
             terminal.labelText = tabLabelText(i, tabLabelChars);
             const auto label = std::make_shared<ui::Text>(terminal.labelText);
             const auto index = tabBar->addTab(label, "", nullptr, closeMark);
+            tooltips.add(closeMark, _T("hint_terminal_close"), false);
             const auto &row = tabBar->getTabs()[index].row;
             const auto requestClose = [this, id = terminal.id] {
                 const auto target = std::ranges::find(terminals, id, &Terminal::id);
