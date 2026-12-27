@@ -37,52 +37,80 @@ export namespace etabli::edit {
         void setCommandLogging(bool enabled) { logCommands = enabled; }
 
         void cancel();
-        void discover(const std::filesystem::path &directory,
-                      std::function<void(std::vector<std::filesystem::path>,
-                                         Result)> complete);
-        void status(const std::filesystem::path &root,
-                    StatusCompletion complete);
-        void diff(const std::filesystem::path &root,
-                  const Entry &entry,
-                  Completion complete);
-        void sourceChanges(const std::filesystem::path &file,
-                           std::string text,
-                           std::size_t lineCount,
-                           std::function<void(std::vector<GitLineChange>)> complete);
-        void act(const std::filesystem::path &root,
-                 Action action,
-                 const std::vector<Entry> &entries,
-                 const std::string &message,
-                 Completion complete);
+        void discover(
+            const std::filesystem::path &directory,
+            std::function<void(
+                std::vector<std::filesystem::path>,
+                Result)> complete);
+        void status(
+            const std::filesystem::path &root,
+            StatusCompletion complete);
+        void listTags(
+            const std::filesystem::path &root,
+            Completion complete);
+        void createTag(
+            const std::filesystem::path &root,
+            const std::string &name,
+            Completion complete);
+        void pushTag(
+            const std::filesystem::path &root,
+            const std::string &name,
+            Completion complete);
+        void diff(
+            const std::filesystem::path &root,
+            const Entry &entry,
+            Completion complete);
+        void sourceChanges(
+            const std::filesystem::path &file,
+            std::string text,
+            std::size_t lineCount,
+            std::function<void(std::vector<GitLineChange>)> complete);
+        void act(
+            const std::filesystem::path &root,
+            Action action,
+            const std::vector<Entry> &entries,
+            const std::string &message,
+            Completion complete);
 
         static ChangeKind kind(const std::string &status);
-        static bool canAct(Action action,
-                           const Entry &entry);
-        static std::string ignore(const std::filesystem::path &root,
-                                  const Entry &entry);
+        static bool canAct(
+            Action action,
+            const Entry &entry);
+        static std::string ignore(
+            const std::filesystem::path &root,
+            const Entry &entry);
 
     private:
         bool logCommands{};
         std::shared_ptr<int> request;
         std::unique_ptr<ProcessRunner> process;
 
-        void run(const std::filesystem::path &directory,
-                 const std::string &command,
-                 Completion complete,
-                 std::shared_ptr<const std::filesystem::path> temporary = {});
-        void discoverSubmodules(const std::shared_ptr<std::vector<std::filesystem::path>> &roots,
-                                std::size_t index,
-                                std::function<void(std::vector<std::filesystem::path>,
-                                                   Result)> complete);
+        void run(
+            const std::filesystem::path &directory,
+            const std::string &command,
+            Completion complete,
+            std::shared_ptr<const std::filesystem::path> temporary = {});
+        void findPushRemote(
+            const std::filesystem::path &root,
+            const std::string &branch,
+            Completion complete);
+        void discoverSubmodules(
+            const std::shared_ptr<std::vector<std::filesystem::path>> &roots,
+            std::size_t index,
+            std::function<void(
+                std::vector<std::filesystem::path>,
+                Result)> complete);
 
         static std::string quoteArgument(const std::string &value);
         static std::string displayLabel(const std::string &line);
         static std::string decodePath(const std::string &value);
         static Entry parse(const std::string &line);
-        static std::string pathspecs(Action action,
-                                     const std::vector<Entry> &entries);
-        static std::string writeFile(const std::filesystem::path &path,
-                                     const std::string &content);
+        static std::string pathspecs(
+            Action action,
+            const std::vector<Entry> &entries);
+        static std::string writeFile(
+            const std::filesystem::path &path,
+            const std::string &content);
     };
 
 }

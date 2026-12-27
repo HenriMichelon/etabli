@@ -137,6 +137,33 @@ namespace etabli::edit {
         }
     }
 
+    std::string ProjectPreferences::getGoProjectKey(const std::filesystem::path &directory) const {
+        const auto relative = directory.lexically_normal().lexically_relative(
+            path.parent_path().parent_path().lexically_normal());
+        const auto utf8 = relative.generic_u8string();
+        return {utf8.begin(), utf8.end()};
+    }
+
+    std::string ProjectPreferences::getGoCommand(const std::filesystem::path &directory) const {
+        return document.getRoot()["goCommands"].getString(getGoProjectKey(directory), "");
+    }
+
+    void ProjectPreferences::setGoCommand(
+        const std::filesystem::path &directory,
+        const std::string &command) {
+        if (path.empty() || command == getGoCommand(directory)) {
+            return;
+        }
+        const auto root = document.getRoot();
+        auto commands = root["goCommands"];
+        if (!commands.isObject()) {
+            commands = root.setObject("goCommands");
+        }
+        commands.set(getGoProjectKey(directory), command);
+        dirty = true;
+        save();
+    }
+
     ProjectBreakpoints ProjectPreferences::loadDebugBreakpoints(const std::filesystem::path &directory) const {
         ProjectBreakpoints breakpoints;
         for (const auto &entry : document.getRoot()["debug"]["breakpoints"].getValues()) {

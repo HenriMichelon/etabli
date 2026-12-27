@@ -37,10 +37,11 @@ namespace etabli::edit {
         : DapDebugSession{"go"},
           directory{std::filesystem::absolute(directory)},
           program{
-              this->directory / "cmd" /
-              std::filesystem::path{std::u8string{
-                  command.begin(),
-                  command.end()}}} {}
+              command == "." ? this->directory
+                             : this->directory / "cmd" /
+                                   std::filesystem::path{std::u8string{
+                                       command.begin(),
+                                       command.end()}}} {}
 
     DelveDebugSession::~DelveDebugSession() {
         closeTransport();

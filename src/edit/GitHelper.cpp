@@ -407,6 +407,88 @@ namespace etabli::edit {
         return result + '"';
     }
 
+    void GitHelper::listTags(
+        const std::filesystem::path &root,
+        Completion complete) {
+        run(root, "git for-each-ref --sort=refname --format=\"%(refname:strip=2)\" refs/tags/", std::move(complete));
+    }
+
+    void GitHelper::createTag(
+        const std::filesystem::path &root,
+        const std::string &name,
+        Completion complete) {
+        run(root, "git -c tag.gpgSign=false tag -- " + quoteArgument(name) + " HEAD", std::move(complete));
+    }
+
+    void GitHelper::findPushRemote(
+        const std::filesystem::path &root,
+        const std::string &branch,
+        Completion complete) {
+        run(root,
+            "git config --get-regexp \"^(remote[.]pushdefault|branch[.].*[.](pushremote|remote))$\"",
+            [this, root, branch, complete = std::move(complete)](Result result) mutable {
+                if (result.code != 0 && result.code != 1) {
+                    complete(std::move(result));
+                    return;
+                }
+                std::map<std::string, std::string> values;
+                std::istringstream lines{result.output};
+                for (std::string line; std::getline(lines, line);) {
+                    if (const auto split = line.find(' '); split != std::string::npos) {
+                        values.insert_or_assign(line.substr(0, split), line.substr(split + 1));
+                    }
+                }
+                const auto branchKey = "branch." + branch;
+                const auto branchPushRemote = branch.empty() ? std::string{} : values[branchKey + ".pushremote"];
+                const auto pushDefault = values["remote.pushdefault"];
+                const auto branchRemote = branch.empty() ? std::string{} : values[branchKey + ".remote"];
+                for (const auto &remote : {branchPushRemote, pushDefault, branchRemote}) {
+                    if (!remote.empty()) {
+                        complete(Result{.code = 0, .output = remote});
+                        return;
+                    }
+                }
+                run(root, "git remote", [complete = std::move(complete)](Result remotes) {
+                    if (remotes.code == 0) {
+                        std::istringstream lines{remotes.output};
+                        std::string first, second;
+                        remotes.output = std::getline(lines, first) && !std::getline(lines, second) ? first : "origin";
+                    }
+                    complete(std::move(remotes));
+                });
+            });
+    }
+
+    void GitHelper::pushTag(
+        const std::filesystem::path &root,
+        const std::string &name,
+        Completion complete) {
+        run(root,
+            "git symbolic-ref --quiet HEAD",
+            [this, root, name, complete = std::move(complete)](Result head) mutable {
+                if (head.code != 0 && head.code != 1) {
+                    complete(std::move(head));
+                    return;
+                }
+                constexpr std::string_view prefix = "refs/heads/";
+                std::string branch;
+                if (head.code == 0 && head.output.starts_with(prefix)) {
+                    branch = head.output.substr(prefix.size(), head.output.find('\n') - prefix.size());
+                }
+                findPushRemote(root, branch, [this, root, name, complete = std::move(complete)](Result remote) mutable {
+                    if (remote.code != 0) {
+                        complete(std::move(remote));
+                        return;
+                    }
+                    const auto ref = "refs/tags/" + name;
+                    run(root,
+                        "git push --no-follow-tags --recurse-submodules=no -- " + quoteArgument(remote.output) + " " +
+                            quoteArgument(ref + ":" + ref),
+                        std::move(complete));
+                });
+            });
+    }
+
     void GitHelper::diff(
         const std::filesystem::path &root,
         const Entry &entry,

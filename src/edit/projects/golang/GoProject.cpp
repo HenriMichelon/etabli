@@ -44,6 +44,8 @@ namespace etabli::edit {
         ProjectPreferences &preferences,
         const std::string &label) {
         bottomPanel = &panel;
+        this->preferences = &preferences;
+        selectedCommand = preferences.getGoCommand(directory);
         output = std::make_shared<GoOutputPanel>(theme, context.tooltipManager);
         panel.addProjectTab(output, "golang.svg", _T("tab_go_output") + " — " + label);
         debugger = std::make_shared<DebugPanel>(theme, context.tooltipManager, directory, preferences, [this] {
@@ -190,6 +192,9 @@ namespace etabli::edit {
         if (name != selectedCommand) {
             selectedCommand = name;
             pendingRestart.clear();
+            if (!name.empty() && std::ranges::binary_search(commands, name)) {
+                preferences->setGoCommand(directory, name);
+            }
         }
     }
 

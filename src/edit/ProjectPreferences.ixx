@@ -40,6 +40,10 @@ export namespace etabli::edit {
         void setSelectedProject(const ProjectSelection &selection);
         std::string getCMakeTarget() const;
         void setCMakeTarget(const std::string &target);
+        std::string getGoCommand(const std::filesystem::path &directory) const;
+        void setGoCommand(
+            const std::filesystem::path &directory,
+            const std::string &command);
         ProjectBreakpoints loadDebugBreakpoints(const std::filesystem::path &directory) const;
         void saveDebugBreakpoints(
             const std::filesystem::path &directory,
@@ -51,6 +55,7 @@ export namespace etabli::edit {
         JsonDocument document;
         bool dirty{false};
 
+        std::string getGoProjectKey(const std::filesystem::path &directory) const;
         static std::optional<std::filesystem::path> readRelativePath(const std::string &value);
         static std::vector<std::filesystem::path> readPaths(JsonValue array);
         static void writePaths(

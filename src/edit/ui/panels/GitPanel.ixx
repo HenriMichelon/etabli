@@ -55,6 +55,7 @@ export namespace etabli::edit {
         std::shared_ptr<ui::Button> refreshButton;
         std::shared_ptr<ui::TreeView> tree;
         std::shared_ptr<ui::Button> selectAllButton;
+        std::shared_ptr<ui::Button> tagButton;
         std::array<std::shared_ptr<ui::Button>, 5> actionButtons;
         std::shared_ptr<ui::ModalDialog> dialog;
 
@@ -86,6 +87,14 @@ export namespace etabli::edit {
 
         void showDialog(const std::shared_ptr<ui::ModalDialog> &value);
         void closeDialog();
+        std::optional<std::size_t> selectedTagRepository() const;
+        void loadTags();
+        void tagDialog(
+            const std::filesystem::path &root,
+            const std::string &tags);
+        void pushTag(
+            const std::filesystem::path &root,
+            const std::string &name);
         void commitDialog(std::vector<GitHelper::Entry> entries);
         void restoreDialog(std::vector<GitHelper::Entry> entries);
         void openDiff(const Row &row);

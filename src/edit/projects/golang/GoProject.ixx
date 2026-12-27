@@ -45,6 +45,7 @@ export namespace etabli::edit {
         std::filesystem::path directory;
         GoHelper go;
         BottomPanel *bottomPanel{};
+        ProjectPreferences *preferences{};
         std::shared_ptr<GoOutputPanel> output;
         std::shared_ptr<DebugPanel> debugger;
         bool active{};

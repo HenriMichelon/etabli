@@ -4,24 +4,33 @@ import std;
 import etabli.context;
 import etabli.edit.events;
 import etabli.edit.git_helper;
-import etabli.event_manager;
-import etabli.native_window;
 import etabli.edit.sources.editor_font;
 import etabli.edit.ui.panel.git_file_menu;
+import etabli.edit.ui.theme;
 import etabli.edit.ui.widgets;
+import etabli.event_handler_manager;
+import etabli.event_manager;
 import etabli.geometry_2d;
 import etabli.locale;
 import etabli.log;
+import etabli.native_window;
+import etabli.renderers.vector_2d;
+import etabli.types;
 import etabli.ui.alignment;
+import etabli.ui.button;
 import etabli.ui.check_box;
 import etabli.ui.check_widget;
 import etabli.ui.confirm_dialog;
+import etabli.ui.core;
 import etabli.ui.dialog_box;
 import etabli.ui.event;
+import etabli.ui.modal_dialog;
+import etabli.ui.popup;
 import etabli.ui.selection;
 import etabli.ui.text;
 import etabli.ui.text_edit;
-import etabli.renderers.vector_2d;
+import etabli.ui.tooltip;
+import etabli.ui.tree_view;
 
 using namespace etabli::ui;
 
@@ -53,13 +62,16 @@ namespace etabli::edit {
         actionButtons = {
             button("plus.svg", "git_add", [this] { startAction(Action::ADD); }),
             button("git-commit-horizontal.svg", "git_commit", [this] { startAction(Action::COMMIT); }),
-            button("undo.svg", "git_restore", [this] { startAction(Action::RESTORE); }),
         };
+        tagButton = button("tag.svg", "git_tags", [this] { loadTags(); });
         actionButtons[static_cast<std::size_t>(Action::PUSH)] = button("arrow-up.svg", "git_push", [this] {
             startAction(Action::PUSH);
         });
         actionButtons[static_cast<std::size_t>(Action::PULL)] = button("arrow-down.svg", "git_pull", [this] {
             startAction(Action::PULL);
+        });
+        actionButtons[static_cast<std::size_t>(Action::RESTORE)] = button("undo.svg", "git_restore", [this] {
+            startAction(Action::RESTORE);
         });
         loading = !projectDirectory.empty();
         if (loading) {
@@ -69,13 +81,15 @@ namespace etabli::edit {
         tree->setSelectionMode(SelectionMode::SINGLE);
         tree->setContextMenu([this](const auto &item, const float x, const float y) { return fileMenu(item, x, y); });
         subscribe(UIEvent::OnSelectItem, tree->id, [this](const EventMessage<UIEventItem> &event) {
-            if (busy || !event.payload.item) {
+            if (busy) {
                 return;
             }
-            if (const auto row = std::any_cast<Row>(&event.payload.item->getUserData())) {
-                activeRepository = row->repository;
-                updateButtons();
+            if (event.payload.item) {
+                if (const auto row = std::any_cast<Row>(&event.payload.item->getUserData())) {
+                    activeRepository = row->repository;
+                }
             }
+            updateButtons();
         });
         subscribe(UIEvent::OnDoubleClickItem, tree->id, [this](const EventMessage<UIEventItem> &event) {
             if (busy || dialog || !event.payload.item) {
@@ -101,6 +115,7 @@ namespace etabli::edit {
         tree.reset();
         refreshButton.reset();
         selectAllButton.reset();
+        tagButton.reset();
         actionButtons.fill(nullptr);
         Widget::eventDetach();
     }
@@ -340,6 +355,7 @@ namespace etabli::edit {
         const auto ready = !busy && !dialog;
         tree->setEnabled(ready);
         refreshButton->setEnabled(ready);
+        tagButton->setEnabled(ready && selectedTagRepository().has_value());
         selectAllButton->setEnabled(
             ready && activeRepository < repositories.size() && !repositories[activeRepository].status.entries.empty());
         for (const auto action : {Action::ADD, Action::COMMIT, Action::RESTORE}) {
@@ -472,6 +488,126 @@ namespace etabli::edit {
             std::exchange(dialog, {})->close();
         }
         updateButtons();
+    }
+
+    std::optional<std::size_t> GitPanel::selectedTagRepository() const {
+        const auto item = tree->getSelectedItem();
+        const auto row = item ? std::any_cast<Row>(&item->getUserData()) : nullptr;
+        if (row && !row->entry && row->repository < repositories.size() && repositories[row->repository].available) {
+            return row->repository;
+        }
+        return std::nullopt;
+    }
+
+    void GitPanel::loadTags() {
+        if (busy || dialog || !tree) {
+            return;
+        }
+        const auto selected = selectedTagRepository();
+        if (!selected) {
+            return;
+        }
+        const auto root = repositories[*selected].status.root;
+        busy = true;
+        updateButtons();
+        git.setCommandLogging(false);
+        git.listTags(root, [this, root](const GitHelper::Result &result) {
+            if (result.code != 0) {
+                report(result);
+                finish(false);
+                return;
+            }
+            busy = false;
+            tagDialog(root, result.output);
+        });
+    }
+
+    void GitPanel::tagDialog(
+        const std::filesystem::path &root,
+        const std::string &tags) {
+        const auto value = std::make_shared<ModalDialog>(
+            _T("git_tags"),
+            std::vector<std::string>{_T("git_create_tag"), _T("git_publish_tag"), _T("dialog_cancel")});
+        value->add(*this);
+        auto &box = value->getDialog();
+        box.setDefaultButton(0);
+        box.setCancelButton(2);
+        box.getButton(1)->setEnabled(!tags.empty());
+        auto &content = box.getContent();
+        const auto label = content.create<Text>(Alignment::TOP, _T("git_tag_name"));
+        const auto input = content.create<TextEdit>(Alignment::TOP);
+        input->setSize(label->getRequestedWidth(), label->getRequestedHeight() + 2.0f * theme.COMPACT_PADDING);
+        const auto error = content.create<Text>(Alignment::TOP);
+        error->setTextColor(theme.ERROR_TEXT_COLOR);
+        std::shared_ptr<TreeView> list;
+        if (tags.empty()) {
+            content.create<Text>(Alignment::FILL, _T("git_no_tags"));
+        } else {
+            list = content.create<TreeView>(Alignment::FILL);
+            list->updateItems([&] {
+                std::istringstream lines{tags};
+                for (std::string name; std::getline(lines, name);) {
+                    list->addItem(std::make_shared<Text>(name))->setUserData(name);
+                }
+            });
+        }
+        value->subscribe(
+            UIEvent::OnSelectItem,
+            box.id,
+            [this, currentDialog = std::weak_ptr{value}, root, input, error, list](
+                const EventMessage<UIEventItem> &event) {
+                if (!dialog || dialog != currentDialog.lock()) {
+                    return;
+                }
+                if (event.payload.index == 1) {
+                    const auto selected = list ? list->getSelectedItem() : nullptr;
+                    if (!selected) {
+                        error->setText(_T("git_select_tag"));
+                        return;
+                    }
+                    const auto name = std::any_cast<std::string>(selected->getUserData());
+                    busy = true;
+                    closeDialog();
+                    pushTag(root, name);
+                    return;
+                }
+                if (event.payload.index != 0) {
+                    closeDialog();
+                    finish(false);
+                    return;
+                }
+                const auto name = input->getText();
+                if (name.find_first_not_of(" \t\r\n") == std::string::npos) {
+                    error->setText(_T("git_tag_name_required"));
+                    return;
+                }
+                busy = true;
+                closeDialog();
+                git.setCommandLogging(true);
+                git.createTag(root, name, [this, root, name](const GitHelper::Result &result) {
+                    if (result.code != 0) {
+                        report(result);
+                        finish(false);
+                        return;
+                    }
+                    pushTag(root, name);
+                });
+            });
+        showDialog(value);
+        input->setFocus();
+    }
+
+    void GitPanel::pushTag(
+        const std::filesystem::path &root,
+        const std::string &name) {
+        git.setCommandLogging(true);
+        git.pushTag(root, name, [this](GitHelper::Result result) {
+            if (result.code != 0) {
+                result.error = _T("git_publish_tag_failed") + std::string{"\n"} + result.error;
+            }
+            report(result, true);
+            finish(false);
+        });
     }
 
     void GitPanel::commitDialog(std::vector<GitHelper::Entry> entries) {

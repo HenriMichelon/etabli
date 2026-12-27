@@ -8,6 +8,10 @@ namespace etabli::edit {
 
     std::vector<std::string> GoHelper::detectCommands() const {
         std::vector<std::string> commands;
+        std::error_code mainError;
+        if (std::filesystem::is_regular_file(directory / "main.go", mainError)) {
+            commands.emplace_back(".");
+        }
         std::error_code error;
         for (auto entry =
                  std::filesystem::directory_iterator{
@@ -32,7 +36,11 @@ namespace etabli::edit {
         ProcessRunner::LineCallback onLine,
         ProcessRunner::ExitCallback onExit) const {
         std::ostringstream command;
-        command << "go run " << std::quoted("./cmd/" + name);
+        if (name == ".") {
+            command << "go run .";
+        } else {
+            command << "go run " << std::quoted("./cmd/" + name);
+        }
         return std::make_unique<ProcessRunner>(command.str(), directory, std::move(onLine), std::move(onExit));
     }
 }
