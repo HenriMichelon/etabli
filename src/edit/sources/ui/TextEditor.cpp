@@ -9,6 +9,7 @@ import etabli.renderers.vector_2d;
 import etabli.window_event;
 import etabli.edit.sources.indentation_defaults;
 import etabli.edit.sources.indentations;
+import etabli.edit.sources.syntax;
 import etabli.edit.sources.syntax_cmake;
 import etabli.edit.sources.syntax_cpp;
 import etabli.edit.sources.syntax_css;
@@ -37,14 +38,6 @@ import etabli.resources.font;
 namespace etabli::edit {
     using namespace etabli::ui;
 
-    namespace {
-        constexpr Color BACKGROUND_COLOR{0.10f, 0.12f, 0.16f, 1.0f};
-        constexpr Color TEXT_BACKGROUND_COLOR{0.05f, 0.06f, 0.08f, 1.0f};
-        constexpr Color TEXT_COLOR{0.86f, 0.89f, 0.93f, 1.0f};
-        constexpr Color TEXT_DIMMED_COLOR{0.55f, 0.61f, 0.69f, 1.0f};
-        constexpr Color TEXT_ERROR{0.95f, 0.32f, 0.34f, 1.0f};
-        constexpr Color HIGHLIGHT_COLOR{0.23f, 0.36f, 0.54f, 1.0f};
-    }
     void TextEditor::registerDefaultHighlighters() {
         [[maybe_unused]] static const auto registered = [] {
             SyntaxHighlighters::add(std::make_shared<LuaSyntaxHighlighter>());
@@ -67,35 +60,7 @@ namespace etabli::edit {
         }();
     }
 
-    etabli::Color TextEditor::tokenColor(const TokenType type) {
-
-        switch (type) {
-        case TokenType::KEYWORD:
-            return Color{0.62975270f, 0.30504917f, 0.80325235f, 1.00f};
-        case TokenType::TYPE:
-            return Color{0.19773594f, 0.59779852f, 0.71362731f, 1.00f};
-        case TokenType::BUILTIN:
-            return Color{0.19773594f, 0.50735078f, 0.89869003f, 1.00f};
-        case TokenType::CONSTANT:
-            return Color{0.89869003f, 0.37438021f, 0.17281066f, 1.00f};
-        case TokenType::NUMBER:
-            return Color{0.50735078f, 0.71362731f, 0.29424319f, 1.00f};
-        case TokenType::STRING:
-            return Color{0.37438021f, 0.66261659f, 0.26309576f, 1.00f};
-        case TokenType::COMMENT:
-            return TEXT_DIMMED_COLOR;
-        case TokenType::OPERATOR:
-            return Color{0.59779852f, 0.62975270f, 0.69639439f, 1.00f};
-        case TokenType::FUNCTION:
-            return Color{0.89869003f, 0.71362731f, 0.24338239f, 1.00f};
-        case TokenType::PREPROCESSOR:
-            return Color{0.47899158f, 0.37438021f, 0.80325235f, 1.00f};
-        case TokenType::ERROR:
-            return TEXT_ERROR;
-        default:
-            return TEXT_COLOR;
-        }
-    }
+    etabli::Color TextEditor::tokenColor(const TokenType type) { return Theme::sourceTokenColor(type); }
 
     bool TextEditor::isContinuation(const char c) { return (static_cast<unsigned char>(c) & 0xC0) == 0x80; }
 
@@ -2257,7 +2222,7 @@ namespace etabli::edit {
         if (!before) {
             return;
         }
-        renderer.setPenColor(TEXT_BACKGROUND_COLOR);
+        renderer.setPenColor(Theme::SOURCE_EDITOR_BACKGROUND_COLOR);
         renderer.drawRect(rect);
         const auto &font = getFont();
         if ((font == nullptr) || (lineHeight <= 0.0f) || (charWidth <= 0.0f) || (codeRect.width <= 0.0f) ||
@@ -2329,12 +2294,12 @@ namespace etabli::edit {
 
         const auto gutter = etabli::Rect{codeRect.x - gutterWidth, codeRect.y, gutterWidth, codeRect.height};
         if (gutterWidth > 0.0f) {
-            renderer.setPenColor(BACKGROUND_COLOR);
+            renderer.setPenColor(Theme::SOURCE_EDITOR_GUTTER_COLOR);
             renderer.drawRect(gutter);
         }
 
         if (isFocused() && !hasSelection() && (caret.line >= first) && (caret.line < (first + rows))) {
-            renderer.setPenColor(BACKGROUND_COLOR);
+            renderer.setPenColor(Theme::SOURCE_EDITOR_GUTTER_COLOR);
             fill({codeRect.x, lineY(caret.line - first), codeRect.width, lineHeight});
         }
 
@@ -2344,7 +2309,7 @@ namespace etabli::edit {
         }
 
         if (!searchRanges.empty()) {
-            auto color = HIGHLIGHT_COLOR;
+            auto color = Theme::SOURCE_EDITOR_HIGHLIGHT_COLOR;
             color.a *= 0.45f;
             renderer.setPenColor(color);
             auto match = std::lower_bound(
@@ -2373,7 +2338,7 @@ namespace etabli::edit {
             if (searchRanges.empty() && start.line == end.line) {
                 const auto selected = getSelectedText();
                 if (std::ranges::any_of(selected, [](const unsigned char c) { return !std::isspace(c); })) {
-                    renderer.setPenColor(BACKGROUND_COLOR);
+                    renderer.setPenColor(Theme::SOURCE_EDITOR_GUTTER_COLOR);
                     for (auto row = std::size_t{0}; row < rows; row++) {
                         const auto index = first + row;
                         const auto &line = lines[index];
@@ -2393,7 +2358,7 @@ namespace etabli::edit {
                     }
                 }
             }
-            renderer.setPenColor(HIGHLIGHT_COLOR);
+            renderer.setPenColor(Theme::SOURCE_EDITOR_HIGHLIGHT_COLOR);
             for (auto row = std::size_t{0}; row < rows; row++) {
                 const auto index = first + row;
                 if ((index < start.line) || (index > end.line)) {
@@ -2429,8 +2394,7 @@ namespace etabli::edit {
             for (auto row = std::size_t{0}; row < rows; row++) {
                 const auto index = first + row;
                 const auto number = std::to_string(index + 1);
-                const auto color = index == caret.line ? TEXT_COLOR : TEXT_DIMMED_COLOR;
-                renderer.setPenColor(color);
+                renderer.setPenColor(Theme::SOURCE_EDITOR_TEXT_COLOR);
                 renderer.drawText(number, *font, scale, lineNumberX(number), lineY(row), gutter);
             }
         }
@@ -2472,7 +2436,8 @@ namespace etabli::edit {
         for (const auto &diagnostic : diagnostics) {
             const auto begin = std::max(first, diagnostic.line);
             const auto end = std::min(first + rows, diagnostic.endLine + 1);
-            renderer.setPenColor(diagnostic.severity == 1 ? TEXT_ERROR : Color{0.92f, 0.65f, 0.18f, 1.0f});
+            renderer.setPenColor(
+                diagnostic.severity == 1 ? Theme::SOURCE_EDITOR_ERROR_COLOR : Color{0.92f, 0.65f, 0.18f, 1.0f});
             for (auto line = begin; line < end; ++line) {
                 const auto &display = displayed[line - first];
                 const auto from = line == diagnostic.line ? columnAt(display, diagnostic.column) : std::size_t{0};
@@ -2493,7 +2458,7 @@ namespace etabli::edit {
                 const auto from = std::max(column, columnAt(displayed[row], start.column));
                 const auto to = std::min(lastColumn, columnAt(displayed[row], end.column));
                 if (to > from) {
-                    renderer.setPenColor(TEXT_COLOR);
+                    renderer.setPenColor(Theme::SOURCE_EDITOR_TEXT_COLOR);
                     fill({columnX(from), lineY(row), static_cast<float>(to - from) * charWidth, lineHeight / 16.0f});
                 }
             }
@@ -2502,7 +2467,7 @@ namespace etabli::edit {
         if (isFocused() && (caret.line >= first) && (caret.line < (first + rows))) {
             const auto position = columnAt(displayed[caret.line - first], caret.column);
             if ((position >= column) && (position <= lastColumn)) {
-                renderer.setPenColor(TEXT_COLOR);
+                renderer.setPenColor(Theme::SOURCE_EDITOR_TEXT_COLOR);
                 fill({columnX(position), lineY(caret.line - first), CARET_WIDTH / getAspectRatio(), lineHeight});
             }
         }

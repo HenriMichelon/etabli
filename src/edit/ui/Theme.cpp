@@ -1,6 +1,7 @@
 module etabli.edit.ui.theme;
 
 import std;
+import etabli.edit.sources.syntax;
 import etabli.geometry_2d;
 import etabli.json;
 
@@ -11,6 +12,53 @@ namespace etabli::edit {
                 return component <= 0.04045f ? component / 12.92f : std::pow((component + 0.055f) / 1.055f, 2.4f);
             };
             return {convert(color.r), convert(color.g), convert(color.b), color.a};
+        }
+    }
+
+    const Color Theme::SOURCE_EDITOR_BACKGROUND_COLOR = srgbToLinear(
+        {29.0f / 255.0f, 38.0f / 255.0f, 56.0f / 255.0f, 1.0f});
+    const Color Theme::SOURCE_EDITOR_GUTTER_COLOR = srgbToLinear(
+        {52.0f / 255.0f, 64.0f / 255.0f, 88.0f / 255.0f, 1.0f});
+    const Color Theme::SOURCE_EDITOR_TEXT_COLOR = srgbToLinear(
+        {229.0f / 255.0f, 237.0f / 255.0f, 247.0f / 255.0f, 1.0f});
+    const Color Theme::SOURCE_EDITOR_ERROR_COLOR = srgbToLinear({0.98f, 0.20f, 0.20f, 1.0f});
+    const Color Theme::SOURCE_EDITOR_HIGHLIGHT_COLOR = srgbToLinear(
+        {90.0f / 255.0f, 113.0f / 255.0f, 156.0f / 255.0f, 1.0f});
+
+    Color Theme::sourceTokenColor(const TokenType type) {
+        static const Color keyword = srgbToLinear({0.80f, 0.56f, 0.90f, 1.0f});
+        static const Color typeColor = srgbToLinear({0.45f, 0.78f, 0.85f, 1.0f});
+        static const Color builtin = srgbToLinear({0.45f, 0.72f, 0.95f, 1.0f});
+        static const Color constant = srgbToLinear({0.95f, 0.62f, 0.42f, 1.0f});
+        static const Color number = srgbToLinear({0.72f, 0.85f, 0.55f, 1.0f});
+        static const Color string = srgbToLinear({0.62f, 0.82f, 0.52f, 1.0f});
+        static const Color operatorColor = srgbToLinear({0.78f, 0.80f, 0.84f, 1.0f});
+        static const Color function = srgbToLinear({0.95f, 0.85f, 0.50f, 1.0f});
+        static const Color preprocessor = srgbToLinear({0.70f, 0.62f, 0.90f, 1.0f});
+
+        switch (type) {
+        case TokenType::KEYWORD:
+            return keyword;
+        case TokenType::TYPE:
+            return typeColor;
+        case TokenType::BUILTIN:
+            return builtin;
+        case TokenType::CONSTANT:
+            return constant;
+        case TokenType::NUMBER:
+            return number;
+        case TokenType::STRING:
+            return string;
+        case TokenType::OPERATOR:
+            return operatorColor;
+        case TokenType::FUNCTION:
+            return function;
+        case TokenType::PREPROCESSOR:
+            return preprocessor;
+        case TokenType::ERROR:
+            return SOURCE_EDITOR_ERROR_COLOR;
+        default:
+            return SOURCE_EDITOR_TEXT_COLOR;
         }
     }
 

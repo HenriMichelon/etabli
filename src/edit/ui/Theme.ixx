@@ -1,6 +1,7 @@
 export module etabli.edit.ui.theme;
 
 import std;
+import etabli.edit.sources.syntax;
 import etabli.geometry_2d;
 
 export namespace etabli::edit {
@@ -66,6 +67,13 @@ export namespace etabli::edit {
             {"event", {0.96f, 0.70f, 0.80f, 1.00f}},
         };
 
+        static const Color SOURCE_EDITOR_BACKGROUND_COLOR;
+        static const Color SOURCE_EDITOR_GUTTER_COLOR;
+        static const Color SOURCE_EDITOR_TEXT_COLOR;
+        static const Color SOURCE_EDITOR_ERROR_COLOR;
+        static const Color SOURCE_EDITOR_HIGHLIGHT_COLOR;
+
+        static Color sourceTokenColor(TokenType type);
         static Theme load();
         Color terminalPaletteColor(std::uint8_t index) const;
         Color terminalRgbColor(
