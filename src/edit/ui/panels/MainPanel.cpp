@@ -128,9 +128,7 @@ namespace etabli::edit {
                 } else {
                     files->refreshDirectories(directories);
                 }
-                if (getSelectedContent() == git) {
-                    git->reload();
-                }
+                git->reload();
                 ctx().events.pushFrom(getNativeWindow().id, SOURCE_GIT_STATE_CHANGED, root);
             }
         }

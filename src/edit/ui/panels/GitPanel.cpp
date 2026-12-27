@@ -2,6 +2,8 @@ module etabli.edit.ui.panel.git;
 
 import std;
 import etabli.context;
+import etabli.edit.events;
+import etabli.native_window;
 import etabli.edit.sources.editor_font;
 import etabli.edit.ui.panel.git_file_menu;
 import etabli.edit.ui.widgets;
@@ -144,6 +146,7 @@ namespace etabli::edit {
                 std::ranges::all_of(repositories, &Repository::available)) {
                 Log::info(_T("git_loaded"));
             }
+            publishFileColors();
             drawChanges();
             finish(false);
             return;
@@ -163,6 +166,35 @@ namespace etabli::edit {
             });
             loadStatus(index + 1);
         });
+    }
+
+    void GitPanel::publishFileColors() const {
+        GitFileColors snapshot{.root = projectDirectory};
+        const auto &markers = theme.GIT_MARKERS;
+        for (const auto &repo : repositories) {
+            const auto directory = repo.status.root.lexically_relative(repositories.front().status.root);
+            for (const auto &entry : repo.status.entries) {
+                const auto path = (directory / std::filesystem::u8path(entry.path)).lexically_normal();
+                if (entry.status == "??") {
+                    snapshot.colors.insert_or_assign(path, markers.untracked);
+                    continue;
+                }
+                switch (GitHelper::kind(entry.status)) {
+                case GitHelper::ChangeKind::ADDED:
+                    snapshot.colors.insert_or_assign(path, markers.added);
+                    break;
+                case GitHelper::ChangeKind::MODIFIED:
+                    snapshot.colors.insert_or_assign(path, markers.modified);
+                    break;
+                case GitHelper::ChangeKind::DELETED:
+                    snapshot.colors.insert_or_assign(path, markers.deleted);
+                    break;
+                case GitHelper::ChangeKind::UNKNOWN:
+                    break;
+                }
+            }
+        }
+        ctx().events.pushFrom(getNativeWindow().id, GIT_FILE_COLORS_CHANGED, std::move(snapshot));
     }
 
     std::shared_ptr<TreeView::Item> GitPanel::addRow(

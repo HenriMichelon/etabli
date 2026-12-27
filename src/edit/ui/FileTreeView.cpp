@@ -45,6 +45,12 @@ namespace etabli::edit {
     void FileTreeView::eventAttach() {
         TreeView::eventAttach();
         setSelectionMode(ui::SelectionMode::MULTI);
+        subscribe(GIT_FILE_COLORS_CHANGED, [this](const auto &event) {
+            if (event.windowId == getNativeWindow().id && event.payload.root == root) {
+                gitColors = event.payload.colors;
+                updateGitColors(getItems());
+            }
+        });
         setContextMenu([this](const auto &item, const float x, const float y) -> std::shared_ptr<ui::Popup> {
             const auto entry = item ? std::any_cast<FileTreeEntry>(&item->getUserData()) : nullptr;
             if (root.empty() || (item && !entry)) {
@@ -127,6 +133,9 @@ namespace etabli::edit {
         std::shared_ptr<const IgnoreRules> rules,
         std::set<std::filesystem::path> expandedDirectories) {
         closeContextMenu();
+        if (root != directory) {
+            gitColors.clear();
+        }
         root = directory;
         pendingExpansion = std::move(expandedDirectories);
         expandingAll = false;
@@ -236,7 +245,9 @@ namespace etabli::edit {
                 const auto label = std::make_shared<ui::Text>(utf8(entry.path.filename().u8string()));
                 const auto item = parent ? addItem(parent, label, position) : addItem(label, position);
                 item->setUserData(entry);
-                if (entry.directory) {
+                if (!entry.directory) {
+                    label->setTextColor(gitColor(entry.path));
+                } else {
                     addItem(item, std::make_shared<ui::Text>("…"));
                     if (pendingExpansion.erase(entry.path.lexically_relative(root))) {
                         expand(item);
@@ -251,6 +262,23 @@ namespace etabli::edit {
         if (pending.empty()) {
             expandingAll = false;
         }
+    }
+
+    void FileTreeView::updateGitColors(const std::list<std::shared_ptr<Item>> &items) const {
+        for (const auto &item : items) {
+            if (const auto entry = std::any_cast<FileTreeEntry>(&item->getUserData())) {
+                if (entry->directory) {
+                    updateGitColors(item->children);
+                } else {
+                    std::static_pointer_cast<ui::Text>(item->item)->setTextColor(gitColor(entry->path));
+                }
+            }
+        }
+    }
+
+    Color FileTreeView::gitColor(const std::filesystem::path &path) const {
+        const auto color = gitColors.find(path.lexically_relative(root));
+        return color == gitColors.end() ? Color{0, 0, 0, 0} : color->second;
     }
 
     void FileTreeView::setAllExpanded(const bool expanded) {

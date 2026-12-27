@@ -60,6 +60,7 @@ export namespace etabli::edit {
 
         void loadStatus(std::size_t index);
         void drawChanges();
+        void publishFileColors() const;
         std::shared_ptr<ui::TreeView::Item> addRow(
             const std::shared_ptr<ui::TreeView::Item> &parent,
             const std::string &text,

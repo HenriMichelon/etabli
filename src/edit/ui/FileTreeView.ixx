@@ -1,6 +1,7 @@
 export module etabli.edit.ui.file_tree_view;
 
 import std;
+import etabli.geometry_2d;
 import etabli.window_event;
 import etabli.edit.ignore_rules;
 import etabli.ui.tree_view;
@@ -30,6 +31,7 @@ export namespace etabli::edit {
 
     private:
         std::filesystem::path root;
+        std::map<std::filesystem::path, Color> gitColors;
         std::vector<std::shared_ptr<Item>> contextSelection;
         std::shared_ptr<const IgnoreRules> ignores;
         std::map<std::filesystem::path, std::size_t> pending;
@@ -38,6 +40,8 @@ export namespace etabli::edit {
         std::size_t nextRequest{0};
         bool expandingAll{false};
 
+        void updateGitColors(const std::list<std::shared_ptr<Item>> &items) const;
+        Color gitColor(const std::filesystem::path &path) const;
         void requestListing(const std::filesystem::path &directory);
         void acceptListing(
             const std::filesystem::path &directory,

@@ -5,6 +5,7 @@ import etabli.edit.preferences;
 import etabli.edit.sources.lsp_client;
 import etabli.edit.sources.lsp_types;
 import etabli.json;
+import etabli.geometry_2d;
 import etabli.signal_manager;
 import etabli.types;
 import etabli.edit.sources.text_position;
@@ -46,6 +47,13 @@ export namespace etabli::edit {
     inline constexpr Event<FileActionRequest> FILE_ACTION_REQUESTED;
 
     inline constexpr Event<std::filesystem::path> SOURCE_GIT_STATE_CHANGED;
+    struct GitFileColors {
+        std::filesystem::path root;
+        std::map<std::filesystem::path, Color> colors;
+    };
+
+    inline constexpr Event<GitFileColors> GIT_FILE_COLORS_CHANGED;
+
     struct SourceSymbols {
         std::filesystem::path path;
         std::vector<DocumentSymbol> symbols;
