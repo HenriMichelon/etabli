@@ -11,9 +11,11 @@ namespace etabli {
         const std::filesystem::path &workingDirectory,
         LineCallback onLine,
         ExitCallback onExit,
-        bool pipeInput)
+        bool pipeInput,
+        std::function<void(std::string_view)> onStdoutChunk)
         : onLine{std::move(onLine)},
           onExit{std::move(onExit)},
+          onStdoutChunk{std::move(onStdoutChunk)},
           command{command},
           workingDirectory{workingDirectory},
           pipeInput{pipeInput} {
@@ -140,6 +142,10 @@ namespace etabli {
             DWORD count{0};
             if (!ReadFile(handle, chunk, std::min<DWORD>(available, sizeof(chunk)), &count, nullptr) || !count) {
                 open = false;
+                return;
+            }
+            if (type == ProcessStreamType::STDOUT && onStdoutChunk) {
+                onStdoutChunk({chunk, count});
                 return;
             }
             buffer.append(chunk, count);

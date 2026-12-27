@@ -365,7 +365,12 @@ export namespace etabli::edit {
                         project->getPreferences(),
                         project->getProjectLabel(instance));
                 } else if (const auto flutter = std::get_if<std::shared_ptr<FlutterProject>>(&instance)) {
-                    (*flutter)->attachBottomTabs(*bottomPanel, context, theme, project->getProjectLabel(instance));
+                    (*flutter)->attachBottomTabs(
+                        *bottomPanel,
+                        context,
+                        theme,
+                        project->getPreferences(),
+                        project->getProjectLabel(instance));
                 }
             }
             mainToolBar.setProject(project);

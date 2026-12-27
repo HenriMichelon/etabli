@@ -46,6 +46,8 @@ namespace etabli::edit {
             subscribe(ui::UIEvent::OnClick, control->id, execute);
             if (operation == FlutterOperation::RUN) {
                 subscribe(RUN_PROJECT, id, execute);
+            } else if (operation == FlutterOperation::DEBUG) {
+                subscribe(DEBUG_PROJECT, id, execute);
             } else if (operation == FlutterOperation::BUILD) {
                 subscribe(BUILD_PROJECT, id, execute);
             }
@@ -54,6 +56,7 @@ namespace etabli::edit {
         hotRestartButton = button("bolt.svg", "toolbar_flutter_hot_restart", FlutterOperation::HOT_RESTART);
         restartButton = button("refresh.svg", "toolbar_flutter_restart", FlutterOperation::RESTART);
         stopButton = button("square.svg", "toolbar_flutter_stop", FlutterOperation::STOP);
+        debugButton = button("bug.svg", "toolbar_flutter_debug", FlutterOperation::DEBUG);
         runButton = button("play.svg", "toolbar_flutter_run", FlutterOperation::RUN);
         buildButton = button("hammer.svg", "toolbar_flutter_build", FlutterOperation::BUILD);
         refreshButton = button("undo.svg", "toolbar_flutter_refresh", FlutterOperation::REFRESH);
@@ -81,6 +84,7 @@ namespace etabli::edit {
         selector.reset();
         refreshButton.reset();
         runButton.reset();
+        debugButton.reset();
         buildButton.reset();
         stopButton.reset();
         restartButton.reset();
@@ -93,7 +97,8 @@ namespace etabli::edit {
         const auto height = Theme::MAIN_TOOLBAR_ICON_SIZE;
         const auto width = height / aspect;
         const auto selectorWidth = Theme::TOOLBAR_SELECTOR_WIDTH / aspect;
-        const std::array buttons{refreshButton, buildButton, runButton, stopButton, restartButton, hotRestartButton};
+        const std::array
+            buttons{refreshButton, buildButton, runButton, debugButton, stopButton, restartButton, hotRestartButton};
         setSize(selectorWidth + width * buttons.size(), height);
         selector->setSize(selectorWidth, height);
         for (const auto &button : buttons) {
@@ -116,7 +121,7 @@ namespace etabli::edit {
         }
         state = std::move(next);
         selector->setPlaceHolder(_T(state.discovering ? "toolbar_flutter_discovering" : "toolbar_flutter_no_devices"));
-        const auto idle = !state.discovering && !state.running && !state.building;
+        const auto idle = !state.discovering && !state.running && !state.building && !state.debugging;
         const auto index = selector->getSelectedIndex();
         buildButton->setEnabled(
             idle && index >= 0 && static_cast<std::size_t>(index) < state.devices.size() &&
@@ -124,6 +129,7 @@ namespace etabli::edit {
         selector->setEnabled(idle && !state.devices.empty());
         refreshButton->setEnabled(idle);
         runButton->setEnabled(idle && !state.devices.empty());
+        debugButton->setEnabled(idle && !state.devices.empty());
         stopButton->setEnabled(state.running);
         restartButton->setEnabled(state.running && !state.stopping);
         hotRestartButton->setEnabled(state.canHotRestart);

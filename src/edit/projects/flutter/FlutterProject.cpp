@@ -4,9 +4,13 @@ import std;
 import etabli.context;
 import etabli.edit.context;
 import etabli.edit.events;
+import etabli.edit.project_preferences;
 import etabli.edit.projects.flutter.actions;
+import etabli.edit.projects.flutter.debug.session;
 import etabli.edit.projects.flutter.helper;
 import etabli.edit.projects.flutter.toolbar;
+import etabli.edit.sources.debug_panel;
+import etabli.edit.sources.debug_session;
 import etabli.edit.ui.panel.bottom;
 import etabli.edit.ui.panel.log;
 import etabli.edit.ui.theme;
@@ -20,6 +24,7 @@ import etabli.resources.unique;
 import etabli.timer;
 import etabli.timers;
 import etabli.ui.core;
+import etabli.ui.tooltip;
 
 namespace etabli::edit {
     FlutterProject::FlutterProject(std::filesystem::path directory)
@@ -36,10 +41,19 @@ namespace etabli::edit {
         BottomPanel &panel,
         Context &context,
         const Theme &theme,
+        ProjectPreferences &preferences,
         const std::string &label) {
         bottomPanel = &panel;
         logs = std::make_shared<LogPanel>(theme, context.tooltipManager, false);
         logsLabel = _T("tab_flutter_logs") + " — " + label;
+        debugger = std::make_shared<DebugPanel>(theme, context.tooltipManager, directory, preferences, [this] {
+            ctx().events.push(FLUTTER_COMMAND, {FlutterOperation::DEBUG, selectedDevice}, eventTarget.id);
+        });
+        panel.addProjectTab(debugger, "bug.svg", _T("tab_debug") + " — " + label);
+        subscriptions.subscribe(FLUTTER_DEBUG_CLOSED, eventTarget.id, [this](const auto &) {
+            debugging = false;
+            publishState();
+        });
         subscriptions.subscribe(FLUTTER_REQUEST_STATE, eventTarget.id, [this](const auto &) { refresh(); });
         subscriptions.subscribe(FLUTTER_COMMAND, eventTarget.id, [this](const auto &event) {
             dispatch(event.payload);
@@ -80,6 +94,7 @@ namespace etabli::edit {
             return;
         }
         active = selected;
+        debugger->setProjectActive(active);
         if (active) {
             logs->setVisible(false);
             bottomPanel->addProjectTab(logs, "flutter.svg", logsLabel);
@@ -104,12 +119,13 @@ namespace etabli::edit {
              static_cast<bool>(session),
              stopping,
              started && !stopping && !hotRestartRequest,
-             static_cast<bool>(buildProcess)},
+             static_cast<bool>(buildProcess),
+             debugging},
             eventTarget.id);
     }
 
     void FlutterProject::dispatch(const FlutterCommand &command) {
-        if (!active) {
+        if (!active || debugging) {
             return;
         }
         switch (command.operation) {
@@ -128,6 +144,12 @@ namespace etabli::edit {
                 selectedDevice = command.device;
                 bottomPanel->showProjectTab(logs);
                 launch(command.device);
+            }
+            break;
+        case FlutterOperation::DEBUG:
+            if (!session && !discovery && !buildProcess &&
+                std::ranges::contains(devices, command.device, &FlutterDevice::id)) {
+                debug(command.device);
             }
             break;
         case FlutterOperation::BUILD:
@@ -152,7 +174,7 @@ namespace etabli::edit {
     }
 
     void FlutterProject::refresh() {
-        if (active && !discovery && !session && !buildProcess) {
+        if (active && !debugging && !discovery && !session && !buildProcess) {
             try {
                 discovery = flutter.discover(
                     [id = eventTarget.id](ProcessStreamType stream, const std::string &line) {
@@ -182,6 +204,19 @@ namespace etabli::edit {
         } catch (const std::exception &error) {
             append(LogLevel::ERROR, error.what());
         }
+        publishState();
+    }
+
+    void FlutterProject::debug(const std::string &device) {
+        selectedDevice = device;
+        bottomPanel->showProjectTab(debugger);
+        debugger->start(directory, [this, &device]() -> std::unique_ptr<DebugSession> {
+            auto session = std::make_unique<FlutterDebugSession>(directory, device, [id = eventTarget.id] {
+                ctx().events.push(FLUTTER_DEBUG_CLOSED, id);
+            });
+            debugging = true;
+            return session;
+        });
         publishState();
     }
 

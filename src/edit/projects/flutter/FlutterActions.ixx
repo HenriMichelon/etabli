@@ -5,7 +5,7 @@ import etabli.event_manager;
 import etabli.process_runner;
 
 export namespace etabli::edit {
-    enum class FlutterOperation { REFRESH, RUN, BUILD, STOP, RESTART, HOT_RESTART, SELECT };
+    enum class FlutterOperation { REFRESH, RUN, DEBUG, BUILD, STOP, RESTART, HOT_RESTART, SELECT };
 
     struct FlutterDevice {
         std::string id;
@@ -28,6 +28,7 @@ export namespace etabli::edit {
         bool stopping{};
         bool canHotRestart{};
         bool building{};
+        bool debugging{};
     };
 
     struct FlutterDiscovery {
@@ -48,4 +49,5 @@ export namespace etabli::edit {
     inline constexpr Event<FlutterOutput> FLUTTER_OUTPUT;
     inline constexpr Event<int> FLUTTER_EXIT;
     inline constexpr Event<int> FLUTTER_BUILD_EXIT;
+    inline constexpr Event<> FLUTTER_DEBUG_CLOSED;
 }

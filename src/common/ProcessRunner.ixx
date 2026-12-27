@@ -23,7 +23,8 @@ export namespace etabli {
             const std::filesystem::path &workingDirectory,
             LineCallback onLine,
             ExitCallback onExit,
-            bool pipeInput = false);
+            bool pipeInput = false,
+            std::function<void(std::string_view)> onStdoutChunk = {});
 
         ~ProcessRunner();
 
@@ -40,6 +41,7 @@ export namespace etabli {
         std::atomic<bool> running{false};
         LineCallback onLine;
         ExitCallback onExit;
+        std::function<void(std::string_view)> onStdoutChunk;
 
         std::string command;
         std::filesystem::path workingDirectory;

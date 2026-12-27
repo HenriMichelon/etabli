@@ -2,8 +2,10 @@ export module etabli.edit.flutter_project;
 
 import std;
 import etabli.edit.context;
+import etabli.edit.project_preferences;
 import etabli.edit.projects.flutter.actions;
 import etabli.edit.projects.flutter.helper;
+import etabli.edit.sources.debug_panel;
 import etabli.edit.ui.panel.bottom;
 import etabli.edit.ui.panel.log;
 import etabli.edit.ui.theme;
@@ -28,6 +30,7 @@ export namespace etabli::edit {
             BottomPanel &panel,
             Context &context,
             const Theme &theme,
+            ProjectPreferences &preferences,
             const std::string &label);
         void setProjectActive(bool selected);
         std::shared_ptr<ui::Widget> createToolbar(
@@ -40,8 +43,10 @@ export namespace etabli::edit {
         FlutterHelper flutter;
         BottomPanel *bottomPanel{};
         std::shared_ptr<LogPanel> logs;
+        std::shared_ptr<DebugPanel> debugger;
         std::string logsLabel;
         bool active{};
+        bool debugging{};
         std::vector<FlutterDevice> devices;
         std::string selectedDevice;
         std::string runningDevice;
@@ -61,6 +66,7 @@ export namespace etabli::edit {
         void dispatch(const FlutterCommand &command);
         void refresh();
         void launch(const std::string &device);
+        void debug(const std::string &device);
         void build(const FlutterDevice &device);
         void stop(bool restart);
         void hotRestart();

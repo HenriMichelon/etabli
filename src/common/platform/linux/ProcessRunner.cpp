@@ -67,9 +67,11 @@ namespace etabli {
         const std::filesystem::path &workingDirectory,
         LineCallback onLine,
         ExitCallback onExit,
-        bool pipeInput)
+        bool pipeInput,
+        std::function<void(std::string_view)> onStdoutChunk)
         : onLine{std::move(onLine)},
           onExit{std::move(onExit)},
+          onStdoutChunk{std::move(onStdoutChunk)},
           command{command},
           workingDirectory{workingDirectory},
           pipeInput{pipeInput} {
@@ -211,6 +213,10 @@ namespace etabli {
             char chunk[4096];
             const auto len = ::read(fd, chunk, sizeof(chunk));
             if (len > 0) {
+                if (type == ProcessStreamType::STDOUT && onStdoutChunk) {
+                    onStdoutChunk({chunk, static_cast<std::size_t>(len)});
+                    return;
+                }
                 buffer.append(chunk, static_cast<std::size_t>(len));
                 dispatchLines(buffer, type, onLine);
             } else {
