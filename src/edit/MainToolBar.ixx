@@ -8,6 +8,7 @@ import etabli.event_manager;
 import etabli.edit.context;
 import etabli.edit.cmake_project;
 import etabli.edit.docker_project;
+import etabli.edit.golang_project;
 import etabli.edit.keymap;
 import etabli.edit.project;
 import etabli.edit.project_preferences;
@@ -187,6 +188,8 @@ export namespace etabli::edit {
                     (*cmake)->setProjectActive(projectIndex == index);
                 } else if (const auto docker = std::get_if<std::shared_ptr<DockerProject>>(&projects[projectIndex])) {
                     (*docker)->setProjectActive(projectIndex == index);
+                } else if (const auto go = std::get_if<std::shared_ptr<GoProject>>(&projects[projectIndex])) {
+                    (*go)->setProjectActive(projectIndex == index);
                 }
             }
             std::shared_ptr<ui::Widget> controls;
@@ -194,6 +197,8 @@ export namespace etabli::edit {
                 controls = (*cmake)->createToolbar(context, theme);
             } else if (const auto docker = std::get_if<std::shared_ptr<DockerProject>>(&instance)) {
                 controls = (*docker)->createToolbar(context, theme);
+            } else if (const auto go = std::get_if<std::shared_ptr<GoProject>>(&instance)) {
+                controls = (*go)->createToolbar(context, theme);
             }
             if (controls != projectControls) {
                 clearProjectControls();

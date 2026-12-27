@@ -3,6 +3,7 @@ module etabli.edit.project_factory;
 import std;
 import etabli.edit.cmake_project;
 import etabli.edit.docker_project;
+import etabli.edit.golang_project;
 import etabli.edit.project;
 import etabli.edit.project_preferences;
 
@@ -19,7 +20,7 @@ namespace etabli::edit {
 
             std::error_code error;
             if (std::filesystem::is_regular_file(path / "go.mod", error)) {
-                projects.emplace_back(GolangProject{path});
+                projects.emplace_back(std::make_shared<GoProject>(path));
             }
             if (std::filesystem::is_regular_file(path / "pubspec.yaml", error)) {
                 projects.emplace_back(FlutterProject{path});

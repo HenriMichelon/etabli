@@ -3,19 +3,13 @@ export module etabli.edit.project;
 import std;
 import etabli.edit.cmake_project;
 import etabli.edit.docker_project;
+import etabli.edit.golang_project;
 import etabli.edit.project_preferences;
 import etabli.edit.sources.lsp_types;
 import etabli.edit.ui.dialog.search;
 import etabli.types;
 
 export namespace etabli::edit {
-    struct GolangProject {
-        std::filesystem::path directory;
-
-        const auto &getDirectory() const { return directory; }
-        std::string getTypeLabel() const { return "Golang"; }
-    };
-
     struct FlutterProject {
         std::filesystem::path directory;
 
@@ -23,8 +17,11 @@ export namespace etabli::edit {
         std::string getTypeLabel() const { return "Flutter"; }
     };
 
-    using ProjectType = std::
-        variant<std::shared_ptr<CMakeProject>, GolangProject, FlutterProject, std::shared_ptr<DockerProject>>;
+    using ProjectType = std::variant<
+        std::shared_ptr<CMakeProject>,
+        std::shared_ptr<GoProject>,
+        FlutterProject,
+        std::shared_ptr<DockerProject>>;
 
     class Project {
     public:

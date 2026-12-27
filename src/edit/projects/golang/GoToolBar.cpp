@@ -1,0 +1,113 @@
+module etabli.edit.projects.golang.toolbar;
+
+import std;
+import etabli.context;
+import etabli.edit.context;
+import etabli.edit.projects.golang.actions;
+import etabli.edit.ui.theme;
+import etabli.edit.ui.widgets;
+import etabli.event_handler_manager;
+import etabli.event_manager;
+import etabli.locale;
+import etabli.native_window;
+import etabli.ui.alignment;
+import etabli.ui.button;
+import etabli.ui.core;
+import etabli.ui.drop_down_list;
+import etabli.ui.event;
+import etabli.ui.tooltip;
+import etabli.window_event;
+
+namespace etabli::edit {
+    GoToolBar::GoToolBar(
+        Context &context,
+        const Theme &theme,
+        EventId projectId)
+        : context{context},
+          theme{theme},
+          projectId{projectId} {}
+
+    void GoToolBar::onAttach() {
+        Widget::onAttach();
+        setDrawBackground(false);
+        const Widgets widgets{theme};
+        constexpr auto right = ui::Alignment::RIGHTCENTER;
+        stopButton = widgets.addIconButton(*this, "square.svg", right);
+        runButton = widgets.addIconButton(*this, "play.svg", right);
+        context.tooltipManager.add(stopButton, _T("toolbar_go_stop"), true);
+        context.tooltipManager.add(runButton, _T("toolbar_go_run"), true);
+
+        selector = widgets.addToolbarSelector(*this, right);
+        selector->setPlaceHolder(_T("toolbar_go_no_commands"));
+        selector->setEnabled(false);
+        updateButtons();
+
+        subscribe(ui::UIEvent::OnClick, runButton->id, [this](const auto &) {
+            if (const auto *command = selectedCommand(); command && !command->running) {
+                ctx().events.push(GO_RUN, command->name, projectId);
+            }
+        });
+        subscribe(ui::UIEvent::OnClick, stopButton->id, [this](const auto &) {
+            if (const auto *command = selectedCommand(); command && command->running && !command->stopping) {
+                ctx().events.push(GO_STOP, command->name, projectId);
+            }
+        });
+        subscribe(ui::UIEvent::OnSelectItem, selector->id, [this](const auto &) { updateButtons(); });
+        subscribe(GO_STATE_CHANGED, projectId, [this](const auto &event) {
+            const auto *selected = selectedCommand();
+            const auto name = selected ? selected->name : std::string{};
+            const auto &state = event.payload;
+            if (!std::ranges::equal(commands, state, {}, &GoCommandState::name, &GoCommandState::name)) {
+                std::vector<std::string> names;
+                for (const auto &command : state) {
+                    names.push_back(command.name);
+                }
+                const auto keepSelection = std::ranges::find(names, name) != names.end();
+                selector->setItems(names, keepSelection || names.empty() ? name : names.front());
+                selector->setEnabled(!names.empty());
+            }
+            commands = state;
+            updateButtons();
+        });
+        subscribe(WindowEvent::RESIZED, [this, id = context.window.id](const auto &event) {
+            if (event.windowId == id) {
+                resizeControls();
+            }
+        });
+        resizeControls();
+        ctx().events.push(GO_REQUEST_STATE, projectId);
+    }
+
+    void GoToolBar::onDetach() {
+        Widget::onDetach();
+        selector.reset();
+        runButton.reset();
+        stopButton.reset();
+        commands.clear();
+    }
+
+    void GoToolBar::resizeControls() {
+        const auto aspect = getAspectRatio();
+        const auto height = Theme::MAIN_TOOLBAR_ICON_SIZE;
+        const auto width = height / aspect;
+        const auto selectorWidth = Theme::TOOLBAR_SELECTOR_WIDTH / aspect;
+        setSize(selectorWidth + 2.0f * width, height);
+        selector->setSize(selectorWidth, height);
+        runButton->setSize(width, height);
+        stopButton->setSize(width, height);
+    }
+
+    void GoToolBar::updateButtons() const {
+        const auto *command = selectedCommand();
+        runButton->setEnabled(command && !command->running);
+        stopButton->setEnabled(command && command->running && !command->stopping);
+    }
+
+    const GoCommandState *GoToolBar::selectedCommand() const {
+        const auto index = selector->getSelectedIndex();
+        if (index >= 0 && static_cast<std::size_t>(index) < commands.size()) {
+            return &commands[index];
+        }
+        return nullptr;
+    }
+}
