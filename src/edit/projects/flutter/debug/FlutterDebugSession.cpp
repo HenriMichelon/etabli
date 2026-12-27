@@ -1,0 +1,119 @@
+module etabli.edit.projects.flutter.debug.session;
+
+import std;
+import etabli.edit.sources.dap_debug_session;
+import etabli.edit.sources.debug_actions;
+import etabli.edit.sources.debug_session;
+import etabli.json;
+import etabli.locale;
+import etabli.process_runner;
+
+namespace etabli::edit {
+    FlutterDebugSession::FlutterDebugSession(
+        std::filesystem::path directory,
+        std::string device,
+        std::function<void()> onClosed)
+        : DapDebugSession{
+              "flutter",
+              true},
+          directory{std::filesystem::absolute(directory)},
+          device{std::move(device)},
+          onClosed{std::move(onClosed)} {}
+
+    FlutterDebugSession::~FlutterDebugSession() {
+        closeTransport();
+        process.reset();
+    }
+
+    void FlutterDebugSession::launch(const std::vector<Breakpoint> &locations) {
+        if (!std::filesystem::is_regular_file(directory / "lib" / "main.dart")) {
+            throw std::runtime_error(_T("flutter_debug_missing_entry_point"));
+        }
+
+#ifdef _WIN32
+        constexpr auto executable = "cmd.exe /d /v:off /c flutter.bat debug-adapter";
+#else
+        constexpr auto executable = "flutter debug-adapter";
+#endif
+        begin(locations);
+        try {
+            process = std::make_unique<ProcessRunner>(
+                executable,
+                directory,
+                [this](ProcessStreamType, const std::string &line) {
+                    const auto lock = std::lock_guard{processMutex};
+                    if (diagnostics.size() < 1024 * 1024) {
+                        diagnostics += line + '\n';
+                    }
+                },
+                [this](const int code) {
+                    const auto lock = std::lock_guard{processMutex};
+                    exitCode = code;
+                },
+                true,
+                [this](const std::string_view bytes) {
+                    constexpr std::size_t maxPendingBytes = 32 * 1024 * 1024;
+                    const auto lock = std::lock_guard{processMutex};
+                    if (bytes.size() > maxPendingBytes - received.size()) {
+                        receiveOverflow = true;
+                    } else if (!receiveOverflow) {
+                        received.append(bytes);
+                    }
+                });
+        } catch (const std::runtime_error &error) {
+            throw std::runtime_error(_T("flutter_debug_adapter_failed") + " " + error.what());
+        }
+
+        initialize();
+    }
+
+    void FlutterDebugSession::pollTransport() {
+        std::string bytes;
+        std::string messages;
+        std::optional<int> exit;
+        bool overflow{};
+        {
+            const auto lock = std::lock_guard{processMutex};
+            bytes.swap(received);
+            messages.swap(diagnostics);
+            exit = std::exchange(exitCode, {});
+            overflow = std::exchange(receiveOverflow, false);
+        }
+        appendOutput(messages);
+        if (overflow) {
+            appendOutput(_T("debug_dap_protocol_failed") + '\n');
+            finish();
+            return;
+        }
+        if (!bytes.empty() && getState() != State::TERMINATED) {
+            receive(bytes);
+        }
+        if (exit && getState() != State::TERMINATED) {
+            if (*exit != 0) {
+                appendOutput(_T("flutter_debug_adapter_failed") + '\n');
+            }
+            finish();
+        }
+    }
+
+    bool FlutterDebugSession::writePacket(const std::string_view packet) {
+        return process && process->writeInput(packet);
+    }
+
+    void FlutterDebugSession::closeTransport() {
+        if (process) {
+            process->terminate();
+        }
+        if (auto callback = std::exchange(onClosed, {})) {
+            callback();
+        }
+    }
+
+    void FlutterDebugSession::configureLaunch(const JsonValue args) const {
+        args.set("program", pathString(directory / "lib" / "main.dart"));
+        args.set("cwd", pathString(directory));
+        const auto toolArgs = args.setArray("toolArgs");
+        toolArgs.add("-d");
+        toolArgs.add(device);
+    }
+}
