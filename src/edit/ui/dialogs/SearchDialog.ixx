@@ -1,0 +1,101 @@
+export module etabli.edit.ui.dialog.search;
+
+import etabli.ui;
+import etabli.timer;
+import etabli.types;
+import etabli.window_event;
+import etabli.edit.project_preferences;
+import etabli.edit.ui.theme;
+
+export namespace etabli::edit {
+
+    class SearchDialog : public ui::ModalDialog {
+    public:
+        enum class Kind { TEXT, SYMBOLS, FILES, USAGES };
+
+        struct Result {
+            std::string name;
+            std::string detail;
+            std::function<void()> open;
+            std::string container{};
+        };
+
+        using Results = std::vector<Result>;
+        using Reply = std::function<void(Results)>;
+        using Search = std::function<void(Kind, const std::string &, const SearchProjectPreferences &, const Reply &)>;
+        using Remember = std::function<void(const std::string &, const SearchProjectPreferences &)>;
+
+        SearchDialog(
+            const Theme &theme,
+            ui::TooltipManager &tooltipManager,
+            Kind kind,
+            const std::string &query,
+            SearchProjectPreferences options,
+            Search search,
+            Remember remember = {},
+            const std::string &directory = {});
+
+        void selectTab(Kind tab) const;
+
+        std::stop_token getSearchToken() const { return searchStop.get_token(); }
+
+        void onAttach() override;
+
+        void onShow() override;
+
+        void onDetach() override;
+
+        bool onKeyDown(etabli::KeyCode key) override;
+
+    private:
+        const Theme theme;
+        ui::TooltipManager &tooltipManager;
+        Kind kind;
+        const std::string initialQuery;
+        const std::string directory;
+        SearchProjectPreferences options;
+        Search search;
+        Remember remember;
+        std::shared_ptr<ui::TabBar> tabs;
+        std::shared_ptr<ui::TextEdit> query;
+        std::shared_ptr<ui::PopupMenu> historyMenu;
+        std::shared_ptr<ui::ListBox> results;
+        std::shared_ptr<ui::Widget> scopeFilters;
+        std::shared_ptr<ui::Text> directoryScope;
+        std::shared_ptr<ui::Widget> textHeader;
+        std::shared_ptr<ui::Widget> symbolHeader;
+        std::shared_ptr<etabli::Timer> clickTimer;
+        etabli::int32 lastClicked{ui::List::NO_SELECTION};
+        std::shared_ptr<ui::Text> status;
+        bool closing{};
+        std::vector<std::shared_ptr<ui::Tooltip>> tooltips;
+        std::stop_source searchStop;
+        std::size_t generation{};
+        std::string requestedQuery;
+
+        void createFilters(ui::Widget &content);
+        void updateScope();
+        void showHistory(const ui::Widget &anchor);
+        void dismissHistory();
+        void refreshResults();
+        void displayResults(const Results &entries);
+        void addTextColumns(
+            ui::Widget &row,
+            const std::string &location,
+            const std::string &excerpt) const;
+        std::shared_ptr<ui::Widget> addColumn(
+            ui::Widget &row,
+            const std::string &text,
+            float width = 0.0f) const;
+        void addSymbolColumns(
+            ui::Widget &row,
+            const std::string &name,
+            const std::string &container,
+            const std::string &uri) const;
+        void clickResult(etabli::int32 index);
+        void scrollToResult(etabli::int32 index) const;
+        void activate();
+        bool navigate(etabli::KeyCode key) const;
+    };
+
+}

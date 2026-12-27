@@ -65,6 +65,45 @@ namespace etabli::edit {
         }
     }
 
+    SearchProjectPreferences ProjectPreferences::getSearchPreferences() const {
+        const auto node = document.getRoot()["workspaceSearch"];
+        SearchProjectPreferences options;
+        options.wholeWord = node.getBoolean("wholeWord", false);
+        options.matchCase = node.getBoolean("matchCase", false);
+        options.searchApp = node.getBoolean("project", true);
+        options.searchUser = node.getBoolean("user", true);
+        for (const auto &value : node["history"].getValues()) {
+            if (value.isString()) {
+                options.history.push_back(value.getString());
+            }
+        }
+        return options;
+    }
+
+    void ProjectPreferences::saveSearchPreferences(
+        const std::string &query,
+        SearchProjectPreferences options) {
+        constexpr std::size_t historyLimit = 10;
+        if (!query.empty()) {
+            std::erase(options.history, query);
+            options.history.insert(options.history.begin(), query);
+        }
+        if (options.history.size() > historyLimit) {
+            options.history.resize(historyLimit);
+        }
+        const auto node = document.getRoot().setObject("workspaceSearch");
+        node.set("wholeWord", options.wholeWord);
+        node.set("matchCase", options.matchCase);
+        node.set("project", options.searchApp);
+        node.set("user", options.searchUser);
+        const auto history = node.setArray("history");
+        for (const auto &entry : options.history) {
+            history.add(entry);
+        }
+        dirty = true;
+        save();
+    }
+
     void ProjectPreferences::save() {
         if (path.empty() || !dirty) {
             return;

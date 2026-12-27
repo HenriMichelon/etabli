@@ -32,6 +32,8 @@ namespace etabli::edit {
             }
         } else if (std::get<KeyCode>(key) == KeyCode::escape) {
             label = "Esc";
+        } else if (std::get<KeyCode>(key) == KeyCode::p) {
+            label = "P";
         }
         if (label.empty()) {
             return {};
@@ -80,6 +82,23 @@ namespace etabli::edit {
               "source_search_find",
               U'f',
               {.ctrl = true}},
+          SEARCH_TEXT{
+              [windowId] { ctx().events.pushFrom(windowId, edit::SEARCH_TEXT); },
+              "search_menu_text",
+              KeyCode::p,
+              {.ctrl = true,
+               .alt = true}},
+          SEARCH_SYMBOLS{
+              [windowId] { ctx().events.pushFrom(windowId, edit::SEARCH_SYMBOLS); },
+              "search_tab_symbols",
+              KeyCode::p,
+              {.ctrl = true}},
+          SEARCH_FILES{
+              [windowId] { ctx().events.pushFrom(windowId, edit::SEARCH_FILES); },
+              "search_tab_files",
+              KeyCode::p,
+              {.ctrl = true,
+               .shift = true}},
           REPLACE_SOURCE{
               [windowId] { ctx().events.pushFrom(windowId, edit::REPLACE_SOURCE); },
               "source_search_replace",
@@ -119,6 +138,9 @@ namespace etabli::edit {
               &keymap.SAVE_SOURCE,
               &keymap.UNDO,
               &keymap.FIND_SOURCE,
+              &keymap.SEARCH_TEXT,
+              &keymap.SEARCH_SYMBOLS,
+              &keymap.SEARCH_FILES,
               &keymap.REPLACE_SOURCE,
               &keymap.CLOSE_ACTIVE_SOURCE}) {
             if (binding->action && binding->matches(key)) {

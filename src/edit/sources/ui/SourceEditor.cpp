@@ -2,8 +2,10 @@ module etabli.edit.sources.source_editor;
 
 import etabli.context;
 import etabli.edit.events;
+import etabli.edit.project_preferences;
 import etabli.edit.sources.git_line_diff;
 import etabli.edit.ui.theme;
+import etabli.edit.ui.dialog.search;
 import etabli.json;
 import etabli.locale;
 import etabli.log;
@@ -468,24 +470,57 @@ namespace etabli::edit {
                 }
             });
             break;
-        case LanguageAction::REFERENCES:
-            client->requestReferences(path, position.line, column, [getSource](const auto &references) {
-                if (const auto source = getSource()) {
-                    std::vector<std::pair<std::string, SymbolLocation>> rows;
-                    for (const auto &location : references) {
-                        const auto filename = location.path.filename().u8string();
-                        rows.emplace_back(
-                            std::format(
-                                "{}  {}:{}",
-                                std::string{filename.begin(), filename.end()},
-                                location.line + 1,
-                                location.column + 1),
-                            location);
+        case LanguageAction::REFERENCES: {
+            auto symbol = editor->getSelectedText();
+            if (symbol.empty()) {
+                editor->selectWordAt(position);
+                symbol = editor->getSelectedText();
+            }
+            const auto dialog = std::make_shared<SearchDialog>(
+                Theme{},
+                tooltips,
+                SearchDialog::Kind::USAGES,
+                symbol,
+                SearchProjectPreferences{},
+                [client = std::weak_ptr{client},
+                 path = path,
+                 position,
+                 column,
+                 windowId = getNativeWindow().id](auto, const auto &query, const auto &, const auto &reply) {
+                    const auto server = client.lock();
+                    if (!server) {
+                        reply({});
+                        return;
                     }
-                    source->showLocations(_T("source_references"), rows);
-                }
-            });
+                    server->requestReferences(
+                        path,
+                        position.line,
+                        column,
+                        [reply, query, windowId](const auto &locations) {
+                            SearchDialog::Results results;
+                            for (const auto &location : locations) {
+                                if (location.path.empty()) {
+                                    continue;
+                                }
+                                const auto path = location.path.generic_u8string();
+                                results.push_back(
+                                    {query,
+                                     std::format(
+                                         "{}:{}:{}",
+                                         std::string{path.begin(), path.end()},
+                                         location.line + 1,
+                                         location.column + 1),
+                                     [windowId, location] {
+                                         ctx().events.pushFrom(windowId, NAVIGATE_SOURCE, location);
+                                     }});
+                            }
+                            reply(results);
+                        });
+                });
+            dialog->add(*this);
+            dialog->show();
             break;
+        }
         case LanguageAction::DOCUMENT_SYMBOLS:
             client->requestDocumentSymbols(path, [getSource](const auto &symbols) {
                 if (const auto source = getSource()) {

@@ -24,6 +24,7 @@ export namespace etabli::edit {
         void onShow() override;
         void onHide() override;
         const auto &getTextEditor() const { return editor; }
+        const auto &getDocumentSymbols() const { return documentSymbols; }
         void find(bool replace);
         void connectLanguageServer(
             const std::shared_ptr<LanguageClient> &client,

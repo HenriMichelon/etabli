@@ -2,6 +2,9 @@ export module etabli.edit.project;
 
 import std;
 import etabli.edit.project_preferences;
+import etabli.edit.sources.lsp_types;
+import etabli.edit.ui.dialog.search;
+import etabli.types;
 
 export namespace etabli::edit {
     class Project {
@@ -13,6 +16,20 @@ export namespace etabli::edit {
         const auto &getDirectory() const { return directory; }
         auto &getPreferences() { return preferences; }
         const auto &getPreferences() const { return preferences; }
+
+        void search(
+            SearchDialog::Kind kind,
+            const std::string &query,
+            const SearchProjectPreferences &options,
+            const std::filesystem::path &scope,
+            unique_id windowId,
+            std::stop_token stop,
+            const SearchDialog::Reply &reply) const;
+        SearchDialog::Results symbolResults(
+            const std::vector<WorkspaceSymbol> &symbols,
+            const std::string &query,
+            const SearchProjectPreferences &options,
+            unique_id windowId) const;
 
     private:
         std::filesystem::path directory;

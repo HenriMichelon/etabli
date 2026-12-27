@@ -78,7 +78,12 @@ namespace etabli {
         NativeWindow &window,
         const NativeWindowEvent &event) {
         using Type = NativeWindowEvent::Type;
-        if (window.dispatchUiEvent(event) && event.type != Type::closeRequested) {
+        const auto consumed = window.dispatchUiEvent(event);
+        if (event.type == Type::keyReleased) {
+            events.pushFrom(window.id, KeyEvent::KEY_RELEASED, event.key);
+            return true;
+        }
+        if (consumed && event.type != Type::closeRequested) {
             return true;
         }
         switch (event.type) {
@@ -92,7 +97,6 @@ namespace etabli {
             events.pushFrom(window.id, KeyEvent::KEY_PRESSED, event.key);
             break;
         case Type::keyReleased:
-            events.pushFrom(window.id, KeyEvent::KEY_RELEASED, event.key);
             break;
         case Type::textInput:
             events.pushFrom(window.id, KeyEvent::TEXT_INPUT, event.text);

@@ -57,6 +57,10 @@ export namespace etabli::edit {
     inline constexpr Event<bool> SAVE_AVAILABILITY_CHANGED;
     inline constexpr Event<> SAVE_SOURCE;
     inline constexpr Event<> FIND_SOURCE;
+    inline constexpr Event<> SEARCH_TEXT;
+    inline constexpr Event<> SEARCH_SYMBOLS;
+    inline constexpr Event<> SEARCH_FILES;
+    inline constexpr Event<std::filesystem::path> SEARCH_DIRECTORY;
     inline constexpr Event<> REPLACE_SOURCE;
     inline constexpr Event<> CLOSE_ACTIVE_SOURCE;
     inline constexpr Event<std::optional<TextPosition>> SOURCE_CARET_MOVED;

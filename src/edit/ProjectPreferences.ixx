@@ -8,6 +8,14 @@ export namespace etabli::edit {
         std::vector<std::filesystem::path> sources;
     };
 
+    struct SearchProjectPreferences {
+        std::vector<std::string> history;
+        bool wholeWord{};
+        bool matchCase{};
+        bool searchApp{true};
+        bool searchUser{true};
+    };
+
     class ProjectPreferences {
     public:
         ProjectPreferences(const std::filesystem::path &directory);
@@ -16,6 +24,10 @@ export namespace etabli::edit {
         void saveOpenTabs(const OpenTabsProjectPreferences &tabs);
         std::set<std::filesystem::path> getExpandedDirectories() const;
         void saveExpandedDirectories(const std::set<std::filesystem::path> &directories);
+        SearchProjectPreferences getSearchPreferences() const;
+        void saveSearchPreferences(
+            const std::string &query,
+            SearchProjectPreferences options);
         void save();
 
     private:

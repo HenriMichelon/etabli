@@ -13,6 +13,12 @@ export namespace etabli::edit {
 
     class Theme {
     public:
+        static constexpr float SEARCH_ROW_HEIGHT{26.0f};
+        static constexpr float SEARCH_DOUBLE_CLICK_DELAY{0.4f};
+        static constexpr float SEARCH_WIDTH{650.0f};
+        static constexpr float SEARCH_HEIGHT{550.0f};
+        static constexpr float SEARCH_NAME_WIDTH{160.0f};
+        static constexpr float SEARCH_CONTAINER_WIDTH{150.0f};
         static constexpr float TREEVIEW_FONT_SCALE{0.56f};
         static constexpr float LOG_FONT_SCALE{0.56f};
 

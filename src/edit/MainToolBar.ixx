@@ -34,9 +34,7 @@ export namespace etabli::edit {
                 bar->getWidget(),
                 "cog-pencil.svg",
                 ui::Alignment::LEFTCENTER);
-            const auto resizeButton = [bar, editor] {
-                editor->setSize(ICON_SIZE / bar->getAspectRatio(), ICON_SIZE);
-            };
+            const auto resizeButton = [bar, editor] { editor->setSize(ICON_SIZE / bar->getAspectRatio(), ICON_SIZE); };
             resizeButton();
             subscriptions.subscribe(WindowEvent::RESIZED, [id = window.id, resizeButton](const auto &event) {
                 if (event.windowId == id) {
@@ -45,23 +43,26 @@ export namespace etabli::edit {
             });
             context.tooltipManager.add(editor, _T("toolbar_editor"), true);
 
-            const auto &quit = context.keymap.getKeyMap().QUIT;
+            const auto &keys = context.keymap.getKeyMap();
+            const std::array bindings{keys.QUIT, keys.SEARCH_TEXT, keys.SEARCH_FILES, keys.SEARCH_SYMBOLS};
             subscriptions.subscribe(
                 ui::UIEvent::OnClick,
                 editor->id,
-                [&window, editor, quit, openProject = std::move(openProject)](const auto &) {
+                [&window, editor, bindings, openProject = std::move(openProject)](const auto &) {
                     window.addUiWindow(
                         std::make_shared<ui::PopupMenu>(
                             editor->getScreenRect(),
-                            [quit](ui::MenuBox &menu) {
+                            [bindings](ui::MenuBox &menu) {
                                 menu.addItem(_T("open_project"));
-                                menu.addItem(_T(quit.labelKey), quit.shortcut());
+                                for (const auto &binding : bindings) {
+                                    menu.addItem(_T(binding.labelKey), binding.shortcut());
+                                }
                             },
-                            [openProject, quit](const auto index) {
+                            [openProject, bindings](const auto index) {
                                 if (index == 0) {
                                     openProject();
-                                } else if (index == 1) {
-                                    quit.action();
+                                } else if (index > 0 && static_cast<std::size_t>(index) <= bindings.size()) {
+                                    bindings[index - 1].action();
                                 }
                             }));
                 });

@@ -23,6 +23,9 @@ export namespace etabli::edit {
         KeymapBinding SAVE_SOURCE;
         KeymapBinding UNDO;
         KeymapBinding FIND_SOURCE;
+        KeymapBinding SEARCH_TEXT;
+        KeymapBinding SEARCH_SYMBOLS;
+        KeymapBinding SEARCH_FILES;
         KeymapBinding REPLACE_SOURCE;
         KeymapBinding CLOSE_ACTIVE_SOURCE;
 

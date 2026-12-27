@@ -5,6 +5,7 @@ import etabli.context;
 import etabli.edit.events;
 import etabli.edit.sources.lsp_client;
 import etabli.edit.sources.lsp_servers;
+import etabli.edit.sources.lsp_types;
 import etabli.json;
 import etabli.edit.sources.editors_tab_bar;
 import etabli.edit.sources.source_editor;
@@ -12,6 +13,7 @@ import etabli.edit.context;
 import etabli.edit.main_tool_bar;
 import etabli.edit.preferences;
 import etabli.edit.project;
+import etabli.edit.ui.dialog.search;
 import etabli.edit.project_preferences;
 import etabli.edit.status_bar;
 import etabli.edit.undo_manager;
@@ -130,12 +132,23 @@ export namespace etabli::edit {
                     }
                 });
             };
+            sourceAction(SEARCH_TEXT, [this] { openSearch(SearchDialog::Kind::TEXT); });
+            sourceAction(SEARCH_SYMBOLS, [this] { openSearch(SearchDialog::Kind::SYMBOLS); });
+            sourceAction(SEARCH_FILES, [this] { openSearch(SearchDialog::Kind::FILES); });
+            subscriptions.subscribe(SEARCH_DIRECTORY, [this](const auto &event) {
+                if (event.windowId == window.id) {
+                    openSearch(SearchDialog::Kind::TEXT, event.payload);
+                }
+            });
             sourceAction(SAVE_SOURCE, [this] { sourceTabs->saveActive(); });
             sourceAction(FIND_SOURCE, [this] { sourceTabs->findActive(false); });
             sourceAction(REPLACE_SOURCE, [this] { sourceTabs->findActive(true); });
             sourceAction(CLOSE_ACTIVE_SOURCE, [this] { sourceTabs->closeActive(); });
 
-            subscriptions.subscribe(MainLoop::QUIT, [this](const auto &) { saveProjectPreferences(); });
+            subscriptions.subscribe(MainLoop::QUIT, [this](const auto &) {
+                saveProjectPreferences();
+                window.close();
+            });
 
             std::error_code error;
             const auto lastProject = std::filesystem::canonical(preferences.getLastProject(), error);
@@ -163,7 +176,8 @@ export namespace etabli::edit {
         Preferences preferences;
         std::shared_ptr<DockedPanel> sidebar;
         std::shared_ptr<BottomPanel> bottomPanel;
-        std::optional<Project> project;
+        std::shared_ptr<Project> project;
+        std::weak_ptr<SearchDialog> searchDialog;
         std::shared_ptr<FileSystemsPanel> fileSystems;
         UndoManager undoManager;
         MainToolBar mainToolBar;
@@ -200,8 +214,106 @@ export namespace etabli::edit {
             projectPreferences.save();
         }
 
+        void openSearch(
+            SearchDialog::Kind kind,
+            const std::filesystem::path &directory = {}) {
+            if (!project || project->getDirectory().empty()) {
+                return;
+            }
+            if (const auto existing = window.findUiWindow("search_dialog")) {
+                if (const auto dialog = searchDialog.lock(); dialog == existing) {
+                    dialog->selectTab(kind);
+                }
+                return;
+            }
+            const auto options = project->getPreferences().getSearchPreferences();
+            auto query = options.history.empty() ? std::string{} : options.history.front();
+            if (const auto source = sourceTabs->getActiveEditor(); source && source->getTextEditor()->hasSelection()) {
+                const auto selection = source->getTextEditor()->getSelectedText();
+                if (selection.find_first_of("\r\n") == std::string::npos) {
+                    query = selection;
+                }
+            }
+            const auto directoryText = directory.generic_u8string();
+            const auto dialog = std::make_shared<SearchDialog>(
+                theme,
+                context.tooltipManager,
+                kind,
+                query,
+                options,
+                [this, directory](auto tab, const auto &text, const auto &preferences, const auto &reply) {
+                    if (tab == SearchDialog::Kind::SYMBOLS) {
+                        searchSymbols(text, preferences, reply);
+                    } else if (const auto active = searchDialog.lock()) {
+                        project->search(
+                            tab,
+                            text,
+                            preferences,
+                            tab == SearchDialog::Kind::TEXT ? directory : std::filesystem::path{},
+                            window.id,
+                            active->getSearchToken(),
+                            reply);
+                    }
+                },
+                [current = std::weak_ptr{project}](const auto &text, const auto &preferences) {
+                    if (const auto owner = current.lock()) {
+                        owner->getPreferences().saveSearchPreferences(text, preferences);
+                    }
+                },
+                std::string{directoryText.begin(), directoryText.end()});
+            searchDialog = dialog;
+            dialog->add(*sourceArea);
+            dialog->show();
+        }
+
+        void searchSymbols(
+            const std::string &query,
+            const SearchProjectPreferences &options,
+            const SearchDialog::Reply &reply) {
+            auto symbols = std::make_shared<std::vector<WorkspaceSymbol>>();
+            for (const auto &path : sourceTabs->getOpenSources()) {
+                if (const auto source = sourceTabs->findEditor(path)) {
+                    const auto append = [&](const auto &self, const auto &entries, const std::string &parent) -> void {
+                        for (const auto &entry : entries) {
+                            symbols->push_back({entry.name, parent, entry.kind, {path, entry.line, entry.column}});
+                            self(self, entry.children, entry.name);
+                        }
+                    };
+                    append(append, source->getDocumentSymbols(), {});
+                }
+            }
+            reply(project->symbolResults(*symbols, query, options, window.id));
+            if (!options.searchApp && !options.searchUser) {
+                return;
+            }
+            const auto dialog = searchDialog.lock();
+            if (!dialog) {
+                return;
+            }
+            for (const auto &client : context.languageServers.getWorkspaceClients(project->getDirectory())) {
+                client->requestWorkspaceSymbols(
+                    query,
+                    [owner = std::weak_ptr{project},
+                     symbols,
+                     query,
+                     options,
+                     reply,
+                     windowId = window.id,
+                     stop = dialog->getSearchToken()](const auto &found) {
+                        if (const auto current = owner.lock(); current && !stop.stop_requested() && !found.empty()) {
+                            symbols->insert(symbols->end(), found.begin(), found.end());
+                            reply(current->symbolResults(*symbols, query, options, windowId));
+                        }
+                    });
+            }
+        }
+
         void showProject(const std::filesystem::path &directory) {
-            project.emplace(directory);
+            if (const auto dialog = searchDialog.lock()) {
+                dialog->close();
+                searchDialog.reset();
+            }
+            project = std::make_shared<Project>(directory);
             fileSystems = std::make_shared<FileSystemsPanel>(
                 theme,
                 context.tooltipManager,

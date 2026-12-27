@@ -25,6 +25,7 @@ export namespace etabli {
         backspace = 14,
         tab = 15,
         q = 16,
+        p = 25,
         enter = 28,
         a = 30,
         x = 45,

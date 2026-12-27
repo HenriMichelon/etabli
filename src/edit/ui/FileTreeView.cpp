@@ -5,6 +5,10 @@ import etabli.edit.events;
 import etabli.edit.sources.editor_font;
 import etabli.edit.ui.theme;
 import etabli.native_window;
+import etabli.locale;
+import etabli.geometry_2d;
+import etabli.ui.popup;
+import etabli.ui.menu;
 import etabli.ui.event;
 import etabli.ui.text;
 
@@ -41,6 +45,22 @@ namespace etabli::edit {
 
     void FileTreeView::eventAttach() {
         TreeView::eventAttach();
+        setContextMenu([this](const auto &item, const float x, const float y) -> std::shared_ptr<ui::Popup> {
+            const auto entry = item ? std::any_cast<FileTreeEntry>(&item->getUserData()) : nullptr;
+            if (item && (!entry || !entry->directory)) {
+                return nullptr;
+            }
+            const auto rect = getWindow().getRect();
+            const auto windowId = getNativeWindow().id;
+            getNativeWindow().addUiWindow(
+                std::make_shared<ui::PopupMenu>(
+                    Rect{rect.x + x, rect.y + y, 0.0f, 0.0f},
+                    [](ui::MenuBox &menu) { menu.addItem(_T("search_menu_directory")); },
+                    [windowId, directory = entry ? entry->path : root](int32) {
+                        ctx().events.pushFrom(windowId, SEARCH_DIRECTORY, directory);
+                    }));
+            return nullptr;
+        });
         setFont(loadEditorFont());
         setFontScale(Theme::TREEVIEW_FONT_SCALE);
         subscribe(ui::UIEvent::OnDoubleClickItem, id, [this](const auto &event) {

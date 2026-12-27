@@ -20,6 +20,16 @@ export namespace etabli::edit {
             const std::filesystem::path &path,
             unique_id windowId);
 
+        std::vector<std::shared_ptr<LanguageClient>> getWorkspaceClients(const std::filesystem::path &root) const {
+            std::vector<std::shared_ptr<LanguageClient>> result;
+            for (const auto &[key, client] : clients) {
+                if (key.first == root && client->isRunning()) {
+                    result.push_back(client);
+                }
+            }
+            return result;
+        }
+
     private:
         std::map<std::string, std::vector<std::string>> commands;
         std::map<std::pair<std::filesystem::path, std::string>, std::shared_ptr<LanguageClient>> clients;
