@@ -14,16 +14,18 @@ import etabli.window_event;
 export namespace etabli::edit {
     class SearchBar : public ui::Panel {
     public:
-        SearchBar(TextEditor &editor,
-                  ui::TooltipManager &tooltips);
+        SearchBar(
+            TextEditor &editor,
+            ui::TooltipManager &tooltips);
 
         void onAttach() override;
         void open(bool replace);
         void close();
         void removeTooltips();
         void documentChanged();
-        bool handleKey(KeyCode key,
-                       bool replacing = false);
+        bool onShortcutKey(
+            const Key &key,
+            const ui::Widget &focusedWidget) override;
 
     private:
         struct Match {

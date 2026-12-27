@@ -610,6 +610,11 @@ export namespace etabli::ui {
          * @return True if event was handled.
          */
         virtual bool onKeyDown(KeyCode key) { return false; }
+        virtual bool onShortcutKey(
+            const Key &key,
+            const Widget &focusedWidget) {
+            return false;
+        }
 
         /**
          * Event called on user input

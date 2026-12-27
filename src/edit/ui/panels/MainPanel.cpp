@@ -1,7 +1,8 @@
-module etabli.edit.ui.panel.filesystems;
+module etabli.edit.ui.panel.main;
 
 import etabli.context;
 import etabli.edit.events;
+import etabli.edit.ui.panel.source_tree;
 import etabli.native_window;
 import etabli.edit.ui.widgets;
 import etabli.locale;
@@ -12,25 +13,27 @@ import etabli.ui.icon_svg;
 import etabli.ui.tab_bar;
 
 namespace etabli::edit {
-    FileSystemsPanel::FileSystemsPanel(
+    MainPanel::MainPanel(
         const Theme &theme,
+        const Preferences &preferences,
         ui::TooltipManager &tooltips,
         std::filesystem::path root,
         std::set<std::filesystem::path> expandedDirectories,
         GitPanel::OpenFile openFile)
         : theme{theme},
+          preferences{preferences},
           tooltips{tooltips},
           root{std::move(root)},
           expandedDirectories{std::move(expandedDirectories)},
           openFile{std::move(openFile)} {}
 
-    FileSystemsPanel::~FileSystemsPanel() {
+    MainPanel::~MainPanel() {
         if (timer) {
             timer->stop();
         }
     }
 
-    void FileSystemsPanel::eventAttach() {
+    void MainPanel::eventAttach() {
         TabContainer::eventAttach();
         setResources("");
         setTabBarHeight(30.0f);
@@ -41,12 +44,15 @@ namespace etabli::edit {
         tooltips.add(expand, _T("hint_expand_all"), true);
         tooltips.add(collapse, _T("hint_collapse_all"), true);
         const auto filesIcon = widgets.createIcon("folder.svg");
+        const auto symbolsIcon = widgets.createIcon("dependencies.svg");
         const auto gitIcon = widgets.createIcon("git-commit-horizontal.svg");
         files = std::make_shared<FileSystemPanel>();
         git = std::make_shared<GitPanel>(theme, tooltips, root, openFile);
         addTab(filesIcon, files);
+        addTab(symbolsIcon, std::make_shared<SourceTreePanel>(theme, preferences, tooltips));
         addTab(gitIcon, git);
         tooltips.add(filesIcon, _T("files_tab"), true);
+        tooltips.add(symbolsIcon, _T("source_tree_title"), true);
         tooltips.add(gitIcon, _T("git_tab"), true);
         ignores = std::make_shared<IgnoreRules>(root);
         if (!root.empty()) {
@@ -79,17 +85,17 @@ namespace etabli::edit {
         pollChanges();
     }
 
-    void FileSystemsPanel::onDetach() {
+    void MainPanel::onDetach() {
         if (timer) {
             timer->stop();
         }
     }
 
-    std::set<std::filesystem::path> FileSystemsPanel::getExpandedDirectories() const {
+    std::set<std::filesystem::path> MainPanel::getExpandedDirectories() const {
         return files ? files->getExpandedDirectories() : expandedDirectories;
     }
 
-    void FileSystemsPanel::pollChanges() {
+    void MainPanel::pollChanges() {
         if (watcher) {
             if (const auto batch = watcher->takeChanges()) {
                 const auto rulesChanged = batch->rescan || std::ranges::any_of(batch->changes, [](const auto &change) {

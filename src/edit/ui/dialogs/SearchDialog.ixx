@@ -45,7 +45,7 @@ export namespace etabli::edit {
 
         void onDetach() override;
 
-        bool onKeyDown(etabli::KeyCode key) override;
+        bool onShortcutKey(const Key &key) override;
 
     private:
         const Theme theme;
@@ -95,7 +95,6 @@ export namespace etabli::edit {
         void clickResult(etabli::int32 index);
         void scrollToResult(etabli::int32 index) const;
         void activate();
-        bool navigate(etabli::KeyCode key) const;
     };
 
 }

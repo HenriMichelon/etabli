@@ -1,5 +1,6 @@
 module etabli.edit.sources.search_bar;
 
+import etabli.edit.keymap;
 import etabli.context;
 import etabli.edit.events;
 import etabli.locale;
@@ -18,8 +19,9 @@ namespace etabli::edit {
         constexpr float ROW_HEIGHT{34.0f};
     }
 
-    SearchBar::SearchBar(TextEditor &editor,
-                         TooltipManager &tooltips)
+    SearchBar::SearchBar(
+        TextEditor &editor,
+        TooltipManager &tooltips)
         : editor{editor},
           tooltips{tooltips} {
         setVisible(false);
@@ -44,13 +46,13 @@ namespace etabli::edit {
             control.setSize(26.0f, 26.0f);
             control.setTabStop(false);
             hints.push_back(tooltips.add(control.shared_from_this(), _T(hint), true));
-            subscribe(UIEvent::OnKeyDown, control.id, [this](const auto &event) { handleKey(event.payload.key); });
         };
-        const auto addButton = [this, &iconControl](Widget &row,
-                                                    Alignment alignment,
-                                                    std::string_view path,
-                                                    const std::string &hint,
-                                                    std::function<void()> action) {
+        const auto addButton = [this, &iconControl](
+                                   Widget &row,
+                                   Alignment alignment,
+                                   std::string_view path,
+                                   const std::string &hint,
+                                   std::function<void()> action) {
             const auto control = row.create<Button>(alignment);
             iconControl(*control, path, hint);
             subscribe(UIEvent::OnClick, control->id, [action = std::move(action)](const auto &) { action(); });
@@ -69,37 +71,43 @@ namespace etabli::edit {
         next = addButton(*searchRow, Alignment::RIGHTCENTER, "M12 5v14m-5-5 5 5 5-5", "source_search_next", [this] {
             navigate(true);
         });
-        previous = addButton(*searchRow,
-                             Alignment::RIGHTCENTER,
-                             "M12 19V5m-5 5 5-5 5 5",
-                             "source_search_previous",
-                             [this] { navigate(false); });
+        previous = addButton(
+            *searchRow,
+            Alignment::RIGHTCENTER,
+            "M12 19V5m-5 5 5-5 5 5",
+            "source_search_previous",
+            [this] { navigate(false); });
         result = searchRow->create<Text>(Alignment::RIGHTCENTER, _T("source_search_no_results"));
-        regex = addToggle(*searchRow,
-                          Alignment::RIGHTCENTER,
-                          "M15 5v12M10 8l10 6M10 14l10-6M5 17h.1",
-                          "source_search_regex");
-        wholeWord = addToggle(*searchRow,
-                              Alignment::RIGHTCENTER,
-                              "M4 5v14m16-14v14M7 9l2 6 3-5 3 5 2-6",
-                              "source_search_word");
-        matchCase = addToggle(*searchRow,
-                              Alignment::RIGHTCENTER,
-                              "M4 17l4-10 4 10M6 13h4m9-2c-7-2-7 9 0 6v-6",
-                              "source_search_case");
+        regex = addToggle(
+            *searchRow,
+            Alignment::RIGHTCENTER,
+            "M15 5v12M10 8l10 6M10 14l10-6M5 17h.1",
+            "source_search_regex");
+        wholeWord = addToggle(
+            *searchRow,
+            Alignment::RIGHTCENTER,
+            "M4 5v14m16-14v14M7 9l2 6 3-5 3 5 2-6",
+            "source_search_word");
+        matchCase = addToggle(
+            *searchRow,
+            Alignment::RIGHTCENTER,
+            "M4 17l4-10 4 10M6 13h4m9-2c-7-2-7 9 0 6v-6",
+            "source_search_case");
         query = searchRow->create<TextEdit>(Alignment::FILL);
         hints.push_back(tooltips.add(query, _T("source_search_find"), true));
 
-        replaceAll = addButton(*replaceRow,
-                               Alignment::RIGHTCENTER,
-                               "M5 8h14l-3-3m3 3-3 3M19 16H5l3-3m-3 3 3 3",
-                               "source_search_replace_all",
-                               [this] { replace(true); });
-        replaceOne = addButton(*replaceRow,
-                               Alignment::RIGHTCENTER,
-                               "M4 7h15l-4-4m4 4-4 4M5 17h14",
-                               "source_search_replace",
-                               [this] { replace(false); });
+        replaceAll = addButton(
+            *replaceRow,
+            Alignment::RIGHTCENTER,
+            "M5 8h14l-3-3m3 3-3 3M19 16H5l3-3m-3 3 3 3",
+            "source_search_replace_all",
+            [this] { replace(true); });
+        replaceOne = addButton(
+            *replaceRow,
+            Alignment::RIGHTCENTER,
+            "M4 7h15l-4-4m4 4-4 4M5 17h14",
+            "source_search_replace",
+            [this] { replace(false); });
         replacement = replaceRow->create<TextEdit>(Alignment::FILL);
         hints.push_back(tooltips.add(replacement, _T("source_search_replace"), true));
 
@@ -118,10 +126,6 @@ namespace etabli::edit {
         for (const auto &option : {matchCase, wholeWord, regex}) {
             subscribe(UIEvent::OnStateChange, option->id, queryChanged);
         }
-        subscribe(UIEvent::OnKeyDown, query->id, [this](const auto &event) { handleKey(event.payload.key); });
-        subscribe(UIEvent::OnKeyDown, replacement->id, [this](const auto &event) {
-            handleKey(event.payload.key, true);
-        });
     }
 
     void SearchBar::setReplacing(const bool replacing) {
@@ -174,39 +178,38 @@ namespace etabli::edit {
         }
     }
 
-    bool SearchBar::handleKey(const KeyCode key,
-                              const bool replacing) {
+    bool SearchBar::onShortcutKey(
+        const Key &key,
+        const Widget &focusedWidget) {
         if (!active) {
             return false;
         }
-        const auto modifiers = getNativeWindow().getInputModifiers();
-        if (key == KeyCode::escape && !modifiers.shift) {
+        switch (Keymap::match(ShortcutContext::SOURCE_SEARCH, key)) {
+        case ShortcutCommand::DISMISS:
             close();
             return true;
-        }
-        constexpr auto keyF = static_cast<KeyCode>(33);
-        constexpr auto keyH = static_cast<KeyCode>(35);
-        constexpr auto keyS = static_cast<KeyCode>(31);
-        constexpr auto keyW = static_cast<KeyCode>(17);
-        if (modifiers.ctrl && !modifiers.alt && !modifiers.shift && !modifiers.super) {
-            if (key == keyF || key == keyH) {
-                open(key == keyH);
-                return true;
-            }
-            if (key == keyS || key == keyW) {
-                ctx().events.pushFrom(getNativeWindow().id, key == keyS ? SAVE_SOURCE : CLOSE_ACTIVE_SOURCE);
-                return true;
-            }
-        }
-        if (key == KeyCode::enter || key == KeyCode::keypadEnter) {
-            if (replacing) {
+        case ShortcutCommand::FIND_SOURCE:
+            open(false);
+            return true;
+        case ShortcutCommand::REPLACE_SOURCE:
+            open(true);
+            return true;
+        case ShortcutCommand::SAVE_SOURCE:
+            ctx().events.pushFrom(getNativeWindow().id, SAVE_SOURCE);
+            return true;
+        case ShortcutCommand::CLOSE_ACTIVE_SOURCE:
+            ctx().events.pushFrom(getNativeWindow().id, CLOSE_ACTIVE_SOURCE);
+            return true;
+        case ShortcutCommand::ENTER:
+            if (&focusedWidget == replacement.get()) {
                 replace(false);
             } else {
-                navigate(!modifiers.shift);
+                navigate(!key.modifiers.shift);
             }
             return true;
+        default:
+            return false;
         }
-        return false;
     }
 
     void SearchBar::refreshMatches(const bool forReplacement) {
@@ -299,9 +302,10 @@ namespace etabli::edit {
     void SearchBar::updateControls() const {
         const auto count = matches.size();
         const auto index = current.value_or(0) + 1;
-        result->setText(invalidPattern ? _T("source_search_invalid_regex")
-                        : count == 0 ? _T("source_search_no_results")
-                                     : std::vformat(_T("source_search_results"), std::make_format_args(index, count)));
+        result->setText(
+            invalidPattern ? _T("source_search_invalid_regex")
+            : count == 0   ? _T("source_search_no_results")
+                           : std::vformat(_T("source_search_results"), std::make_format_args(index, count)));
         previous->setEnabled(count > 0);
         next->setEnabled(count > 0);
         const auto canReplace = count > 0 && !editor.isReadOnly();

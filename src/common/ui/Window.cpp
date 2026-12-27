@@ -173,11 +173,26 @@ namespace etabli::ui {
         refresh();
     }
 
-    bool Window::_eventKeyDown(const KeyCode K) {
+    bool Window::_eventKeyDown(const Key &key) {
         if (!visible) {
             return false;
         }
 
+        const auto focused = focusedWidget;
+        if (focused && focused->isEnabled() && focused->isVisible()) {
+            for (auto *widget = focused.get(); widget; widget = widget->getParent()) {
+                if (widget->onShortcutKey(key, *focused)) {
+                    refresh();
+                    return true;
+                }
+            }
+        }
+        if (onShortcutKey(key)) {
+            refresh();
+            return true;
+        }
+
+        const auto K = key.code;
         bool consumed = false;
         if (focusedWidget) {
             consumed |= focusedWidget->eventKeyDown(K);

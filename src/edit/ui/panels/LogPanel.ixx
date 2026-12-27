@@ -3,6 +3,7 @@ export module etabli.edit.ui.panel.log;
 import std;
 import etabli.edit.events;
 import etabli.edit.ui.theme;
+import etabli.ui.core;
 import etabli.ui.panel;
 import etabli.ui.rich_text_area;
 import etabli.ui.tooltip;
@@ -19,7 +20,9 @@ export namespace etabli::edit {
         void onAttach() override;
         void onDetach() override;
         void onShow() override;
-        bool onKeyDown(KeyCode key) override;
+        bool onShortcutKey(
+            const Key &key,
+            const ui::Widget &focusedWidget) override;
 
     private:
         static constexpr std::size_t HISTORY_LIMIT{1000};

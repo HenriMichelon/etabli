@@ -1,6 +1,7 @@
 module etabli.edit.ui.dialog.search;
 
 import etabli.context;
+import etabli.edit.keymap;
 import etabli.locale;
 import etabli.resources.font;
 import etabli.native_window;
@@ -124,13 +125,6 @@ namespace etabli::edit {
 
         query = row->create<TextEdit>(Alignment::FILL, initialQuery, true);
         subscribe(UIEvent::OnTextChange, query->id, [this](const auto &) { refreshResults(); });
-        subscribe(UIEvent::OnKeyDown, query->id, [this](const auto &event) {
-            if (event.payload.key == KeyCode::p) {
-                onKeyDown(event.payload.key);
-            } else {
-                navigate(event.payload.key);
-            }
-        });
 
         if (!directory.empty()) {
             directoryScope = content.create<Text>(
@@ -223,32 +217,37 @@ namespace etabli::edit {
         }
     }
 
-    bool SearchDialog::onKeyDown(const etabli::KeyCode key) {
-        switch (key) {
-        case KeyCode::escape:
+    bool SearchDialog::onShortcutKey(const Key &key) {
+        switch (Keymap::match(ShortcutContext::SEARCH_DIALOG, key)) {
+        case ShortcutCommand::DISMISS:
             closing = true;
             searchStop.request_stop();
             close();
             return true;
-        case KeyCode::enter:
-        case KeyCode::keypadEnter:
+        case ShortcutCommand::ENTER:
             activate();
             return true;
-        case KeyCode::tab:
+        case ShortcutCommand::TAB:
             if (tabs) {
                 tabs->select((tabs->getSelected() + 1) % tabs->getCount());
             }
             return true;
-        case KeyCode::p: {
-            const auto modifiers = getNativeWindow().getInputModifiers();
-            if (!tabs || !modifiers.ctrl || modifiers.super || (modifiers.alt && modifiers.shift)) {
-                return false;
-            }
-            selectTab(modifiers.alt ? Kind::TEXT : modifiers.shift ? Kind::FILES : Kind::SYMBOLS);
-            return true;
-        }
+        case ShortcutCommand::SEARCH_TEXT:
+            selectTab(Kind::TEXT);
+            return tabs != nullptr;
+        case ShortcutCommand::SEARCH_SYMBOLS:
+            selectTab(Kind::SYMBOLS);
+            return tabs != nullptr;
+        case ShortcutCommand::SEARCH_FILES:
+            selectTab(Kind::FILES);
+            return tabs != nullptr;
+        case ShortcutCommand::UP:
+        case ShortcutCommand::DOWN:
+        case ShortcutCommand::PAGE_UP:
+        case ShortcutCommand::PAGE_DOWN:
+            return results && getFocusedWidget() != results && results->eventKeyDown(key.code);
         default:
-            return navigate(key);
+            return false;
         }
     }
 
@@ -410,18 +409,6 @@ namespace etabli::edit {
             scroll->setValue(scroll->getValue() - above);
         } else if (below > 0) {
             scroll->setValue(scroll->getValue() + below);
-        }
-    }
-
-    bool SearchDialog::navigate(const etabli::KeyCode key) const {
-        switch (key) {
-        case KeyCode::up:
-        case KeyCode::down:
-        case KeyCode::pageUp:
-        case KeyCode::pageDown:
-            return results->eventKeyDown(key);
-        default:
-            return false;
         }
     }
 

@@ -335,6 +335,7 @@ export namespace etabli::ui {
          * @return True if event was handled.
          */
         virtual bool onKeyDown(KeyCode key) { return false; }
+        virtual bool onShortcutKey(const Key &key) { return false; }
 
         /**
          * Event called on user input
@@ -566,7 +567,7 @@ export namespace etabli::ui {
 
         void _eventHide();
 
-        bool _eventKeyDown(KeyCode);
+        bool _eventKeyDown(const Key &key);
 
         bool _eventKeyUp(KeyCode);
 

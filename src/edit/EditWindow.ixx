@@ -19,10 +19,8 @@ import etabli.edit.status_bar;
 import etabli.edit.undo_manager;
 import etabli.edit.ui.panel.bottom;
 import etabli.edit.ui.panel.docked;
-import etabli.edit.ui.panel.filesystems;
-import etabli.edit.ui.panel.source_tree;
+import etabli.edit.ui.panel.main;
 import etabli.edit.ui.theme;
-import etabli.edit.ui.widgets;
 import etabli.geometry_2d;
 import etabli.locale;
 import etabli.log;
@@ -178,7 +176,7 @@ export namespace etabli::edit {
         std::shared_ptr<BottomPanel> bottomPanel;
         std::shared_ptr<Project> project;
         std::weak_ptr<SearchDialog> searchDialog;
-        std::shared_ptr<FileSystemsPanel> fileSystems;
+        std::shared_ptr<MainPanel> mainPanel;
         UndoManager undoManager;
         MainToolBar mainToolBar;
         std::shared_ptr<ui::Window> sourceArea;
@@ -198,7 +196,7 @@ export namespace etabli::edit {
         }
 
         void saveProjectPreferences() {
-            if (!project || !fileSystems) {
+            if (!project || !mainPanel) {
                 return;
             }
             OpenTabsProjectPreferences tabs;
@@ -210,7 +208,7 @@ export namespace etabli::edit {
             }
             auto &projectPreferences = project->getPreferences();
             projectPreferences.saveOpenTabs(tabs);
-            projectPreferences.saveExpandedDirectories(fileSystems->getExpandedDirectories());
+            projectPreferences.saveExpandedDirectories(mainPanel->getExpandedDirectories());
             projectPreferences.save();
         }
 
@@ -314,18 +312,14 @@ export namespace etabli::edit {
                 searchDialog.reset();
             }
             project = std::make_shared<Project>(directory);
-            fileSystems = std::make_shared<FileSystemsPanel>(
+            mainPanel = std::make_shared<MainPanel>(
                 theme,
+                preferences,
                 context.tooltipManager,
                 project->getDirectory(),
                 project->getPreferences().getExpandedDirectories(),
                 [this](const std::filesystem::path &file, std::size_t line) { openSource(file, line); });
-            sidebar->setContent(fileSystems);
-            const auto symbolsIcon = Widgets{theme}.createIcon("dependencies.svg");
-            fileSystems->addTab(
-                symbolsIcon,
-                std::make_shared<SourceTreePanel>(theme, preferences, context.tooltipManager));
-            context.tooltipManager.add(symbolsIcon, _T("source_tree_title"), true);
+            sidebar->setContent(mainPanel);
             sidebar->show();
 
             for (const auto &path : project->getPreferences().getOpenTabs().sources) {

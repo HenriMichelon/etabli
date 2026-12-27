@@ -1,5 +1,6 @@
 module etabli.edit.sources.source_editor;
 
+import etabli.edit.keymap;
 import etabli.context;
 import etabli.edit.events;
 import etabli.edit.project_preferences;
@@ -55,16 +56,22 @@ namespace etabli::edit {
         editor->setOnLanguageAction([this](auto action, auto position) { requestLanguageAction(action, position); });
     }
 
+    bool SourceEditor::onShortcutKey(
+        const Key &key,
+        const ui::Widget &focusedWidget) {
+        if (&focusedWidget == editor.get() && searchBar && searchBar->isVisible() &&
+            Keymap::match(ShortcutContext::SOURCE_SEARCH, key) == ShortcutCommand::DISMISS) {
+            searchBar->close();
+            return true;
+        }
+        return false;
+    }
+
     void SourceEditor::onAttach() {
         setPadding(0.0f);
         skipInvisibleChildren(true);
         searchBar = create<SearchBar>(ui::Alignment::TOP, *editor, tooltips);
         add(editor, ui::Alignment::FILL);
-        subscribe(ui::UIEvent::OnKeyDown, editor->id, [this](const auto &event) {
-            if (event.payload.key == KeyCode::escape && searchBar->isVisible()) {
-                searchBar->handleKey(event.payload.key);
-            }
-        });
         subscribe(MainLoop::PROCESS, [this](const auto &) { updateLanguageServer(); });
         subscribe(SOURCE_GIT_STATE_CHANGED, [this](const auto &event) {
             if (!isVisible() || event.windowId != getNativeWindow().id) {

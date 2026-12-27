@@ -1,5 +1,6 @@
 export module etabli.edit.sources.source_editor;
 
+import etabli.window_event;
 import std;
 import etabli.edit.git_helper;
 import etabli.edit.ui.theme;
@@ -23,6 +24,9 @@ export namespace etabli::edit {
         void onDetach() override;
         void onShow() override;
         void onHide() override;
+        bool onShortcutKey(
+            const Key &key,
+            const ui::Widget &focusedWidget) override;
         const auto &getTextEditor() const { return editor; }
         const auto &getDocumentSymbols() const { return documentSymbols; }
         void find(bool replace);

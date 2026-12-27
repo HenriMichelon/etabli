@@ -17,7 +17,61 @@ export namespace etabli::edit {
         std::string shortcut() const;
     };
 
+    enum class ShortcutContext {
+        SOURCE,
+        LOG,
+        SOURCE_SEARCH,
+        SEARCH_DIALOG,
+    };
+
+    enum class ShortcutCommand {
+        NONE,
+        SELECT_ALL,
+        COPY,
+        CUT,
+        PASTE,
+        REDO,
+        DUPLICATE_DOWN,
+        DUPLICATE_UP,
+        MOVE_UP,
+        MOVE_DOWN,
+        INSERT_LINE_ABOVE,
+        TOGGLE_COMMENT,
+        COMPLETE,
+        SIGNATURE,
+        DEFINITION,
+        REFERENCES,
+        RENAME,
+        FORMAT,
+        DOCUMENT_SYMBOLS,
+        WORKSPACE_SYMBOLS,
+        DISMISS,
+        LEFT,
+        RIGHT,
+        UP,
+        DOWN,
+        PAGE_UP,
+        PAGE_DOWN,
+        HOME,
+        END,
+        ENTER,
+        TAB,
+        BACKSPACE,
+        DELETE,
+        FIND_SOURCE,
+        REPLACE_SOURCE,
+        SAVE_SOURCE,
+        CLOSE_ACTIVE_SOURCE,
+        SEARCH_TEXT,
+        SEARCH_SYMBOLS,
+        SEARCH_FILES,
+    };
+
     struct Keymap {
+        static ShortcutCommand match(
+            ShortcutContext context,
+            const Key &key);
+
         KeymapBinding QUIT;
         KeymapBinding TOGGLE_BOTTOM_PANEL;
         KeymapBinding SAVE_SOURCE;

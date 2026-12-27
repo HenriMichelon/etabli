@@ -1,5 +1,6 @@
 module etabli.edit.ui.panel.log;
 
+import etabli.edit.keymap;
 import etabli.context;
 import etabli.edit.sources.editor_font;
 import etabli.edit.ui.widgets;
@@ -54,8 +55,10 @@ namespace etabli::edit {
         }
     }
 
-    bool LogPanel::onKeyDown(const KeyCode key) {
-        if (key == KeyCode::c && getNativeWindow().getInputModifiers().ctrl) {
+    bool LogPanel::onShortcutKey(
+        const Key &key,
+        const Widget &focusedWidget) {
+        if (&focusedWidget == this && Keymap::match(ShortcutContext::LOG, key) == ShortcutCommand::COPY) {
             copyOutput();
             return true;
         }

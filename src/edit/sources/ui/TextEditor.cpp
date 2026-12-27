@@ -1,5 +1,6 @@
 module etabli.edit.sources.source_editor_widget;
 
+import etabli.edit.keymap;
 import etabli.edit.sources.indentation_defaults;
 import etabli.edit.sources.indentations;
 import etabli.edit.sources.syntax_cmake;
@@ -37,10 +38,6 @@ namespace etabli::edit {
         constexpr Color TEXT_DIMMED_COLOR{0.55f, 0.61f, 0.69f, 1.0f};
         constexpr Color TEXT_ERROR{0.95f, 0.32f, 0.34f, 1.0f};
         constexpr Color HIGHLIGHT_COLOR{0.23f, 0.36f, 0.54f, 1.0f};
-        constexpr auto KEY_Y = static_cast<KeyCode>(21);
-        constexpr auto KEY_D = static_cast<KeyCode>(32);
-        constexpr auto KEY_Z = static_cast<KeyCode>(44);
-        constexpr auto KEY_SLASH = static_cast<KeyCode>(53);
     }
     void TextEditor::registerDefaultHighlighters() {
         [[maybe_unused]] static const auto registered = [] {
@@ -1595,111 +1592,121 @@ namespace etabli::edit {
         if (updateDefinitionControl(key, true)) {
             return false;
         }
+        dismissHover();
         const auto modifiers = getNativeWindow().getInputModifiers();
-        const auto ctrl = modifiers.ctrl;
-        const auto shift = modifiers.shift;
-        const auto alt = modifiers.alt;
-        constexpr auto keySpace = static_cast<KeyCode>(57);
-        constexpr auto keyF2 = static_cast<KeyCode>(60);
-        constexpr auto keyF12 = static_cast<KeyCode>(88);
-        constexpr auto keyF = static_cast<KeyCode>(33);
-        constexpr auto keyO = static_cast<KeyCode>(24);
-        constexpr auto keyT = static_cast<KeyCode>(20);
-        if (!alt && ctrl && !shift && key == keySpace && onCompletionRequest) {
+        if (readOnly && (key == KeyCode::enter || key == KeyCode::keypadEnter || key == KeyCode::tab ||
+                         key == KeyCode::backspace || key == KeyCode::deleteKey)) {
+            return false;
+        }
+        return !modifiers.ctrl && !modifiers.alt && key != KeyCode::escape;
+    }
+
+    bool TextEditor::onShortcutKey(
+        const Key &key,
+        const Widget &) {
+        const auto command = Keymap::match(ShortcutContext::SOURCE, key);
+        if (command == ShortcutCommand::NONE) {
+            return false;
+        }
+        const auto ctrl = key.modifiers.ctrl;
+        const auto shift = key.modifiers.shift;
+        if (command == ShortcutCommand::COMPLETE && onCompletionRequest) {
             requestCompletion(true);
             return true;
         }
-        if (key == KeyCode::escape && !shift && (completionRequested || hoverTooltip)) {
+        if (command == ShortcutCommand::DISMISS && (completionRequested || hoverTooltip)) {
             dismissCompletion();
             dismissHover();
             return true;
         }
-        if (completionPopup && !ctrl && !shift && !alt) {
-            if (key == KeyCode::up || key == KeyCode::down) {
-                completionPopup->moveSelection(key == KeyCode::up ? -1 : 1);
+        if (completionPopup && !ctrl && !shift && !key.modifiers.alt) {
+            if (command == ShortcutCommand::UP || command == ShortcutCommand::DOWN) {
+                completionPopup->moveSelection(command == ShortcutCommand::UP ? -1 : 1);
                 return true;
             }
-            if (key == KeyCode::enter || key == KeyCode::keypadEnter || key == KeyCode::tab) {
+            if (command == ShortcutCommand::ENTER || command == ShortcutCommand::TAB) {
                 acceptCompletion();
                 return true;
             }
         }
         dismissHover();
-        if (onLanguageAction && !modifiers.super) {
-            auto action = std::optional<LanguageAction>{};
-            if (key == keyF12 && !ctrl && !alt) {
-                action = shift ? LanguageAction::REFERENCES : LanguageAction::DEFINITION;
-            } else if (key == keyF2 && !ctrl && !alt && !shift) {
-                action = LanguageAction::RENAME;
-            } else if (key == keyF && !ctrl && alt && shift) {
-                action = LanguageAction::FORMAT;
-            } else if (key == keyO && ctrl && !alt && shift) {
-                action = LanguageAction::DOCUMENT_SYMBOLS;
-            } else if (key == keyT && ctrl && !alt && !shift) {
-                action = LanguageAction::WORKSPACE_SYMBOLS;
-            } else if (key == keySpace && ctrl && !alt && shift) {
-                action = LanguageAction::SIGNATURE;
+        if (onLanguageAction) {
+            auto languageAction = std::optional<LanguageAction>{};
+            switch (command) {
+            case ShortcutCommand::DEFINITION:
+                languageAction = LanguageAction::DEFINITION;
+                break;
+            case ShortcutCommand::REFERENCES:
+                languageAction = LanguageAction::REFERENCES;
+                break;
+            case ShortcutCommand::RENAME:
+                languageAction = LanguageAction::RENAME;
+                break;
+            case ShortcutCommand::FORMAT:
+                languageAction = LanguageAction::FORMAT;
+                break;
+            case ShortcutCommand::DOCUMENT_SYMBOLS:
+                languageAction = LanguageAction::DOCUMENT_SYMBOLS;
+                break;
+            case ShortcutCommand::WORKSPACE_SYMBOLS:
+                languageAction = LanguageAction::WORKSPACE_SYMBOLS;
+                break;
+            case ShortcutCommand::SIGNATURE:
+                languageAction = LanguageAction::SIGNATURE;
+                break;
+            default:
+                break;
             }
-            if (action) {
+            if (languageAction) {
                 dismissCompletion();
-                onLanguageAction(*action, caret);
+                onLanguageAction(*languageAction, caret);
                 return true;
             }
         }
-        const auto page = std::max(std::size_t{1}, visibleLines());
-        if (ctrl && !alt && key == KEY_D) {
+        switch (command) {
+        case ShortcutCommand::SELECT_ALL:
+            selectAll();
+            return true;
+        case ShortcutCommand::COPY:
+            copyToClipboard();
+            return true;
+        case ShortcutCommand::CUT:
+            if (hasSelection()) {
+                cutToClipboard();
+            } else {
+                deleteCurrentLine();
+            }
+            return true;
+        case ShortcutCommand::PASTE:
+            pasteFromClipboard();
+            return true;
+        case ShortcutCommand::REDO:
+            redo();
+            return true;
+        case ShortcutCommand::DUPLICATE_DOWN:
+        case ShortcutCommand::DUPLICATE_UP:
             if (readOnly) {
                 return false;
             }
-            duplicateLines(!shift);
+            duplicateLines(command == ShortcutCommand::DUPLICATE_DOWN);
             return true;
-        }
-        if (alt && !ctrl && !shift && ((key == KeyCode::up) || (key == KeyCode::down))) {
+        case ShortcutCommand::MOVE_UP:
+        case ShortcutCommand::MOVE_DOWN:
             if (readOnly) {
                 return false;
             }
-            moveLines(key == KeyCode::down);
+            moveLines(command == ShortcutCommand::MOVE_DOWN);
             return true;
-        }
-        if (ctrl && !alt && !shift && ((key == KeyCode::enter) || (key == KeyCode::keypadEnter))) {
+        case ShortcutCommand::INSERT_LINE_ABOVE:
             if (readOnly) {
                 return false;
             }
             insertLineAbove();
             return true;
-        }
-        if (ctrl && !shift && !alt && key == KEY_SLASH) {
+        case ShortcutCommand::TOGGLE_COMMENT:
             toggleComment();
             return true;
-        }
-        if (ctrl && !alt) {
-            if (key == KeyCode::a) {
-                selectAll();
-                return true;
-            }
-            if (key == KeyCode::c) {
-                copyToClipboard();
-                return true;
-            }
-            if (key == KeyCode::x) {
-                if (hasSelection()) {
-                    cutToClipboard();
-                } else {
-                    deleteCurrentLine();
-                }
-                return true;
-            }
-            if (key == KeyCode::v) {
-                pasteFromClipboard();
-                return true;
-            }
-            if ((shift && key == KEY_Z) || key == KEY_Y) {
-                redo();
-                return true;
-            }
-        }
-        switch (key) {
-        case KeyCode::left:
+        case ShortcutCommand::LEFT:
             if (ctrl) {
                 setCaret(wordBoundary(caret, false), shift, false);
             } else if (!shift && hasSelection()) {
@@ -1710,7 +1717,7 @@ namespace etabli::edit {
                 setCaret({caret.line - 1, lines[caret.line - 1].size()}, shift, false);
             }
             return true;
-        case KeyCode::right:
+        case ShortcutCommand::RIGHT:
             if (ctrl) {
                 setCaret(wordBoundary(caret, true), shift, false);
             } else if (!shift && hasSelection()) {
@@ -1721,7 +1728,7 @@ namespace etabli::edit {
                 setCaret({caret.line + 1, 0}, shift, false);
             }
             return true;
-        case KeyCode::up:
+        case ShortcutCommand::UP:
             if (ctrl) {
                 vScroll->setValue(vScroll->getValue() - 1.0f);
             } else if (caret.line > 0) {
@@ -1731,7 +1738,7 @@ namespace etabli::edit {
                 setCaret({0, 0}, shift, false);
             }
             return true;
-        case KeyCode::down:
+        case ShortcutCommand::DOWN:
             if (ctrl) {
                 vScroll->setValue(vScroll->getValue() + 1.0f);
             } else if ((caret.line + 1) < lines.size()) {
@@ -1741,18 +1748,20 @@ namespace etabli::edit {
                 setCaret({caret.line, lines[caret.line].size()}, shift, false);
             }
             return true;
-        case KeyCode::pageUp: {
+        case ShortcutCommand::PAGE_UP: {
+            const auto page = std::max(std::size_t{1}, visibleLines());
             const auto row = caret.line;
             const auto line = documentLine(row > page ? row - page : 0);
             moveCaret({line, indexOf(lines[line], goalColumn)}, shift);
             return true;
         }
-        case KeyCode::pageDown: {
+        case ShortcutCommand::PAGE_DOWN: {
+            const auto page = std::max(std::size_t{1}, visibleLines());
             const auto line = documentLine(caret.line + page);
             moveCaret({line, indexOf(lines[line], goalColumn)}, shift);
             return true;
         }
-        case KeyCode::home: {
+        case ShortcutCommand::HOME: {
             if (ctrl) {
                 setCaret({0, 0}, shift);
                 return true;
@@ -1763,17 +1772,16 @@ namespace etabli::edit {
             setCaret({caret.line, caret.column == start ? std::size_t{0} : start}, shift, false);
             return true;
         }
-        case KeyCode::end:
+        case ShortcutCommand::END:
             setCaret(ctrl ? endPosition() : Position{caret.line, lines[caret.line].size()}, shift, ctrl);
             return true;
-        case KeyCode::enter:
-        case KeyCode::keypadEnter:
+        case ShortcutCommand::ENTER:
             if (readOnly) {
                 return false;
             }
             insertNewLine();
             return true;
-        case KeyCode::tab:
+        case ShortcutCommand::TAB:
             if (readOnly) {
                 return false;
             }
@@ -1785,13 +1793,13 @@ namespace etabli::edit {
                                  : std::string{"\t"});
             }
             return true;
-        case KeyCode::backspace:
+        case ShortcutCommand::BACKSPACE:
             if (readOnly) {
                 return false;
             }
             deleteBefore(ctrl);
             return true;
-        case KeyCode::deleteKey:
+        case ShortcutCommand::DELETE:
             if (readOnly) {
                 return false;
             }
@@ -1800,7 +1808,7 @@ namespace etabli::edit {
         default:
             break;
         }
-        return !ctrl && !alt && (key != KeyCode::escape);
+        return false;
     }
 
     bool TextEditor::onKeyUp(const KeyCode key) {

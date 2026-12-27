@@ -312,7 +312,7 @@ namespace etabli {
         if (event.type == Type::keyPressed || event.type == Type::keyReleased) {
             const auto focused = uiState->focusedWindow;
             if (focused && focused->isVisible()) {
-                return (event.type == Type::keyPressed ? focused->_eventKeyDown(event.key.code)
+                return (event.type == Type::keyPressed ? focused->_eventKeyDown(event.key)
                                                        : focused->_eventKeyUp(event.key.code)) ||
                        modalVisible;
             }

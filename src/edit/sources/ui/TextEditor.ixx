@@ -201,6 +201,9 @@ export namespace etabli::edit {
             float y) override;
 
         bool onKeyDown(etabli::KeyCode key) override;
+        bool onShortcutKey(
+            const Key &key,
+            const ui::Widget &focusedWidget) override;
         bool onKeyUp(etabli::KeyCode key) override;
 
         bool onTextInput(const std::string &text) override;
