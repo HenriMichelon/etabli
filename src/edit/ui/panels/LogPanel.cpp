@@ -1,6 +1,7 @@
 module etabli.edit.ui.panel.log;
 
 import etabli.context;
+import etabli.edit.sources.editor_font;
 import etabli.edit.ui.widgets;
 import etabli.geometry_2d;
 import etabli.locale;
@@ -24,21 +25,20 @@ namespace etabli::edit {
     void LogPanel::onAttach() {
         allowFocus = true;
         setTabStop(false);
+        setFont(loadEditorFont());
+        setFontScale(Theme::LOG_FONT_SCALE);
         const auto toolbar = create<ui::Widget>(ui::Alignment::LEFT);
-        toolbar->setSize(27.0f, 0.0f);
+        toolbar->setSize(Widgets::ICON_SIZE, 0.0f);
         const Widgets widgets{theme};
         const auto clear = widgets.addIconButton(*toolbar, "trash.svg", ui::Alignment::TOPCENTER);
-        clear->setSize(27.0f, 27.0f);
         tooltips.add(clear, _T("log_clear"), false);
         subscribe(ui::UIEvent::OnClick, clear->id, [this](const auto &) { clearOutput(); });
 
         const auto copy = widgets.addIconButton(*toolbar, "copy.svg", ui::Alignment::TOPCENTER);
-        copy->setSize(27.0f, 27.0f);
         tooltips.add(copy, _T("log_copy"), false);
         subscribe(ui::UIEvent::OnClick, copy->id, [this](const auto &) { copyOutput(); });
 
         output = create<ui::RichTextArea>(theme.INSET_CONTAINER, ui::Alignment::FILL);
-        output->setFontScale(getFontScale() * theme.SECONDARY_TEXT_SCALE);
         output->setResources("");
         subscribe(LOG_MESSAGE, [this](const auto &event) { append(event.payload); });
     }
@@ -108,7 +108,7 @@ namespace etabli::edit {
             if (!text.empty()) {
                 text += '\n';
             }
-            text += messages[index].text;
+            text += messages[index].line;
         }
         if (!text.empty()) {
             getNativeWindow().setClipboardText(std::move(text));
@@ -128,7 +128,7 @@ namespace etabli::edit {
                                                                     : theme.SECONDARY_TEXT_COLOR;
             text += "[color=" + to_string(color) + "]";
             lineIds.push_back(id);
-            for (const char character : message.text) {
+            for (const char character : message.line) {
                 if (character == '\r') {
                     continue;
                 }

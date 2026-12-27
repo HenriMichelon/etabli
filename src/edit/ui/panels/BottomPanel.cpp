@@ -38,7 +38,7 @@ namespace etabli::edit {
         const Widgets widgets{theme};
         const auto tabBar = tabs->getTabBar();
         const auto toggle = tabBar->create<ui::Button>(ui::Alignment::RIGHTCENTER);
-        toggle->setSize(27.0f, 27.0f);
+        toggle->setSize(Widgets::ICON_SIZE, Widgets::ICON_SIZE);
         toggleIcon = widgets.addIcon(*toggle, "arrow-down.svg");
         tooltips.add(toggle, [this] { return _T(collapsed ? "bottom_panel_expand" : "bottom_panel_collapse"); });
         const auto windowId = getNativeWindow().id;
@@ -52,7 +52,6 @@ namespace etabli::edit {
 
         const auto logs = std::make_shared<LogPanel>(theme, tooltips);
         const auto logIcon = widgets.createIcon("logs.svg");
-        logIcon->setSize(27.0f, 27.0f);
         unreadMarker = std::make_shared<ui::Text>("•");
         unreadMarker->setConsumeMouseEvent(false);
         tabs->addTab(logIcon, logs, "", nullptr, unreadMarker);

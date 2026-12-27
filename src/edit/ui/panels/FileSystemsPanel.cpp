@@ -12,13 +12,16 @@ import etabli.ui.icon_svg;
 import etabli.ui.tab_bar;
 
 namespace etabli::edit {
-    FileSystemsPanel::FileSystemsPanel(const Theme &theme,
-                                       ui::TooltipManager &tooltips,
-                                       std::filesystem::path root,
-                                       GitPanel::OpenFile openFile)
+    FileSystemsPanel::FileSystemsPanel(
+        const Theme &theme,
+        ui::TooltipManager &tooltips,
+        std::filesystem::path root,
+        std::set<std::filesystem::path> expandedDirectories,
+        GitPanel::OpenFile openFile)
         : theme{theme},
           tooltips{tooltips},
           root{std::move(root)},
+          expandedDirectories{std::move(expandedDirectories)},
           openFile{std::move(openFile)} {}
 
     FileSystemsPanel::~FileSystemsPanel() {
@@ -35,14 +38,10 @@ namespace etabli::edit {
         const auto bar = getTabBar();
         const auto expand = widgets.addIconButton(*bar, "expand-all.svg", ui::Alignment::RIGHTCENTER);
         const auto collapse = widgets.addIconButton(*bar, "collapse-all.svg", ui::Alignment::RIGHTCENTER);
-        expand->setSize(27.0f, 27.0f);
-        collapse->setSize(27.0f, 27.0f);
         tooltips.add(expand, _T("hint_expand_all"), true);
         tooltips.add(collapse, _T("hint_collapse_all"), true);
         const auto filesIcon = widgets.createIcon("folder.svg");
         const auto gitIcon = widgets.createIcon("git-commit-horizontal.svg");
-        filesIcon->setSize(27.0f, 27.0f);
-        gitIcon->setSize(27.0f, 27.0f);
         files = std::make_shared<FileSystemPanel>();
         git = std::make_shared<GitPanel>(theme, tooltips, root, openFile);
         addTab(filesIcon, files);
@@ -57,7 +56,7 @@ namespace etabli::edit {
                     .ignoredPaths = ignores->getPatterns(),
                     .alwaysInclude = {".git/HEAD", ".git/index", ".git/logs/HEAD", ".gitignore", ".editignore"}});
         }
-        files->setRoot(root, ignores);
+        files->setRoot(root, ignores, std::move(expandedDirectories));
         git->reload();
         subscribe(ui::UIEvent::OnClick, expand->id, [this](const auto &) {
             if (getSelectedContent() == files) {
@@ -78,6 +77,16 @@ namespace etabli::edit {
             }
         });
         pollChanges();
+    }
+
+    void FileSystemsPanel::onDetach() {
+        if (timer) {
+            timer->stop();
+        }
+    }
+
+    std::set<std::filesystem::path> FileSystemsPanel::getExpandedDirectories() const {
+        return files ? files->getExpandedDirectories() : expandedDirectories;
     }
 
     void FileSystemsPanel::pollChanges() {

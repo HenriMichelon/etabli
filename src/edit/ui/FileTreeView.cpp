@@ -2,6 +2,8 @@ module etabli.edit.ui.file_tree_view;
 
 import etabli.context;
 import etabli.edit.events;
+import etabli.edit.sources.editor_font;
+import etabli.edit.ui.theme;
 import etabli.native_window;
 import etabli.ui.event;
 import etabli.ui.text;
@@ -39,6 +41,8 @@ namespace etabli::edit {
 
     void FileTreeView::eventAttach() {
         TreeView::eventAttach();
+        setFont(loadEditorFont());
+        setFontScale(Theme::TREEVIEW_FONT_SCALE);
         subscribe(ui::UIEvent::OnDoubleClickItem, id, [this](const auto &event) {
             const auto item = std::dynamic_pointer_cast<Item>(event.payload.item);
             const auto entry = item ? std::any_cast<FileTreeEntry>(&item->getUserData()) : nullptr;
@@ -70,8 +74,10 @@ namespace etabli::edit {
 
     void FileTreeView::setRoot(
         const std::filesystem::path &directory,
-        std::shared_ptr<const IgnoreRules> rules) {
+        std::shared_ptr<const IgnoreRules> rules,
+        std::set<std::filesystem::path> expandedDirectories) {
         root = directory;
+        pendingExpansion = std::move(expandedDirectories);
         expandingAll = false;
         loaded.clear();
         pending.clear();
@@ -80,6 +86,23 @@ namespace etabli::edit {
         if (!root.empty()) {
             requestListing(root);
         }
+    }
+
+    std::set<std::filesystem::path> FileTreeView::getExpandedDirectories() const {
+        auto directories = pendingExpansion;
+        const auto collect = [&](const auto &self, const auto &items) -> void {
+            for (const auto &item : items) {
+                const auto entry = std::any_cast<FileTreeEntry>(&item->getUserData());
+                if (entry && entry->directory) {
+                    if (item->expanded) {
+                        directories.insert(entry->path.lexically_relative(root));
+                    }
+                    self(self, item->children);
+                }
+            }
+        };
+        collect(collect, getItems());
+        return directories;
     }
 
     void FileTreeView::setIgnorePatterns(std::shared_ptr<const IgnoreRules> rules) {
@@ -164,6 +187,10 @@ namespace etabli::edit {
                 item->setUserData(entry);
                 if (entry.directory) {
                     addItem(item, std::make_shared<ui::Text>("…"));
+                    if (pendingExpansion.erase(entry.path.lexically_relative(root))) {
+                        expand(item);
+                        requestListing(entry.path);
+                    }
                 }
             }
             if (expandingAll && (!parent || parent->expanded)) {
@@ -178,6 +205,7 @@ namespace etabli::edit {
     void FileTreeView::setAllExpanded(const bool expanded) {
         expandingAll = expanded;
         if (!expanded) {
+            pendingExpansion.clear();
             expandAll(false);
             return;
         }
@@ -207,6 +235,7 @@ namespace etabli::edit {
             const auto relative = path.lexically_relative(directory);
             return !relative.empty() && *relative.begin() != "..";
         };
+        std::erase_if(pendingExpansion, [&](const auto &path) { return inDirectory(root / path); });
         std::erase_if(loaded, [&](const auto &path) { return inDirectory(path); });
         std::erase_if(pending, [&](const auto &entry) { return inDirectory(entry.first); });
     }

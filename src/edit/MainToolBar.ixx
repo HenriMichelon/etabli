@@ -30,9 +30,12 @@ export namespace etabli::edit {
                 Rect{0.0f, VECTOR_2D_SCREEN_SIZE - HEIGHT, VECTOR_2D_SCREEN_SIZE, HEIGHT});
             bar->setWidget(std::make_shared<ui::Box>(), "", theme.COMPACT_PADDING);
 
-            const auto editor = Widgets{theme}.addIconButton(bar->getWidget(), "cog-pencil.svg", ui::Alignment::LEFT);
-            const auto resizeButton = [bar, editor, padding = theme.COMPACT_PADDING] {
-                editor->setSize((HEIGHT - 2.0f * padding) / bar->getAspectRatio(), 0.0f);
+            const auto editor = Widgets{theme}.addIconButton(
+                bar->getWidget(),
+                "cog-pencil.svg",
+                ui::Alignment::LEFTCENTER);
+            const auto resizeButton = [bar, editor] {
+                editor->setSize(ICON_SIZE / bar->getAspectRatio(), ICON_SIZE);
             };
             resizeButton();
             subscriptions.subscribe(WindowEvent::RESIZED, [id = window.id, resizeButton](const auto &event) {
@@ -66,6 +69,7 @@ export namespace etabli::edit {
 
     private:
         static constexpr float HEIGHT{38.0f};
+        static constexpr float ICON_SIZE{32.0f};
         EventSubscriptions subscriptions;
     };
 }

@@ -17,14 +17,18 @@ export namespace etabli::edit {
             const Theme &theme,
             ui::TooltipManager &tooltips,
             std::filesystem::path root,
+            std::set<std::filesystem::path> expandedDirectories,
             GitPanel::OpenFile openFile);
         ~FileSystemsPanel() override;
         void eventAttach() override;
+        void onDetach() override;
+        std::set<std::filesystem::path> getExpandedDirectories() const;
 
     private:
         const Theme &theme;
         ui::TooltipManager &tooltips;
         const std::filesystem::path root;
+        std::set<std::filesystem::path> expandedDirectories;
         GitPanel::OpenFile openFile;
         std::shared_ptr<FileSystemPanel> files;
         std::shared_ptr<GitPanel> git;

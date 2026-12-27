@@ -14,6 +14,7 @@ export namespace etabli::edit {
     struct LogMessage {
         LogLevel level;
         std::string text;
+        std::string line{Log::formatPrefix(level) + text};
     };
 
     struct LanguageServerInstalled {
@@ -37,6 +38,15 @@ export namespace etabli::edit {
     inline constexpr Event<SymbolLocation> NAVIGATE_SOURCE;
     inline constexpr Signal<SourceWorkspaceEdit> APPLY_SOURCE_WORKSPACE_EDIT;
     inline constexpr Event<std::filesystem::path> CLOSE_SOURCE_TAB;
+    struct UndoTarget {
+        unique_id windowId;
+        std::function<void()> action;
+    };
+
+    inline constexpr Event<> UNDO;
+    inline constexpr Signal<UndoTarget> UNDO_TARGET_CHANGED;
+    inline constexpr Event<bool> UNDO_AVAILABILITY_CHANGED;
+    inline constexpr Event<bool> SAVE_AVAILABILITY_CHANGED;
     inline constexpr Event<> SAVE_SOURCE;
     inline constexpr Event<> FIND_SOURCE;
     inline constexpr Event<> REPLACE_SOURCE;

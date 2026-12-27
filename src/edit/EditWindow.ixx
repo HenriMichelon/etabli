@@ -11,7 +11,10 @@ import etabli.edit.sources.source_editor;
 import etabli.edit.context;
 import etabli.edit.main_tool_bar;
 import etabli.edit.preferences;
+import etabli.edit.project;
+import etabli.edit.project_preferences;
 import etabli.edit.status_bar;
+import etabli.edit.undo_manager;
 import etabli.edit.ui.panel.bottom;
 import etabli.edit.ui.panel.docked;
 import etabli.edit.ui.panel.filesystems;
@@ -19,6 +22,7 @@ import etabli.edit.ui.theme;
 import etabli.geometry_2d;
 import etabli.locale;
 import etabli.log;
+import etabli.main_loop;
 import etabli.native_window;
 import etabli.renderers.vector_2d;
 import etabli.ui.alignment;
@@ -60,6 +64,7 @@ export namespace etabli::edit {
                       DEFAULT_BOTTOM_HEIGHT},
                   theme,
                   context.tooltipManager)},
+              undoManager{window.id},
               mainToolBar{
                   context,
                   theme,
@@ -88,7 +93,7 @@ export namespace etabli::edit {
             bottomPanel->show();
             sourceArea = std::make_shared<ui::Window>(sourceAreaRect());
             window.addUiWindow(sourceArea);
-            sourceTabs = sourceArea->create<EditorsTabBar>(ui::Alignment::FILL, context.tooltipManager);
+            sourceTabs = sourceArea->create<EditorsTabBar>(ui::Alignment::FILL, context, theme);
             subscriptions.subscribe(OPEN_SOURCE_FILE, [this](const auto &event) {
                 if (event.windowId == window.id) {
                     openSource(event.payload, 0);
@@ -128,9 +133,11 @@ export namespace etabli::edit {
             sourceAction(REPLACE_SOURCE, [this] { sourceTabs->findActive(true); });
             sourceAction(CLOSE_ACTIVE_SOURCE, [this] { sourceTabs->closeActive(); });
 
+            subscriptions.subscribe(MainLoop::QUIT, [this](const auto &) { saveProjectPreferences(); });
+
             std::error_code error;
-            const auto lastProject = preferences.getLastProject();
-            if (std::filesystem::is_directory(lastProject, error)) {
+            const auto lastProject = std::filesystem::canonical(preferences.getLastProject(), error);
+            if (!error && std::filesystem::is_directory(lastProject, error)) {
                 showProject(lastProject);
             } else {
                 showProject(std::filesystem::current_path(error));
@@ -154,7 +161,9 @@ export namespace etabli::edit {
         Preferences preferences;
         std::shared_ptr<DockedPanel> sidebar;
         std::shared_ptr<BottomPanel> bottomPanel;
-        std::filesystem::path projectDirectory;
+        std::optional<Project> project;
+        std::shared_ptr<FileSystemsPanel> fileSystems;
+        UndoManager undoManager;
         MainToolBar mainToolBar;
         std::shared_ptr<ui::Window> sourceArea;
         std::shared_ptr<EditorsTabBar> sourceTabs;
@@ -172,25 +181,59 @@ export namespace etabli::edit {
             }
         }
 
+        void saveProjectPreferences() {
+            if (!project || !fileSystems) {
+                return;
+            }
+            OpenTabsProjectPreferences tabs;
+            for (const auto &path : sourceTabs->getOpenSources()) {
+                auto relative = path.lexically_relative(project->getDirectory());
+                if (!relative.empty() && relative != "." && *relative.begin() != "..") {
+                    tabs.sources.push_back(std::move(relative));
+                }
+            }
+            auto &projectPreferences = project->getPreferences();
+            projectPreferences.saveOpenTabs(tabs);
+            projectPreferences.saveExpandedDirectories(fileSystems->getExpandedDirectories());
+            projectPreferences.save();
+        }
+
         void showProject(const std::filesystem::path &directory) {
-            sidebar->setContent(
-                std::make_shared<FileSystemsPanel>(
-                    theme,
-                    context.tooltipManager,
-                    directory,
-                    [this](const std::filesystem::path &file, std::size_t line) { openSource(file, line); }));
+            project.emplace(directory);
+            fileSystems = std::make_shared<FileSystemsPanel>(
+                theme,
+                context.tooltipManager,
+                project->getDirectory(),
+                project->getPreferences().getExpandedDirectories(),
+                [this](const std::filesystem::path &file, std::size_t line) { openSource(file, line); });
+            sidebar->setContent(fileSystems);
             sidebar->show();
-            projectDirectory = directory;
+
+            for (const auto &path : project->getPreferences().getOpenTabs().sources) {
+                const auto file = directory / path;
+                std::error_code error;
+                const auto resolved = std::filesystem::canonical(file, error);
+                if (error || !std::filesystem::is_regular_file(resolved, error)) {
+                    continue;
+                }
+                const auto relative = resolved.lexically_relative(directory);
+                if (!relative.empty() && *relative.begin() != "..") {
+                    openSource(resolved, 0, {}, false);
+                }
+            }
         }
 
         void openSource(
             const std::filesystem::path &file,
             const std::size_t line,
-            const std::optional<std::size_t> utf16Column = {}) {
+            const std::optional<std::size_t> utf16Column = {},
+            const bool reportError = true) {
             std::error_code error;
             const auto path = std::filesystem::canonical(file, error);
             if (error) {
-                showOpenSourceError(file);
+                if (reportError) {
+                    showOpenSourceError(file);
+                }
                 return;
             }
             auto source = sourceTabs->findEditor(path);
@@ -199,12 +242,15 @@ export namespace etabli::edit {
                     source = std::make_shared<SourceEditor>(path, context.tooltipManager, theme.GIT_MARKERS);
                     sourceTabs->addEditor(path, source);
                 } catch (const std::exception &) {
-                    showOpenSourceError(file);
+                    if (reportError) {
+                        showOpenSourceError(file);
+                    }
                     return;
                 }
             }
-            const auto project = std::filesystem::canonical(projectDirectory, error);
-            connectLanguageServer(path, source, error ? path.parent_path() : project);
+            const auto root = project && !project->getDirectory().empty() ? project->getDirectory()
+                                                                          : path.parent_path();
+            connectLanguageServer(path, source, root);
             sourceArea->show();
             sourceTabs->focusEditor(path);
             if (line > 0) {
@@ -327,7 +373,7 @@ export namespace etabli::edit {
         }
 
         void selectProject() {
-            const auto location = projectDirectory.u8string();
+            const auto location = project ? project->getDirectory().u8string() : std::u8string{};
             ui::OpenFileDialog::openDirectory(
                 *sidebar,
                 {},
@@ -336,13 +382,20 @@ export namespace etabli::edit {
                         return;
                     }
                     std::error_code error;
-                    const auto directory = std::filesystem::absolute(
+                    const auto directory = std::filesystem::canonical(
                         std::filesystem::path{std::u8string{path.begin(), path.end()}},
                         error);
-                    if (!error && std::filesystem::is_directory(directory, error)) {
+                    if (error || !std::filesystem::is_directory(directory, error) ||
+                        (project && directory == project->getDirectory())) {
+                        return;
+                    }
+                    sourceTabs->confirmCloseAll([this, directory] {
+                        saveProjectPreferences();
+                        sourceTabs->closeAll();
+                        sourceArea->hide();
                         showProject(directory);
                         preferences.setLastProject(directory);
-                    }
+                    });
                 },
                 {location.begin(), location.end()},
                 _T("open_project"));

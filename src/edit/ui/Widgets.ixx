@@ -10,6 +10,8 @@ import etabli.ui.icon_svg;
 export namespace etabli::edit {
     class Widgets {
     public:
+        static constexpr float ICON_SIZE{22.0f};
+
         Widgets(const Theme &theme) : theme{theme} {}
 
         std::shared_ptr<ui::IconSVG> createIcon(const std::string &iconName) const;

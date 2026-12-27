@@ -145,7 +145,7 @@ export namespace etabli::edit {
 
         void indentSelection(bool unindent);
 
-        bool canUndo() const { return !undoStack.empty(); }
+        bool canUndo() const { return !readOnly && !undoStack.empty(); }
 
         bool canRedo() const { return !redoStack.empty(); }
 
@@ -160,6 +160,8 @@ export namespace etabli::edit {
         void scrollCaretToCenter() const;
 
         void setOnTextChange(const ChangeCallback &callback) { onTextChange = callback; }
+
+        void setOnUndoAvailabilityChange(const ChangeCallback &callback) { onUndoAvailabilityChange = callback; }
 
         void setOnCaretMove(const ChangeCallback &callback) { onCaretMove = callback; }
 
@@ -276,6 +278,7 @@ export namespace etabli::edit {
         std::vector<SearchRange> searchRanges;
         ChangeCallback onTextChange;
         ChangeCallback onCaretMove;
+        ChangeCallback onUndoAvailabilityChange;
         NavigationCallback onNavigation;
         std::function<bool(std::size_t)> onLineDoubleClick;
         Position lastClickPosition;
@@ -412,6 +415,8 @@ export namespace etabli::edit {
             bool extend);
 
         void caretMoved();
+
+        void notifyUndoAvailability(bool wasAvailable) const;
 
         void pushUndo(EditKind kind);
 

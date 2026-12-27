@@ -1,8 +1,10 @@
 export module etabli.edit.sources.editors_tab_bar;
 
 import std;
+import etabli.edit.context;
+import etabli.edit.sources.source_tool_bar;
+import etabli.edit.ui.theme;
 import etabli.edit.sources.source_editor;
-import etabli.ui.button;
 import etabli.types;
 import etabli.ui.core;
 import etabli.ui.tab_bar;
@@ -18,31 +20,45 @@ export namespace etabli::edit {
 
     class EditorsTabBar : public ui::Widget {
     public:
-        EditorsTabBar(ui::TooltipManager &tooltips);
+        EditorsTabBar(
+            Context &context,
+            const Theme &theme);
 
         void onAttach() override;
         std::shared_ptr<SourceEditor> findEditor(const std::filesystem::path &path) const;
-        void addEditor(const std::filesystem::path &path,
-                       const std::shared_ptr<SourceEditor> &source);
+        void addEditor(
+            const std::filesystem::path &path,
+            const std::shared_ptr<SourceEditor> &source);
         void focusEditor(const std::filesystem::path &path);
         void saveActive();
         void findActive(bool replace);
         void closeActive();
+        std::vector<std::filesystem::path> getOpenSources() const;
+        void confirmCloseAll(std::function<void()> onConfirmed);
+        void closeAll();
 
     private:
-        ui::TooltipManager &tooltips;
+        Context &context;
+        const Theme &theme;
+        std::optional<SourceToolBar> sourceToolBar;
         std::shared_ptr<ui::TabBar> tabBar;
         std::shared_ptr<ui::Widget> content;
         std::map<std::filesystem::path, EditorTab> editors;
         std::vector<std::filesystem::path> focusHistory;
         std::optional<std::filesystem::path> activePath;
-        std::shared_ptr<ui::Button> saveButton;
         bool confirmingClose{false};
 
         int32 findTab(const std::filesystem::path &path) const;
         void publishPosition() const;
+        void publishUndoTarget() const;
         bool save(const std::filesystem::path &path);
         void requestClose(const std::filesystem::path &path);
+        void confirmClose(
+            const std::filesystem::path &path,
+            std::function<void()> onConfirmed);
+        void confirmCloseAll(
+            std::vector<std::filesystem::path> paths,
+            std::function<void()> onConfirmed);
         void closeEditor(const std::filesystem::path &path);
     };
 }

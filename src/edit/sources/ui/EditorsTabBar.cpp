@@ -15,23 +15,19 @@ import etabli.ui.text;
 import etabli.window_event;
 
 namespace etabli::edit {
-    EditorsTabBar::EditorsTabBar(ui::TooltipManager &tooltips)
+    EditorsTabBar::EditorsTabBar(
+        Context &context,
+        const Theme &theme)
         : Widget{WIDGET},
-          tooltips{tooltips} {}
+          context{context},
+          theme{theme} {}
 
     void EditorsTabBar::onAttach() {
         setPadding(0.0f);
         tabBar = create<ui::TabBar>(ui::Alignment::TOP);
         tabBar->setReorderable(true);
         tabBar->setVisible(false);
-        saveButton = tabBar->create<ui::Button>(ui::Alignment::RIGHTCENTER);
-        saveButton->setSize(25.0f, 25.0f);
-        saveButton->setEnabled(false);
-        const auto saveSvg = std::make_shared<SVG>(
-            R"svg(<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M4 3h13l3 3v15H4zM8 3v6h8V3M8 21v-8h8v8" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>)svg");
-        saveButton->create<ui::IconSVG>(ui::Alignment::FILL, saveSvg)->setScale(0.7f);
-        tooltips.add(saveButton, _T("source_save"), true);
-        subscribe(ui::UIEvent::OnClick, saveButton->id, [this](const auto &) { saveActive(); });
+        sourceToolBar.emplace(*this, context, theme);
         content = create<ui::Widget>(ui::Alignment::FILL);
         content->skipInvisibleChildren(true);
         skipInvisibleChildren(true);
@@ -49,8 +45,9 @@ namespace etabli::edit {
         return found == editors.end() ? nullptr : found->second.source;
     }
 
-    void EditorsTabBar::addEditor(const std::filesystem::path &path,
-                                  const std::shared_ptr<SourceEditor> &source) {
+    void EditorsTabBar::addEditor(
+        const std::filesystem::path &path,
+        const std::shared_ptr<SourceEditor> &source) {
         const auto &editor = source->getTextEditor();
         const auto label = std::make_shared<ui::Text>(editor->getFileName());
         const auto marker = std::make_shared<ui::Text>("•");
@@ -80,15 +77,23 @@ namespace etabli::edit {
         const auto fullPath = path.u8string();
         editors.emplace(
             path,
-            EditorTab{source, marker, tooltips.add(label, std::string{fullPath.begin(), fullPath.end()}, true)});
+            EditorTab{
+                source,
+                marker,
+                context.tooltipManager.add(label, std::string{fullPath.begin(), fullPath.end()}, true)});
         editor->setOnTextChange([this, path, weak = std::weak_ptr{source}, marker] {
             if (const auto current = weak.lock()) {
                 current->documentChanged();
                 const auto modified = current->getTextEditor()->isModified();
                 marker->setVisible(modified);
                 if (activePath == path) {
-                    saveButton->setEnabled(modified);
+                    ctx().events.pushFrom(getNativeWindow().id, SAVE_AVAILABILITY_CHANGED, modified);
                 }
+            }
+        });
+        editor->setOnUndoAvailabilityChange([this, path] {
+            if (activePath == path) {
+                publishUndoTarget();
             }
         });
         editor->setOnCaretMove([this, path] {
@@ -127,8 +132,9 @@ namespace etabli::edit {
         }
         const auto &editor = source->getTextEditor();
         editor->setFocus();
-        saveButton->setEnabled(editor->isModified());
+        ctx().events.pushFrom(getNativeWindow().id, SAVE_AVAILABILITY_CHANGED, editor->isModified());
         publishPosition();
+        publishUndoTarget();
     }
 
     void EditorsTabBar::publishPosition() const {
@@ -140,6 +146,21 @@ namespace etabli::edit {
         ctx().events.pushFrom(getNativeWindow().id, SOURCE_CARET_MOVED, position);
     }
 
+    void EditorsTabBar::publishUndoTarget() const {
+        UndoTarget target{.windowId = getNativeWindow().id, .action = {}};
+        if (activePath && !confirmingClose) {
+            const auto &editor = findEditor(*activePath)->getTextEditor();
+            if (editor->canUndo()) {
+                target.action = [weak = std::weak_ptr{editor}] {
+                    if (const auto current = weak.lock()) {
+                        current->undo();
+                    }
+                };
+            }
+        }
+        ctx().signals.fire(UNDO_TARGET_CHANGED, std::move(target));
+    }
+
     bool EditorsTabBar::save(const std::filesystem::path &path) {
         const auto found = editors.find(path);
         if (found == editors.end() || !found->second.source->save()) {
@@ -147,7 +168,7 @@ namespace etabli::edit {
         }
         found->second.modified->setVisible(false);
         if (activePath == path) {
-            saveButton->setEnabled(false);
+            ctx().events.pushFrom(getNativeWindow().id, SAVE_AVAILABILITY_CHANGED, false);
         }
         return true;
     }
@@ -171,34 +192,84 @@ namespace etabli::edit {
         }
     }
 
-    void EditorsTabBar::requestClose(const std::filesystem::path &path) {
-        const auto source = findEditor(path);
-        if (!source || confirmingClose) {
-            return;
+    std::vector<std::filesystem::path> EditorsTabBar::getOpenSources() const {
+        std::vector<std::filesystem::path> paths;
+        if (tabBar) {
+            for (const auto &tab : tabBar->getTabs()) {
+                paths.push_back(std::any_cast<const std::filesystem::path &>(tab.userData));
+            }
         }
-        const auto &editor = source->getTextEditor();
-        if (!editor->isModified()) {
+        return paths;
+    }
+
+    void EditorsTabBar::confirmCloseAll(std::function<void()> onConfirmed) {
+        if (!confirmingClose) {
+            auto paths = getOpenSources();
+            std::ranges::reverse(paths);
+            confirmCloseAll(std::move(paths), std::move(onConfirmed));
+        }
+    }
+
+    void EditorsTabBar::confirmCloseAll(
+        std::vector<std::filesystem::path> paths,
+        std::function<void()> onConfirmed) {
+        while (!paths.empty()) {
+            auto path = std::move(paths.back());
+            paths.pop_back();
+            const auto source = findEditor(path);
+            if (source && source->getTextEditor()->isModified()) {
+                confirmClose(path, [this, paths = std::move(paths), onConfirmed = std::move(onConfirmed)]() mutable {
+                    confirmCloseAll(std::move(paths), std::move(onConfirmed));
+                });
+                return;
+            }
+        }
+        onConfirmed();
+    }
+
+    void EditorsTabBar::closeAll() {
+        for (const auto &path : getOpenSources()) {
             closeEditor(path);
+        }
+    }
+
+    void EditorsTabBar::requestClose(const std::filesystem::path &path) {
+        if (findEditor(path) && !confirmingClose) {
+            confirmClose(path, [this, path] { closeEditor(path); });
+        }
+    }
+
+    void EditorsTabBar::confirmClose(
+        const std::filesystem::path &path,
+        std::function<void()> onConfirmed) {
+        const auto &editor = findEditor(path)->getTextEditor();
+        if (!editor->isModified()) {
+            onConfirmed();
             return;
         }
         confirmingClose = true;
+        publishUndoTarget();
         const auto dialog = std::make_shared<ui::ConfirmDialog>(
             editor->getFileName(),
             _T("source_discard_changes"),
             std::vector<std::string>{_T("source_save"), _T("source_discard"), _T("dialog_cancel")});
-        dialog->setOnClose([weak = weak_from_this(), confirmation = std::weak_ptr{dialog}, path](const int32 button) {
-            if (const auto current = confirmation.lock()) {
-                current->close();
-            }
-            if (const auto widget = weak.lock()) {
-                auto &tabs = static_cast<EditorsTabBar &>(*widget);
-                tabs.confirmingClose = false;
-                constexpr auto discardButton = 1;
-                if (button == discardButton || (button == ui::ConfirmDialog::BUTTON_CONFIRM && tabs.save(path))) {
-                    tabs.closeEditor(path);
+        dialog->setOnClose(
+            [weak = weak_from_this(), confirmation = std::weak_ptr{dialog}, path, onConfirmed = std::move(onConfirmed)](
+                const int32 button) {
+                const auto current = confirmation.lock();
+                if (current) {
+                    current->close();
                 }
-            }
-        });
+                if (const auto widget = weak.lock()) {
+                    auto &tabs = static_cast<EditorsTabBar &>(*widget);
+                    tabs.confirmingClose = false;
+                    tabs.publishUndoTarget();
+                    constexpr auto discardButton = 1;
+                    if (button == discardButton || (button == ui::ConfirmDialog::BUTTON_CONFIRM && tabs.save(path))) {
+                        onConfirmed();
+                    }
+                }
+            });
         dialog->add(*this);
         dialog->show();
     }
@@ -218,17 +289,19 @@ namespace etabli::edit {
         }
         source->getTextEditor()->setOnTextChange({});
         source->getTextEditor()->setOnCaretMove({});
+        source->getTextEditor()->setOnUndoAvailabilityChange({});
         source->removeTooltips();
         content->remove(source);
-        tooltips.remove(found->second.tooltip);
+        context.tooltipManager.remove(found->second.tooltip);
         editors.erase(found);
         std::erase(focusHistory, path);
         tabBar->removeTab(index);
         tabBar->setSize(0.0f, tabBar->getContentHeight());
         if (editors.empty()) {
             tabBar->setVisible(false);
-            saveButton->setEnabled(false);
+            ctx().events.pushFrom(getNativeWindow().id, SAVE_AVAILABILITY_CHANGED, false);
             publishPosition();
+            publishUndoTarget();
         } else if (wasActive) {
             if (!focusHistory.empty()) {
                 const auto next = focusHistory.back();

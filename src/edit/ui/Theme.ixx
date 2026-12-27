@@ -12,6 +12,9 @@ export namespace etabli::edit {
 
     class Theme {
     public:
+        static constexpr float TREEVIEW_FONT_SCALE{0.56f};
+        static constexpr float LOG_FONT_SCALE{0.56f};
+
         const char *INSET_CONTAINER{"style=LOWERED"};
         float COMPACT_PADDING{3.0f};
         float SECONDARY_TEXT_SCALE{0.75f};

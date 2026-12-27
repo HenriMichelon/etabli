@@ -36,7 +36,7 @@ int etabliMain() try {
             return;
         }
         const auto message = std::string_view{line}.substr(prefixLength);
-        events.push(etabli::edit::LOG_MESSAGE, {level, std::string{message}});
+        events.push(etabli::edit::LOG_MESSAGE, {level, std::string{message}, line});
     });
     etabli::edit::Edit edit{windowConfiguration};
     return edit.run();

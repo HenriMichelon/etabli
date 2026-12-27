@@ -59,22 +59,24 @@ export namespace etabli::edit {
                 }
             });
             const auto message = bar->create<ui::Text>(ui::Alignment::LEFTCENTER);
-            subscriptions.subscribe(LOG_MESSAGE,
-                                    [this, message, color = theme.SECONDARY_TEXT_COLOR](const auto &event) {
-                                        const auto &[level, text] = event.payload;
-                                        auto textColor = color;
-                                        if (level >= LogLevel::ERROR) {
-                                            textColor = Color{1.0f, 0.49f, 0.49f, 1.0f};
-                                        } else if (level == LogLevel::WARNING) {
-                                            textColor = Color{1.0f, 0.75f, 0.39f, 1.0f};
-                                        }
-                                        message->setTextColor(textColor);
-                                        message->setText(text.substr(0, text.find_first_of("\r\n")));
-                                        if (messageTimer) {
-                                            messageTimer->stop();
-                                        }
-                                        messageTimer = ctx().timers.create(15.0f, [message] { message->setText(""); });
-                                    });
+            subscriptions.subscribe(
+                LOG_MESSAGE,
+                [this, message, color = theme.SECONDARY_TEXT_COLOR](const auto &event) {
+                    const auto level = event.payload.level;
+                    const auto &text = event.payload.text;
+                    auto textColor = color;
+                    if (level >= LogLevel::ERROR) {
+                        textColor = Color{1.0f, 0.49f, 0.49f, 1.0f};
+                    } else if (level == LogLevel::WARNING) {
+                        textColor = Color{1.0f, 0.75f, 0.39f, 1.0f};
+                    }
+                    message->setTextColor(textColor);
+                    message->setText(text.substr(0, text.find_first_of("\r\n")));
+                    if (messageTimer) {
+                        messageTimer->stop();
+                    }
+                    messageTimer = ctx().timers.create(15.0f, [message] { message->setText(""); });
+                });
             bar->show();
         }
 

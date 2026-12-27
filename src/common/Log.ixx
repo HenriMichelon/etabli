@@ -110,6 +110,8 @@ export namespace etabli {
 
         static void shutdown();
 
+        static std::string formatPrefix(LogLevel level);
+
         /**
          * Registers the log callback or `nullptr` to unregister.
          */

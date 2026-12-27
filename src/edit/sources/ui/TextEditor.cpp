@@ -245,6 +245,7 @@ namespace etabli::edit {
     }
 
     void TextEditor::setText(const std::string &text) {
+        const auto couldUndo = canUndo();
         dismissDefinitionHover();
         dismissCompletion();
         dismissHover();
@@ -273,6 +274,7 @@ namespace etabli::edit {
             }
             refresh();
         }
+        notifyUndoAvailability(couldUndo);
         if (onCaretMove) {
             onCaretMove();
         }
@@ -361,7 +363,9 @@ namespace etabli::edit {
     void TextEditor::setModified(const bool modified) { this->modified = modified; }
 
     void TextEditor::setReadOnly(const bool readOnly) {
+        const auto couldUndo = canUndo();
         this->readOnly = readOnly;
+        notifyUndoAvailability(couldUndo);
         if (isAttached()) {
             refresh();
         }
@@ -847,16 +851,24 @@ namespace etabli::edit {
         ensureCaretVisible();
     }
 
+    void TextEditor::notifyUndoAvailability(const bool wasAvailable) const {
+        if (onUndoAvailabilityChange && canUndo() != wasAvailable) {
+            onUndoAvailabilityChange();
+        }
+    }
+
     void TextEditor::pushUndo(const EditKind kind) {
         redoStack.clear();
         if ((kind != EditKind::OTHER) && (kind == lastEdit) && (caret == lastEditCaret)) {
             return;
         }
+        const auto couldUndo = canUndo();
         undoStack.push_back({lines, caret, anchor});
         if (undoStack.size() > MAX_UNDO) {
             undoStack.erase(undoStack.begin());
         }
         lastEdit = kind;
+        notifyUndoAvailability(couldUndo);
     }
 
     void TextEditor::applyHistory(
@@ -865,6 +877,7 @@ namespace etabli::edit {
         if (readOnly || from.empty()) {
             return;
         }
+        const auto couldUndo = canUndo();
         to.push_back({lines, caret, anchor});
         const auto &entry = from.back();
         lines = entry.lines;
@@ -875,6 +888,7 @@ namespace etabli::edit {
         caret = clampPosition(entry.caret);
         anchor = clampPosition(entry.anchor);
         from.pop_back();
+        notifyUndoAvailability(couldUndo);
         rebuildHighlighting();
         recomputeLongestLine();
         modified = true;
@@ -1659,10 +1673,6 @@ namespace etabli::edit {
             return true;
         }
         if (ctrl && !alt) {
-            if (!shift && key == KEY_Z) {
-                undo();
-                return true;
-            }
             if (key == KeyCode::a) {
                 selectAll();
                 return true;

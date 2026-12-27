@@ -24,7 +24,7 @@ namespace etabli::edit {
             append(root / ".gitignore");
             append(root / ".editignore");
         }
-        lines.insert(lines.end(), {".git", ".lysa", "/shaders/", "build-*/", "cmake-build-*/"});
+        lines.insert(lines.end(), {".git", ".edit", ".lysa", "/shaders/", "build-*/", "cmake-build-*/"});
         rules = etabli::IgnoreRules{lines};
         patterns = std::move(lines);
     }

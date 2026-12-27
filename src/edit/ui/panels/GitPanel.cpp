@@ -2,6 +2,7 @@ module etabli.edit.ui.panel.git;
 
 import std;
 import etabli.context;
+import etabli.edit.sources.editor_font;
 import etabli.edit.ui.panel.git_file_menu;
 import etabli.edit.ui.widgets;
 import etabli.geometry_2d;
@@ -40,7 +41,6 @@ namespace etabli::edit {
         bar->setPadding(theme.COMPACT_PADDING);
         const auto button = [this, &bar](const std::string &icon, const char *key, std::function<void()> action) {
             const auto value = Widgets{theme}.addIconButton(*bar, icon, Alignment::LEFTCENTER);
-            value->setSize(27.0f, 27.0f);
             tooltips.add(value, _T(key), true);
             subscribe(UIEvent::OnClick, value->id, [action = std::move(action)](const auto &) { action(); });
             return value;
@@ -180,7 +180,8 @@ namespace etabli::edit {
         content->setPadding(theme.COMPACT_PADDING);
         const auto check = content->create<CheckBox>(Alignment::LEFTCENTER);
         const auto label = content->create<Text>(Alignment::LEFTCENTER, text);
-        label->setFontScale(theme.SECONDARY_TEXT_SCALE);
+        label->setFont(loadEditorFont());
+        label->setFontScale(Theme::TREEVIEW_FONT_SCALE);
         if (color) {
             label->setTextColor(*color);
         }
@@ -543,6 +544,8 @@ namespace etabli::edit {
         auto &box = value->getDialog();
         box.setCancelButton(0);
         const auto lines = box.getContent().create<TreeView>(Alignment::FILL);
+        lines->setFont(loadEditorFont());
+        lines->setFontScale(Theme::TREEVIEW_FONT_SCALE);
         lines->updateItems([&] {
             std::istringstream input{diff.empty() ? _T("git_empty_diff") : diff};
             std::size_t sourceLine = 0;

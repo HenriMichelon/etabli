@@ -15,7 +15,9 @@ export namespace etabli::edit {
         void eventAttach() override;
         void setRoot(
             const std::filesystem::path &root,
-            std::shared_ptr<const IgnoreRules> rules);
+            std::shared_ptr<const IgnoreRules> rules,
+            std::set<std::filesystem::path> expandedDirectories);
+        std::set<std::filesystem::path> getExpandedDirectories() const;
         void setIgnorePatterns(std::shared_ptr<const IgnoreRules> rules);
         void refreshDirectories(const std::set<std::filesystem::path> &directories);
         void refreshLoadedDirectories();
@@ -26,6 +28,7 @@ export namespace etabli::edit {
         std::shared_ptr<const IgnoreRules> ignores;
         std::map<std::filesystem::path, std::size_t> pending;
         std::set<std::filesystem::path> loaded;
+        std::set<std::filesystem::path> pendingExpansion;
         std::size_t nextRequest{0};
         bool expandingAll{false};
 

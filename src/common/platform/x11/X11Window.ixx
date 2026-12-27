@@ -136,9 +136,10 @@ export namespace etabli {
                         static_cast<KeyCode>(key.detail >= 8 ? key.detail - 8 : 0),
                         modifiers(key.state),
                         keySymbol(key.detail, key.state)};
-                    if (type == XCB_KEY_PRESS && (!input.modifiers.ctrl || input.modifiers.alt) &&
+                    if (type == XCB_KEY_PRESS &&
+                        (!input.modifiers.ctrl || input.modifiers.alt || (key.state & levelThreeMask)) &&
                         !input.modifiers.super) {
-                        queueTextInput(input.symbol);
+                        queueTextInput(keySymbol(key.detail, key.state, true));
                     }
                     return NativeWindowEvent{
                         .type = type == XCB_KEY_PRESS ? Type::keyPressed : Type::keyReleased,
@@ -278,6 +279,7 @@ export namespace etabli {
         unsigned int superMask = 0;
         unsigned int capsLockMask = 0;
         unsigned int numLockMask = 0;
+        unsigned int levelThreeMask = 0;
 
         using Type = NativeWindowEvent::Type;
 
@@ -297,7 +299,7 @@ export namespace etabli {
                 return;
             }
 
-            altMask = superMask = capsLockMask = numLockMask = 0;
+            altMask = superMask = capsLockMask = numLockMask = levelThreeMask = 0;
             const auto *keycodes = xcb_get_modifier_mapping_keycodes(mapping.get());
             const auto *symbols = xcb_get_keyboard_mapping_keysyms(keys.get());
             for (unsigned int modifier = 0; modifier < 8; ++modifier) {
@@ -320,6 +322,12 @@ export namespace etabli {
                         case XKB_KEY_Caps_Lock:
                             capsLockMask |= mask;
                             break;
+                        case XKB_KEY_ISO_Level3_Shift:
+                        case XKB_KEY_ISO_Level3_Latch:
+                        case XKB_KEY_ISO_Level3_Lock:
+                        case XKB_KEY_Mode_switch:
+                            levelThreeMask |= mask;
+                            break;
                         case XKB_KEY_Num_Lock:
                             numLockMask |= mask;
                             break;
@@ -332,7 +340,8 @@ export namespace etabli {
 
         char32_t keySymbol(
             unsigned int keycode,
-            unsigned int state) const {
+            unsigned int state,
+            bool textInput = false) const {
             const auto *setup = xcb_get_setup(connection.get());
             if (!keyboardMapping || keycode < setup->min_keycode || keycode > setup->max_keycode) {
                 return 0;
@@ -340,12 +349,44 @@ export namespace etabli {
             const auto levels = keyboardMapping->keysyms_per_keycode;
             const auto *symbols = xcb_get_keyboard_mapping_keysyms(keyboardMapping.get()) +
                                   (keycode - setup->min_keycode) * levels;
+            const auto symbolAt = [symbols, levels](unsigned int level) {
+                return level < levels ? symbols[level] : xkb_keysym_t{XKB_KEY_NoSymbol};
+            };
             const auto group = (state >> 13) & 3u;
-            const auto level = group * 2;
-            if (level < levels && symbols[level] != XKB_KEY_NoSymbol) {
-                return xkb_keysym_to_utf32(symbols[level]);
+            auto level = group * 2;
+            if (symbolAt(level) == XKB_KEY_NoSymbol) {
+                level = 0;
             }
-            return levels ? xkb_keysym_to_utf32(symbols[0]) : 0;
+            if (!textInput) {
+                return xkb_keysym_to_utf32(symbolAt(level));
+            }
+
+            if (state & levelThreeMask) {
+                const auto alternateLevel = 4 + group * 2;
+                if (symbolAt(alternateLevel) != XKB_KEY_NoSymbol) {
+                    level = alternateLevel;
+                } else if (group == 0 && levels <= 4 && symbolAt(2) != XKB_KEY_NoSymbol) {
+                    level = 2;
+                }
+            }
+
+            auto normal = symbolAt(level);
+            auto shifted = symbolAt(level + 1);
+            if (shifted == XKB_KEY_NoSymbol) {
+                shifted = xkb_keysym_to_upper(normal);
+                normal = xkb_keysym_to_lower(normal);
+            }
+
+            const auto shift = (state & XCB_MOD_MASK_SHIFT) != 0;
+            const auto numericKeypad = (shifted >= XKB_KEY_KP_0 && shifted <= XKB_KEY_KP_9) ||
+                                       shifted == XKB_KEY_KP_Decimal || shifted == XKB_KEY_KP_Separator;
+            if (state & numLockMask && numericKeypad) {
+                return xkb_keysym_to_utf32(shift ? normal : shifted);
+            }
+            if (state & capsLockMask && normal != shifted && xkb_keysym_to_upper(normal) == shifted) {
+                return xkb_keysym_to_utf32(shift ? normal : shifted);
+            }
+            return xkb_keysym_to_utf32(shift ? shifted : normal);
         }
 
         KeyModifiers modifiers(unsigned int state) const {
