@@ -64,6 +64,15 @@ export namespace etabli::edit {
     inline constexpr Event<> DEBUG_PROJECT;
     inline constexpr Event<> BUILD_PROJECT;
     inline constexpr Event<std::filesystem::path> OPEN_SOURCE_FILE;
+
+    struct GitDiff {
+        std::filesystem::path file;
+        std::string path;
+        std::string text;
+    };
+
+    inline constexpr Event<GitDiff> OPEN_GIT_DIFF;
+
     enum class FileAction { CREATE_DIRECTORY, CREATE_FILE, RENAME, REMOVE, DUPLICATE };
 
     struct FileActionRequest {

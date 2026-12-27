@@ -5,6 +5,7 @@ import etabli.context;
 import etabli.edit.context;
 import etabli.edit.events;
 import etabli.edit.keymap;
+import etabli.edit.sources.diff_editor;
 import etabli.edit.sources.source_editor;
 import etabli.edit.sources.image_editor;
 import etabli.edit.sources.source_editor_widget;
@@ -88,6 +89,19 @@ namespace etabli::edit {
         addTab(path, image, {}, std::string{name.begin(), name.end()});
     }
 
+    void EditorsTabBar::openDiff(const GitDiff &diff) {
+        const auto key = std::filesystem::path{u8"git-diff/" + diff.file.generic_u8string()};
+        const auto existing = editors.find(key);
+        if (existing == editors.end()) {
+            const auto view = std::make_shared<DiffEditor>(diff.file, theme);
+            addTab(key, view, {}, std::vformat(_T("git_diff_title"), std::make_format_args(diff.path)));
+            view->setDiff(diff.text);
+        } else {
+            std::static_pointer_cast<DiffEditor>(existing->second.view)->setDiff(diff.text);
+        }
+        focusEditor(key);
+    }
+
     std::shared_ptr<ui::Text> EditorsTabBar::addTab(
         const std::filesystem::path &path,
         const std::shared_ptr<ui::Widget> &view,
@@ -127,7 +141,8 @@ namespace etabli::edit {
                 view,
                 source,
                 marker,
-                context.tooltipManager.add(label, std::string{fullPath.begin(), fullPath.end()}, true)});
+                context.tooltipManager
+                    .add(label, path.is_absolute() ? std::string{fullPath.begin(), fullPath.end()} : name, true)});
         view->setVisible(false);
         content->add(view, ui::Alignment::FILL);
         return marker;
@@ -185,7 +200,7 @@ namespace etabli::edit {
                 editors.at(*activePath).view->setVisible(false);
             }
             activePath = path;
-            sourceToolBar->setSource(activePath);
+            sourceToolBar->setSource(path.is_absolute() ? activePath : std::nullopt);
             tab.view->setVisible(true);
         }
         auto modified = false;
@@ -269,7 +284,10 @@ namespace etabli::edit {
         std::vector<std::filesystem::path> paths;
         if (tabBar) {
             for (const auto &tab : tabBar->getTabs()) {
-                paths.push_back(std::any_cast<const std::filesystem::path &>(tab.userData));
+                const auto &path = std::any_cast<const std::filesystem::path &>(tab.userData);
+                if (path.is_absolute()) {
+                    paths.push_back(path);
+                }
             }
         }
         return paths;
@@ -301,7 +319,8 @@ namespace etabli::edit {
     }
 
     void EditorsTabBar::closeAll() {
-        for (const auto &path : getOpenSources()) {
+        while (!editors.empty()) {
+            const auto path = std::any_cast<const std::filesystem::path &>(tabBar->getTabs().front().userData);
             closeEditor(path);
         }
     }

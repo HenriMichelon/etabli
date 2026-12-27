@@ -9,4 +9,5 @@ namespace etabli::edit {
     std::vector<char> editorFontAtlas();
 
     export std::shared_ptr<Font> loadEditorFont();
+    export float getSourceEditorFontScale();
 }

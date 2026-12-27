@@ -89,10 +89,6 @@ export namespace etabli::edit {
         void commitDialog(std::vector<GitHelper::Entry> entries);
         void restoreDialog(std::vector<GitHelper::Entry> entries);
         void openDiff(const Row &row);
-        void showDiff(
-            const std::string &path,
-            const std::filesystem::path &file,
-            const std::string &diff);
         std::shared_ptr<ui::Popup> fileMenu(
             const std::shared_ptr<ui::TreeView::Item> &item,
             float x,

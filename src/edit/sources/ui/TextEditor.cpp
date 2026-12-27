@@ -3,7 +3,6 @@ module etabli.edit.sources.source_editor_widget;
 import std;
 import etabli.edit.keymap;
 import etabli.edit.sources.debug_actions;
-import etabli.edit.preferences;
 import etabli.edit.ui.theme;
 import etabli.geometry_2d;
 import etabli.renderers.vector_2d;
@@ -160,7 +159,7 @@ namespace etabli::edit {
     void TextEditor::onAttach() {
         setPadding(0.0f);
         setFont(loadEditorFont());
-        setFontScale(static_cast<float>(Preferences{}.getFontScale("sourceEditor", Theme::SOURCE_EDITOR_FONT_SCALE)));
+        setFontScale(getSourceEditorFontScale());
         vScroll = create<VScrollBar>(Alignment::RIGHT);
         hScroll = create<HScrollBar>(Alignment::BOTTOM);
         textArea = create<Widget>(Alignment::FILL);

@@ -3,6 +3,8 @@ module etabli.edit.ui.panel.git;
 import std;
 import etabli.context;
 import etabli.edit.events;
+import etabli.edit.git_helper;
+import etabli.event_manager;
 import etabli.native_window;
 import etabli.edit.sources.editor_font;
 import etabli.edit.ui.panel.git_file_menu;
@@ -556,102 +558,12 @@ namespace etabli::edit {
         git.diff(repo.status.root, entry, [this, path = entry.path, file](const GitHelper::Result &result) {
             busy = false;
             if (result.code == 0 && isVisible()) {
-                showDiff(path, file, result.output);
+                ctx().events.pushFrom(getNativeWindow().id, OPEN_GIT_DIFF, GitDiff{file, path, result.output});
             } else {
                 report(result);
             }
             finish(false);
         });
-    }
-
-    void GitPanel::showDiff(
-        const std::string &path,
-        const std::filesystem::path &file,
-        const std::string &diff) {
-        const auto value = std::make_shared<ModalDialog>(
-            std::vformat(_T("git_diff_title"), std::make_format_args(path)),
-            std::vector<std::string>{_T("git_close")},
-            420.0f * 2.0f,
-            100.0f * 4.0f,
-            "");
-        value->add(*this);
-        auto &box = value->getDialog();
-        box.setCancelButton(0);
-        const auto lines = box.getContent().create<TreeView>(Alignment::FILL);
-        lines->setFont(loadEditorFont());
-        lines->setFontScale(Theme::TREEVIEW_FONT_SCALE);
-        lines->updateItems([&] {
-            std::istringstream input{diff.empty() ? _T("git_empty_diff") : diff};
-            std::size_t sourceLine = 0;
-            for (std::string line; std::getline(input, line);) {
-                std::size_t target = 0;
-                if (line.starts_with("@@ ")) {
-                    sourceLine = 0;
-                    const auto range = line.find(" +");
-                    if (range != std::string::npos) {
-                        const auto end = line.data() + line.size();
-                        const auto [next, error] = std::from_chars(line.data() + range + 2, end, sourceLine);
-                        if (error == std::errc{}) {
-                            if (std::string_view(next, end).starts_with(",0 ")) {
-                                ++sourceLine;
-                            }
-                            target = sourceLine;
-                        }
-                    }
-                } else if (line.starts_with("diff ")) {
-                    sourceLine = 0;
-                } else if (sourceLine && !line.empty()) {
-                    if (line.front() == ' ' || line.front() == '+') {
-                        target = sourceLine++;
-                    } else if (line.front() == '-') {
-                        target = sourceLine;
-                    }
-                }
-                const auto label = std::make_shared<Text>(line.empty() ? " " : line);
-                if (line.starts_with("@@ ")) {
-                    label->setTextColor(theme.GIT_PANEL_COLORS.modified);
-                } else if (line.starts_with("+")) {
-                    label->setTextColor(theme.GIT_PANEL_COLORS.added);
-                } else if (line.starts_with("-")) {
-                    label->setTextColor(theme.GIT_PANEL_COLORS.deleted);
-                }
-                lines->addItem(label)->setUserData(target);
-            }
-        });
-        value->subscribe(
-            UIEvent::OnDoubleClickItem,
-            lines->id,
-            [weak = weak_from_this(), current = std::weak_ptr{value}, file](const EventMessage<UIEventItem> &event) {
-                if (!event.payload.item) {
-                    return;
-                }
-                const auto target = std::any_cast<std::size_t>(&event.payload.item->getUserData());
-                std::error_code error;
-                if (!target || !*target || !std::filesystem::is_regular_file(file, error)) {
-                    return;
-                }
-                ctx().defer.push([weak, current, file, line = *target] {
-                    const auto panel = std::static_pointer_cast<GitPanel>(weak.lock());
-                    if (const auto diffDialog = current.lock(); panel && diffDialog && panel->dialog == diffDialog) {
-                        panel->closeDialog();
-                        panel->openFile(file, line);
-                        if (panel->pending) {
-                            panel->reload();
-                        }
-                    }
-                });
-            });
-        value->subscribe(UIEvent::OnSelectItem, box.id, [this, current = std::weak_ptr{value}](const auto &) {
-            const auto selectedDialog = current.lock();
-            if (!selectedDialog || dialog != selectedDialog) {
-                return;
-            }
-            closeDialog();
-            if (pending) {
-                reload();
-            }
-        });
-        showDialog(value);
     }
 
     std::shared_ptr<Popup> GitPanel::fileMenu(

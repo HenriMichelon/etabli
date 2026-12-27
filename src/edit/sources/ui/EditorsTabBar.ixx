@@ -2,6 +2,7 @@ export module etabli.edit.sources.editors_tab_bar;
 
 import std;
 import etabli.edit.context;
+import etabli.edit.events;
 import etabli.edit.sources.source_tool_bar;
 import etabli.edit.ui.theme;
 import etabli.edit.sources.source_editor;
@@ -39,6 +40,7 @@ export namespace etabli::edit {
         void addEditor(
             const std::filesystem::path &path,
             const std::shared_ptr<SourceEditor> &source);
+        void openDiff(const GitDiff &diff);
         void focusEditor(const std::filesystem::path &path);
         std::shared_ptr<SourceEditor> getActiveEditor() const { return activePath ? findEditor(*activePath) : nullptr; }
         void saveActive();

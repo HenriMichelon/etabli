@@ -130,6 +130,13 @@ export namespace etabli::edit {
                 }
             });
 
+            subscriptions.subscribe(OPEN_GIT_DIFF, [this](const auto &event) {
+                if (event.windowId == window.id) {
+                    sourceArea->show();
+                    sourceTabs->openDiff(event.payload);
+                }
+            });
+
             subscriptions.subscribe(LANGUAGE_SERVER_INSTALLED, [this](const auto &event) {
                 if (event.windowId == window.id) {
                     const auto &[root, path] = event.payload;

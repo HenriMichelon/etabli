@@ -26,6 +26,10 @@ namespace etabli::edit {
         }
     }
 
+    float getSourceEditorFontScale() {
+        return static_cast<float>(Preferences{}.getFontScale("sourceEditor", Theme::SOURCE_EDITOR_FONT_SCALE));
+    }
+
     std::shared_ptr<Font> loadEditorFont() {
         static std::weak_ptr<Font> cached;
         static EditorSdfSettings cachedSettings;
