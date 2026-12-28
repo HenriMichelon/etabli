@@ -8,8 +8,12 @@ export namespace etabli::edit {
     struct CMakeToolbarState {
         std::list<std::string> targets;
         std::string target;
+        std::vector<std::string> debuggers;
+        std::string debugger;
+        std::string buildType;
         bool idle{};
         bool canRun{};
+        bool canDebug{};
         bool canStop{};
     };
 
@@ -28,6 +32,8 @@ export namespace etabli::edit {
     inline constexpr Event<> SHOW_CMAKE_OUTPUT;
     inline constexpr Event<> CMAKE_REQUEST_STATE;
     inline constexpr Event<std::string> CMAKE_SELECT_TARGET;
+    inline constexpr Event<std::string> CMAKE_SELECT_DEBUGGER;
+    inline constexpr Event<std::string> CMAKE_SELECT_BUILD_TYPE;
     inline constexpr Event<CMakeToolbarState> CMAKE_STATE_CHANGED;
     inline constexpr Event<CMakeDebugTarget> CMAKE_DEBUG_TARGET;
     inline constexpr Event<LogMessage> CMAKE_OUTPUT;

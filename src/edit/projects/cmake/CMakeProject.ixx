@@ -68,6 +68,10 @@ export namespace etabli::edit {
         void debug() const;
         void stop();
         void selectTarget(const std::string &name);
+        void selectDebugger(const std::string &name);
+        std::string getDebuggerName() const;
+        void selectBuildType(const std::string &buildType);
+        void setBuildType(const std::string &buildType);
         void publishState() const;
         std::optional<std::filesystem::path> executable() const;
         bool resolveExecutable(const std::string &name);

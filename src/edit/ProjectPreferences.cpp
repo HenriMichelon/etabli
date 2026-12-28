@@ -137,6 +137,30 @@ namespace etabli::edit {
         }
     }
 
+    std::string ProjectPreferences::getCMakeDebugger() const {
+        return document.getRoot().getString("cmakeDebugger", "");
+    }
+
+    void ProjectPreferences::setCMakeDebugger(const std::string &name) {
+        if (name != getCMakeDebugger()) {
+            document.getRoot().set("cmakeDebugger", name);
+            dirty = true;
+            save();
+        }
+    }
+
+    std::string ProjectPreferences::getCMakeBuildType() const {
+        return document.getRoot().getString("cmakeBuildType", "");
+    }
+
+    void ProjectPreferences::setCMakeBuildType(const std::string &buildType) {
+        if (buildType != getCMakeBuildType()) {
+            document.getRoot().set("cmakeBuildType", buildType);
+            dirty = true;
+            save();
+        }
+    }
+
     std::string ProjectPreferences::getGoProjectKey(const std::filesystem::path &directory) const {
         const auto relative = directory.lexically_normal().lexically_relative(
             path.parent_path().parent_path().lexically_normal());

@@ -5,6 +5,7 @@ import etabli.context;
 import etabli.edit.context;
 import etabli.edit.events;
 import etabli.edit.projects.cmake.actions;
+import etabli.edit.projects.cmake.build_config;
 import etabli.edit.ui.theme;
 import etabli.edit.ui.widgets;
 import etabli.event_handler_manager;
@@ -67,6 +68,18 @@ namespace etabli::edit {
         subscribe(ui::UIEvent::OnSelectItem, targets->id, [this](const auto &) {
             ctx().events.push(CMAKE_SELECT_TARGET, targets->getSelectedItem(), projectId);
         });
+        debuggers = widgets.addToolbarSelector(*this, right);
+        debuggers->setPlaceHolder(_T("toolbar_cmake_debugger"));
+        context.tooltipManager.add(debuggers, _T("toolbar_cmake_debugger"), true);
+        subscribe(ui::UIEvent::OnSelectItem, debuggers->id, [this](const auto &) {
+            ctx().events.push(CMAKE_SELECT_DEBUGGER, debuggers->getSelectedItem(), projectId);
+        });
+        buildTypes = widgets.addToolbarSelector(*this, right);
+        buildTypes->setPlaceHolder(_T("toolbar_cmake_build_type"));
+        context.tooltipManager.add(buildTypes, _T("toolbar_cmake_build_type"), true);
+        subscribe(ui::UIEvent::OnSelectItem, buildTypes->id, [this](const auto &) {
+            ctx().events.push(CMAKE_SELECT_BUILD_TYPE, buildTypes->getSelectedItem(), projectId);
+        });
         subscribe(CMAKE_STATE_CHANGED, projectId, [this](const auto &event) { refreshControls(event.payload); });
         subscribe(WindowEvent::RESIZED, [this, id](const auto &event) {
             if (event.windowId == id) {
@@ -82,6 +95,8 @@ namespace etabli::edit {
         Widget::onDetach();
         removeAll();
         targets.reset();
+        debuggers.reset();
+        buildTypes.reset();
         configure.reset();
         build.reset();
         run.reset();
@@ -92,9 +107,11 @@ namespace etabli::edit {
     void CMakeToolBar::resizeControls() {
         const auto aspect = getAspectRatio();
         const auto width = Theme::MAIN_TOOLBAR_ICON_SIZE / aspect;
-        const auto targetWidth = Theme::TOOLBAR_SELECTOR_WIDTH / aspect;
-        setSize(targetWidth + width * 5, Theme::MAIN_TOOLBAR_ICON_SIZE);
-        targets->setSize(targetWidth, Theme::MAIN_TOOLBAR_ICON_SIZE);
+        const auto selectorWidth = Theme::TOOLBAR_SELECTOR_WIDTH / aspect;
+        setSize(selectorWidth * 3 + width * 5, Theme::MAIN_TOOLBAR_ICON_SIZE);
+        for (const auto &selector : {targets, debuggers, buildTypes}) {
+            selector->setSize(selectorWidth, Theme::MAIN_TOOLBAR_ICON_SIZE);
+        }
         for (const auto &button : {configure, build, run, debug, stop}) {
             button->setSize(width, Theme::MAIN_TOOLBAR_ICON_SIZE);
         }
@@ -103,10 +120,15 @@ namespace etabli::edit {
     void CMakeToolBar::refreshControls(const CMakeToolbarState &state) {
         targets->setItems({state.targets.begin(), state.targets.end()}, state.target);
         targets->setEnabled(state.idle && !state.targets.empty());
+        debuggers->setItems(state.debuggers, state.debugger);
+        debuggers->setEnabled(
+            state.idle && state.buildType == BuildConfig::BUILD_TYPE_DEBUG && !state.debuggers.empty());
+        buildTypes->setItems(BuildConfig::BUILD_TYPES, state.buildType);
+        buildTypes->setEnabled(state.idle);
         configure->setEnabled(state.idle);
         build->setEnabled(state.idle && !state.target.empty());
         run->setEnabled(state.canRun);
-        debug->setEnabled(state.canRun);
+        debug->setEnabled(state.canDebug);
         stop->setEnabled(state.canStop);
     }
 }

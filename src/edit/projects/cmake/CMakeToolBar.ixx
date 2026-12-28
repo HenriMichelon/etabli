@@ -25,6 +25,8 @@ export namespace etabli::edit {
         const Theme &theme;
         EventId projectId;
         std::shared_ptr<ui::DropDownList> targets;
+        std::shared_ptr<ui::DropDownList> debuggers;
+        std::shared_ptr<ui::DropDownList> buildTypes;
         std::shared_ptr<ui::Button> configure;
         std::shared_ptr<ui::Button> build;
         std::shared_ptr<ui::Button> run;

@@ -40,6 +40,10 @@ export namespace etabli::edit {
         void setSelectedProject(const ProjectSelection &selection);
         std::string getCMakeTarget() const;
         void setCMakeTarget(const std::string &target);
+        std::string getCMakeDebugger() const;
+        void setCMakeDebugger(const std::string &name);
+        std::string getCMakeBuildType() const;
+        void setCMakeBuildType(const std::string &buildType);
         std::string getGoCommand(const std::filesystem::path &directory) const;
         void setGoCommand(
             const std::filesystem::path &directory,

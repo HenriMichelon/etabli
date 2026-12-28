@@ -214,6 +214,8 @@
     "toolbar_cmake_configure": "Configure CMake project",
     "toolbar_cmake_build": "Build selected target",
     "toolbar_cmake_run": "Run selected target",
+    "toolbar_cmake_build_type": "Select CMake build type",
+    "toolbar_cmake_debugger": "Select CMake debugger",
     "toolbar_cmake_target": "Select CMake target",
     "tab_cmake": "CMake",
     "tab_debug": "Debug",

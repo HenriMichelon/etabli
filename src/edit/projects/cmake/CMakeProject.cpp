@@ -8,6 +8,9 @@ import etabli.edit.events;
 import etabli.edit.projects.cmake.actions;
 import etabli.edit.projects.cmake.bottom_tabs;
 import etabli.edit.projects.cmake.build_config;
+import etabli.edit.projects.cmake.debug.debugger;
+import etabli.edit.projects.cmake.debug.debugger_defaults;
+import etabli.edit.projects.cmake.debug.debuggers;
 import etabli.edit.projects.cmake.helper;
 import etabli.edit.projects.cmake.toolbar;
 import etabli.edit.project_preferences;
@@ -59,6 +62,11 @@ namespace etabli::edit {
             Log::warning("Could not load CMake build configurations: ", error.what());
         }
         cmake.setBuildConfig(BuildConfig::get(BuildConfig::DEFAULT_NAME));
+        const auto buildType = this->preferences->getCMakeBuildType();
+        if (std::ranges::contains(BuildConfig::BUILD_TYPES, buildType)) {
+            setBuildType(buildType);
+        }
+        registerDefaultDebuggers();
     }
 
     CMakeProject::~CMakeProject() {
@@ -98,6 +106,12 @@ namespace etabli::edit {
         action(CMAKE_REQUEST_STATE, &CMakeProject::publishState);
         subscriptions.subscribe(CMAKE_SELECT_TARGET, eventTarget.id, [this](const auto &event) {
             selectTarget(event.payload);
+        });
+        subscriptions.subscribe(CMAKE_SELECT_DEBUGGER, eventTarget.id, [this](const auto &event) {
+            selectDebugger(event.payload);
+        });
+        subscriptions.subscribe(CMAKE_SELECT_BUILD_TYPE, eventTarget.id, [this](const auto &event) {
+            selectBuildType(event.payload);
         });
     }
 
@@ -205,16 +219,21 @@ namespace etabli::edit {
     }
 
     void CMakeProject::debug() const {
+        if (cmake.getBuildType() != BuildConfig::BUILD_TYPE_DEBUG) {
+            return;
+        }
         const auto file = executable();
         if (operation != Operation::IDLE || !file) {
             ctx().events.pushFrom(windowId, LOG_MESSAGE, {LogLevel::WARNING, _T("debug_no_target")});
             return;
         }
         const auto &config = cmake.getBuildConfig();
-        ctx().events.push(
-            CMAKE_DEBUG_TARGET,
-            {*file, getDirectory(), config.debugger, config.debuggerExecutable},
-            eventTarget.id);
+        const auto name = getDebuggerName();
+        auto debuggerExecutable = config.debuggerExecutable;
+        if (name != config.debugger) {
+            debuggerExecutable = Debuggers::byName(name)->getDefaultExecutable();
+        }
+        ctx().events.push(CMAKE_DEBUG_TARGET, {*file, getDirectory(), name, debuggerExecutable}, eventTarget.id);
     }
 
     void CMakeProject::stop() {
@@ -247,11 +266,49 @@ namespace etabli::edit {
         }
     }
 
+    void CMakeProject::selectDebugger(const std::string &name) {
+        if (operation == Operation::IDLE && cmake.getBuildType() == BuildConfig::BUILD_TYPE_DEBUG &&
+            Debuggers::byName(name)) {
+            preferences->setCMakeDebugger(name);
+            publishState();
+        }
+    }
+
+    std::string CMakeProject::getDebuggerName() const {
+        const auto name = preferences->getCMakeDebugger();
+        return Debuggers::byName(name) ? name : cmake.getBuildConfig().debugger;
+    }
+
+    void CMakeProject::selectBuildType(const std::string &buildType) {
+        if (operation != Operation::IDLE || buildType == cmake.getBuildType() ||
+            !std::ranges::contains(BuildConfig::BUILD_TYPES, buildType)) {
+            return;
+        }
+        setBuildType(buildType);
+        preferences->setCMakeBuildType(buildType);
+        targetExecutables.clear();
+        configure();
+    }
+
+    void CMakeProject::setBuildType(const std::string &buildType) {
+        cmake.setBuildDirectory(BuildConfig::buildDirectory(buildType));
+        cmake.setBuildType(buildType);
+    }
+
     void CMakeProject::publishState() const {
         const auto idle = operation == Operation::IDLE;
+        const auto canRun = idle && executable().has_value();
         ctx().events.push(
             CMAKE_STATE_CHANGED,
-            {targets, target, idle, idle && executable().has_value(), !idle && !stopRequested},
+            {targets,
+             target,
+             Debuggers::names(),
+             getDebuggerName(),
+             cmake.getBuildType(),
+             idle,
+             canRun,
+             canRun && cmake.getBuildType() == BuildConfig::BUILD_TYPE_DEBUG,
+             !idle && !stopRequested},
             eventTarget.id);
     }
 
