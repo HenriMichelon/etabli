@@ -120,12 +120,15 @@ file(GLOB EDIT_ICONS
 foreach(EDIT_ICON IN LISTS EDIT_ICONS)
     configure_file("${EDIT_SRC_DIR}/icons/${EDIT_ICON}" "${EDIT_ICON_DIR}/${EDIT_ICON}" COPYONLY)
 endforeach()
-set(EDIT_THEME_PATH "${CMAKE_CURRENT_BINARY_DIR}/themes/default.json")
-configure_file("${EDIT_SRC_DIR}/themes/default.json" "${EDIT_THEME_PATH}" COPYONLY)
-configure_file("${EDIT_SRC_DIR}/themes/windows95.json" "${CMAKE_CURRENT_BINARY_DIR}/themes/windows95.json" COPYONLY)
-configure_file("${EDIT_SRC_DIR}/themes/slate3d.json" "${CMAKE_CURRENT_BINARY_DIR}/themes/slate3d.json" COPYONLY)
-configure_file("${EDIT_SRC_DIR}/themes/slate-material.json" "${CMAKE_CURRENT_BINARY_DIR}/themes/slate-material.json" COPYONLY)
-configure_file("${EDIT_SRC_DIR}/themes/default-3d.json" "${CMAKE_CURRENT_BINARY_DIR}/themes/default-3d.json" COPYONLY)
+set(EDIT_THEME_DIR "${CMAKE_CURRENT_BINARY_DIR}/themes")
+file(MAKE_DIRECTORY "${EDIT_THEME_DIR}")
+file(GLOB EDIT_THEMES
+        RELATIVE "${EDIT_SRC_DIR}/themes"
+        CONFIGURE_DEPENDS
+        "${EDIT_SRC_DIR}/themes/*.json")
+foreach(EDIT_THEME IN LISTS EDIT_THEMES)
+    configure_file("${EDIT_SRC_DIR}/themes/${EDIT_THEME}" "${EDIT_THEME_DIR}/${EDIT_THEME}" COPYONLY)
+endforeach()
 set(ETABLI_LOCALE_DIR "${CMAKE_CURRENT_BINARY_DIR}/locale")
 file(GLOB ETABLI_LOCALE_FILES CONFIGURE_DEPENDS
         "${SRC_DIR}/locale/*.json"
@@ -201,7 +204,7 @@ if(CMAKE_CONFIGURATION_TYPES)
     add_custom_target(edit_resources
             COMMAND "${CMAKE_COMMAND}" -E copy_directory "${ETABLI_LOCALE_DIR}" "${EDIT_BUILD_ROOT}/locale"
             COMMAND "${CMAKE_COMMAND}" -E copy_directory "${SHADERS_BUILD_DIR}" "${EDIT_BUILD_ROOT}/shaders"
-            COMMAND "${CMAKE_COMMAND}" -E copy_directory "${CMAKE_CURRENT_BINARY_DIR}/themes" "${EDIT_BUILD_ROOT}/themes"
+            COMMAND "${CMAKE_COMMAND}" -E copy_directory "${EDIT_THEME_DIR}" "${EDIT_BUILD_ROOT}/themes"
             COMMAND "${CMAKE_COMMAND}" -E copy_directory "${EDIT_ICON_DIR}" "${EDIT_BUILD_ROOT}/icons"
             VERBATIM)
     add_dependencies(edit_resources etabli_shaders)
@@ -212,7 +215,7 @@ endif()
 set_target_properties(edit PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${EDIT_BUILD_ROOT}/bin")
 
 install(TARGETS edit RUNTIME DESTINATION bin CONFIGURATIONS Release)
-install(DIRECTORY "${ETABLI_LOCALE_DIR}" "${SHADERS_BUILD_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/themes" "${EDIT_ICON_DIR}"
+install(DIRECTORY "${ETABLI_LOCALE_DIR}" "${SHADERS_BUILD_DIR}" "${EDIT_THEME_DIR}" "${EDIT_ICON_DIR}"
         DESTINATION . CONFIGURATIONS Release)
 
 if(WIN32)

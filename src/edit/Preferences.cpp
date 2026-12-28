@@ -6,8 +6,23 @@ import etabli.event_manager;
 import etabli.edit.events;
 import etabli.json;
 import etabli.log;
+import etabli.utils;
 
 namespace etabli::edit {
+    namespace {
+        bool isAvailableEditorTheme(const std::string &name) {
+            if (name == "default") {
+                return true;
+            }
+            if (name.empty() || name.find_first_of("/\\:") != std::string::npos ||
+                name.find('\0') != std::string::npos) {
+                return false;
+            }
+            std::error_code error;
+            return std::filesystem::is_regular_file(getResourceDirectory() / "themes" / (name + ".json"), error);
+        }
+    }
+
     std::map<
         std::string,
         std::string>
@@ -49,7 +64,12 @@ namespace etabli::edit {
     std::string Preferences::getEditorTheme() const {
         try {
             const auto document = store.load();
-            return document.getRoot().getString("editorTheme", "default");
+            const auto name = document.getRoot().getString("editorTheme", "default");
+            if (isAvailableEditorTheme(name)) {
+                return name;
+            }
+            setEditorTheme("default");
+            return "default";
         } catch (const std::exception &error) {
             Log::warning("Could not load editor theme: ", error.what());
             return "default";
@@ -57,13 +77,9 @@ namespace etabli::edit {
     }
 
     void Preferences::setEditorTheme(const std::string &name) const {
-        if (name != "default" && name != "windows95" && name != "slate3d" && name != "slate-material" &&
-            name != "default-3d") {
-            return;
-        }
         try {
             const auto document = store.load();
-            document.getRoot().set("editorTheme", name);
+            document.getRoot().set("editorTheme", isAvailableEditorTheme(name) ? name : "default");
             store.save(document);
         } catch (const std::exception &error) {
             Log::warning("Could not save editor theme: ", error.what());

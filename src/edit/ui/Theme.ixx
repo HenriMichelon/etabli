@@ -13,6 +13,11 @@ export namespace etabli::edit {
         Color untracked{0.89869003f, 0.37438021f, 0.17281066f, 1.0f};
     };
 
+    struct ThemeInfo {
+        std::string id;
+        std::string name;
+    };
+
     class Theme {
     public:
         static constexpr float SETTINGS_WIDTH{620.0f};
@@ -21,6 +26,7 @@ export namespace etabli::edit {
         static constexpr float SETTINGS_FIELD_HEIGHT{30.0f};
         static constexpr float SETTINGS_LABEL_WIDTH{135.0f};
         static constexpr float SETTINGS_PADDING{8.0f};
+        static std::vector<ThemeInfo> availableThemes();
         static std::shared_ptr<ui::Style> loadUiStyle();
         static constexpr float MAIN_TOOLBAR_HEIGHT{38.0f};
         static constexpr float MAIN_TOOLBAR_ICON_SIZE{32.0f};

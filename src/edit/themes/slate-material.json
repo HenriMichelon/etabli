@@ -1,4 +1,5 @@
 {
+    "name": "Slate Material",
     "style": "material",
     "sourceEditor": {
         "background": [0.1882, 0.2196, 0.2667, 1.0],
