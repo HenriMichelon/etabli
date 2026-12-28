@@ -13,6 +13,7 @@ import etabli.edit.sources.image_editor;
 import etabli.edit.sources.source_editor;
 import etabli.edit.sources.source_editor_widget;
 import etabli.edit.sources.text_position;
+import etabli.edit.sources.text_search;
 import etabli.edit.context;
 import etabli.edit.cmake_project;
 import etabli.edit.docker_project;
@@ -322,7 +323,12 @@ export namespace etabli::edit {
                 kind,
                 query,
                 options,
-                [this, directory](auto tab, const auto &text, const auto &preferences, const auto &reply) {
+                [this, directory](
+                    auto tab,
+                    const auto &text,
+                    const auto &preferences,
+                    const auto &replacement,
+                    const auto &reply) {
                     if (tab == SearchDialog::Kind::SYMBOLS) {
                         searchSymbols(text, preferences, reply);
                     } else if (const auto active = searchDialog.lock()) {
@@ -333,6 +339,9 @@ export namespace etabli::edit {
                             tab == SearchDialog::Kind::TEXT ? directory : std::filesystem::path{},
                             window.id,
                             active->getSearchToken(),
+                            tab == SearchDialog::Kind::TEXT ? sourceTabs->snapshotSources()
+                                                            : std::map<std::filesystem::path, TextSearchDocument>{},
+                            replacement,
                             reply);
                     }
                 },
@@ -341,10 +350,86 @@ export namespace etabli::edit {
                         owner->getPreferences().saveSearchPreferences(text, preferences);
                     }
                 },
-                std::string{directoryText.begin(), directoryText.end()});
+                std::string{directoryText.begin(), directoryText.end()},
+                [this](const std::vector<TextSearchOccurrence> &selected) { return applySearchReplacement(selected); });
             searchDialog = dialog;
             dialog->add(*sourceArea);
             dialog->show();
+        }
+
+        std::string applySearchReplacement(const std::vector<TextSearchOccurrence> &selected) {
+            struct PendingReplacement {
+                std::shared_ptr<const TextSearchDocument> document;
+                std::shared_ptr<SourceEditor> source;
+                std::vector<const TextMatch *> matches;
+                std::string text;
+                bool newSource{};
+            };
+
+            std::map<std::filesystem::path, PendingReplacement> pending;
+            for (const auto &occurrence : selected) {
+                auto &file = pending[occurrence.document->path];
+                file.document = occurrence.document;
+                file.matches.push_back(&occurrence.match);
+            }
+
+            try {
+                for (auto &[path, file] : pending) {
+                    const auto &snapshot = *file.document;
+                    std::error_code error;
+                    if (std::filesystem::canonical(path, error) != path || error || ImageEditor::supports(path)) {
+                        return _T("search_replace_stale");
+                    }
+                    file.source = sourceTabs->findEditor(path);
+                    file.newSource = !file.source;
+                    if (file.newSource) {
+                        if (snapshot.revision || sourceTabs->hasTab(path)) {
+                            return _T("search_replace_stale");
+                        }
+                        file.source = std::make_shared<SourceEditor>(
+                            path,
+                            context.tooltipManager,
+                            theme,
+                            project->getDirectory());
+                    }
+
+                    const auto &editor = file.source->getTextEditor();
+                    const auto disk = file.source->readDiskState();
+                    if (editor->isReadOnly() || !disk.bytes || disk.bytes != snapshot.disk ||
+                        editor->getText() != snapshot.text ||
+                        (snapshot.revision && editor->getTextRevision() != *snapshot.revision)) {
+                        return _T("search_replace_stale");
+                    }
+
+                    std::size_t offset = 0;
+                    for (const auto *match : file.matches) {
+                        file.text.append(snapshot.text, offset, match->offset - offset);
+                        file.text += match->replacement;
+                        offset = match->offset + match->length;
+                    }
+                    file.text.append(snapshot.text, offset);
+                }
+            } catch (const std::exception &) {
+                return _T("search_replace_stale");
+            }
+
+            std::size_t changed = 0;
+            for (const auto &[path, file] : pending) {
+                if (file.text == file.document->text) {
+                    continue;
+                }
+                if (file.newSource) {
+                    sourceTabs->addEditor(path, file.source);
+                    connectLanguageServer(path, file.source, project->getDirectory());
+                }
+                file.source->getTextEditor()->replaceText(file.text);
+                ++changed;
+            }
+            const auto count = selected.size();
+            ctx().events.push(
+                LOG_MESSAGE,
+                {LogLevel::INFO, std::vformat(_T("search_replace_applied"), std::make_format_args(count, changed))});
+            return {};
         }
 
         void searchSymbols(

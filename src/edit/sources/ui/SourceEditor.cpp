@@ -588,11 +588,12 @@ namespace etabli::edit {
                 SearchDialog::Kind::USAGES,
                 symbol,
                 SearchProjectPreferences{},
-                [client = std::weak_ptr{client},
-                 path = path,
-                 position,
-                 column,
-                 windowId = getNativeWindow().id](auto, const auto &query, const auto &, const auto &reply) {
+                [client = std::weak_ptr{client}, path = path, position, column, windowId = getNativeWindow().id](
+                    auto,
+                    const auto &query,
+                    const auto &,
+                    const auto &,
+                    const auto &reply) {
                     const auto server = client.lock();
                     if (!server) {
                         reply({});

@@ -13,6 +13,7 @@ export namespace etabli::edit {
         std::vector<std::string> history;
         bool wholeWord{};
         bool matchCase{};
+        bool regex{};
         bool searchApp{true};
         bool searchUser{true};
     };

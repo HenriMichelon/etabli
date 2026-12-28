@@ -79,6 +79,7 @@ namespace etabli::edit {
         SearchProjectPreferences options;
         options.wholeWord = node.getBoolean("wholeWord", false);
         options.matchCase = node.getBoolean("matchCase", false);
+        options.regex = node.getBoolean("regex", false);
         options.searchApp = node.getBoolean("project", true);
         options.searchUser = node.getBoolean("user", true);
         for (const auto &value : node["history"].getValues()) {
@@ -103,6 +104,7 @@ namespace etabli::edit {
         const auto node = document.getRoot().setObject("workspaceSearch");
         node.set("wholeWord", options.wholeWord);
         node.set("matchCase", options.matchCase);
+        node.set("regex", options.regex);
         node.set("project", options.searchApp);
         node.set("user", options.searchUser);
         const auto history = node.setArray("history");

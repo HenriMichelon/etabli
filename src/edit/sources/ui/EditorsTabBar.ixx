@@ -4,6 +4,7 @@ import std;
 import etabli.edit.context;
 import etabli.edit.events;
 import etabli.edit.sources.source_tool_bar;
+import etabli.edit.sources.text_search;
 import etabli.edit.ui.theme;
 import etabli.edit.sources.source_editor;
 import etabli.edit.sources.image_editor;
@@ -55,6 +56,10 @@ export namespace etabli::edit {
         void findActive(bool replace);
         void closeActive();
         std::vector<std::filesystem::path> getOpenSources() const;
+        std::map<
+            std::filesystem::path,
+            TextSearchDocument>
+        snapshotSources() const;
         void confirmCloseAll(std::function<void()> onConfirmed);
         void closeAll();
 

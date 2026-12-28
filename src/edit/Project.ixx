@@ -8,6 +8,7 @@ import etabli.edit.golang_project;
 import etabli.edit.project_preferences;
 import etabli.edit.sources.lsp_types;
 import etabli.edit.ui.dialog.search;
+import etabli.edit.sources.text_search;
 import etabli.types;
 
 export namespace etabli::edit {
@@ -74,6 +75,10 @@ export namespace etabli::edit {
             const std::filesystem::path &scope,
             unique_id windowId,
             std::stop_token stop,
+            std::map<
+                std::filesystem::path,
+                TextSearchDocument> buffers,
+            std::optional<std::string> replacement,
             const SearchDialog::Reply &reply) const;
         SearchDialog::Results symbolResults(
             const std::vector<WorkspaceSymbol> &symbols,

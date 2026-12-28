@@ -1,6 +1,16 @@
 module etabli.edit.project;
 
+import std;
 import etabli.context;
+import etabli.async_tasks_pool;
+import etabli.deferred_actions;
+import etabli.edit.project_preferences;
+import etabli.edit.sources.text_search;
+import etabli.edit.sources.lsp_types;
+import etabli.edit.ui.dialog.search;
+import etabli.event_manager;
+import etabli.locale;
+import etabli.types;
 import etabli.edit.events;
 import etabli.edit.ignore_rules;
 import etabli.edit.sources.lsp_client;
@@ -120,69 +130,133 @@ namespace etabli::edit {
             return files;
         }
 
+        std::optional<std::string> readSearchFile(const std::filesystem::path &path) {
+            std::ifstream input{path, std::ios::binary};
+            if (!input) {
+                return {};
+            }
+            std::string text{std::istreambuf_iterator<char>{input}, std::istreambuf_iterator<char>{}};
+            if (input.bad()) {
+                return {};
+            }
+            return text;
+        }
+
+        std::string displayExcerpt(const std::string_view text) {
+            constexpr std::size_t limit{180};
+            auto end = std::min(text.size(), limit);
+            while (!TextSearch::beginsCharacter(text, end)) {
+                ++end;
+            }
+            std::string result;
+            for (const auto c : text.substr(0, end)) {
+                if (c == '\n') {
+                    result += "\\n";
+                } else if (c == '\t') {
+                    result += "\\t";
+                } else {
+                    result += c;
+                }
+            }
+            if (end < text.size()) {
+                result += "…";
+            }
+            return result;
+        }
+
         SearchDialog::Results searchText(
             const std::vector<std::filesystem::path> &files,
             const std::string &term,
             const SearchProjectPreferences &options,
+            std::map<
+                std::filesystem::path,
+                TextSearchDocument> &buffers,
+            const std::optional<std::string> &replacement,
             unique_id windowId,
             std::stop_token stop) {
-            constexpr std::size_t excerptLength{180};
-            const auto continuation = [](const unsigned char c) { return (c & 0xC0) == 0x80; };
             SearchDialog::Results results;
+            bool truncated = false;
+            std::set<std::filesystem::path> scanned;
+            const TextSearch search{term, options.matchCase, options.wholeWord, options.regex};
             for (const auto &path : files) {
-                if (stop.stop_requested() || results.size() == MAX_RESULTS) {
+                if (stop.stop_requested() || truncated) {
                     break;
                 }
-                std::ifstream input{path, std::ios::binary};
-                SearchDialog::Results matches;
-                std::size_t lineNumber{};
-                for (std::string line; !stop.stop_requested() && std::getline(input, line); ++lineNumber) {
-                    if (std::ranges::any_of(line, [](const unsigned char c) {
-                            return (c < 0x20 && c != '\t' && c != '\r' && c != '\f') || c == 0x7F;
+                std::error_code error;
+                const auto canonical = std::filesystem::canonical(path, error);
+                if (error || !scanned.insert(canonical).second) {
+                    continue;
+                }
+                auto document = std::make_shared<TextSearchDocument>();
+                if (const auto found = buffers.find(canonical); found != buffers.end()) {
+                    *document = std::move(found->second);
+                } else {
+                    document->path = canonical;
+                }
+                if (!document->revision || replacement) {
+                    document->disk = readSearchFile(canonical);
+                }
+                if (!document->revision) {
+                    if (!document->disk || std::ranges::any_of(*document->disk, [](const unsigned char c) {
+                            return (c < 0x20 && c != '\t' && c != '\r' && c != '\n' && c != '\f') || c == 0x7F;
                         })) {
-                        matches.clear();
-                        break;
-                    }
-                    if (results.size() + matches.size() == MAX_RESULTS) {
                         continue;
                     }
-                    if (line.ends_with('\r')) {
-                        line.pop_back();
+                    document->text = *document->disk;
+                    constexpr std::string_view bom{"\xef\xbb\xbf"};
+                    if (document->text.starts_with(bom)) {
+                        document->text.erase(0, bom.size());
                     }
-                    const auto haystack = options.matchCase ? line : to_lower(line);
-                    for (auto from = match(haystack, term, 0, options.wholeWord); from != std::string::npos;
-                         from = match(haystack, term, from + term.size(), options.wholeWord)) {
-                        const auto to = from + term.size();
-                        if (continuation(line[from]) || (to < line.size() && continuation(line[to]))) {
-                            continue;
+                    std::erase(document->text, '\r');
+                }
+                const auto text = std::string_view{document->text};
+                std::size_t lineStart = 0;
+                std::size_t lineNumber = 0;
+                search.find(
+                    text,
+                    replacement,
+                    [&](TextMatch match) {
+                        if (results.size() == MAX_RESULTS) {
+                            truncated = true;
+                            return false;
                         }
-                        auto start = from > 40 ? from - 40 : 0;
-                        auto end = std::min(start + excerptLength, line.size());
-                        while (start && continuation(line[start])) {
-                            --start;
+                        for (auto newline = text.find('\n', lineStart); newline < match.offset;
+                             newline = text.find('\n', lineStart)) {
+                            lineStart = newline + 1;
+                            ++lineNumber;
                         }
-                        while (end < line.size() && continuation(line[end])) {
-                            ++end;
+                        auto excerptStart = match.offset - std::min(match.offset - lineStart, std::size_t{40});
+                        while (!TextSearch::beginsCharacter(text, excerptStart)) {
+                            --excerptStart;
                         }
+                        const auto end = match.offset + match.length;
+                        const auto lineEnd = text.find('\n', end);
+                        const auto excerpt = text.substr(excerptStart, lineEnd - excerptStart);
                         const SymbolLocation location{
-                            path,
+                            canonical,
                             lineNumber,
-                            LanguageClient::utf16Column(std::string_view{line}.substr(0, from))};
-                        matches.push_back(
-                            {std::format("{}:{}", pathText(path), lineNumber + 1),
-                             line.substr(start, end - start),
-                             [windowId, location] { ctx().events.pushFrom(windowId, NAVIGATE_SOURCE, location); }});
-                        if (results.size() + matches.size() == MAX_RESULTS) {
-                            break;
+                            LanguageClient::utf16Column(text.substr(lineStart, match.offset - lineStart))};
+                        SearchDialog::Result entry{
+                            std::format("{}:{}", pathText(path), lineNumber + 1),
+                            displayExcerpt(excerpt),
+                            [windowId, location] { ctx().events.pushFrom(windowId, NAVIGATE_SOURCE, location); }};
+                        if (replacement) {
+                            auto after = std::string{text.substr(excerptStart, match.offset - excerptStart)};
+                            after += match.replacement;
+                            after += text.substr(end, lineEnd - end);
+                            entry.occurrence = TextSearchOccurrence{
+                                document,
+                                std::move(match),
+                                entry.detail,
+                                displayExcerpt(after)};
                         }
-                    }
-                }
-                if (!input.bad()) {
-                    results.insert(
-                        results.end(),
-                        std::make_move_iterator(matches.begin()),
-                        std::make_move_iterator(matches.end()));
-                }
+                        results.push_back(std::move(entry));
+                        return true;
+                    },
+                    stop);
+            }
+            if (truncated) {
+                results.push_back({.notice = _T("search_truncated")});
             }
             return results;
         }
@@ -219,18 +293,31 @@ namespace etabli::edit {
         const std::filesystem::path &scope,
         unique_id windowId,
         std::stop_token stop,
+        std::map<
+            std::filesystem::path,
+            TextSearchDocument> buffers,
+        std::optional<std::string> replacement,
         const SearchDialog::Reply &reply) const {
-        ctx().asyncTasks.push([root = directory, scope, kind, query, options, windowId, stop, reply] {
+        ctx().asyncTasks.push([root = directory,
+                               scope,
+                               kind,
+                               query,
+                               options,
+                               windowId,
+                               stop,
+                               reply,
+                               buffers = std::move(buffers),
+                               replacement = std::move(replacement)]() mutable {
             std::vector<std::filesystem::path> files;
             if (!scope.empty()) {
-                files = collectFiles(root, scope, MAX_FILES, stop);
+                files = collectFiles(root, scope, MAX_FILES + 1, stop);
             } else {
                 if (options.searchApp) {
-                    files = collectFiles(root, root, MAX_FILES, stop);
+                    files = collectFiles(root, root, MAX_FILES + 1, stop);
                 }
                 if (options.searchUser) {
                     const auto user = userData();
-                    for (auto &file : collectFiles(user, user, MAX_FILES - files.size(), stop)) {
+                    for (auto &file : collectFiles(user, user, MAX_FILES + 1 - files.size(), stop)) {
                         if (!options.searchApp || !within(file, root)) {
                             files.push_back(std::move(file));
                         }
@@ -240,9 +327,28 @@ namespace etabli::edit {
             if (stop.stop_requested()) {
                 return;
             }
-            const auto term = options.matchCase ? query : to_lower(query);
-            auto results = kind == SearchDialog::Kind::TEXT ? searchText(files, term, options, windowId, stop)
-                                                            : searchFiles(files, term, options, windowId);
+            const auto filesTruncated = files.size() > MAX_FILES;
+            if (filesTruncated) {
+                files.resize(MAX_FILES);
+            }
+            SearchDialog::Results results;
+            try {
+                if (kind == SearchDialog::Kind::TEXT) {
+                    results = searchText(files, query, options, buffers, replacement, windowId, stop);
+                    if (filesTruncated && (results.empty() || results.back().notice.empty())) {
+                        results.push_back({.notice = _T("search_truncated")});
+                    }
+                } else {
+                    results = searchFiles(files, options.matchCase ? query : to_lower(query), options, windowId);
+                }
+            } catch (const std::regex_error &error) {
+                results = {
+                    {.notice = _T(
+                         error.code() == std::regex_constants::error_complexity ||
+                                 error.code() == std::regex_constants::error_stack
+                             ? "search_regex_limit"
+                             : "source_search_invalid_regex")}};
+            }
             if (!stop.stop_requested()) {
                 ctx().defer.push([results = std::move(results), stop, reply] {
                     if (!stop.stop_requested()) {

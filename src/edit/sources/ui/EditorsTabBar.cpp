@@ -17,6 +17,7 @@ import etabli.edit.sources.image_editor;
 import etabli.edit.sources.source_editor_widget;
 import etabli.edit.sources.source_tool_bar;
 import etabli.edit.sources.text_position;
+import etabli.edit.sources.text_search;
 import etabli.edit.ui.theme;
 import etabli.event_manager;
 import etabli.locale;
@@ -540,6 +541,20 @@ namespace etabli::edit {
             }
         }
         return paths;
+    }
+
+    std::map<
+        std::filesystem::path,
+        TextSearchDocument>
+    EditorsTabBar::snapshotSources() const {
+        std::map<std::filesystem::path, TextSearchDocument> snapshots;
+        for (const auto &[path, tab] : editors) {
+            if (tab.source) {
+                const auto &editor = tab.source->getTextEditor();
+                snapshots.emplace(path, TextSearchDocument{path, editor->getText(), editor->getTextRevision()});
+            }
+        }
+        return snapshots;
     }
 
     void EditorsTabBar::confirmCloseAll(std::function<void()> onConfirmed) {

@@ -1,6 +1,8 @@
 module etabli.edit.sources.search_bar;
 
+import std;
 import etabli.edit.keymap;
+import etabli.edit.sources.text_search;
 import etabli.context;
 import etabli.edit.events;
 import etabli.locale;
@@ -10,7 +12,6 @@ import etabli.ui.alignment;
 import etabli.ui.check_widget;
 import etabli.ui.event;
 import etabli.ui.icon_svg;
-import etabli.utils;
 import etabli.window_event;
 
 namespace etabli::edit {
@@ -19,13 +20,6 @@ namespace etabli::edit {
     namespace {
         constexpr float ROW_HEIGHT{34.0f};
 
-        template <typename Regex>
-        constexpr std::regex_constants::syntax_option_type regexFlags() {
-            if constexpr (requires { Regex::multiline; }) {
-                return Regex::ECMAScript | Regex::multiline;
-            }
-            return Regex::ECMAScript;
-        }
     }
 
     SearchBar::SearchBar(
@@ -240,59 +234,25 @@ namespace etabli::edit {
                 const auto line = std::ranges::upper_bound(lineStarts, offset) - lineStarts.begin() - 1;
                 return TextEditor::Position{static_cast<std::size_t>(line), offset - lineStarts[line]};
             };
-            const auto wordByte = [](const unsigned char c) { return std::isalnum(c) || c == '_' || c >= 0x80; };
-            const auto beginsCharacter = [&](const std::size_t offset) {
-                return offset == text.size() || (static_cast<unsigned char>(text[offset]) & 0xC0) != 0x80;
-            };
-            const auto caseSensitive = matchCase->getState() == CheckWidget::CHECK;
-            const auto wordsOnly = wholeWord->getState() == CheckWidget::CHECK;
-            const auto value = forReplacement ? replacement->getText() : std::string{};
-            const auto accepts = [&](const std::size_t from, const std::size_t to) {
-                if (!beginsCharacter(from) || !beginsCharacter(to)) {
-                    return false;
-                }
-                return !wordsOnly ||
-                       ((from == 0 || !wordByte(text[from - 1])) && (to == text.size() || !wordByte(text[to])));
-            };
-            const auto addMatch = [&](const std::size_t from, const std::size_t to, std::string value) {
-                const TextEditor::SearchRange range{positionAt(from), positionAt(to)};
-                ranges.push_back(range);
-                matches.push_back({from, to - from, range, std::move(value)});
-            };
-            if (regex->getState() == CheckWidget::CHECK) {
-                try {
-                    auto flags = regexFlags<std::regex>();
-                    if (!caseSensitive) {
-                        flags |= std::regex_constants::icase;
-                    }
-                    const std::regex expression{needle, flags};
-                    for (auto it = std::sregex_iterator{text.begin(), text.end(), expression};
-                         it != std::sregex_iterator{};
-                         ++it) {
-                        const auto from = static_cast<std::size_t>(it->position());
-                        const auto to = from + static_cast<std::size_t>(it->length());
-                        if (accepts(from, to)) {
-                            addMatch(from, to, forReplacement ? it->format(value) : std::string{});
-                        }
-                    }
-                } catch (const std::regex_error &) {
-                    ranges.clear();
-                    matches.clear();
-                    invalidPattern = true;
-                }
-            } else {
-                const auto haystack = caseSensitive ? text : to_lower(text);
-                const auto term = caseSensitive ? needle : to_lower(needle);
-                std::size_t offset = 0;
-                for (auto from = haystack.find(term, offset); from != std::string::npos;
-                     from = haystack.find(term, offset)) {
-                    const auto to = from + term.size();
-                    offset = from + 1;
-                    if (accepts(from, to)) {
-                        addMatch(from, to, value);
-                        offset = to;
-                    }
-                }
+            try {
+                const TextSearch search{
+                    needle,
+                    matchCase->getState() == CheckWidget::CHECK,
+                    wholeWord->getState() == CheckWidget::CHECK,
+                    regex->getState() == CheckWidget::CHECK};
+                const auto value = forReplacement ? std::optional{replacement->getText()} : std::nullopt;
+                search.find(text, value, [&](TextMatch match) {
+                    const TextEditor::SearchRange range{
+                        positionAt(match.offset),
+                        positionAt(match.offset + match.length)};
+                    ranges.push_back(range);
+                    matches.push_back({match.offset, match.length, range, std::move(match.replacement)});
+                    return true;
+                });
+            } catch (const std::regex_error &) {
+                ranges.clear();
+                matches.clear();
+                invalidPattern = true;
             }
         }
         if (!matches.empty()) {

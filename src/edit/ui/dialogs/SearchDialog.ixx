@@ -1,6 +1,10 @@
 export module etabli.edit.ui.dialog.search;
 
+import std;
 import etabli.ui;
+import etabli.ui.button;
+import etabli.ui.check_box;
+import etabli.edit.sources.text_search;
 import etabli.timer;
 import etabli.types;
 import etabli.window_event;
@@ -18,11 +22,19 @@ export namespace etabli::edit {
             std::string detail;
             std::function<void()> open;
             std::string container{};
+            std::optional<TextSearchOccurrence> occurrence;
+            std::string notice;
         };
 
         using Results = std::vector<Result>;
         using Reply = std::function<void(Results)>;
-        using Search = std::function<void(Kind, const std::string &, const SearchProjectPreferences &, const Reply &)>;
+        using Search = std::function<void(
+            Kind,
+            const std::string &,
+            const SearchProjectPreferences &,
+            const std::optional<std::string> &,
+            const Reply &)>;
+        using Apply = std::function<std::string(const std::vector<TextSearchOccurrence> &)>;
         using Remember = std::function<void(const std::string &, const SearchProjectPreferences &)>;
 
         SearchDialog(
@@ -33,7 +45,8 @@ export namespace etabli::edit {
             SearchProjectPreferences options,
             Search search,
             Remember remember = {},
-            const std::string &directory = {});
+            const std::string &directory = {},
+            Apply apply = {});
 
         void selectTab(Kind tab) const;
 
@@ -56,6 +69,14 @@ export namespace etabli::edit {
         SearchProjectPreferences options;
         Search search;
         Remember remember;
+        Apply apply;
+        std::shared_ptr<ui::Widget> replaceControls;
+        std::shared_ptr<ui::Widget> regexControl;
+        std::shared_ptr<ui::CheckBox> replaceMode;
+        std::shared_ptr<ui::TextEdit> replacement;
+        std::shared_ptr<ui::Button> applyButton;
+        std::vector<std::pair<TextSearchOccurrence, std::shared_ptr<ui::CheckBox>>> replacementRows;
+        std::string replacementError;
         std::shared_ptr<ui::TabBar> tabs;
         std::shared_ptr<ui::TextEdit> query;
         std::shared_ptr<ui::PopupMenu> historyMenu;
@@ -72,9 +93,15 @@ export namespace etabli::edit {
         std::stop_source searchStop;
         std::size_t generation{};
         std::string requestedQuery;
+        std::optional<std::string> requestedReplacement;
 
         void createFilters(ui::Widget &content);
         void updateScope();
+        bool isReplacing() const;
+        void applyReplacement();
+        void addReplacementRows(
+            const Results &entries,
+            float rowHeight);
         void showHistory(const ui::Widget &anchor);
         void dismissHistory();
         void refreshResults();

@@ -1,6 +1,27 @@
 module etabli.edit.ui.dialog.search;
 
+import std;
 import etabli.context;
+import etabli.edit.project_preferences;
+import etabli.edit.sources.text_search;
+import etabli.edit.ui.theme;
+import etabli.event_manager;
+import etabli.timer;
+import etabli.timers;
+import etabli.types;
+import etabli.ui.alignment;
+import etabli.ui.button;
+import etabli.ui.check_box;
+import etabli.ui.check_widget;
+import etabli.ui.core;
+import etabli.ui.event;
+import etabli.ui.list;
+import etabli.ui.menu;
+import etabli.ui.tab_bar;
+import etabli.ui.text;
+import etabli.ui.text_edit;
+import etabli.ui.toggle_button;
+import etabli.ui.tooltip;
 import etabli.edit.keymap;
 import etabli.locale;
 import etabli.resources.font;
@@ -21,7 +42,8 @@ namespace etabli::edit {
         SearchProjectPreferences options,
         Search search,
         Remember remember,
-        const std::string &directory)
+        const std::string &directory,
+        Apply apply)
         : ModalDialog{
               kind == Kind::USAGES ? std::vformat(
                                          etabli::_T("search_usages_title"),
@@ -37,7 +59,8 @@ namespace etabli::edit {
           directory{directory},
           options{std::move(options)},
           search{std::move(search)},
-          remember{std::move(remember)} {
+          remember{std::move(remember)},
+          apply{std::move(apply)} {
         setName("search_dialog");
         setCloseButtonVisible(true);
     }
@@ -64,6 +87,7 @@ namespace etabli::edit {
                 etabli::_T("search_column_container"),
                 etabli::_T("search_column_uri"));
             symbolHeader->setVisible(kind == Kind::SYMBOLS);
+            updateScope();
         }
         results = content.create<ListBox>(Alignment::FILL);
         results->setName("search_results");
@@ -99,6 +123,7 @@ namespace etabli::edit {
         const auto rowHeight = Theme::SEARCH_ROW_HEIGHT;
         const auto row = content.create<Panel>(Alignment::TOP);
         row->setHeight(rowHeight);
+        row->skipInvisibleChildren(true);
         const auto addTooltip = [this](const std::shared_ptr<Widget> &control, const char *key) {
             tooltips.push_back(tooltipManager.add(control, etabli::_T(key), true));
         };
@@ -125,8 +150,41 @@ namespace etabli::edit {
         addToggle("source_search_word_icon", "source_search_word", &SearchProjectPreferences::wholeWord);
         addToggle("source_search_case_icon", "source_search_case", &SearchProjectPreferences::matchCase);
 
+        regexControl = row->create<ToggleButton>(Alignment::RIGHTCENTER);
+        regexControl->setSize(rowHeight, rowHeight);
+        regexControl->create<Text>(Alignment::CENTER, ".*");
+        addTooltip(regexControl, "source_search_regex");
+        const auto regex = std::static_pointer_cast<ToggleButton>(regexControl);
+        regex->setState(options.regex ? CheckWidget::CHECK : CheckWidget::UNCHECK);
+        subscribe(UIEvent::OnStateChange, regex->id, [this, regex](const auto &) {
+            options.regex = regex->getState() == CheckWidget::CHECK;
+            refreshResults();
+        });
+
         query = row->create<TextEdit>(Alignment::FILL, initialQuery, true);
         subscribe(UIEvent::OnTextChange, query->id, [this](const auto &) { refreshResults(); });
+
+        if (apply) {
+            replaceControls = content.create<Widget>(
+                "height=" + std::to_string(Theme::SEARCH_ROW_HEIGHT),
+                Alignment::TOP);
+            replaceControls->skipInvisibleChildren(true);
+            replaceMode = replaceControls->create<CheckBox>(Alignment::LEFTCENTER);
+            replaceControls->create<Text>(Alignment::LEFTCENTER, _T("search_replace_mode"));
+            applyButton = widgets.addIconButton(*replaceControls, "list-checks.svg", Alignment::RIGHTCENTER);
+            addTooltip(applyButton, "search_replace_selected");
+            replacement = replaceControls->create<TextEdit>(Alignment::FILL, std::string{}, true);
+            addTooltip(replacement, "source_search_replace");
+            replaceControls->subscribe(UIEvent::OnStateChange, replaceMode->id, [this](const auto &) {
+                updateScope();
+                refreshResults();
+                if (isReplacing()) {
+                    replacement->setFocus();
+                }
+            });
+            subscribe(UIEvent::OnClick, applyButton->id, [this](const auto &) { applyReplacement(); });
+            subscribe(UIEvent::OnTextChange, replacement->id, [this](const auto &) { refreshResults(); });
+        }
 
         if (!directory.empty()) {
             directoryScope = content.create<Text>(
@@ -156,6 +214,47 @@ namespace etabli::edit {
             directoryScope->setVisible(scopedText);
         }
         scopeFilters->setVisible(!scopedText);
+        regexControl->setVisible(kind == Kind::TEXT);
+        if (replaceControls) {
+            replaceControls->setVisible(kind == Kind::TEXT);
+            replacement->setVisible(isReplacing());
+            applyButton->setVisible(isReplacing());
+            if (textHeader) {
+                textHeader->setVisible(kind == Kind::TEXT && !isReplacing());
+            }
+        }
+    }
+
+    bool SearchDialog::isReplacing() const {
+        return kind == Kind::TEXT && replaceMode && replaceMode->getState() == CheckWidget::CHECK;
+    }
+
+    void SearchDialog::applyReplacement() {
+        if (closing || !isReplacing() || !applyButton->isEnabled()) {
+            return;
+        }
+        if (query->getText() != requestedQuery || replacement->getText() != requestedReplacement) {
+            refreshResults();
+            return;
+        }
+        std::vector<TextSearchOccurrence> selected;
+        for (const auto &[occurrence, checkbox] : replacementRows) {
+            if (checkbox->getState() == CheckWidget::CHECK) {
+                selected.push_back(occurrence);
+            }
+        }
+        if (selected.empty()) {
+            return;
+        }
+        const auto error = apply(selected);
+        if (!error.empty()) {
+            replacementError = error;
+            refreshResults();
+            return;
+        }
+        closing = true;
+        searchStop.request_stop();
+        close();
     }
 
     void SearchDialog::showHistory(const Widget &anchor) {
@@ -277,17 +376,24 @@ namespace etabli::edit {
         } else if (kind == Kind::USAGES) {
             status->setText(_T("search_usages_pending"));
         }
-        search(kind, requestedQuery, options, [target = weak_from_this(), request](const Results &entries) {
-            const auto dialog = std::static_pointer_cast<SearchDialog>(target.lock());
-            if (!dialog || !dialog->isAttached() || dialog->closing || request != dialog->generation ||
-                !dialog->isVisible()) {
-                return;
-            }
-            if (dialog->query && dialog->query->getText() != dialog->requestedQuery) {
-                return;
-            }
-            dialog->displayResults(entries);
-        });
+        requestedReplacement = isReplacing() ? std::optional{replacement->getText()} : std::nullopt;
+        search(
+            kind,
+            requestedQuery,
+            options,
+            requestedReplacement,
+            [target = weak_from_this(), request](const Results &entries) {
+                const auto dialog = std::static_pointer_cast<SearchDialog>(target.lock());
+                if (!dialog || !dialog->isAttached() || dialog->closing || request != dialog->generation ||
+                    !dialog->isVisible()) {
+                    return;
+                }
+                if ((dialog->query && dialog->query->getText() != dialog->requestedQuery) ||
+                    (dialog->isReplacing() && dialog->replacement->getText() != dialog->requestedReplacement)) {
+                    return;
+                }
+                dialog->displayResults(entries);
+            });
     }
 
     std::shared_ptr<Widget> SearchDialog::addColumn(
@@ -331,10 +437,27 @@ namespace etabli::edit {
         if (clickTimer) {
             clickTimer->stop();
         }
+        replacementRows.clear();
         results->removeAllItems();
+        if (applyButton) {
+            applyButton->setEnabled(false);
+        }
         const auto lineHeight = status->getFont()->getSize("X", status->getFontScale()).y;
         const auto rowHeight = kind == Kind::USAGES ? 2.0f * lineHeight : lineHeight;
+        if (isReplacing()) {
+            addReplacementRows(entries, 2.0f * lineHeight);
+        }
+        std::size_t count = 0;
+        std::string notice;
         for (const auto &entry : entries) {
+            if (!entry.notice.empty()) {
+                notice = entry.notice;
+                continue;
+            }
+            ++count;
+            if (isReplacing()) {
+                continue;
+            }
             const auto row = std::make_shared<Widget>();
             row->setDrawBackground(false);
             const auto index = results->addItem(
@@ -363,13 +486,67 @@ namespace etabli::edit {
                 }
             });
         }
-        if (!entries.empty()) {
+        if (count && !isReplacing()) {
             results->select(0);
         }
-        const auto count = entries.size();
-        status->setText(
-            count > 0 ? std::vformat(etabli::_T("search_result_count"), std::make_format_args(count))
-                      : etabli::_T("search_no_results"));
+        auto message = notice.empty() ? (count ? std::vformat(_T("search_result_count"), std::make_format_args(count))
+                                               : _T("search_no_results"))
+                                      : std::move(notice);
+        if (!entries.empty() && !replacementError.empty()) {
+            message = std::exchange(replacementError, {}) + " " + message;
+        }
+        status->setText(message);
+    }
+
+    void SearchDialog::addReplacementRows(
+        const Results &entries,
+        const float rowHeight) {
+        std::shared_ptr<const TextSearchDocument> document;
+        for (const auto &entry : entries) {
+            if (!entry.occurrence) {
+                continue;
+            }
+            const auto &occurrence = *entry.occurrence;
+            if (document != occurrence.document) {
+                document = occurrence.document;
+                const auto group = std::make_shared<Widget>();
+                group->setDrawBackground(false);
+                results->addItem(
+                    group,
+                    Alignment::LEFT,
+                    std::format("width={};height={}", results->getWidth(), rowHeight));
+                const auto fileBox = group->create<CheckBox>(Alignment::LEFTCENTER);
+                fileBox->setState(CheckWidget::CHECK);
+                const auto path = document->path.generic_u8string();
+                group->create<Text>(Alignment::LEFTCENTER, std::string{path.begin(), path.end()});
+                group->subscribe(
+                    UIEvent::OnStateChange,
+                    fileBox->id,
+                    [this, document, box = std::weak_ptr{fileBox}](const auto &) {
+                        if (const auto checkbox = box.lock()) {
+                            for (const auto &[item, individual] : replacementRows) {
+                                if (item.document == document) {
+                                    individual->setState(checkbox->getState());
+                                }
+                            }
+                        }
+                    });
+            }
+            const auto row = std::make_shared<Widget>();
+            row->setDrawBackground(false);
+            results->addItem(row, Alignment::LEFT, std::format("width={};height={}", results->getWidth(), rowHeight));
+            const auto checkbox = row->create<CheckBox>(Alignment::LEFTCENTER);
+            checkbox->setState(CheckWidget::CHECK);
+            const auto preview = row->create<Widget>(Alignment::FILL);
+            preview->create<Text>(
+                Alignment::TOPLEFT,
+                std::vformat(_T("search_replace_before"), std::make_format_args(entry.name, occurrence.before)));
+            preview->create<Text>(
+                Alignment::BOTTOMLEFT,
+                std::vformat(_T("search_replace_after"), std::make_format_args(occurrence.after)));
+            replacementRows.emplace_back(occurrence, checkbox);
+        }
+        applyButton->setEnabled(!replacementRows.empty());
     }
 
     void SearchDialog::clickResult(const etabli::int32 index) {
@@ -385,7 +562,7 @@ namespace etabli::edit {
     }
 
     void SearchDialog::activate() {
-        if (closing) {
+        if (closing || isReplacing()) {
             return;
         }
         if (query && query->getText() != requestedQuery) {
