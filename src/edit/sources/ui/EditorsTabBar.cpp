@@ -6,6 +6,9 @@ import etabli.edit.context;
 import etabli.edit.events;
 import etabli.edit.keymap;
 import etabli.edit.local_history;
+import etabli.edit.git_helper;
+import etabli.timer;
+import etabli.timers;
 import etabli.edit.sources.diff_editor;
 import etabli.edit.sources.local_history_editor;
 import etabli.edit.sources.markdown_preview;
@@ -62,12 +65,120 @@ namespace etabli::edit {
                 focusEditor(std::any_cast<const std::filesystem::path &>(tabBar->getTabs()[index].userData));
             }
         });
+        subscribe(SOURCE_DISK_CHECK_REQUESTED, [this](const auto &event) {
+            if (event.windowId == context.window.id) {
+                checkDiskChanges();
+            }
+        });
+        pollDiskChanges();
         subscribe(CLOSE_SOURCE_TAB, id, [this](const auto &event) { requestClose(event.payload); });
         subscribe(OPEN_MARKDOWN_PREVIEW, [this](const auto &event) {
             if (event.windowId == context.window.id) {
                 openMarkdownPreview(event.payload);
             }
         });
+    }
+
+    void EditorsTabBar::onDetach() {
+        if (diskTimer) {
+            diskTimer->stop();
+        }
+    }
+
+    void EditorsTabBar::pollDiskChanges() {
+        checkDiskChanges();
+        diskTimer = ctx().timers.create(2.0f, [weak = weak_from_this()] {
+            if (const auto widget = weak.lock()) {
+                static_cast<EditorsTabBar &>(*widget).pollDiskChanges();
+            }
+        });
+    }
+
+    void EditorsTabBar::checkDiskChanges() {
+        for (auto &[path, tab] : editors) {
+            if (!tab.source) {
+                continue;
+            }
+            const auto state = tab.source->readDiskState();
+            if (tab.source->matchesDisk(state)) {
+                tab.reportedDiskState.reset();
+                continue;
+            }
+            if (state.bytes && !tab.source->getTextEditor()->isModified()) {
+                if (tab.source->reloadFromDisk(state)) {
+                    tab.reportedDiskState.reset();
+                    refreshSourceTab(path);
+                }
+                continue;
+            }
+            if (activePath == path && !confirmingClose && !resolvingDiskChange && tab.reportedDiskState != state) {
+                showDiskChange(path, state);
+            }
+        }
+    }
+
+    void EditorsTabBar::refreshSourceTab(const std::filesystem::path &path) {
+        const auto &tab = editors.at(path);
+        const auto &editor = tab.source->getTextEditor();
+        const auto modified = editor->isModified();
+        tab.modified->setVisible(modified);
+        if (const auto preview = editors.find(markdownPreviewKey(path)); preview != editors.end()) {
+            std::static_pointer_cast<MarkdownPreview>(preview->second.view)->setMarkdown(editor->getText());
+        }
+        if (activePath == path) {
+            ctx().events.pushFrom(getNativeWindow().id, SAVE_AVAILABILITY_CHANGED, modified);
+        }
+    }
+
+    void EditorsTabBar::showDiskChange(
+        const std::filesystem::path &path,
+        const SourceDiskState &state) {
+        auto &tab = editors.at(path);
+        tab.reportedDiskState = state;
+        resolvingDiskChange = true;
+        const auto dialog = std::make_shared<ui::ConfirmDialog>(
+            tab.source->getTextEditor()->getFileName(),
+            _T(state.bytes ? "source_disk_conflict" : "source_disk_unavailable"),
+            state.bytes
+                ? std::vector<std::string>{_T("source_disk_compare"), _T("source_disk_reload"), _T("source_disk_keep")}
+                : std::vector<std::string>{_T("dialog_cancel")});
+        dialog->setOnClose(
+            [weak = weak_from_this(), confirmation = std::weak_ptr{dialog}, path, state](const int32 button) {
+                if (const auto current = confirmation.lock()) {
+                    current->close();
+                }
+                if (const auto widget = weak.lock()) {
+                    auto &tabs = static_cast<EditorsTabBar &>(*widget);
+                    tabs.resolvingDiskChange = false;
+                    const auto source = tabs.findEditor(path);
+                    if (!source || !state.bytes) {
+                        return;
+                    }
+                    if (button == ui::ConfirmDialog::BUTTON_CONFIRM) {
+                        tabs.openDiskDiff(path, state);
+                    } else if (button == 1 && source->reloadFromDisk(state)) {
+                        tabs.refreshSourceTab(path);
+                    }
+                }
+            });
+        dialog->add(*this);
+        dialog->show();
+    }
+
+    void EditorsTabBar::openDiskDiff(
+        const std::filesystem::path &path,
+        const SourceDiskState &state) {
+        const auto source = findEditor(path);
+        const auto key = std::filesystem::path{u8"disk-diff/" + path.generic_u8string()};
+        const auto found = editors.find(key);
+        auto view = found == editors.end() ? std::make_shared<DiffEditor>(path, theme)
+                                           : std::static_pointer_cast<DiffEditor>(found->second.view);
+        if (found == editors.end()) {
+            const auto &name = source->getTextEditor()->getFileName();
+            addTab(key, view, {}, std::vformat(_T("source_disk_diff_title"), std::make_format_args(name)));
+        }
+        view->compareDisk(*state.bytes, source->getTextEditor()->getText());
+        focusEditor(key);
     }
 
     bool EditorsTabBar::onShortcutKey(
@@ -232,18 +343,10 @@ namespace etabli::edit {
         const auto &editor = source->getTextEditor();
         const auto marker = addTab(path, source, source, editor->getFileName());
         marker->setVisible(editor->isModified());
-        editor->setOnTextChange([this, path, weak = std::weak_ptr{source}, marker] {
+        editor->setOnTextChange([this, path, weak = std::weak_ptr{source}] {
             if (const auto current = weak.lock()) {
                 current->documentChanged();
-                const auto modified = current->getTextEditor()->isModified();
-                marker->setVisible(modified);
-                if (const auto preview = editors.find(markdownPreviewKey(path)); preview != editors.end()) {
-                    std::static_pointer_cast<MarkdownPreview>(preview->second.view)
-                        ->setMarkdown(current->getTextEditor()->getText());
-                }
-                if (activePath == path) {
-                    ctx().events.pushFrom(getNativeWindow().id, SAVE_AVAILABILITY_CHANGED, modified);
-                }
+                refreshSourceTab(path);
             }
         });
         editor->setOnUndoAvailabilityChange([this, path] {
@@ -323,19 +426,82 @@ namespace etabli::edit {
         ctx().signals.fire(UNDO_TARGET_CHANGED, std::move(target));
     }
 
-    bool EditorsTabBar::save(const std::filesystem::path &path) {
-        const auto found = editors.find(path);
-        if (found == editors.end() || !found->second.source || !found->second.source->save()) {
+    bool EditorsTabBar::save(
+        const std::filesystem::path &path,
+        std::function<void()> onSaved) {
+        const auto source = findEditor(path);
+        if (!source || resolvingDiskChange) {
             return false;
         }
-        found->second.modified->setVisible(false);
-        if (activePath == path) {
-            ctx().events.pushFrom(getNativeWindow().id, SAVE_AVAILABILITY_CHANGED, false);
+        const auto state = source->readDiskState();
+        if (source->matchesDisk(state)) {
+            const auto saved = saveVersion(path, state);
+            if (saved && onSaved) {
+                onSaved();
+            }
+            return saved;
         }
+        if (!state.bytes && !state.missing) {
+            showDiskChange(path, state);
+            return false;
+        }
+        resolvingDiskChange = true;
+        const auto dialog = std::make_shared<ui::ConfirmDialog>(
+            source->getTextEditor()->getFileName(),
+            _T(state.missing ? "source_disk_confirm_recreate" : "source_disk_confirm_overwrite"),
+            state.missing ? std::vector<std::string>{_T("source_disk_recreate"), _T("dialog_cancel")}
+                          : std::vector<std::string>{
+                                _T("source_disk_compare"),
+                                _T("source_disk_overwrite"),
+                                _T("dialog_cancel")});
+        dialog->setOnClose(
+            [weak = weak_from_this(), confirmation = std::weak_ptr{dialog}, path, state, onSaved = std::move(onSaved)](
+                const int32 button) {
+                if (const auto current = confirmation.lock()) {
+                    current->close();
+                }
+                if (const auto widget = weak.lock()) {
+                    auto &tabs = static_cast<EditorsTabBar &>(*widget);
+                    tabs.resolvingDiskChange = false;
+                    if (state.bytes && button == ui::ConfirmDialog::BUTTON_CONFIRM) {
+                        if (tabs.findEditor(path)) {
+                            tabs.openDiskDiff(path, state);
+                        }
+                    } else if (
+                        button == (state.missing ? ui::ConfirmDialog::BUTTON_CONFIRM : 1) &&
+                        tabs.saveVersion(path, state) && onSaved) {
+                        onSaved();
+                    }
+                }
+            });
+        dialog->add(*this);
+        dialog->show();
+        return false;
+    }
+
+    bool EditorsTabBar::saveVersion(
+        const std::filesystem::path &path,
+        const SourceDiskState &state) {
+        const auto source = findEditor(path);
+        if (!source || !source->save(state)) {
+            return false;
+        }
+        editors.at(path).reportedDiskState.reset();
+        refreshSourceTab(path);
         return true;
     }
 
     bool EditorsTabBar::saveAllModified() {
+        if (resolvingDiskChange) {
+            return false;
+        }
+        for (const auto &[path, tab] : editors) {
+            if (tab.source && tab.source->getTextEditor()->isModified() &&
+                !tab.source->matchesDisk(tab.source->readDiskState())) {
+                save(path);
+                return false;
+            }
+        }
         for (const auto &[path, tab] : editors) {
             if (tab.source && tab.source->getTextEditor()->isModified() && !save(path)) {
                 return false;
@@ -345,7 +511,7 @@ namespace etabli::edit {
     }
 
     void EditorsTabBar::saveActive() {
-        if (activePath && !confirmingClose) {
+        if (activePath && !confirmingClose && !resolvingDiskChange) {
             save(*activePath);
         }
     }
@@ -377,7 +543,7 @@ namespace etabli::edit {
     }
 
     void EditorsTabBar::confirmCloseAll(std::function<void()> onConfirmed) {
-        if (!confirmingClose) {
+        if (!confirmingClose && !resolvingDiskChange) {
             auto paths = getOpenSources();
             std::ranges::reverse(paths);
             confirmCloseAll(std::move(paths), std::move(onConfirmed));
@@ -409,7 +575,7 @@ namespace etabli::edit {
     }
 
     void EditorsTabBar::requestClose(const std::filesystem::path &path) {
-        if (hasTab(path) && !confirmingClose) {
+        if (hasTab(path) && !confirmingClose && !resolvingDiskChange) {
             confirmClose(path, [this, path] { closeEditor(path); });
         }
     }
@@ -441,8 +607,10 @@ namespace etabli::edit {
                     tabs.confirmingClose = false;
                     tabs.publishUndoTarget();
                     constexpr auto discardButton = 1;
-                    if (button == discardButton || (button == ui::ConfirmDialog::BUTTON_CONFIRM && tabs.save(path))) {
+                    if (button == discardButton) {
                         onConfirmed();
+                    } else if (button == ui::ConfirmDialog::BUTTON_CONFIRM) {
+                        tabs.save(path, onConfirmed);
                     }
                 }
             });

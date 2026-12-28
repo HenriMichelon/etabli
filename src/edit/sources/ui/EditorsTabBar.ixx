@@ -7,6 +7,7 @@ import etabli.edit.sources.source_tool_bar;
 import etabli.edit.ui.theme;
 import etabli.edit.sources.source_editor;
 import etabli.edit.sources.image_editor;
+import etabli.timer;
 import etabli.types;
 import etabli.ui.core;
 import etabli.ui.tab_bar;
@@ -20,6 +21,7 @@ export namespace etabli::edit {
         std::shared_ptr<SourceEditor> source;
         std::shared_ptr<ui::Text> modified;
         std::shared_ptr<ui::Tooltip> tooltip;
+        std::optional<SourceDiskState> reportedDiskState;
     };
 
     class EditorsTabBar : public ui::Widget {
@@ -29,6 +31,7 @@ export namespace etabli::edit {
             const Theme &theme);
 
         void onAttach() override;
+        void onDetach() override;
         bool onShortcutKey(
             const Key &key,
             const ui::Widget &focusedWidget) override;
@@ -65,6 +68,8 @@ export namespace etabli::edit {
         std::vector<std::filesystem::path> focusHistory;
         std::optional<std::filesystem::path> activePath;
         bool confirmingClose{false};
+        bool resolvingDiskChange{false};
+        std::shared_ptr<Timer> diskTimer;
 
         std::shared_ptr<ui::Text> addTab(
             const std::filesystem::path &path,
@@ -75,7 +80,21 @@ export namespace etabli::edit {
         void openMarkdownPreview(const std::filesystem::path &path);
         void publishPosition() const;
         void publishUndoTarget() const;
-        bool save(const std::filesystem::path &path);
+        void pollDiskChanges();
+        void checkDiskChanges();
+        void refreshSourceTab(const std::filesystem::path &path);
+        void showDiskChange(
+            const std::filesystem::path &path,
+            const SourceDiskState &state);
+        void openDiskDiff(
+            const std::filesystem::path &path,
+            const SourceDiskState &state);
+        bool save(
+            const std::filesystem::path &path,
+            std::function<void()> onSaved = {});
+        bool saveVersion(
+            const std::filesystem::path &path,
+            const SourceDiskState &state);
         void requestClose(const std::filesystem::path &path);
         void confirmClose(
             const std::filesystem::path &path,

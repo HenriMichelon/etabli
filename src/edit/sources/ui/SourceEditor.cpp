@@ -6,6 +6,9 @@ import etabli.edit.local_history;
 import etabli.edit.sources.debug_actions;
 import etabli.edit.sources.source_editor_widget;
 import etabli.event_manager;
+import etabli.edit.sources.lsp_client;
+import etabli.timer;
+import etabli.timers;
 import etabli.signal_manager;
 import etabli.context;
 import etabli.edit.events;
@@ -265,8 +268,44 @@ namespace etabli::edit {
         return result;
     }
 
-    void SourceEditor::writeFile(const std::string &text) {
-        if (std::filesystem::canonical(path) != path || readSource(path) != onDisk) {
+    SourceDiskState SourceEditor::readDiskState() const {
+        std::error_code error;
+        const auto status = std::filesystem::symlink_status(path, error);
+        if (status.type() == std::filesystem::file_type::not_found &&
+            (!error || error == std::errc::no_such_file_or_directory)) {
+            const auto parent = std::filesystem::canonical(path.parent_path(), error);
+            return {.missing = !error && parent == path.parent_path()};
+        }
+        if (error || !std::filesystem::is_regular_file(status) || std::filesystem::canonical(path, error) != path ||
+            error) {
+            return {};
+        }
+        try {
+            return {.bytes = readSource(path)};
+        } catch (const std::exception &) {
+            return {};
+        }
+    }
+
+    bool SourceEditor::matchesDisk(const SourceDiskState &state) const { return state.bytes && *state.bytes == onDisk; }
+
+    bool SourceEditor::reloadFromDisk(const SourceDiskState &state) {
+        if (!state.bytes || readDiskState() != state) {
+            return false;
+        }
+        onDisk = *state.bytes;
+        editor->setText(onDisk.starts_with(UTF8_BOM) ? onDisk.substr(UTF8_BOM.size()) : onDisk, true);
+        savedLines = editor->getLines();
+        documentChanged();
+        editor->setDiagnostics({});
+        synchronizeLanguageServer();
+        return true;
+    }
+
+    void SourceEditor::writeFile(
+        const std::string &text,
+        const SourceDiskState &expected) {
+        if ((!expected.bytes && !expected.missing) || readDiskState() != expected) {
             throw std::runtime_error{_T("source_error_changed")};
         }
         const auto directory = path.parent_path() / std::format(".edit-save-{}", std::random_device{}());
@@ -286,11 +325,17 @@ namespace etabli::edit {
             if (!output) {
                 throw std::runtime_error{_T("source_error_write")};
             }
-            std::filesystem::permissions(temporary, std::filesystem::status(path).permissions());
-            if (std::filesystem::canonical(path) != path || readSource(path) != onDisk) {
+            if (expected.bytes) {
+                std::filesystem::permissions(temporary, std::filesystem::status(path).permissions());
+            }
+            if (readDiskState() != expected) {
                 throw std::runtime_error{_T("source_error_changed")};
             }
-            std::filesystem::rename(temporary, path);
+            if (expected.missing) {
+                std::filesystem::create_hard_link(temporary, path);
+            } else {
+                std::filesystem::rename(temporary, path);
+            }
         } catch (...) {
             cleanup();
             throw;
@@ -298,16 +343,20 @@ namespace etabli::edit {
         cleanup();
     }
 
-    bool SourceEditor::save() {
+    bool SourceEditor::save(const SourceDiskState &expected) {
         if (!editor->isModified()) {
             return true;
         }
         try {
             auto lines = editor->getLines();
             auto bytes = diskText(editor->getText());
-            if (bytes != onDisk) {
-                writeFile(bytes);
-                LocalHistory::record(projectRoot, path, LocalHistoryAction::MODIFIED, {}, onDisk);
+            if (!expected.bytes || bytes != *expected.bytes) {
+                writeFile(bytes, expected);
+                if (expected.bytes) {
+                    LocalHistory::record(projectRoot, path, LocalHistoryAction::MODIFIED, {}, *expected.bytes);
+                }
+            } else if (readDiskState() != expected) {
+                throw std::runtime_error{_T("source_error_changed")};
             }
             onDisk = std::move(bytes);
             savedLines = std::move(lines);

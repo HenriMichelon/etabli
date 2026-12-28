@@ -1,6 +1,9 @@
 module etabli.edit.ui.panel.main;
 
+import std;
 import etabli.context;
+import etabli.directory_watcher;
+import etabli.event_manager;
 import etabli.edit.events;
 import etabli.edit.ui.panel.source_tree;
 import etabli.edit.ui.theme;
@@ -132,6 +135,7 @@ namespace etabli::edit {
                     files->refreshDirectories(directories);
                 }
                 git->reload();
+                ctx().events.pushFrom(getNativeWindow().id, SOURCE_DISK_CHECK_REQUESTED);
                 ctx().events.pushFrom(getNativeWindow().id, SOURCE_GIT_STATE_CHANGED, root);
             }
         }

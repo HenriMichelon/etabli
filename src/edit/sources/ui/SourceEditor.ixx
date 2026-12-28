@@ -13,6 +13,13 @@ import etabli.ui.core;
 import etabli.ui.tooltip;
 
 export namespace etabli::edit {
+    struct SourceDiskState {
+        std::optional<std::string> bytes;
+        bool missing{};
+
+        bool operator==(const SourceDiskState &) const = default;
+    };
+
     class SourceEditor : public ui::Widget {
     public:
         SourceEditor(
@@ -38,7 +45,10 @@ export namespace etabli::edit {
         void synchronizeLanguageServer();
         void documentChanged();
         void removeTooltips();
-        bool save();
+        SourceDiskState readDiskState() const;
+        bool matchesDisk(const SourceDiskState &state) const;
+        bool reloadFromDisk(const SourceDiskState &state);
+        bool save(const SourceDiskState &expected);
 
     private:
         std::filesystem::path path;
@@ -94,6 +104,8 @@ export namespace etabli::edit {
         std::size_t utf16Column(TextEditor::Position position) const;
 
         std::string diskText(const std::string &text) const;
-        void writeFile(const std::string &text);
+        void writeFile(
+            const std::string &text,
+            const SourceDiskState &expected);
     };
 }

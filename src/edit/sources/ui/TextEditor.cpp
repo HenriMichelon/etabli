@@ -41,6 +41,7 @@ import etabli.edit.sources.lsp_client;
 import etabli.locale;
 import etabli.native_window;
 import etabli.ui.menu;
+import etabli.ui.scroll_bar;
 import etabli.edit.sources.editor_font;
 import etabli.edit.sources.syntax_highlighters;
 import etabli.resources.font;
@@ -231,7 +232,12 @@ namespace etabli::edit {
         refresh();
     }
 
-    void TextEditor::setText(const std::string &text) {
+    void TextEditor::setText(
+        const std::string &text,
+        const bool preserveView) {
+        const auto oldCaret = caret;
+        const auto vertical = vScroll ? vScroll->getValue() : 0.0f;
+        const auto horizontal = hScroll ? hScroll->getValue() : 0.0f;
         const auto couldUndo = canUndo();
         dismissDefinitionHover();
         dismissCompletion();
@@ -248,16 +254,21 @@ namespace etabli::edit {
         undoStack.clear();
         redoStack.clear();
         modified = false;
+        if (preserveView) {
+            caret = clampPosition(oldCaret);
+            anchor = caret;
+            goalColumn = columnOf(lines[caret.line], caret.column);
+        }
         rebuildHighlighting();
         recomputeLongestLine();
         if (isAttached()) {
             updateMetrics();
             updateScrollBars();
             if (vScroll != nullptr) {
-                vScroll->setValue(0.0f);
+                vScroll->setValue(preserveView ? vertical : 0.0f);
             }
             if (hScroll != nullptr) {
-                hScroll->setValue(0.0f);
+                hScroll->setValue(preserveView ? horizontal : 0.0f);
             }
             refresh();
         }

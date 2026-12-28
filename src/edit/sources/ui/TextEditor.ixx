@@ -43,7 +43,9 @@ export namespace etabli::edit {
 
         TextEditor(const GitMarkerColors &gitPalette = {});
 
-        void setText(const std::string &text);
+        void setText(
+            const std::string &text,
+            bool preserveView = false);
 
         std::string getText() const;
 

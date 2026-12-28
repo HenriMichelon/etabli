@@ -13,6 +13,9 @@ export namespace etabli::edit {
             const Theme &theme);
 
         void setDiff(const std::string &diff);
+        void compareDisk(
+            std::string_view disk,
+            std::string_view buffer);
 
     private:
         const Theme &theme;

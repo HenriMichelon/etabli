@@ -109,6 +109,7 @@ export namespace etabli::edit {
     inline constexpr Event<FileActionRequest> FILE_ACTION_REQUESTED;
     inline constexpr Event<std::set<std::filesystem::path>> FILES_MOVED;
 
+    inline constexpr Event<> SOURCE_DISK_CHECK_REQUESTED;
     inline constexpr Event<std::filesystem::path> SOURCE_GIT_STATE_CHANGED;
     struct GitFileColors {
         std::filesystem::path root;
