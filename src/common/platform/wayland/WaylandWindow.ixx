@@ -165,6 +165,14 @@ export namespace etabli {
                 name = "ns-resize";
                 fallback = "sb_v_double_arrow";
                 break;
+            case MouseCursor::dragMove:
+                name = "move";
+                fallback = "fleur";
+                break;
+            case MouseCursor::dragForbidden:
+                name = "not-allowed";
+                fallback = "X_cursor";
+                break;
             case MouseCursor::arrow:
                 break;
             }

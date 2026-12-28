@@ -195,6 +195,12 @@ export namespace etabli {
             case MouseCursor::resizeVertical:
                 resource = 32645;
                 break;
+            case MouseCursor::dragMove:
+                resource = 32646;
+                break;
+            case MouseCursor::dragForbidden:
+                resource = 32648;
+                break;
             case MouseCursor::arrow:
                 break;
             }

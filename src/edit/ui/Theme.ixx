@@ -29,6 +29,7 @@ export namespace etabli::edit {
         static constexpr float BREAKPOINT_GUTTER_COLUMNS{2.0f};
         static constexpr float BREAKPOINT_RADIUS_LINE_RATIO{0.28f};
         static constexpr float BREAKPOINT_RADIUS_GUTTER_RATIO{0.4f};
+        static constexpr float TREEVIEW_DRAG_THRESHOLD{4.0f};
         static constexpr Color TREEVIEW_GIT_IGNORED_COLOR{0.55f, 0.61f, 0.69f, 1.0f};
         static constexpr Color BREAKPOINT_COLOR{0.95f, 0.32f, 0.34f, 1.0f};
         static constexpr Color EXECUTION_LINE_COLOR{0.38f, 0.32f, 0.15f, 0.55f};

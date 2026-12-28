@@ -276,6 +276,12 @@ export namespace etabli {
             case MouseCursor::resizeVertical:
                 glyph = 116;
                 break;
+            case MouseCursor::dragMove:
+                glyph = 52;
+                break;
+            case MouseCursor::dragForbidden:
+                glyph = 0;
+                break;
             case MouseCursor::arrow:
                 break;
             }

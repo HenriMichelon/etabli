@@ -65,6 +65,73 @@ namespace etabli::edit {
             }
 #endif
         }
+
+        bool isWithin(
+            const std::filesystem::path &path,
+            const std::filesystem::path &directory) {
+            const auto relative = path.lexically_relative(directory);
+            return !relative.empty() && *relative.begin() != "..";
+        }
+
+        std::set<std::filesystem::path> moveFiles(
+            const std::filesystem::path &root,
+            const FileActionRequest &request) {
+            if (root.empty() || !isWithin(request.path, root)) {
+                reportError(std::make_error_code(std::errc::invalid_argument));
+                return {};
+            }
+            std::error_code error;
+            const auto project = std::filesystem::canonical(root, error);
+            if (error) {
+                reportError(error);
+                return {};
+            }
+            const auto directory = std::filesystem::canonical(request.path, error);
+            if (error || !isWithin(directory, project)) {
+                reportError(error ? error : std::make_error_code(std::errc::invalid_argument));
+                return {};
+            }
+            std::set<std::filesystem::path> destinations;
+            std::vector<std::pair<std::filesystem::path, std::filesystem::path>> moves;
+            for (const auto &source : request.selection) {
+                if (source == root || !isWithin(source, root)) {
+                    reportError(std::make_error_code(std::errc::invalid_argument));
+                    return {};
+                }
+                const auto parent = std::filesystem::canonical(source.parent_path(), error);
+                const auto from = parent / source.filename();
+                if (error || !isWithin(parent, project) || isWithin(directory, from)) {
+                    reportError(error ? error : std::make_error_code(std::errc::invalid_argument));
+                    return {};
+                }
+                if (parent == directory) {
+                    continue;
+                }
+                const auto destination = directory / source.filename();
+                const auto status = std::filesystem::symlink_status(destination, error);
+                if (status.type() != std::filesystem::file_type::not_found ||
+                    !destinations.insert(destination).second) {
+                    reportError(error ? error : std::make_error_code(std::errc::file_exists));
+                    return {};
+                }
+                moves.emplace_back(source, from);
+            }
+
+            std::set<std::filesystem::path> changed;
+            for (const auto &[source, from] : moves) {
+                error.clear();
+                renameFile(from, directory / source.filename(), error);
+                if (error) {
+                    reportError(error);
+                    continue;
+                }
+                const auto destination = request.path / source.filename();
+                LocalHistory::record(root, destination, LocalHistoryAction::RENAMED, source);
+                changed.insert(source.parent_path());
+                changed.insert(request.path);
+            }
+            return changed;
+        }
     }
 
     FileActions::FileActions(ui::Window &owner) : owner{owner} {
@@ -86,6 +153,11 @@ namespace etabli::edit {
             case FileAction::CREATE_FILE:
             case FileAction::RENAME:
                 requestName(request);
+                break;
+            case FileAction::MOVE:
+                if (auto changed = moveFiles(projectRoot, request); !changed.empty()) {
+                    ctx().events.pushFrom(event.windowId, FILES_MOVED, std::move(changed));
+                }
                 break;
             case FileAction::REMOVE:
                 confirmRemoval(request.selection);

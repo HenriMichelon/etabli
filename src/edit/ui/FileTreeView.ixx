@@ -2,6 +2,7 @@ export module etabli.edit.ui.file_tree_view;
 
 import std;
 import etabli.geometry_2d;
+import etabli.types;
 import etabli.window_event;
 import etabli.edit.ignore_rules;
 import etabli.ui.tree_view;
@@ -15,7 +16,18 @@ export namespace etabli::edit {
     class FileTreeView : public ui::TreeView {
     public:
         void eventAttach() override;
+        void eventDetach() override;
+        void eventMouseLeave() override;
+        void eventLostFocus() override;
         bool eventMouseDown(
+            MouseButton button,
+            float x,
+            float y) override;
+        bool eventMouseMove(
+            uint32 buttonsState,
+            float x,
+            float y) override;
+        bool eventMouseUp(
             MouseButton button,
             float x,
             float y) override;
@@ -39,6 +51,14 @@ export namespace etabli::edit {
         std::set<std::filesystem::path> pendingExpansion;
         std::size_t nextRequest{0};
         bool expandingAll{false};
+        Point2D dragOrigin;
+        std::vector<std::filesystem::path> dragPaths;
+        MouseCursor dragCursor{MouseCursor::arrow};
+
+        void cancelDrag();
+        std::filesystem::path dropDirectory(
+            float x,
+            float y) const;
 
         void updateGitColors(const std::list<std::shared_ptr<Item>> &items) const;
         Color entryColor(const FileTreeEntry &entry) const;

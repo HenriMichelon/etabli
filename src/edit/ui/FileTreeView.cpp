@@ -1,20 +1,27 @@
 module etabli.edit.ui.file_tree_view;
 
-import etabli.context;
 import std;
-import etabli.geometry_2d;
-import etabli.window_event;
-import etabli.edit.ignore_rules;
-import etabli.ui.tree_view;
+import etabli.async_tasks_pool;
+import etabli.context;
+import etabli.deferred_actions;
 import etabli.edit.events;
+import etabli.edit.ignore_rules;
 import etabli.edit.sources.editor_font;
-import etabli.edit.ui.theme;
 import etabli.edit.ui.menu.file_tree_view;
-import etabli.ui.selection;
+import etabli.edit.ui.theme;
+import etabli.event_manager;
+import etabli.geometry_2d;
 import etabli.native_window;
-import etabli.ui.popup;
+import etabli.types;
+import etabli.ui.arrow;
+import etabli.ui.box;
+import etabli.ui.core;
 import etabli.ui.event;
+import etabli.ui.popup;
+import etabli.ui.selection;
 import etabli.ui.text;
+import etabli.ui.tree_view;
+import etabli.window_event;
 
 namespace etabli::edit {
     namespace {
@@ -50,6 +57,11 @@ namespace etabli::edit {
     void FileTreeView::eventAttach() {
         TreeView::eventAttach();
         setSelectionMode(ui::SelectionMode::MULTI);
+        subscribe(FILES_MOVED, [this](const auto &event) {
+            if (event.windowId == getNativeWindow().id) {
+                refreshDirectories(event.payload);
+            }
+        });
         subscribe(GIT_FILE_COLORS_CHANGED, [this](const auto &event) {
             if (event.windowId == getNativeWindow().id && event.payload.root == root) {
                 gitColors = event.payload.colors;
@@ -117,25 +129,160 @@ namespace etabli::edit {
         });
     }
 
+    void FileTreeView::eventDetach() {
+        cancelDrag();
+        TreeView::eventDetach();
+    }
+
+    void FileTreeView::eventMouseLeave() {
+        cancelDrag();
+        TreeView::eventMouseLeave();
+    }
+
+    void FileTreeView::eventLostFocus() {
+        cancelDrag();
+        TreeView::eventLostFocus();
+    }
+
     bool FileTreeView::eventMouseDown(
         const MouseButton button,
         const float x,
         const float y) {
+        const auto item = getItemAt(x, y);
         if (button == MouseButton::right) {
-            if (const auto item = getItemAt(x, y); item && item->selected) {
+            cancelDrag();
+            if (item && item->selected) {
                 const auto selected = getSelectedItems();
                 contextSelection.assign(selected.begin(), selected.end());
             }
         }
+        const auto modifiers = getNativeWindow().getInputModifiers();
+        const auto canDrag = button == MouseButton::left && isEnabled() && isVisible() && getBox() &&
+                             getBox()->getRect().contains(x, y) && item &&
+                             std::any_cast<FileTreeEntry>(&item->getUserData()) &&
+                             !(item->handle && item->handle->isVisible() && item->handle->getRect().contains(x, y));
+        std::list<std::shared_ptr<Item>> selected;
+        if (button == MouseButton::left) {
+            cancelDrag();
+            if (canDrag && item->selected && !modifiers.ctrl && !modifiers.shift) {
+                selected = getSelectedItems();
+            }
+        }
         const auto handled = TreeView::eventMouseDown(button, x, y);
         contextSelection.clear();
+        if (canDrag && item->selected) {
+            if (selected.empty()) {
+                selected = getSelectedItems();
+            }
+            dragOrigin = {x, y};
+            for (const auto &source : selected) {
+                auto parent = source->getParentItem();
+                while (parent && std::ranges::find(selected, parent) == selected.end()) {
+                    parent = parent->getParentItem();
+                }
+                if (!parent) {
+                    if (const auto entry = std::any_cast<FileTreeEntry>(&source->getUserData())) {
+                        dragPaths.push_back(entry->path);
+                    }
+                }
+            }
+        }
         return handled;
+    }
+
+    bool FileTreeView::eventMouseMove(
+        const uint32 buttonsState,
+        const float x,
+        const float y) {
+        const auto handled = TreeView::eventMouseMove(buttonsState, x, y);
+        if (dragPaths.empty()) {
+            return handled;
+        }
+        if ((buttonsState & static_cast<uint32>(MouseButton::left)) == 0 || !isEnabled() || !isVisible()) {
+            cancelDrag();
+            return handled;
+        }
+        const auto dx = x - dragOrigin.x;
+        const auto dy = y - dragOrigin.y;
+        const auto threshold = Theme::TREEVIEW_DRAG_THRESHOLD;
+        if (dragCursor == MouseCursor::arrow && dx * dx + dy * dy < threshold * threshold) {
+            return handled;
+        }
+        const auto cursor = dropDirectory(x, y).empty() ? MouseCursor::dragForbidden : MouseCursor::dragMove;
+        if (dragCursor != cursor) {
+            dragCursor = cursor;
+            getNativeWindow().setMouseCursor(cursor);
+        }
+        return true;
+    }
+
+    bool FileTreeView::eventMouseUp(
+        const MouseButton button,
+        const float x,
+        const float y) {
+        const auto handled = TreeView::eventMouseUp(button, x, y);
+        if (button != MouseButton::left) {
+            return handled;
+        }
+        const auto dragging = dragCursor != MouseCursor::arrow;
+        if (dragging) {
+            if (auto directory = dropDirectory(x, y); !directory.empty()) {
+                ctx().events.pushFrom(
+                    getNativeWindow().id,
+                    FILE_ACTION_REQUESTED,
+                    {FileAction::MOVE, std::move(directory), std::move(dragPaths)});
+            }
+        }
+        cancelDrag();
+        return dragging || handled;
+    }
+
+    void FileTreeView::cancelDrag() {
+        dragPaths.clear();
+        if (dragCursor != MouseCursor::arrow) {
+            dragCursor = MouseCursor::arrow;
+            getNativeWindow().setMouseCursor(dragCursor);
+        }
+    }
+
+    std::filesystem::path FileTreeView::dropDirectory(
+        const float x,
+        const float y) const {
+        if (root.empty() || !isVisible() || !isEnabled() || !getBox() || !getBox()->getRect().contains(x, y)) {
+            return {};
+        }
+        auto directory = root;
+        if (const auto item = getItemAt(x, y)) {
+            const auto entry = std::any_cast<FileTreeEntry>(&item->getUserData());
+            if (!entry || !entry->directory) {
+                return {};
+            }
+            directory = entry->path;
+        }
+        std::set<std::filesystem::path> destinations;
+        for (const auto &source : dragPaths) {
+            const auto relative = directory.lexically_relative(source);
+            if (!relative.empty() && *relative.begin() != "..") {
+                return {};
+            }
+            if (source.parent_path() == directory) {
+                continue;
+            }
+            const auto destination = directory / source.filename();
+            std::error_code error;
+            const auto status = std::filesystem::symlink_status(destination, error);
+            if (status.type() != std::filesystem::file_type::not_found || !destinations.insert(destination).second) {
+                return {};
+            }
+        }
+        return destinations.empty() ? std::filesystem::path{} : directory;
     }
 
     void FileTreeView::setRoot(
         const std::filesystem::path &directory,
         std::shared_ptr<const IgnoreRules> rules,
         std::set<std::filesystem::path> expandedDirectories) {
+        cancelDrag();
         closeContextMenu();
         if (root != directory) {
             gitColors.clear();

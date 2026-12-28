@@ -89,7 +89,16 @@ export namespace etabli::edit {
     inline constexpr Signal<RestSupportQuery> QUERY_REST_SUPPORT;
     inline constexpr Event<RestRunRequest> RUN_REST_REQUEST;
 
-    enum class FileAction { CREATE_DIRECTORY, CREATE_FILE, CREATE_HTTP_REQUEST, RENAME, REMOVE, DUPLICATE, HISTORY };
+    enum class FileAction {
+        CREATE_DIRECTORY,
+        CREATE_FILE,
+        CREATE_HTTP_REQUEST,
+        RENAME,
+        MOVE,
+        REMOVE,
+        DUPLICATE,
+        HISTORY
+    };
 
     struct FileActionRequest {
         FileAction action;
@@ -98,6 +107,7 @@ export namespace etabli::edit {
     };
 
     inline constexpr Event<FileActionRequest> FILE_ACTION_REQUESTED;
+    inline constexpr Event<std::set<std::filesystem::path>> FILES_MOVED;
 
     inline constexpr Event<std::filesystem::path> SOURCE_GIT_STATE_CHANGED;
     struct GitFileColors {
