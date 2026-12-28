@@ -1,3 +1,9 @@
-extern int etabliMain();
+extern int etabliMain(
+    int argc,
+    char **argv);
 
-int main() { return etabliMain(); }
+int main(
+    int argc,
+    char **argv) {
+    return etabliMain(argc, argv);
+}

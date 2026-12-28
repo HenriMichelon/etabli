@@ -14,7 +14,9 @@ namespace {
     void handleInterrupt(int) { interrupted.test_and_set(std::memory_order_relaxed); }
 }
 
-int etabliMain() try {
+int etabliMain(
+    int argc,
+    char **argv) try {
     if (std::signal(SIGINT, handleInterrupt) == SIG_ERR) {
         throw std::runtime_error("Unable to install the SIGINT handler");
     }
@@ -23,12 +25,29 @@ int etabliMain() try {
     etabli::Locale::load("edit");
 
     auto backend = vireo::Backend::VULKAN;
-    auto swapChainFormat = vireo::ImageFormat::B8G8R8A8_SRGB;
     if constexpr (vireo::getPlatform() == vireo::Platform::WINDOWS) {
         backend = vireo::Backend::DIRECTX;
-        swapChainFormat = vireo::ImageFormat::R8G8B8A8_SRGB;
     }
 
+    constexpr std::string_view backendOption{"--backend="};
+    for (int index = 1; index < argc; ++index) {
+        const std::string_view argument{argv[index]};
+        if (!argument.starts_with(backendOption)) {
+            continue;
+        }
+
+        const auto value = argument.substr(backendOption.size());
+        if (value == "VULKAN") {
+            backend = vireo::Backend::VULKAN;
+        } else if (value == "DIRECTX") {
+            backend = vireo::Backend::DIRECTX;
+        } else {
+            throw std::invalid_argument("Invalid value for --backend. Expected VULKAN or DIRECTX.");
+        }
+    }
+
+    const auto swapChainFormat = backend == vireo::Backend::DIRECTX ? vireo::ImageFormat::R8G8B8A8_SRGB
+                                                                    : vireo::ImageFormat::B8G8R8A8_SRGB;
     const etabli::ContextConfiguration contextConfiguration{.backendConfiguration = {.backend = backend}};
 
     std::filesystem::path iconPath{ETABLI_EDIT_ICON_DIR "/edit.png"};
