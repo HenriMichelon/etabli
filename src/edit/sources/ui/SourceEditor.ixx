@@ -18,7 +18,8 @@ export namespace etabli::edit {
         SourceEditor(
             const std::filesystem::path &path,
             ui::TooltipManager &tooltips,
-            const GitMarkerColors &gitPalette);
+            const GitMarkerColors &gitPalette,
+            const std::filesystem::path &projectRoot = {});
 
         void onAttach() override;
         void onDetach() override;
@@ -41,6 +42,7 @@ export namespace etabli::edit {
 
     private:
         std::filesystem::path path;
+        std::filesystem::path projectRoot;
         ui::TooltipManager &tooltips;
         std::shared_ptr<TextEditor> editor;
         std::shared_ptr<SearchBar> searchBar;

@@ -2,6 +2,7 @@ module etabli.edit.sources.source_editor;
 
 import std;
 import etabli.edit.keymap;
+import etabli.edit.local_history;
 import etabli.edit.sources.debug_actions;
 import etabli.edit.sources.source_editor_widget;
 import etabli.event_manager;
@@ -48,9 +49,11 @@ namespace etabli::edit {
     SourceEditor::SourceEditor(
         const std::filesystem::path &path,
         ui::TooltipManager &tooltips,
-        const GitMarkerColors &gitPalette)
+        const GitMarkerColors &gitPalette,
+        const std::filesystem::path &projectRoot)
         : Widget{WIDGET},
           path{path},
+          projectRoot{projectRoot},
           tooltips{tooltips},
           editor{std::make_shared<TextEditor>(gitPalette)},
           onDisk{readSource(path)} {
@@ -279,6 +282,7 @@ namespace etabli::edit {
             auto bytes = diskText(editor->getText());
             if (bytes != onDisk) {
                 writeFile(bytes);
+                LocalHistory::record(projectRoot, path, LocalHistoryAction::MODIFIED, {}, onDisk);
             }
             onDisk = std::move(bytes);
             savedLines = std::move(lines);

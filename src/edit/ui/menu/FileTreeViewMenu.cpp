@@ -3,7 +3,12 @@ module etabli.edit.ui.menu.file_tree_view;
 import std;
 import etabli.context;
 import etabli.edit.events;
+import etabli.event_handler_manager;
+import etabli.event_manager;
+import etabli.types;
+import etabli.ui.popup;
 import etabli.locale;
+import etabli.ui.core;
 import etabli.ui.alignment;
 import etabli.ui.event;
 import etabli.ui.menu;
@@ -46,6 +51,7 @@ namespace etabli::edit {
         const auto rename = menu->addItem(_T("file_treeview_menu_rename"));
         const auto remove = menu->addItem(_T("file_treeview_menu_remove"));
         const auto duplicate = menu->addItem(_T("file_treeview_menu_duplicate"));
+        const auto history = menu->addItem(_T("file_treeview_menu_history"));
         const auto hasItem = selection.size() == 1 && !path.empty();
         const auto hasDirectory = !directory.empty();
         menu->getItem(create)->setEnabled(hasDirectory);
@@ -55,6 +61,7 @@ namespace etabli::edit {
         menu->getItem(rename)->setEnabled(hasItem);
         menu->getItem(remove)->setEnabled(!selection.empty());
         menu->getItem(duplicate)->setEnabled(hasItem && isFile);
+        menu->getItem(history)->setEnabled(hasItem || (path.empty() && hasDirectory));
         hangFromAnchor(menu->getContentWidth() + getPadding() * 2, menu->getContentHeight() + getPadding() * 2);
 
         subscribe(
@@ -71,7 +78,7 @@ namespace etabli::edit {
         subscribe(
             UIEvent::OnSelectItem,
             menu->id,
-            [this, open, find, rename, remove, duplicate, hasItem, hasDirectory](
+            [this, open, find, rename, remove, duplicate, history, hasItem, hasDirectory](
                 const EventMessage<UIEventItem> &event) {
                 const auto index = event.payload.index;
                 if (index == open && hasItem && isFile) {
@@ -84,6 +91,11 @@ namespace etabli::edit {
                     ctx().events.pushFrom(windowId, FILE_ACTION_REQUESTED, {FileAction::REMOVE, {}, selection});
                 } else if (index == duplicate && hasItem && isFile) {
                     ctx().events.pushFrom(windowId, FILE_ACTION_REQUESTED, {FileAction::DUPLICATE, path, {}});
+                } else if (index == history && (hasItem || (path.empty() && hasDirectory))) {
+                    ctx().events.pushFrom(
+                        windowId,
+                        FILE_ACTION_REQUESTED,
+                        {FileAction::HISTORY, path.empty() ? directory : path, {}});
                 } else {
                     return;
                 }

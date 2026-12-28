@@ -137,6 +137,15 @@ export namespace etabli::edit {
                 }
             });
 
+            subscriptions.subscribe(OPEN_LOCAL_HISTORY, [this](const auto &event) {
+                if (event.windowId == window.id && project) {
+                    sourceArea->show();
+                    sourceTabs->openHistory(project->getDirectory(), event.payload, [this](const auto &path) {
+                        openSource(path, 0);
+                    });
+                }
+            });
+
             subscriptions.subscribe(LANGUAGE_SERVER_INSTALLED, [this](const auto &event) {
                 if (event.windowId == window.id) {
                     const auto &[root, path] = event.payload;
@@ -374,6 +383,7 @@ export namespace etabli::edit {
             }
             bottomPanel->clearProjectTabs();
             project = ProjectFactory::create(directory);
+            fileActions.setProjectRoot(directory);
             for (const auto &instance : project->getProjects()) {
                 if (const auto cmake = std::get_if<std::shared_ptr<CMakeProject>>(&instance)) {
                     (*cmake)->attachBottomTabs(*bottomPanel, context, theme, project->getProjectLabel(instance));
@@ -440,7 +450,11 @@ export namespace etabli::edit {
                     } else {
                         sourceTabs->addEditor(
                             path,
-                            std::make_shared<SourceEditor>(path, context.tooltipManager, theme.GIT_MARKERS));
+                            std::make_shared<SourceEditor>(
+                                path,
+                                context.tooltipManager,
+                                theme.GIT_MARKERS,
+                                project ? project->getDirectory() : std::filesystem::path{}));
                     }
                 }
             } catch (const std::exception &) {
@@ -514,7 +528,11 @@ export namespace etabli::edit {
                     }
                     const auto newSource = !source;
                     if (newSource) {
-                        source = std::make_shared<SourceEditor>(path, context.tooltipManager, theme.GIT_MARKERS);
+                        source = std::make_shared<SourceEditor>(
+                            path,
+                            context.tooltipManager,
+                            theme.GIT_MARKERS,
+                            project ? project->getDirectory() : std::filesystem::path{});
                     }
                     const auto &editor = source->getTextEditor();
                     if (editor->isReadOnly() || (expected < 0 && editor->isModified())) {

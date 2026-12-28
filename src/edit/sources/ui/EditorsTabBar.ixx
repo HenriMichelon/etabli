@@ -41,6 +41,10 @@ export namespace etabli::edit {
             const std::filesystem::path &path,
             const std::shared_ptr<SourceEditor> &source);
         void openDiff(const GitDiff &diff);
+        void openHistory(
+            const std::filesystem::path &root,
+            const std::filesystem::path &path,
+            std::function<void(const std::filesystem::path &)> reopen);
         void focusEditor(const std::filesystem::path &path);
         std::shared_ptr<SourceEditor> getActiveEditor() const { return activePath ? findEditor(*activePath) : nullptr; }
         void saveActive();

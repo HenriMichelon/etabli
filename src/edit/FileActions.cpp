@@ -13,6 +13,12 @@ module etabli.edit.file_actions;
 
 import std;
 import etabli.context;
+import etabli.edit.events;
+import etabli.edit.local_history;
+import etabli.event_manager;
+import etabli.event_subscriptions;
+import etabli.types;
+import etabli.ui.core;
 import etabli.locale;
 import etabli.log;
 import etabli.native_window;
@@ -78,9 +84,16 @@ namespace etabli::edit {
             case FileAction::DUPLICATE:
                 duplicateFile(request.path);
                 break;
+            case FileAction::HISTORY:
+                if (LocalHistory::contains(projectRoot, request.path)) {
+                    ctx().events.pushFrom(event.windowId, OPEN_LOCAL_HISTORY, request.path);
+                }
+                break;
             }
         });
     }
+
+    void FileActions::setProjectRoot(const std::filesystem::path &root) { projectRoot = root; }
 
     void FileActions::requestName(const FileActionRequest &request) const {
         const auto rename = request.action == FileAction::RENAME;
@@ -90,7 +103,7 @@ namespace etabli::edit {
         const auto dialog = std::make_shared<ui::TextInputDialog>(
             title,
             std::vector<std::string>{rename ? title : _T("file_action_create"), _T("dialog_cancel")},
-            [request, rename](const std::string &name) -> std::string {
+            [request, rename, root = projectRoot](const std::string &name) -> std::string {
                 if (name.find_first_not_of(" \t\r\n") == std::string::npos || name.find('\0') != std::string::npos) {
                     return _T("file_action_invalid_name");
                 }
@@ -107,15 +120,20 @@ namespace etabli::edit {
                 const auto destination = (rename ? request.path.parent_path() : request.path) / filename;
                 std::error_code error;
                 if (rename) {
-                    if (filename.native() != request.path.filename().native()) {
-                        renameFile(request.path, destination, error);
+                    if (filename.native() == request.path.filename().native()) {
+                        return {};
                     }
+                    renameFile(request.path, destination, error);
                 } else if (request.action == FileAction::CREATE_DIRECTORY) {
                     if (!std::filesystem::create_directory(destination, error) && !error) {
                         error = std::make_error_code(std::errc::file_exists);
                     }
                 } else {
                     createFile(destination, error);
+                }
+                if (!error) {
+                    const auto action = rename ? LocalHistoryAction::RENAMED : LocalHistoryAction::CREATED;
+                    LocalHistory::record(root, destination, action, rename ? request.path : std::filesystem::path{});
                 }
                 return error ? _T("file_action_failed") + error.message() : std::string{};
             });
@@ -136,11 +154,11 @@ namespace etabli::edit {
             _T("file_treeview_menu_remove"),
             std::vformat(_T("file_action_confirm_remove"), std::make_format_args(count)),
             std::vector<std::string>{_T("file_treeview_menu_remove"), _T("dialog_cancel")},
-            [selection](const int32 button) {
+            [selection, root = projectRoot](const int32 button) {
                 if (button == ui::ConfirmDialog::BUTTON_CONFIRM) {
                     for (const auto &path : selection) {
                         std::error_code error;
-                        std::filesystem::remove_all(path, error);
+                        LocalHistory::remove(root, path, error);
                         reportError(error);
                     }
                 }
@@ -158,6 +176,7 @@ namespace etabli::edit {
             const auto destination = path.parent_path() / std::filesystem::path{name};
             std::error_code error;
             if (std::filesystem::copy_file(path, destination, std::filesystem::copy_options::none, error)) {
+                LocalHistory::record(projectRoot, destination, LocalHistoryAction::CREATED);
                 return;
             }
             if (error != std::errc::file_exists) {

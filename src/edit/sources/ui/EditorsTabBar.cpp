@@ -5,7 +5,9 @@ import etabli.context;
 import etabli.edit.context;
 import etabli.edit.events;
 import etabli.edit.keymap;
+import etabli.edit.local_history;
 import etabli.edit.sources.diff_editor;
+import etabli.edit.sources.local_history_editor;
 import etabli.edit.sources.source_editor;
 import etabli.edit.sources.image_editor;
 import etabli.edit.sources.source_editor_widget;
@@ -99,6 +101,53 @@ namespace etabli::edit {
             view->setDiff(diff.text);
         } else {
             std::static_pointer_cast<DiffEditor>(existing->second.view)->setDiff(diff.text);
+        }
+        focusEditor(key);
+    }
+
+    void EditorsTabBar::openHistory(
+        const std::filesystem::path &root,
+        const std::filesystem::path &path,
+        std::function<void(const std::filesystem::path &)> reopen) {
+        const auto key = std::filesystem::path{u8"local-history/" + path.generic_u8string()};
+        if (const auto existing = editors.find(key); existing != editors.end()) {
+            std::static_pointer_cast<LocalHistoryEditor>(existing->second.view)->refresh();
+        } else {
+            const auto view = std::make_shared<LocalHistoryEditor>(
+                root,
+                path,
+                [this, root, key, reopen = std::move(reopen)](const auto &target, const auto &snapshot) {
+                    if (confirmingClose) {
+                        return;
+                    }
+                    confirmClose(target, [this, root, key, target, snapshot, reopen] {
+                        const auto failure = LocalHistory::restore(root, target, snapshot);
+                        if (!failure.empty()) {
+                            const auto dialog = std::make_shared<ui::ConfirmDialog>(
+                                _T("file_treeview_menu_history"),
+                                _T("local_history_restore_error") + failure,
+                                std::vector<std::string>{_T("git_close")});
+                            dialog->setOnClose([weak = std::weak_ptr{dialog}](const auto) {
+                                if (const auto current = weak.lock()) {
+                                    current->close();
+                                }
+                            });
+                            dialog->add(*this);
+                            dialog->show();
+                            return;
+                        }
+                        if (hasTab(target)) {
+                            closeEditor(target);
+                            reopen(target);
+                        }
+                        if (const auto history = editors.find(key); history != editors.end()) {
+                            std::static_pointer_cast<LocalHistoryEditor>(history->second.view)->refresh();
+                            focusEditor(key);
+                        }
+                    });
+                });
+            const auto name = path.filename().u8string();
+            addTab(key, view, {}, _T("file_treeview_menu_history") + " · " + std::string{name.begin(), name.end()});
         }
         focusEditor(key);
     }

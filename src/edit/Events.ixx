@@ -72,8 +72,9 @@ export namespace etabli::edit {
     };
 
     inline constexpr Event<GitDiff> OPEN_GIT_DIFF;
+    inline constexpr Event<std::filesystem::path> OPEN_LOCAL_HISTORY;
 
-    enum class FileAction { CREATE_DIRECTORY, CREATE_FILE, RENAME, REMOVE, DUPLICATE };
+    enum class FileAction { CREATE_DIRECTORY, CREATE_FILE, RENAME, REMOVE, DUPLICATE, HISTORY };
 
     struct FileActionRequest {
         FileAction action;
