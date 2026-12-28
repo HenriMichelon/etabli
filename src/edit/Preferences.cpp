@@ -8,6 +8,44 @@ import etabli.json;
 import etabli.log;
 
 namespace etabli::edit {
+    std::map<
+        std::string,
+        std::string>
+    Preferences::getKeymapOverrides() const {
+        std::map<std::string, std::string> overrides;
+        try {
+            const auto document = store.load();
+            const auto keymap = document.getRoot()["keymap"];
+            for (const auto &id : keymap.getKeys()) {
+                const auto value = keymap[id];
+                if (value.isString()) {
+                    overrides.emplace(id, value.getString());
+                }
+            }
+        } catch (const std::exception &error) {
+            Log::warning("Could not load editor keymap: ", error.what());
+        }
+        return overrides;
+    }
+
+    bool Preferences::setKeymapOverrides(
+        const std::map<
+            std::string,
+            std::string> &overrides) const {
+        try {
+            const auto document = store.load();
+            const auto keymap = document.getRoot().setObject("keymap");
+            for (const auto &[id, chord] : overrides) {
+                keymap.set(id, chord);
+            }
+            store.save(document);
+            return true;
+        } catch (const std::exception &error) {
+            Log::warning("Could not save editor keymap: ", error.what());
+            return false;
+        }
+    }
+
     std::string Preferences::getEditorTheme() const {
         try {
             const auto document = store.load();

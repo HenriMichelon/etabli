@@ -119,5 +119,10 @@ export namespace etabli::edit {
     inline constexpr Event<std::filesystem::path> SEARCH_DIRECTORY;
     inline constexpr Event<> REPLACE_SOURCE;
     inline constexpr Event<> CLOSE_ACTIVE_SOURCE;
-    inline constexpr Event<std::optional<TextPosition>> SOURCE_CARET_MOVED;
+    struct SourceStatus {
+        std::optional<TextPosition> position;
+        std::string fileType;
+    };
+
+    inline constexpr Event<SourceStatus> SOURCE_CARET_MOVED;
 }

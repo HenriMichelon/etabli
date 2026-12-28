@@ -218,12 +218,13 @@ namespace etabli::edit {
     }
 
     void EditorsTabBar::publishPosition() const {
-        std::optional<TextPosition> position;
+        SourceStatus status;
         if (const auto source = getActiveEditor()) {
             const auto &editor = source->getTextEditor();
-            position = TextPosition{editor->getCaret().line, editor->getCaretDisplayColumn()};
+            status.position = TextPosition{editor->getCaret().line, editor->getCaretDisplayColumn()};
+            status.fileType = editor->getLanguage();
         }
-        ctx().events.pushFrom(getNativeWindow().id, SOURCE_CARET_MOVED, position);
+        ctx().events.pushFrom(getNativeWindow().id, SOURCE_CARET_MOVED, std::move(status));
     }
 
     void EditorsTabBar::publishUndoTarget() const {

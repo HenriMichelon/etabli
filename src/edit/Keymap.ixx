@@ -7,17 +7,8 @@ import etabli.types;
 import etabli.window_event;
 
 export namespace etabli::edit {
-    struct KeymapBinding {
-        std::function<void()> action;
-        std::string labelKey;
-        std::variant<KeyCode, char32_t> key;
-        KeyModifiers modifiers{};
-
-        bool matches(const Key &input) const;
-        std::string shortcut() const;
-    };
-
     enum class ShortcutContext {
+        GLOBAL,
         SOURCE,
         LOG,
         SOURCE_SEARCH,
@@ -27,6 +18,12 @@ export namespace etabli::edit {
 
     enum class ShortcutCommand {
         NONE,
+        QUIT,
+        TOGGLE_BOTTOM_PANEL,
+        RUN_PROJECT,
+        DEBUG_PROJECT,
+        BUILD_PROJECT,
+        UNDO,
         SELECT_ALL,
         COPY,
         CUT,
@@ -70,10 +67,49 @@ export namespace etabli::edit {
         SEARCH_FILES,
     };
 
+    struct KeyChord {
+        std::variant<KeyCode, char32_t> key;
+        KeyModifiers modifiers{};
+
+        static std::optional<KeyChord> fromInput(const Key &input);
+        bool matches(const Key &input) const;
+        std::string shortcut() const;
+    };
+
+    struct ShortcutEntry {
+        ShortcutContext context;
+        ShortcutCommand command;
+        std::string id;
+        std::string labelKey;
+        KeyChord defaultChord;
+        std::optional<KeyChord> chord;
+    };
+
+    struct KeymapBinding {
+        std::function<void()> action;
+        std::string labelKey;
+        ShortcutCommand command;
+
+        std::string shortcut() const;
+    };
+
+    enum class KeymapUpdate {
+        SAVED,
+        CONFLICT,
+        SAVE_FAILED,
+    };
+
     struct Keymap {
         static ShortcutCommand match(
             ShortcutContext context,
-            const Key &key);
+            const Key &key,
+            Key *original = nullptr);
+
+        static std::span<const ShortcutEntry> getEntries();
+        static KeymapUpdate setChord(
+            std::size_t index,
+            std::optional<KeyChord> chord);
+        static bool reset();
 
         KeymapBinding QUIT;
         KeymapBinding TOGGLE_BOTTOM_PANEL;
@@ -100,13 +136,20 @@ export namespace etabli::edit {
             NativeWindow &window,
             std::function<void()> requestQuit);
 
+        void captureShortcut(std::function<bool(const Key &)> handler);
+
         const Keymap &getKeyMap() const { return keymap; }
 
     private:
         Keymap keymap;
         std::unordered_set<KeyCode> pressedKeys;
+        std::unordered_set<KeyCode> capturedKeys;
+        std::function<bool(const Key &)> capture;
         EventSubscriptions subscriptions;
 
-        void onKeyPressed(const Key &key);
+        const KeymapBinding *bindingFor(ShortcutCommand command) const;
+        void activate(
+            const KeymapBinding &binding,
+            const Key &key);
     };
 }

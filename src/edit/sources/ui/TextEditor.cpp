@@ -1620,12 +1620,13 @@ namespace etabli::edit {
     bool TextEditor::onShortcutKey(
         const Key &key,
         const Widget &) {
-        const auto command = Keymap::match(ShortcutContext::SOURCE, key);
+        Key original{};
+        const auto command = Keymap::match(ShortcutContext::SOURCE, key, &original);
         if (command == ShortcutCommand::NONE) {
             return false;
         }
-        const auto ctrl = key.modifiers.ctrl;
-        const auto shift = key.modifiers.shift;
+        const auto ctrl = original.modifiers.ctrl;
+        const auto shift = original.modifiers.shift;
         if (command == ShortcutCommand::COMPLETE && onCompletionRequest) {
             requestCompletion(true);
             return true;
@@ -1635,7 +1636,7 @@ namespace etabli::edit {
             dismissHover();
             return true;
         }
-        if (completionPopup && !ctrl && !shift && !key.modifiers.alt) {
+        if (completionPopup && !ctrl && !shift && !original.modifiers.alt) {
             if (command == ShortcutCommand::UP || command == ShortcutCommand::DOWN) {
                 completionPopup->moveSelection(command == ShortcutCommand::UP ? -1 : 1);
                 return true;

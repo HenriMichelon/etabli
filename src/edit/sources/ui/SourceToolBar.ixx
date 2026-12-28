@@ -1,7 +1,6 @@
 export module etabli.edit.sources.source_tool_bar;
 
 import std;
-import std;
 import etabli.edit.context;
 import etabli.edit.events;
 import etabli.edit.keymap;
@@ -32,7 +31,14 @@ export namespace etabli::edit {
             save->setEnabled(false);
 
             const auto &saveBinding = context.keymap.getKeyMap().SAVE_SOURCE;
-            context.tooltipManager.add(save, _T(saveBinding.labelKey) + " (" + saveBinding.shortcut() + ")", true);
+            context.tooltipManager.add(
+                save,
+                [binding = saveBinding] {
+                    const auto shortcut = binding.shortcut();
+                    const auto label = _T(binding.labelKey);
+                    return shortcut.empty() ? label : label + " (" + shortcut + ")";
+                },
+                true);
             subscriptions.subscribe(ui::UIEvent::OnClick, save->id, [action = saveBinding.action](const auto &) {
                 action();
             });
@@ -46,7 +52,14 @@ export namespace etabli::edit {
             undo->setEnabled(false);
 
             const auto &binding = context.keymap.getKeyMap().UNDO;
-            context.tooltipManager.add(undo, _T(binding.labelKey) + " (" + binding.shortcut() + ")", true);
+            context.tooltipManager.add(
+                undo,
+                [binding = binding] {
+                    const auto shortcut = binding.shortcut();
+                    const auto label = _T(binding.labelKey);
+                    return shortcut.empty() ? label : label + " (" + shortcut + ")";
+                },
+                true);
             subscriptions.subscribe(ui::UIEvent::OnClick, undo->id, [action = binding.action](const auto &) {
                 action();
             });
@@ -58,7 +71,14 @@ export namespace etabli::edit {
 
             const auto find = widgets.addIconButton(*bar, "search-text.svg", ui::Alignment::LEFTCENTER);
             const auto &findBinding = context.keymap.getKeyMap().FIND_SOURCE;
-            context.tooltipManager.add(find, _T(findBinding.labelKey) + " (" + findBinding.shortcut() + ")", true);
+            context.tooltipManager.add(
+                find,
+                [binding = findBinding] {
+                    const auto shortcut = binding.shortcut();
+                    const auto label = _T(binding.labelKey);
+                    return shortcut.empty() ? label : label + " (" + shortcut + ")";
+                },
+                true);
             subscriptions.subscribe(ui::UIEvent::OnClick, find->id, [action = findBinding.action](const auto &) {
                 action();
             });

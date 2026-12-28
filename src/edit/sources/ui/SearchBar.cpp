@@ -11,6 +11,7 @@ import etabli.ui.check_widget;
 import etabli.ui.event;
 import etabli.ui.icon_svg;
 import etabli.utils;
+import etabli.window_event;
 
 namespace etabli::edit {
     using namespace ui;
@@ -184,7 +185,8 @@ namespace etabli::edit {
         if (!active) {
             return false;
         }
-        switch (Keymap::match(ShortcutContext::SOURCE_SEARCH, key)) {
+        Key original{};
+        switch (Keymap::match(ShortcutContext::SOURCE_SEARCH, key, &original)) {
         case ShortcutCommand::DISMISS:
             close();
             return true;
@@ -204,7 +206,7 @@ namespace etabli::edit {
             if (&focusedWidget == replacement.get()) {
                 replace(false);
             } else {
-                navigate(!key.modifiers.shift);
+                navigate(!original.modifiers.shift);
             }
             return true;
         default:

@@ -5,7 +5,9 @@ import etabli.edit.keymap;
 import etabli.locale;
 import etabli.resources.font;
 import etabli.native_window;
+import etabli.ui.list_box;
 import etabli.edit.ui.widgets;
+import etabli.window_event;
 
 using namespace etabli::ui;
 
@@ -218,7 +220,8 @@ namespace etabli::edit {
     }
 
     bool SearchDialog::onShortcutKey(const Key &key) {
-        switch (Keymap::match(ShortcutContext::SEARCH_DIALOG, key)) {
+        Key original{};
+        switch (Keymap::match(ShortcutContext::SEARCH_DIALOG, key, &original)) {
         case ShortcutCommand::DISMISS:
             closing = true;
             searchStop.request_stop();
@@ -245,8 +248,16 @@ namespace etabli::edit {
         case ShortcutCommand::DOWN:
         case ShortcutCommand::PAGE_UP:
         case ShortcutCommand::PAGE_DOWN:
-            return results && getFocusedWidget() != results && results->eventKeyDown(key.code);
+            if (results) {
+                results->eventKeyDown(original.code);
+                return true;
+            }
+            return false;
         default:
+            if (results && getFocusedWidget() == results) {
+                return key.code == KeyCode::up || key.code == KeyCode::down || key.code == KeyCode::pageUp ||
+                       key.code == KeyCode::pageDown;
+            }
             return false;
         }
     }

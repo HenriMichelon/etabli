@@ -44,6 +44,12 @@ export namespace etabli::edit {
             const auto content = bar->create<ui::Widget>(ui::Alignment::FILL);
             content->setDrawBackground(false);
             content->setPadding(theme.COMPACT_PADDING);
+            content->skipInvisibleChildren(true);
+            const auto fileType = content->create<ui::Text>(ui::Alignment::RIGHTCENTER);
+            fileType->setTextColor(theme.SECONDARY_TEXT_COLOR);
+            fileType->setVisible(false);
+            const auto fileTypeSeparator = content->create<ui::VLine>(separatorResource, ui::Alignment::RIGHT);
+            fileTypeSeparator->setVisible(false);
             content->create<ui::Text>(ui::Alignment::LEFTCENTER, getBackendName(window.handles().system))
                 ->setTextColor(theme.SECONDARY_TEXT_COLOR);
             const auto messageSeparator = content->create<ui::VLine>(separatorResource, ui::Alignment::LEFT);
@@ -52,6 +58,7 @@ export namespace etabli::edit {
                                          versionSeparator,
                                          version,
                                          messageSeparator,
+                                         fileTypeSeparator,
                                          width = theme.SEPARATOR_WIDTH,
                                          padding = theme.COMPACT_PADDING] {
                 const auto separatorWidth = width / bar->getAspectRatio();
@@ -59,6 +66,7 @@ export namespace etabli::edit {
                 const auto separatorHeight = std::max(0.0f, bar->getHeight() - 2.0f * verticalInset);
                 versionSeparator->setSize(separatorWidth, separatorHeight);
                 messageSeparator->setSize(separatorWidth, 0.0f);
+                fileTypeSeparator->setSize(separatorWidth, 0.0f);
                 versionSection->setSize(version->getRequestedWidth() + separatorWidth + 2.0f * padding, 0.0f);
             };
             resizeSections();
@@ -69,18 +77,26 @@ export namespace etabli::edit {
             });
             const auto position = content->create<ui::Text>(ui::Alignment::RIGHTCENTER);
             position->setTextColor(theme.SECONDARY_TEXT_COLOR);
-            subscriptions.subscribe(SOURCE_CARET_MOVED, [id = window.id, position](const auto &event) {
-                if (event.windowId != id) {
-                    return;
-                }
-                if (event.payload) {
-                    const auto line = event.payload->line + 1;
-                    const auto column = event.payload->column + 1;
-                    position->setText(std::vformat(_T("source_position"), std::make_format_args(line, column)));
-                } else {
-                    position->setText("");
-                }
-            });
+            subscriptions.subscribe(
+                SOURCE_CARET_MOVED,
+                [id = window.id, position, fileType, fileTypeSeparator](const auto &event) {
+                    if (event.windowId != id) {
+                        return;
+                    }
+                    const auto &[caret, detectedType] = event.payload;
+                    if (fileType->getText() != detectedType) {
+                        fileType->setText(detectedType);
+                        fileType->setVisible(!detectedType.empty());
+                        fileTypeSeparator->setVisible(!detectedType.empty());
+                    }
+                    if (caret) {
+                        const auto line = caret->line + 1;
+                        const auto column = caret->column + 1;
+                        position->setText(std::vformat(_T("source_position"), std::make_format_args(line, column)));
+                    } else {
+                        position->setText("");
+                    }
+                });
             const auto message = content->create<ui::Text>(ui::Alignment::LEFTCENTER);
             subscriptions.subscribe(
                 LOG_MESSAGE,

@@ -86,7 +86,8 @@ export namespace etabli::edit {
             subscriptions.subscribe(
                 ui::UIEvent::OnClick,
                 editor->id,
-                [&window, &preferences, editor, quit = keys.QUIT, openProject = std::move(openProject)](const auto &) {
+                [this, &window, &preferences, editor, quit = keys.QUIT, openProject = std::move(openProject)](
+                    const auto &) {
                     window.addUiWindow(
                         std::make_shared<ui::PopupMenu>(
                             editor->getScreenRect(),
@@ -116,11 +117,11 @@ export namespace etabli::edit {
                                 menu.addItem(_T("settings_editor_title"));
                                 menu.addItem(_T(quit.labelKey), quit.shortcut());
                             },
-                            [openProject, quit, &window](const auto index) {
+                            [this, openProject, quit, &window](const auto index) {
                                 if (index == 0) {
                                     openProject();
                                 } else if (index == 2) {
-                                    window.addUiWindow(std::make_shared<EditorSettingsPanel>());
+                                    window.addUiWindow(std::make_shared<EditorSettingsPanel>(this->context.keymap));
                                 } else if (index == 3) {
                                     quit.action();
                                 }

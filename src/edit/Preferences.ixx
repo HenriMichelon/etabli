@@ -34,6 +34,14 @@ export namespace etabli::edit {
 
     class Preferences {
     public:
+        std::map<
+            std::string,
+            std::string>
+        getKeymapOverrides() const;
+        bool setKeymapOverrides(
+            const std::map<
+                std::string,
+                std::string> &overrides) const;
         std::string getEditorTheme() const;
         void setEditorTheme(const std::string &name) const;
         double getFontScale(
