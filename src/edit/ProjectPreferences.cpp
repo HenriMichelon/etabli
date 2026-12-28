@@ -161,7 +161,33 @@ namespace etabli::edit {
         }
     }
 
-    std::string ProjectPreferences::getGoProjectKey(const std::filesystem::path &directory) const {
+    CMakeToolchain ProjectPreferences::getCMakeToolchain(
+        const std::filesystem::path &directory,
+        const CMakeToolchain &defaults) const {
+        const auto entry = document.getRoot()["cmakeToolchains"][getProjectKey(directory)];
+        return {
+            entry.getString("cCompiler", defaults.cCompiler),
+            entry.getString("cxxCompiler", defaults.cxxCompiler),
+            entry.getString("generator", defaults.generator)};
+    }
+
+    void ProjectPreferences::setCMakeToolchain(
+        const std::filesystem::path &directory,
+        const CMakeToolchain &toolchain) {
+        const auto root = document.getRoot();
+        auto toolchains = root["cmakeToolchains"];
+        if (!toolchains.isObject()) {
+            toolchains = root.setObject("cmakeToolchains");
+        }
+        const auto entry = toolchains.setObject(getProjectKey(directory));
+        entry.set("cCompiler", toolchain.cCompiler);
+        entry.set("cxxCompiler", toolchain.cxxCompiler);
+        entry.set("generator", toolchain.generator);
+        dirty = true;
+        save();
+    }
+
+    std::string ProjectPreferences::getProjectKey(const std::filesystem::path &directory) const {
         const auto relative = directory.lexically_normal().lexically_relative(
             path.parent_path().parent_path().lexically_normal());
         const auto utf8 = relative.generic_u8string();
@@ -169,7 +195,7 @@ namespace etabli::edit {
     }
 
     std::string ProjectPreferences::getGoCommand(const std::filesystem::path &directory) const {
-        return document.getRoot()["goCommands"].getString(getGoProjectKey(directory), "");
+        return document.getRoot()["goCommands"].getString(getProjectKey(directory), "");
     }
 
     void ProjectPreferences::setGoCommand(
@@ -183,7 +209,7 @@ namespace etabli::edit {
         if (!commands.isObject()) {
             commands = root.setObject("goCommands");
         }
-        commands.set(getGoProjectKey(directory), command);
+        commands.set(getProjectKey(directory), command);
         dirty = true;
         save();
     }

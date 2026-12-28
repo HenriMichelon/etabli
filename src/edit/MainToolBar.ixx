@@ -2,6 +2,7 @@ export module etabli.edit.main_tool_bar;
 
 import std;
 import etabli.edit.ui.settings.editor;
+import etabli.edit.ui.settings.project;
 import etabli.context;
 import etabli.edit.events;
 import etabli.edit.preferences;
@@ -54,8 +55,7 @@ export namespace etabli::edit {
                 bar->getWidget(),
                 "project.svg",
                 ui::Alignment::LEFTCENTER);
-            projectSelector = Widgets{theme}.addToolbarSelector(bar->getWidget(), ui::Alignment::CENTER);
-            projectSelector->setOverlap(true);
+            projectSelector = Widgets{theme}.addToolbarSelector(bar->getWidget(), ui::Alignment::RIGHTCENTER);
             projectSelector->setPlaceHolder(_T("project_type_directory"));
             projectSelector->setEnabled(false);
 
@@ -129,14 +129,31 @@ export namespace etabli::edit {
             subscriptions.subscribe(
                 ui::UIEvent::OnClick,
                 project->id,
-                [&window, project, search = keys.SEARCH_TEXT](const auto &) {
+                [this, &window, project, search = keys.SEARCH_TEXT](const auto &) {
                     window.addUiWindow(
                         std::make_shared<ui::PopupMenu>(
                             project->getScreenRect(),
-                            [search](ui::MenuBox &menu) { menu.addItem(_T(search.labelKey), search.shortcut()); },
-                            [search](const auto index) {
+                            [search](ui::MenuBox &menu) {
+                                menu.addItem(_T(search.labelKey), search.shortcut());
+                                menu.addItem(_T("settings_project_title"));
+                            },
+                            [this, search, &window](const auto index) {
                                 if (index == 0) {
                                     search.action();
+                                } else if (index == 1) {
+                                    std::weak_ptr<CMakeProject> cmake;
+                                    if (const auto current = workspace.lock()) {
+                                        const auto &projects = current->getProjects();
+                                        const auto selected = static_cast<std::size_t>(
+                                            projectSelector->getSelectedIndex());
+                                        if (selected < projects.size()) {
+                                            if (const auto instance = std::get_if<std::shared_ptr<CMakeProject>>(
+                                                    &projects[selected])) {
+                                                cmake = *instance;
+                                            }
+                                        }
+                                    }
+                                    window.addUiWindow(std::make_shared<ProjectSettingsPanel>(cmake));
                                 }
                             }));
                 });
@@ -221,7 +238,7 @@ export namespace etabli::edit {
                 clearProjectControls();
                 projectControls = controls;
                 if (projectControls) {
-                    bar->getWidget().add(projectControls, ui::Alignment::RIGHTCENTER);
+                    bar->getWidget().addAfter(projectControls, nullptr, ui::Alignment::RIGHTCENTER);
                 }
             }
         }

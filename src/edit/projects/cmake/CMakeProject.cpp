@@ -62,6 +62,7 @@ namespace etabli::edit {
             Log::warning("Could not load CMake build configurations: ", error.what());
         }
         cmake.setBuildConfig(BuildConfig::get(BuildConfig::DEFAULT_NAME));
+        setToolchain(this->preferences->getCMakeToolchain(directory, getToolchain()));
         const auto buildType = this->preferences->getCMakeBuildType();
         if (std::ranges::contains(BuildConfig::BUILD_TYPES, buildType)) {
             setBuildType(buildType);
@@ -127,9 +128,40 @@ namespace etabli::edit {
         return toolbar;
     }
 
+    CMakeToolchain CMakeProject::getToolchain() const {
+        if (pendingToolchain) {
+            return *pendingToolchain;
+        }
+        const auto &config = cmake.getBuildConfig();
+        return {config.cCompiler, config.cxxCompiler, config.generator};
+    }
+
+    void CMakeProject::setToolchain(const CMakeToolchain &toolchain) {
+        auto config = cmake.getBuildConfig();
+        config.cCompiler = toolchain.cCompiler;
+        config.cxxCompiler = toolchain.cxxCompiler;
+        config.generator = toolchain.generator;
+        cmake.setBuildConfig(config);
+    }
+
+    bool CMakeProject::applyToolchain(const CMakeToolchain &toolchain) {
+        if (toolchain == getToolchain()) {
+            return true;
+        }
+        preferences->setCMakeToolchain(directory, toolchain);
+        pendingToolchain = toolchain;
+        configure();
+        return true;
+    }
+
     void CMakeProject::configure() {
         if (operation != Operation::IDLE) {
             return;
+        }
+        if (pendingToolchain) {
+            setToolchain(*pendingToolchain);
+            pendingToolchain.reset();
+            targetExecutables.clear();
         }
         operation = Operation::CONFIGURE;
         targets.clear();
@@ -354,6 +386,10 @@ namespace etabli::edit {
                 : success ? "cmake_operation_succeeded"
                           : "cmake_operation_failed")},
             eventTarget.id);
+        if (pendingToolchain) {
+            configure();
+            return;
+        }
         publishState();
     }
 

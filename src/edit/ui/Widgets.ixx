@@ -28,6 +28,9 @@ export namespace etabli::edit {
         std::shared_ptr<ui::DropDownList> addToolbarSelector(
             ui::Widget &parent,
             ui::Alignment alignment) const;
+        std::shared_ptr<ui::Widget> addSettingsRow(
+            ui::Widget &parent,
+            const std::string &label) const;
 
         std::shared_ptr<ui::Button> addIconButton(
             ui::Widget &parent,

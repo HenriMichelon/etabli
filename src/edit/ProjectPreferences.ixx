@@ -24,6 +24,14 @@ export namespace etabli::edit {
         bool operator==(const ProjectSelection &) const = default;
     };
 
+    struct CMakeToolchain {
+        std::string cCompiler;
+        std::string cxxCompiler;
+        std::string generator;
+
+        bool operator==(const CMakeToolchain &) const = default;
+    };
+
     class ProjectPreferences {
     public:
         ProjectPreferences(const std::filesystem::path &directory);
@@ -44,6 +52,12 @@ export namespace etabli::edit {
         void setCMakeDebugger(const std::string &name);
         std::string getCMakeBuildType() const;
         void setCMakeBuildType(const std::string &buildType);
+        CMakeToolchain getCMakeToolchain(
+            const std::filesystem::path &directory,
+            const CMakeToolchain &defaults) const;
+        void setCMakeToolchain(
+            const std::filesystem::path &directory,
+            const CMakeToolchain &toolchain);
         std::string getGoCommand(const std::filesystem::path &directory) const;
         void setGoCommand(
             const std::filesystem::path &directory,
@@ -59,7 +73,7 @@ export namespace etabli::edit {
         JsonDocument document;
         bool dirty{false};
 
-        std::string getGoProjectKey(const std::filesystem::path &directory) const;
+        std::string getProjectKey(const std::filesystem::path &directory) const;
         static std::optional<std::filesystem::path> readRelativePath(const std::string &value);
         static std::vector<std::filesystem::path> readPaths(JsonValue array);
         static void writePaths(

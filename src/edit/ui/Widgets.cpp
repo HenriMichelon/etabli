@@ -10,6 +10,7 @@ import etabli.ui.drop_down_list;
 import etabli.ui.icon_svg;
 import etabli.ui.panel;
 import etabli.ui.tab_container;
+import etabli.ui.text;
 
 namespace etabli::edit {
     std::shared_ptr<ui::TabContainer> Widgets::addPanelTabs(ui::Widget &parent) const {
@@ -55,6 +56,16 @@ namespace etabli::edit {
         auto selector = parent.create<ui::DropDownList>(alignment);
         selector->setSize(Theme::TOOLBAR_SELECTOR_WIDTH / parent.getAspectRatio(), ICON_SIZE);
         return selector;
+    }
+
+    std::shared_ptr<ui::Widget> Widgets::addSettingsRow(
+        ui::Widget &parent,
+        const std::string &label) const {
+        const auto row = parent.create<ui::Widget>(ui::Alignment::TOP);
+        row->setSize(VECTOR_2D_SCREEN_SIZE, Theme::SETTINGS_FIELD_HEIGHT);
+        const auto text = row->create<ui::Text>(ui::Alignment::LEFT, label);
+        text->setSize(Theme::SETTINGS_LABEL_WIDTH, Theme::SETTINGS_FIELD_HEIGHT);
+        return row;
     }
 
     std::shared_ptr<ui::Button> Widgets::addIconButton(

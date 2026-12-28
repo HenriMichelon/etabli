@@ -19,6 +19,7 @@ export namespace etabli::edit {
         static constexpr float SETTINGS_HEIGHT{480.0f};
         static constexpr float SETTINGS_CATEGORIES_WIDTH{180.0f};
         static constexpr float SETTINGS_FIELD_HEIGHT{30.0f};
+        static constexpr float SETTINGS_LABEL_WIDTH{135.0f};
         static constexpr float SETTINGS_PADDING{8.0f};
         static std::shared_ptr<ui::Style> loadUiStyle();
         static constexpr float MAIN_TOOLBAR_HEIGHT{38.0f};

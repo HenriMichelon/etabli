@@ -26,6 +26,8 @@ export namespace etabli::edit {
 
         const auto &getDirectory() const { return directory; }
         const std::filesystem::path &getCMakeListsPath() const { return cmakeListsPath; }
+        CMakeToolchain getToolchain() const;
+        bool applyToolchain(const CMakeToolchain &toolchain);
 
         void attachBottomTabs(
             BottomPanel &panel,
@@ -47,6 +49,7 @@ export namespace etabli::edit {
         std::filesystem::path cmakeListsPath;
         std::shared_ptr<ProjectPreferences> preferences;
         CMakeHelper cmake;
+        std::optional<CMakeToolchain> pendingToolchain;
         std::list<std::string> targets;
         std::string target;
         std::map<std::string, std::optional<std::filesystem::path>> targetExecutables;
@@ -63,6 +66,7 @@ export namespace etabli::edit {
             std::filesystem::path cmakeListsPath,
             std::shared_ptr<ProjectPreferences> preferences);
         void configure();
+        void setToolchain(const CMakeToolchain &toolchain);
         void build();
         void run();
         void debug() const;
