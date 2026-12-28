@@ -141,7 +141,13 @@ file(GLOB_RECURSE EDIT_SOURCES CONFIGURE_DEPENDS "${EDIT_SRC_DIR}/*.cpp")
 file(GLOB_RECURSE EDIT_MODULES CONFIGURE_DEPENDS "${EDIT_SRC_DIR}/*.ixx")
 
 if(WIN32)
-    add_executable(edit WIN32 ${EDIT_SOURCES} "${SRC_DIR}/platform/win32/Main.cpp")
+    enable_language(RC)
+    set_source_files_properties("${EDIT_SRC_DIR}/Edit.rc" PROPERTIES
+            INCLUDE_DIRECTORIES "${EDIT_SRC_DIR}"
+            OBJECT_DEPENDS "${EDIT_SRC_DIR}/icons/edit.ico")
+    add_executable(edit WIN32 ${EDIT_SOURCES}
+            "${SRC_DIR}/platform/win32/Main.cpp"
+            "${EDIT_SRC_DIR}/Edit.rc")
 else()
     add_executable(edit ${EDIT_SOURCES} "${SRC_DIR}/platform/posix/Main.cpp")
 endif()
