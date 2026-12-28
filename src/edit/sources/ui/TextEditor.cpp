@@ -731,7 +731,11 @@ namespace etabli::edit {
                 column = 0;
             }
         }
-        setCaret({row, column}, false);
+        restorePosition({row, column});
+    }
+
+    void TextEditor::restorePosition(const Position &position) {
+        setCaret(position);
         centerCaretVertically();
     }
     void TextEditor::centerCaretVertically() {
@@ -1793,7 +1797,7 @@ namespace etabli::edit {
         }
         case ShortcutCommand::HOME: {
             if (ctrl) {
-                setCaret({0, 0}, shift);
+                setCaret({0, 0}, shift, true);
                 return true;
             }
             const auto &line = lines[caret.line];
@@ -1908,19 +1912,11 @@ namespace etabli::edit {
                 selecting = false;
                 return true;
             }
-            const auto previous = caret;
             selectWordAt(position);
-            if (previous != caret && onNavigation) {
-                onNavigation(previous, caret);
-            }
             return true;
         }
         case 3: {
-            const auto previous = caret;
             selectLine(position.line);
-            if (previous != caret && onNavigation) {
-                onNavigation(previous, caret);
-            }
             return true;
         }
         default:

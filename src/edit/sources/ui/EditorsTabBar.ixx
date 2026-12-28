@@ -10,6 +10,7 @@ import etabli.edit.sources.source_editor;
 import etabli.edit.sources.image_editor;
 import etabli.timer;
 import etabli.types;
+import etabli.ui.button;
 import etabli.ui.core;
 import etabli.ui.tab_bar;
 import etabli.ui.text;
@@ -50,6 +51,11 @@ export namespace etabli::edit {
             const std::filesystem::path &path,
             std::function<void(const std::filesystem::path &)> reopen);
         void focusEditor(const std::filesystem::path &path);
+        std::optional<SourceNavigationPoint> getNavigationPoint() const;
+        void recordNavigation(
+            const std::optional<SourceNavigationPoint> &from,
+            const SourceNavigationPoint &to);
+        void clearNavigation();
         std::shared_ptr<SourceEditor> getActiveEditor() const { return activePath ? findEditor(*activePath) : nullptr; }
         void saveActive();
         bool saveAllModified();
@@ -72,6 +78,11 @@ export namespace etabli::edit {
         std::map<std::filesystem::path, EditorTab> editors;
         std::vector<std::filesystem::path> focusHistory;
         std::optional<std::filesystem::path> activePath;
+        std::vector<SourceNavigationPoint> backwardHistory;
+        std::vector<SourceNavigationPoint> forwardHistory;
+        std::optional<SourceNavigationPoint> lastNavigationPoint;
+        std::shared_ptr<ui::Button> previousLocation;
+        std::shared_ptr<ui::Button> nextLocation;
         bool confirmingClose{false};
         bool resolvingDiskChange{false};
         std::shared_ptr<Timer> diskTimer;
@@ -83,6 +94,8 @@ export namespace etabli::edit {
             const std::string &name);
         int32 findTab(const std::filesystem::path &path) const;
         void openMarkdownPreview(const std::filesystem::path &path);
+        void navigateHistory(bool backwards);
+        void updateNavigationButtons();
         void publishPosition() const;
         void publishUndoTarget() const;
         void pollDiskChanges();

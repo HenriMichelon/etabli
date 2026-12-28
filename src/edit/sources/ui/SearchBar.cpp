@@ -282,10 +282,12 @@ namespace etabli::edit {
         replaceAll->setEnabled(canReplace);
     }
 
-    void SearchBar::select(const std::size_t index) {
+    void SearchBar::select(
+        const std::size_t index,
+        const bool navigate) {
         current = index;
         const auto &[start, end] = matches[index].range;
-        editor.setCaret(start, false, false);
+        editor.setCaret(start, false, navigate);
         editor.setCaret(end, true, false);
         updateControls();
     }
@@ -299,9 +301,9 @@ namespace etabli::edit {
         const auto &range = matches[index].range;
         const auto selected = editor.getSelectionStart() == range.first && editor.getSelectionEnd() == range.second;
         if (selected || !forward) {
-            select(forward ? (index + 1) % matches.size() : (index == 0 ? matches.size() - 1 : index - 1));
+            select(forward ? (index + 1) % matches.size() : (index == 0 ? matches.size() - 1 : index - 1), true);
         } else {
-            select(index);
+            select(index, true);
         }
     }
 

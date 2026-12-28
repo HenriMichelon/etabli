@@ -139,7 +139,7 @@ export namespace etabli::edit {
             });
             subscriptions.subscribe(OPEN_SOURCE_FILE, [this](const auto &event) {
                 if (event.windowId == window.id) {
-                    openSource(event.payload, 0);
+                    navigateToSource(event.payload, 0);
                 }
             });
 
@@ -171,7 +171,13 @@ export namespace etabli::edit {
             subscriptions.subscribe(NAVIGATE_SOURCE, [this](const auto &event) {
                 if (event.windowId == window.id) {
                     const auto &location = event.payload;
-                    openSource(location.path, location.line + 1, location.column);
+                    navigateToSource(location.path, location.line + 1, location.column);
+                }
+            });
+            subscriptions.subscribe(RESTORE_SOURCE_POSITION, [this](const auto &signal) {
+                const auto &request = signal.payload;
+                if (request.windowId == window.id) {
+                    request.restored = restoreSourcePosition(request.point);
                 }
             });
             subscriptions.subscribe(APPLY_SOURCE_WORKSPACE_EDIT, [this](const auto &event) {
@@ -475,6 +481,7 @@ export namespace etabli::edit {
         }
 
         void showProject(const std::filesystem::path &directory) {
+            sourceTabs->clearNavigation();
             if (const auto dialog = searchDialog.lock()) {
                 dialog->close();
                 searchDialog.reset();
@@ -515,7 +522,7 @@ export namespace etabli::edit {
                 context.tooltipManager,
                 project->getDirectory(),
                 project->getPreferences().getExpandedDirectories(),
-                [this](const std::filesystem::path &file, std::size_t line) { openSource(file, line); });
+                [this](const std::filesystem::path &file, std::size_t line) { navigateToSource(file, line); });
             sidebar->setContent(mainPanel);
             sidebar->show();
 
@@ -533,7 +540,36 @@ export namespace etabli::edit {
             }
         }
 
-        void openSource(
+        void navigateToSource(
+            const std::filesystem::path &file,
+            const std::size_t line,
+            const std::optional<std::size_t> utf16Column = {}) {
+            const auto from = sourceTabs->getNavigationPoint();
+            if (const auto source = openSource(file, line, utf16Column)) {
+                sourceTabs->recordNavigation(from, {source->getPath(), source->getTextEditor()->getCaret()});
+            }
+        }
+
+        bool restoreSourcePosition(const SourceNavigationPoint &point) {
+            auto source = sourceTabs->findEditor(point.path);
+            if (source) {
+                sourceArea->show();
+                sourceTabs->focusEditor(point.path);
+            } else {
+                std::error_code error;
+                if (std::filesystem::canonical(point.path, error) != point.path || error) {
+                    return false;
+                }
+                source = openSource(point.path, 0, {}, false);
+                if (!source) {
+                    return false;
+                }
+            }
+            source->getTextEditor()->restorePosition(point.position);
+            return true;
+        }
+
+        std::shared_ptr<SourceEditor> openSource(
             const std::filesystem::path &file,
             const std::size_t line,
             const std::optional<std::size_t> utf16Column = {},
@@ -544,7 +580,7 @@ export namespace etabli::edit {
                 if (reportError) {
                     showOpenSourceError(file);
                 }
-                return;
+                return {};
             }
             try {
                 if (!sourceTabs->hasTab(path)) {
@@ -564,13 +600,13 @@ export namespace etabli::edit {
                 if (reportError) {
                     showOpenSourceError(file);
                 }
-                return;
+                return {};
             }
             const auto source = sourceTabs->findEditor(path);
             if (!source) {
                 sourceArea->show();
                 sourceTabs->focusEditor(path);
-                return;
+                return {};
             }
             const auto root = project && !project->getDirectory().empty() ? project->getDirectory()
                                                                           : path.parent_path();
@@ -580,6 +616,7 @@ export namespace etabli::edit {
             if (line > 0) {
                 source->getTextEditor()->goToLine(line, utf16Column);
             }
+            return source;
         }
 
         void connectLanguageServer(

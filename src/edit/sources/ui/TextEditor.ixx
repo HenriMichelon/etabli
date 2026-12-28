@@ -105,7 +105,8 @@ export namespace etabli::edit {
         void setCaret(
             const Position &position,
             bool extendSelection = false,
-            bool navigate = true);
+            bool navigate = false);
+        void restorePosition(const Position &position);
 
         using NavigationCallback = std::function<void(Position, Position)>;
 

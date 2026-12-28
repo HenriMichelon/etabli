@@ -58,7 +58,9 @@ export namespace etabli::edit {
         void setReplacing(bool replacing);
         void refreshMatches(bool forReplacement = false);
         void updateControls() const;
-        void select(std::size_t index);
+        void select(
+            std::size_t index,
+            bool navigate = false);
         void navigate(bool forward);
         void replace(bool all);
     };

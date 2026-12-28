@@ -30,6 +30,7 @@ export namespace etabli::edit {
         static std::shared_ptr<ui::Style> loadUiStyle();
         static constexpr float MAIN_TOOLBAR_HEIGHT{38.0f};
         static constexpr float MAIN_TOOLBAR_ICON_SIZE{32.0f};
+        static constexpr float TAB_BAR_HEIGHT{30.0f};
         static constexpr float DEBUG_POLL_INTERVAL{0.05f};
         static constexpr float DEBUG_TAB_HEIGHT{30.0f};
         static constexpr float BREAKPOINT_GUTTER_COLUMNS{2.0f};

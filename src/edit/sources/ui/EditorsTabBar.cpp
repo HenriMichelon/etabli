@@ -19,6 +19,9 @@ import etabli.edit.sources.source_tool_bar;
 import etabli.edit.sources.text_position;
 import etabli.edit.sources.text_search;
 import etabli.edit.ui.theme;
+import etabli.edit.ui.widgets;
+import etabli.signal_manager;
+import etabli.ui.tooltip;
 import etabli.event_manager;
 import etabli.locale;
 import etabli.native_window;
@@ -53,7 +56,17 @@ namespace etabli::edit {
         setPadding(0.0f);
         tabBar = create<ui::TabBar>(ui::Alignment::TOP);
         tabBar->setReorderable(true);
-        tabBar->setVisible(false);
+        tabBar->setSize(0.0f, Theme::TAB_BAR_HEIGHT);
+        const Widgets widgets{theme};
+        nextLocation = widgets.addIconButton(*tabBar, "arrow-right.svg", ui::Alignment::RIGHTCENTER);
+        previousLocation = widgets.addIconButton(*tabBar, "arrow-left.svg", ui::Alignment::RIGHTCENTER);
+        nextLocation->setTabStop(false);
+        previousLocation->setTabStop(false);
+        updateNavigationButtons();
+        context.tooltipManager.add(previousLocation, _T("source_navigation_back"));
+        context.tooltipManager.add(nextLocation, _T("source_navigation_forward"));
+        subscribe(ui::UIEvent::OnClick, previousLocation->id, [this](const auto &) { navigateHistory(true); });
+        subscribe(ui::UIEvent::OnClick, nextLocation->id, [this](const auto &) { navigateHistory(false); });
         sourceToolBar.emplace(*this, context, theme);
         const auto treeBackground = getStyle().getOption("color_tree_background");
         content = create<ui::Panel>(treeBackground.empty() ? "" : "color=" + treeBackground, ui::Alignment::FILL);
@@ -116,6 +129,7 @@ namespace etabli::edit {
                 showDiskChange(path, state);
             }
         }
+        updateNavigationButtons();
     }
 
     void EditorsTabBar::refreshSourceTab(const std::filesystem::path &path) {
@@ -310,8 +324,7 @@ namespace etabli::edit {
         icon->setScale(0.8f);
         const auto index = tabBar->addTab(label, "", marker, closeButton);
         tabBar->setUserData(index, path);
-        tabBar->setSize(0.0f, tabBar->getContentHeight());
-        tabBar->setVisible(true);
+        updateNavigationButtons();
         sourceToolBar->setVisible(true);
         content->setDrawBackground(false);
 
@@ -360,6 +373,11 @@ namespace etabli::edit {
                 publishPosition();
             }
         });
+        editor->setOnNavigation([this, path](const TextPosition from, const TextPosition to) {
+            if (activePath == path) {
+                recordNavigation(SourceNavigationPoint{path, from}, SourceNavigationPoint{path, to});
+            }
+        });
     }
 
     int32 EditorsTabBar::findTab(const std::filesystem::path &path) const {
@@ -400,6 +418,77 @@ namespace etabli::edit {
         ctx().events.pushFrom(getNativeWindow().id, SAVE_AVAILABILITY_CHANGED, modified);
         publishPosition();
         publishUndoTarget();
+    }
+
+    std::optional<SourceNavigationPoint> EditorsTabBar::getNavigationPoint() const {
+        if (const auto source = getActiveEditor()) {
+            return SourceNavigationPoint{source->getPath(), source->getTextEditor()->getCaret()};
+        }
+        return lastNavigationPoint;
+    }
+
+    void EditorsTabBar::recordNavigation(
+        const std::optional<SourceNavigationPoint> &from,
+        const SourceNavigationPoint &to) {
+        if (from == to) {
+            return;
+        }
+        if (from && (backwardHistory.empty() || backwardHistory.back() != *from)) {
+            backwardHistory.push_back(*from);
+        }
+        forwardHistory.clear();
+        lastNavigationPoint = to;
+        updateNavigationButtons();
+    }
+
+    void EditorsTabBar::clearNavigation() {
+        backwardHistory.clear();
+        forwardHistory.clear();
+        lastNavigationPoint.reset();
+        updateNavigationButtons();
+    }
+
+    void EditorsTabBar::navigateHistory(const bool backwards) {
+        if (confirmingClose || resolvingDiskChange) {
+            return;
+        }
+        auto &history = backwards ? backwardHistory : forwardHistory;
+        auto &other = backwards ? forwardHistory : backwardHistory;
+        const auto origin = getNavigationPoint();
+        while (!history.empty()) {
+            const auto point = std::move(history.back());
+            history.pop_back();
+            if (getActiveEditor() && origin == point) {
+                continue;
+            }
+            bool restored = false;
+            ctx().signals.fire(RESTORE_SOURCE_POSITION, {context.window.id, point, restored});
+            if (restored) {
+                if (origin && *origin != point && (other.empty() || other.back() != *origin)) {
+                    other.push_back(*origin);
+                }
+                lastNavigationPoint = getNavigationPoint();
+                break;
+            }
+        }
+        updateNavigationButtons();
+    }
+
+    void EditorsTabBar::updateNavigationButtons() {
+        const auto isAccessible = [this](const SourceNavigationPoint &point) {
+            if (findEditor(point.path)) {
+                return true;
+            }
+            std::error_code error;
+            return std::filesystem::is_regular_file(point.path, error) && !error;
+        };
+        const auto hasDestination = [&](const std::vector<SourceNavigationPoint> &history) {
+            return std::ranges::any_of(history | std::views::reverse, isAccessible);
+        };
+        const auto canGoBack = hasDestination(backwardHistory);
+        const auto canGoForward = hasDestination(forwardHistory);
+        previousLocation->setEnabled(canGoBack);
+        nextLocation->setEnabled(canGoForward);
     }
 
     void EditorsTabBar::publishPosition() const {
@@ -648,6 +737,9 @@ namespace etabli::edit {
         const auto index = findTab(path);
         const auto wasActive = activePath == path;
         if (wasActive) {
+            if (source && (!backwardHistory.empty() || !forwardHistory.empty())) {
+                lastNavigationPoint = getNavigationPoint();
+            }
             found->second.view->setVisible(false);
             activePath.reset();
             sourceToolBar->setSource(activePath);
@@ -657,6 +749,7 @@ namespace etabli::edit {
             source->getTextEditor()->setOnTextChange({});
             source->getTextEditor()->setOnCaretMove({});
             source->getTextEditor()->setOnUndoAvailabilityChange({});
+            source->getTextEditor()->setOnNavigation({});
             source->removeTooltips();
         }
         content->remove(found->second.view);
@@ -664,9 +757,8 @@ namespace etabli::edit {
         editors.erase(found);
         std::erase(focusHistory, path);
         tabBar->removeTab(index);
-        tabBar->setSize(0.0f, tabBar->getContentHeight());
+        updateNavigationButtons();
         if (editors.empty()) {
-            tabBar->setVisible(false);
             sourceToolBar->setVisible(false);
             content->setDrawBackground(true);
             ctx().events.pushFrom(getNativeWindow().id, SAVE_AVAILABILITY_CHANGED, false);

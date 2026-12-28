@@ -244,6 +244,8 @@
     "source_error_save": "Could not save {}. {}",
     "source_error_write": "Could not write the file.",
     "source_error_changed": "The file changed on disk.",
+    "source_navigation_back": "Navigate back",
+    "source_navigation_forward": "Navigate forward",
     "source_disk_conflict": "This file changed on disk and has unsaved edits.",
     "source_disk_unavailable": "This file is missing or unreadable. The editor will keep its contents open.",
     "source_disk_compare": "Compare",

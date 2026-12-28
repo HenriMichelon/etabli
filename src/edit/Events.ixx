@@ -126,7 +126,21 @@ export namespace etabli::edit {
     inline constexpr Event<SourceSymbols> ACTIVE_SOURCE_SYMBOLS_CHANGED;
     inline constexpr Event<SourceTreeSettings> SOURCE_TREE_SETTINGS_CHANGED;
     inline constexpr Event<bool> SET_SOURCE_TREE_EXPANDED;
+    struct SourceNavigationPoint {
+        std::filesystem::path path;
+        TextPosition position;
+
+        bool operator==(const SourceNavigationPoint &) const = default;
+    };
+
+    struct RestoreSourcePosition {
+        unique_id windowId;
+        const SourceNavigationPoint &point;
+        bool &restored;
+    };
+
     inline constexpr Event<SymbolLocation> NAVIGATE_SOURCE;
+    inline constexpr Signal<RestoreSourcePosition> RESTORE_SOURCE_POSITION;
     inline constexpr Signal<SourceWorkspaceEdit> APPLY_SOURCE_WORKSPACE_EDIT;
     inline constexpr Event<std::filesystem::path> CLOSE_SOURCE_TAB;
     struct UndoTarget {
