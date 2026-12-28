@@ -9,6 +9,7 @@ import etabli.ui.modal_dialog;
 import etabli.ui.dialog_box;
 import etabli.ui.tree_view;
 import etabli.ui.selection;
+import etabli.window_event;
 namespace etabli::edit {
     SettingsPanel::SettingsPanel(const std::string &title)
         : ui::ModalDialog{
@@ -24,7 +25,6 @@ namespace etabli::edit {
             "width=" + std::to_string(Theme::SETTINGS_CATEGORIES_WIDTH),
             ui::Alignment::LEFT);
         categories->setSelectionMode(ui::SelectionMode::SINGLE);
-        categories->setFontScale(Theme::TREEVIEW_FONT_SCALE);
         pages = content.create<ui::Widget>(ui::Alignment::FILL);
         pages->setPadding(Theme::SETTINGS_PADDING);
         pages->skipInvisibleChildren(true);
@@ -41,6 +41,14 @@ namespace etabli::edit {
             }
         });
     }
+    bool SettingsPanel::onKeyDown(const KeyCode key) {
+        if (key == KeyCode::escape) {
+            close();
+            return true;
+        }
+        return false;
+    }
+
     std::shared_ptr<ui::TreeView::Item> SettingsPanel::addCategory(
         const std::string &label,
         const std::shared_ptr<ui::Widget> &page,

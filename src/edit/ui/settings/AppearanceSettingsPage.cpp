@@ -20,9 +20,9 @@ namespace etabli::edit {
             std::vector<std::string>{
                 _T("settings_theme_default"),
                 "Windows 95-like",
-                "Ardoise 3D",
-                "Ardoise Material",
-                "Défaut 3D"},
+                "Slate 3D",
+                "Slate Material",
+                "Default 3D"},
             selected == themes.end() ? 0 : static_cast<int>(selected - themes.begin()));
         create<ui::Text>(ui::Alignment::TOP, _T("settings_restart"));
         subscribe(ui::UIEvent::OnSelectItem, field->id, [](const auto &event) {
