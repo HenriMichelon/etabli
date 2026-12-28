@@ -1,6 +1,7 @@
 module etabli.edit.project_preferences;
 
 import std;
+import etabli.edit.projects.cmake.build_config;
 import etabli.edit.sources.debug_actions;
 import etabli.json;
 import etabli.log;
@@ -165,10 +166,17 @@ namespace etabli::edit {
         const std::filesystem::path &directory,
         const CMakeToolchain &defaults) const {
         const auto entry = document.getRoot()["cmakeToolchains"][getProjectKey(directory)];
-        return {
+        auto toolchain = CMakeToolchain{
             entry.getString("cCompiler", defaults.cCompiler),
             entry.getString("cxxCompiler", defaults.cxxCompiler),
             entry.getString("generator", defaults.generator)};
+#ifdef _WIN32
+        if (toolchain.generator == BuildConfig::GENERATOR_NINJA && toolchain.cCompiler.empty() &&
+            toolchain.cxxCompiler.empty()) {
+            return defaults;
+        }
+#endif
+        return toolchain;
     }
 
     void ProjectPreferences::setCMakeToolchain(

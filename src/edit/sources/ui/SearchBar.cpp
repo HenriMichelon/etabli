@@ -18,6 +18,14 @@ namespace etabli::edit {
 
     namespace {
         constexpr float ROW_HEIGHT{34.0f};
+
+        template <typename Regex>
+        constexpr std::regex_constants::syntax_option_type regexFlags() {
+            if constexpr (requires { Regex::multiline; }) {
+                return Regex::ECMAScript | Regex::multiline;
+            }
+            return Regex::ECMAScript;
+        }
     }
 
     SearchBar::SearchBar(
@@ -253,8 +261,7 @@ namespace etabli::edit {
             };
             if (regex->getState() == CheckWidget::CHECK) {
                 try {
-                    auto flags = std::regex_constants::ECMAScript;
-                    flags |= std::regex_constants::multiline;
+                    auto flags = regexFlags<std::regex>();
                     if (!caseSensitive) {
                         flags |= std::regex_constants::icase;
                     }

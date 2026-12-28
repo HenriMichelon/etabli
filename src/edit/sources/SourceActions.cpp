@@ -3,8 +3,9 @@ module;
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
-#include <shellapi.h>
 #include <windows.h>
+#include <shellapi.h>
+#undef ERROR
 #else
 #include <cerrno>
 #include <spawn.h>

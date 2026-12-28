@@ -49,6 +49,9 @@ block()
     set(CMAKE_POLICY_DEFAULT_CMP0077 NEW)
     set(ENABLE_PROGRAMS OFF)
     set(ENABLE_TESTING OFF)
+    if(MSVC)
+        set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+    endif()
     FetchContent_MakeAvailable(mbedtls)
 endblock()
 
@@ -85,6 +88,9 @@ set(MBEDTLS_LIBRARIES MbedTLS::mbedtls MbedTLS::mbedx509 MbedTLS::mbedcrypto)
     endif()
     set(HAVE_MBEDTLS_DES_CRYPT_ECB ON)
     set(CURL_USE_LIBPSL OFF)
+    if(MSVC)
+        set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+    endif()
     FetchContent_MakeAvailable(curl)
 endblock()
 
@@ -96,6 +102,9 @@ block()
     set(CMAKE_POLICY_DEFAULT_CMP0077 NEW)
     set(CMAKE_POLICY_VERSION_MINIMUM 3.5)
     set(BUILD_EXAMPLES OFF)
+    if(MSVC)
+        set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+    endif()
     FetchContent_MakeAvailable(miniz)
 endblock()
 
@@ -112,3 +121,111 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         target_include_directories(liblzma INTERFACE "$<BUILD_INTERFACE:${xz_SOURCE_DIR}/src/liblzma/api>")
     endblock()
 endif()
+
+function(check_libpng)
+    if(TARGET PNG::PNG)
+        return()
+    endif()
+    find_package(PNG QUIET)
+    if(TARGET PNG::PNG)
+        return()
+    endif()
+
+    set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+    set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+    find_package(ZLIB QUIET)
+    if(NOT TARGET ZLIB::ZLIB)
+        set(ZLIB_BUILD_EXAMPLES OFF CACHE BOOL "Build zlib examples" FORCE)
+        FetchContent_Declare(etabli_zlib
+            URL https://github.com/madler/zlib/archive/refs/tags/v1.3.1.tar.gz
+            URL_HASH SHA256=17e88863f3600672ab49182f217281b6fc4d3c762bde361935e436a95214d05c
+            DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+        )
+        FetchContent_MakeAvailable(etabli_zlib)
+        add_library(ZLIB::ZLIB ALIAS zlibstatic)
+        set(PNG_BUILD_ZLIB ON CACHE BOOL "Use the bundled zlib target" FORCE)
+    else()
+        set(PNG_BUILD_ZLIB OFF CACHE BOOL "Use the installed zlib" FORCE)
+    endif()
+    set(PNG_SHARED OFF CACHE BOOL "Build shared libpng" FORCE)
+    set(PNG_STATIC ON CACHE BOOL "Build static libpng" FORCE)
+    set(PNG_TESTS OFF CACHE BOOL "Build libpng tests" FORCE)
+    set(PNG_TOOLS OFF CACHE BOOL "Build libpng tools" FORCE)
+    set(PNG_FRAMEWORK OFF CACHE BOOL "Build libpng framework" FORCE)
+    set(SKIP_INSTALL_ALL ON)
+    FetchContent_Declare(libpng
+        URL https://github.com/pnggroup/libpng/archive/refs/tags/v1.6.44.tar.gz
+        URL_HASH SHA256=0ef5b633d0c65f780c4fced27ff832998e71478c13b45dfb6e94f23a82f64f7c
+        DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+    )
+    FetchContent_MakeAvailable(libpng)
+    add_library(PNG::PNG ALIAS png_static)
+endfunction()
+
+function(check_libjpeg)
+    if(TARGET JPEG::JPEG)
+        return()
+    endif()
+    find_package(JPEG QUIET)
+    if(TARGET JPEG::JPEG)
+        return()
+    endif()
+
+    # libjpeg-turbo requires a standalone CMake build.
+    include(ExternalProject)
+    set(jpeg_prefix "${CMAKE_CURRENT_BINARY_DIR}/_deps/libjpeg-turbo")
+    set(jpeg_source_dir "${jpeg_prefix}/src/libjpeg-turbo")
+    set(jpeg_binary_dir "${jpeg_prefix}/build")
+    if(MSVC OR CMAKE_C_SIMULATE_ID STREQUAL "MSVC")
+        set(jpeg_archive "jpeg-static.lib")
+    else()
+        set(jpeg_archive "${CMAKE_STATIC_LIBRARY_PREFIX}jpeg${CMAKE_STATIC_LIBRARY_SUFFIX}")
+    endif()
+    get_property(jpeg_multi_config GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
+    if(jpeg_multi_config)
+        set(jpeg_library "${jpeg_binary_dir}/$<CONFIG>/${jpeg_archive}")
+    else()
+        set(jpeg_library "${jpeg_binary_dir}/${jpeg_archive}")
+    endif()
+
+    set(jpeg_cmake_args
+        "-DCMAKE_C_COMPILER:FILEPATH=${CMAKE_C_COMPILER}"
+        "-DCMAKE_BUILD_TYPE:STRING=${CMAKE_BUILD_TYPE}"
+        "-DCMAKE_INSTALL_PREFIX:PATH=<INSTALL_DIR>"
+        -DENABLE_SHARED:BOOL=OFF
+        -DENABLE_STATIC:BOOL=ON
+        -DWITH_TOOLS:BOOL=OFF
+        -DWITH_TURBOJPEG:BOOL=OFF
+        -DWITH_CRT_DLL:BOOL=OFF
+    )
+    if(CMAKE_TOOLCHAIN_FILE)
+        list(APPEND jpeg_cmake_args "-DCMAKE_TOOLCHAIN_FILE:FILEPATH=${CMAKE_TOOLCHAIN_FILE}")
+    endif()
+    ExternalProject_Add(etabli_libjpeg
+        PREFIX "${jpeg_prefix}"
+        SOURCE_DIR "${jpeg_source_dir}"
+        BINARY_DIR "${jpeg_binary_dir}"
+        URL https://github.com/libjpeg-turbo/libjpeg-turbo/releases/download/3.2.0/libjpeg-turbo-3.2.0.tar.gz
+        URL_HASH SHA256=6f30092cef9fb839779646608f4ee14ae3cbac989c47fa05e841b0841f09878e
+        DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+        CMAKE_ARGS ${jpeg_cmake_args}
+        BUILD_BYPRODUCTS "${jpeg_library}"
+        INSTALL_COMMAND ""
+    )
+
+    # CMake validates imported include directories before the download runs.
+    file(MAKE_DIRECTORY "${jpeg_source_dir}/src" "${jpeg_binary_dir}")
+    add_library(JPEG::JPEG STATIC IMPORTED)
+    add_dependencies(JPEG::JPEG etabli_libjpeg)
+    set_target_properties(JPEG::JPEG PROPERTIES
+        INTERFACE_INCLUDE_DIRECTORIES "${jpeg_source_dir}/src;${jpeg_binary_dir}")
+    if(jpeg_multi_config)
+        foreach(config IN LISTS CMAKE_CONFIGURATION_TYPES)
+            string(TOUPPER "${config}" config_upper)
+            set_property(TARGET JPEG::JPEG PROPERTY "IMPORTED_LOCATION_${config_upper}"
+                "${jpeg_binary_dir}/${config}/${jpeg_archive}")
+        endforeach()
+    else()
+        set_property(TARGET JPEG::JPEG PROPERTY IMPORTED_LOCATION "${jpeg_library}")
+    endif()
+endfunction()

@@ -1,5 +1,7 @@
 module;
-#ifdef __linux__
+#ifdef _WIN32
+#include <stdlib.h>
+#elif defined(__linux__)
 #include <unistd.h>
 #endif
 

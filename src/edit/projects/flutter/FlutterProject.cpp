@@ -242,7 +242,8 @@ namespace etabli::edit {
         }
         stopping = true;
         if (!appId.empty() && FlutterHelper::send(*session, ++nextRequestId, "app.stop", appId)) {
-            stopTimer = ctx().timers.create(ProcessRunner::TERMINATE_TIMEOUT.count(), [this] { session->terminate(); });
+            const auto timeout = std::chrono::duration<float>{ProcessRunner::TERMINATE_TIMEOUT};
+            stopTimer = ctx().timers.create(timeout.count(), [this] { session->terminate(); });
         } else {
             session->terminate();
         }

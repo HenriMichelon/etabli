@@ -45,9 +45,9 @@ export namespace etabli::edit {
 #endif
             GENERATOR_NINJA};
         static inline const std::vector<std::string> BUILD_TYPES{BUILD_TYPE_DEBUG, BUILD_TYPE_RELEASE};
-        static std::vector<BuildConfig> CONFIGS;
         static constexpr auto CONFIGS_KEY{"buildConfigs"};
 
+        static std::vector<BuildConfig> &configs();
         static std::vector<std::string> names(const std::vector<BuildConfig> &configs);
         static std::vector<std::string> names();
         static const BuildConfig &get(const std::string &name);

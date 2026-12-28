@@ -9,7 +9,7 @@ import etabli.utils;
 
 namespace etabli::ui {
 
-    std::wstring to_wstring(const std::string &text) {
+    std::wstring utf8ToWide(const std::string &text) {
         if (text.empty()) return {};
         const auto size = MultiByteToWideChar(
             CP_UTF8,
@@ -45,7 +45,7 @@ namespace etabli::ui {
             if (!spec.empty()) {
                 spec += L";";
             }
-            spec += L"*." + to_wstring(std::string{extension.begin(), extension.end()});
+            spec += L"*." + utf8ToWide(std::string{extension.begin(), extension.end()});
         }
         return spec.empty() ? L"*.*" : spec;
     }
@@ -69,7 +69,7 @@ namespace etabli::ui {
                 IID_IFileOpenDialog,
                 reinterpret_cast<void **>(&dialog)))) {
             if (!title.empty()) {
-                dialog->SetTitle(to_wstring(title).c_str());
+                dialog->SetTitle(utf8ToWide(title).c_str());
             }
             auto options = DWORD{0};
             dialog->GetOptions(&options);
@@ -82,7 +82,7 @@ namespace etabli::ui {
                 patterns.reserve(filters.size());
                 specs.reserve(filters.size());
                 for (const auto &filter : filters) {
-                    names.push_back(to_wstring(filter.name));
+                    names.push_back(utf8ToWide(filter.name));
                     patterns.push_back(toSpecPatterns(filter.patterns));
                     specs.push_back({names.back().c_str(), patterns.back().c_str()});
                 }
@@ -93,7 +93,7 @@ namespace etabli::ui {
             if (!defaultLocation.empty()) {
                 IShellItem *folder{nullptr};
                 if (SUCCEEDED(SHCreateItemFromParsingName(
-                        to_wstring(defaultLocation).c_str(),
+                        utf8ToWide(defaultLocation).c_str(),
                         nullptr,
                         IID_IShellItem,
                         reinterpret_cast<void **>(&folder)))) {

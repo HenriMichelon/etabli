@@ -49,12 +49,12 @@ namespace etabli::edit {
     }
 
     std::string BuildConfig::detectDefaultDebugger() {
-        if (isOnPath(Commands::GDB_EXECUTABLE)) {
-            return "GDB";
-        }
 #ifdef _WIN32
         return "LLDB";
 #else
+        if (isOnPath(Commands::GDB_EXECUTABLE)) {
+            return "GDB";
+        }
         return isOnPath(detectLlvmTool(Commands::LLDB_EXECUTABLE)) ? "LLDB" : "GDB";
 #endif
     }
@@ -95,7 +95,10 @@ namespace etabli::edit {
         return DEFAULT_BUILD_DIRECTORY + "-" + suffix;
     }
 
-    std::vector<BuildConfig> BuildConfig::CONFIGS{BuildConfig{}};
+    std::vector<BuildConfig> &BuildConfig::configs() {
+        static auto configurations = std::vector<BuildConfig>{BuildConfig{}};
+        return configurations;
+    }
 
     std::vector<std::string> BuildConfig::names(const std::vector<BuildConfig> &configs) {
         auto names = std::vector<std::string>{};
@@ -106,24 +109,23 @@ namespace etabli::edit {
         return names;
     }
 
-    std::vector<std::string> BuildConfig::names() { return names(CONFIGS); }
+    std::vector<std::string> BuildConfig::names() { return names(configs()); }
 
     const BuildConfig &BuildConfig::get(const std::string &name) {
-        const auto it = std::ranges::find(CONFIGS, name, &BuildConfig::name);
-        if (it != CONFIGS.end()) {
+        const auto &configurations = configs();
+        const auto it = std::ranges::find(configurations, name, &BuildConfig::name);
+        if (it != configurations.end()) {
             return *it;
         }
-        if (CONFIGS.empty()) {
-            CONFIGS.push_back(BuildConfig{});
-        }
-        return CONFIGS.front();
+        return configurations.front();
     }
 
     void BuildConfig::set(const std::vector<BuildConfig> &configs) {
-        CONFIGS = configs;
-        std::erase_if(CONFIGS, [](const auto &config) { return config.name.empty(); });
-        if (CONFIGS.empty()) {
-            CONFIGS.push_back(BuildConfig{});
+        auto &configurations = BuildConfig::configs();
+        configurations = configs;
+        std::erase_if(configurations, [](const auto &config) { return config.name.empty(); });
+        if (configurations.empty()) {
+            configurations.push_back(BuildConfig{});
         }
     }
 
@@ -155,12 +157,13 @@ namespace etabli::edit {
                                     config.cxxCompiler == Commands::MSVC_EXECUTABLE;
             const auto legacyClang = config.cCompiler == Commands::CLANG_EXECUTABLE &&
                                      config.cxxCompiler == Commands::CLANGXX_EXECUTABLE;
-            if (!root.contains("buildToolchainDefaultsVersion") && config.name == DEFAULT_NAME &&
-                config.generator == GENERATOR_NINJA && (legacyMsvc || legacyClang) &&
-                !GENERATOR_VISUAL_STUDIO.empty()) {
-                config.generator = GENERATOR_VISUAL_STUDIO;
-                config.cCompiler = Commands::MSVC_EXECUTABLE;
-                config.cxxCompiler = Commands::MSVC_EXECUTABLE;
+            const auto missingCompilers = config.cCompiler.empty() && config.cxxCompiler.empty();
+            if (config.name == DEFAULT_NAME && config.generator == GENERATOR_NINJA &&
+                (missingCompilers ||
+                 (!root.contains("buildToolchainDefaultsVersion") && (legacyMsvc || legacyClang)))) {
+                config.generator = defaults.generator;
+                config.cCompiler = defaults.cCompiler;
+                config.cxxCompiler = defaults.cxxCompiler;
             }
 #endif
         }
@@ -171,7 +174,7 @@ namespace etabli::edit {
         root.set("buildDebuggerDefaultsVersion", 1);
         root.set("buildToolchainDefaultsVersion", 2);
         const auto configs = root.setArray(CONFIGS_KEY);
-        for (const auto &config : CONFIGS) {
+        for (const auto &config : BuildConfig::configs()) {
             const auto entry = configs.addObject();
             entry.set("name", config.name);
             entry.set("cmake", config.cmake);

@@ -2,6 +2,7 @@ module;
 
 #if defined(_WIN32)
 #include <windows.h>
+#undef ERROR
 #else
 #include <errno.h>
 #include <fcntl.h>

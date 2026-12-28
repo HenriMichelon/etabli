@@ -233,7 +233,7 @@ export namespace etabli::edit {
     private:
         static constexpr float DOCK_BOTTOM{30.0f};
         static constexpr float DOCK_TOP{VECTOR_2D_SCREEN_SIZE - Theme::MAIN_TOOLBAR_HEIGHT};
-        static constexpr float DEFAULT_SIDEBAR_WIDTH{360.0f};
+        static constexpr float DEFAULT_SIDEBAR_WIDTH{280.0f};
         static constexpr float DEFAULT_BOTTOM_HEIGHT{210.0f};
         static constexpr float MIN_WORKSPACE_HEIGHT{140.0f};
 

@@ -1,3 +1,9 @@
+module;
+
+#ifdef _WIN32
+#include <stdlib.h>
+#endif
+
 module etabli.preferences_store;
 
 namespace etabli {
