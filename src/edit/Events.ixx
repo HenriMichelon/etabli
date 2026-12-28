@@ -64,6 +64,7 @@ export namespace etabli::edit {
     inline constexpr Event<> DEBUG_PROJECT;
     inline constexpr Event<> BUILD_PROJECT;
     inline constexpr Event<std::filesystem::path> OPEN_SOURCE_FILE;
+    inline constexpr Event<std::filesystem::path> OPEN_MARKDOWN_PREVIEW;
 
     struct GitDiff {
         std::filesystem::path file;

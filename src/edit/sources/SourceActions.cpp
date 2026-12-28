@@ -25,7 +25,7 @@ import etabli.types;
 
 namespace etabli::edit {
     namespace {
-        void previewHtml(
+        void openInBrowser(
             const unique_id windowId,
             const std::filesystem::path &path) {
 #ifdef _WIN32
@@ -65,9 +65,25 @@ namespace etabli::edit {
         }
     }
 
+    void openSourceBrowserLink(
+        const unique_id windowId,
+        const std::string_view url) {
+        if ((url.starts_with("https://") || url.starts_with("http://")) &&
+            url.find_first_of("\r\n\t") == std::string_view::npos && !url.contains('\0')) {
+            openInBrowser(windowId, std::filesystem::path{std::u8string{url.begin(), url.end()}});
+        }
+    }
+
     std::span<const SourceAction> getSourceActions() {
         static const std::array actions{
-            SourceAction{"eye.svg", "source_preview_html", {".html", ".htm"}, previewHtml},
+            SourceAction{"eye.svg", "source_preview_html", {".html", ".htm"}, openInBrowser},
+            SourceAction{
+                "eye.svg",
+                "source_preview_markdown",
+                {".md", ".markdown"},
+                [](const unique_id windowId, const std::filesystem::path &path) {
+                    ctx().events.pushFrom(windowId, OPEN_MARKDOWN_PREVIEW, path);
+                }},
             SourceAction{"play.svg", "source_run_python", {".py"}, runPython},
         };
         return actions;

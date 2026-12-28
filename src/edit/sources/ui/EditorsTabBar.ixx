@@ -72,6 +72,7 @@ export namespace etabli::edit {
             const std::shared_ptr<SourceEditor> &source,
             const std::string &name);
         int32 findTab(const std::filesystem::path &path) const;
+        void openMarkdownPreview(const std::filesystem::path &path);
         void publishPosition() const;
         void publishUndoTarget() const;
         bool save(const std::filesystem::path &path);

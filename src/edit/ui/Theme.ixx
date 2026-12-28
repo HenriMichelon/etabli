@@ -40,6 +40,9 @@ export namespace etabli::edit {
         static constexpr float SEARCH_NAME_WIDTH{160.0f};
         static constexpr float SEARCH_CONTAINER_WIDTH{150.0f};
         static constexpr float SOURCE_EDITOR_FONT_SCALE{0.7f};
+        static constexpr const char *MARKDOWN_PREVIEW_RESOURCE{"style=FLAT"};
+        static constexpr float MARKDOWN_PREVIEW_PADDING{12.0f};
+        static constexpr std::array<int, 6> MARKDOWN_HEADING_SIZES{180, 155, 135, 120, 110, 100};
         static constexpr float TREEVIEW_FONT_SCALE{0.56f};
         static constexpr float LOG_FONT_SCALE{0.56f};
 

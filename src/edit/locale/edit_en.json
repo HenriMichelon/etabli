@@ -52,6 +52,7 @@
     "keymap_conflict": "This shortcut is already in use.",
     "keymap_save_failed": "Could not save the keymap.",
     "source_preview_html": "Open in browser",
+    "source_preview_markdown": "Markdown preview",
     "source_preview_failed": "Could not open the HTML file.",
     "source_run_python": "Run Python script",
     "source_tree_title": "Symbols",

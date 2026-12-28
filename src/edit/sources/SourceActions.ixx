@@ -14,4 +14,7 @@ export namespace etabli::edit {
     };
 
     std::span<const SourceAction> getSourceActions();
+    void openSourceBrowserLink(
+        unique_id windowId,
+        std::string_view url);
 }

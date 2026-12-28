@@ -8,12 +8,14 @@ import etabli.edit.keymap;
 import etabli.edit.local_history;
 import etabli.edit.sources.diff_editor;
 import etabli.edit.sources.local_history_editor;
+import etabli.edit.sources.markdown_preview;
 import etabli.edit.sources.source_editor;
 import etabli.edit.sources.image_editor;
 import etabli.edit.sources.source_editor_widget;
 import etabli.edit.sources.source_tool_bar;
 import etabli.edit.sources.text_position;
 import etabli.edit.ui.theme;
+import etabli.event_manager;
 import etabli.locale;
 import etabli.native_window;
 import etabli.resources.svg;
@@ -30,6 +32,12 @@ import etabli.ui.text;
 import etabli.window_event;
 
 namespace etabli::edit {
+    namespace {
+        std::filesystem::path markdownPreviewKey(const std::filesystem::path &path) {
+            return std::filesystem::path{u8"markdown-preview/" + path.generic_u8string()};
+        }
+    }
+
     EditorsTabBar::EditorsTabBar(
         Context &context,
         const Theme &theme)
@@ -55,6 +63,11 @@ namespace etabli::edit {
             }
         });
         subscribe(CLOSE_SOURCE_TAB, id, [this](const auto &event) { requestClose(event.payload); });
+        subscribe(OPEN_MARKDOWN_PREVIEW, [this](const auto &event) {
+            if (event.windowId == context.window.id) {
+                openMarkdownPreview(event.payload);
+            }
+        });
     }
 
     bool EditorsTabBar::onShortcutKey(
@@ -152,6 +165,21 @@ namespace etabli::edit {
         focusEditor(key);
     }
 
+    void EditorsTabBar::openMarkdownPreview(const std::filesystem::path &path) {
+        const auto source = findEditor(path);
+        if (!source) {
+            return;
+        }
+        const auto key = markdownPreviewKey(path);
+        if (!hasTab(key)) {
+            const auto view = std::make_shared<MarkdownPreview>(path);
+            addTab(key, view, {}, _T("source_preview_markdown") + " · " + source->getTextEditor()->getFileName());
+            tabBar->moveTab(findTab(key), findTab(path) + 1);
+            view->setMarkdown(source->getTextEditor()->getText());
+        }
+        focusEditor(key);
+    }
+
     std::shared_ptr<ui::Text> EditorsTabBar::addTab(
         const std::filesystem::path &path,
         const std::shared_ptr<ui::Widget> &view,
@@ -209,6 +237,10 @@ namespace etabli::edit {
                 current->documentChanged();
                 const auto modified = current->getTextEditor()->isModified();
                 marker->setVisible(modified);
+                if (const auto preview = editors.find(markdownPreviewKey(path)); preview != editors.end()) {
+                    std::static_pointer_cast<MarkdownPreview>(preview->second.view)
+                        ->setMarkdown(current->getTextEditor()->getText());
+                }
                 if (activePath == path) {
                     ctx().events.pushFrom(getNativeWindow().id, SAVE_AVAILABILITY_CHANGED, modified);
                 }
@@ -423,8 +455,14 @@ namespace etabli::edit {
         if (found == editors.end()) {
             return;
         }
-        const auto index = findTab(path);
         const auto &source = found->second.source;
+        if (source) {
+            const auto preview = markdownPreviewKey(path);
+            if (hasTab(preview)) {
+                closeEditor(preview);
+            }
+        }
+        const auto index = findTab(path);
         const auto wasActive = activePath == path;
         if (wasActive) {
             found->second.view->setVisible(false);
