@@ -16,6 +16,7 @@ import etabli.context;
 import etabli.edit.events;
 import etabli.edit.local_history;
 import etabli.event_manager;
+import etabli.signal_manager;
 import etabli.event_subscriptions;
 import etabli.types;
 import etabli.ui.core;
@@ -73,6 +74,14 @@ namespace etabli::edit {
             }
             const auto &request = event.payload;
             switch (request.action) {
+            case FileAction::CREATE_HTTP_REQUEST: {
+                bool supported{};
+                ctx().signals.fire(QUERY_REST_SUPPORT, {event.windowId, supported});
+                if (supported) {
+                    requestName(request);
+                }
+                break;
+            }
             case FileAction::CREATE_DIRECTORY:
             case FileAction::CREATE_FILE:
             case FileAction::RENAME:
@@ -97,13 +106,16 @@ namespace etabli::edit {
 
     void FileActions::requestName(const FileActionRequest &request) const {
         const auto rename = request.action == FileAction::RENAME;
-        const auto title = rename                                           ? _T("file_treeview_menu_rename")
+        const auto http = request.action == FileAction::CREATE_HTTP_REQUEST;
+        const auto title = http                                             ? _T("rest_new_request")
+                           : rename                                         ? _T("file_treeview_menu_rename")
                            : request.action == FileAction::CREATE_DIRECTORY ? _T("file_action_new_directory")
                                                                             : _T("file_action_new_file");
         const auto dialog = std::make_shared<ui::TextInputDialog>(
             title,
             std::vector<std::string>{rename ? title : _T("file_action_create"), _T("dialog_cancel")},
-            [request, rename, root = projectRoot](const std::string &name) -> std::string {
+            [request, rename, http, root = projectRoot, windowId = owner.getNativeWindow().id](
+                const std::string &name) -> std::string {
                 if (name.find_first_not_of(" \t\r\n") == std::string::npos || name.find('\0') != std::string::npos) {
                     return _T("file_action_invalid_name");
                 }
@@ -112,10 +124,13 @@ namespace etabli::edit {
                     return _T("file_action_invalid_name");
                 }
 #endif
-                const auto filename = std::filesystem::path{std::u8string{name.begin(), name.end()}};
+                auto filename = std::filesystem::path{std::u8string{name.begin(), name.end()}};
                 if (filename.has_root_path() || filename != filename.filename() || filename == "." ||
                     filename == "..") {
                     return _T("file_action_invalid_name");
+                }
+                if (http && filename.extension() != ".http") {
+                    filename += ".http";
                 }
                 const auto destination = (rename ? request.path.parent_path() : request.path) / filename;
                 std::error_code error;
@@ -134,6 +149,9 @@ namespace etabli::edit {
                 if (!error) {
                     const auto action = rename ? LocalHistoryAction::RENAMED : LocalHistoryAction::CREATED;
                     LocalHistory::record(root, destination, action, rename ? request.path : std::filesystem::path{});
+                    if (http) {
+                        ctx().events.pushFrom(windowId, OPEN_SOURCE_FILE, destination);
+                    }
                 }
                 return error ? _T("file_action_failed") + error.message() : std::string{};
             });

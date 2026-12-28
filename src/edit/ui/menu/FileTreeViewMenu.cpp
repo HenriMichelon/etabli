@@ -5,6 +5,7 @@ import etabli.context;
 import etabli.edit.events;
 import etabli.event_handler_manager;
 import etabli.event_manager;
+import etabli.signal_manager;
 import etabli.types;
 import etabli.ui.popup;
 import etabli.locale;
@@ -45,6 +46,9 @@ namespace etabli::edit {
         newMenu->setResources();
         const auto newDirectory = newMenu->addItem(_T("file_treeview_menu_directory"));
         const auto newFile = newMenu->addItem(_T("file_treeview_menu_file"));
+        bool supportsRest{};
+        ctx().signals.fire(QUERY_REST_SUPPORT, {windowId, supportsRest});
+        const auto newRequest = supportsRest ? std::optional{newMenu->addItem(_T("rest_new_request"))} : std::nullopt;
         const auto create = menu->addSubmenu(_T("file_treeview_menu_new"), newMenu);
         const auto open = menu->addItem(_T("file_treeview_menu_open"));
         const auto find = menu->addItem(_T("file_treeview_menu_find"));
@@ -67,10 +71,12 @@ namespace etabli::edit {
         subscribe(
             UIEvent::OnSelectItem,
             newMenu->id,
-            [this, newDirectory, newFile](const EventMessage<UIEventItem> &event) {
+            [this, newDirectory, newFile, newRequest](const EventMessage<UIEventItem> &event) {
                 const auto index = event.payload.index;
-                if (!directory.empty() && (index == newDirectory || index == newFile)) {
-                    const auto action = index == newDirectory ? FileAction::CREATE_DIRECTORY : FileAction::CREATE_FILE;
+                if (!directory.empty() && (index == newDirectory || index == newFile || index == newRequest)) {
+                    const auto action = index == newDirectory ? FileAction::CREATE_DIRECTORY
+                                        : index == newFile    ? FileAction::CREATE_FILE
+                                                              : FileAction::CREATE_HTTP_REQUEST;
                     ctx().events.pushFrom(windowId, FILE_ACTION_REQUESTED, {action, directory, {}});
                     ctx().defer.push(closeMenu);
                 }

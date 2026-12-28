@@ -32,6 +32,19 @@ export namespace etabli::edit {
         const auto &getPreferences() const { return std::as_const(*preferences); }
         const auto &getProjects() const { return projects; }
 
+        bool supportsRest() const {
+            return std::ranges::any_of(projects, [](const ProjectType &project) {
+                return std::visit(
+                    [](const auto &instance) {
+                        if constexpr (requires { instance->supportsRest(); }) {
+                            return instance && instance->supportsRest();
+                        }
+                        return false;
+                    },
+                    project);
+            });
+        }
+
         ProjectSelection getProjectSelection(const ProjectType &project) const {
             return std::visit(
                 [this](const auto &instance) {

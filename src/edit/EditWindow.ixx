@@ -32,6 +32,7 @@ import etabli.edit.undo_manager;
 import etabli.edit.ui.panel.bottom;
 import etabli.edit.ui.panel.docked;
 import etabli.edit.ui.panel.main;
+import etabli.edit.ui.panel.rest;
 import etabli.edit.ui.theme;
 import etabli.geometry_2d;
 import etabli.locale;
@@ -117,6 +118,17 @@ export namespace etabli::edit {
             subscriptions.subscribe(QUERY_PROJECT_DIRECTORY, [this](const auto &signal) {
                 if (signal.payload.windowId == window.id && project) {
                     signal.payload.directory = project->getDirectory();
+                }
+            });
+            subscriptions.subscribe(QUERY_REST_SUPPORT, [this](const auto &signal) {
+                if (signal.payload.windowId == window.id && project) {
+                    signal.payload.supported = project->supportsRest();
+                }
+            });
+            subscriptions.subscribe(RUN_REST_REQUEST, [this](const auto &event) {
+                if (event.windowId == window.id && restPanel) {
+                    bottomPanel->showProjectTab(restPanel);
+                    restPanel->run(event.payload);
                 }
             });
             subscriptions.subscribe(OPEN_PROJECT, [this](const auto &event) {
@@ -232,6 +244,7 @@ export namespace etabli::edit {
         Preferences preferences;
         std::shared_ptr<DockedPanel> sidebar;
         std::shared_ptr<BottomPanel> bottomPanel;
+        std::shared_ptr<RestPanel> restPanel;
         std::shared_ptr<Project> project;
         std::weak_ptr<SearchDialog> searchDialog;
         std::shared_ptr<MainPanel> mainPanel;
@@ -382,7 +395,12 @@ export namespace etabli::edit {
                 searchDialog.reset();
             }
             bottomPanel->clearProjectTabs();
+            restPanel.reset();
             project = ProjectFactory::create(directory);
+            if (project->supportsRest()) {
+                restPanel = std::make_shared<RestPanel>(theme, context.tooltipManager, project->getDirectory());
+                bottomPanel->addProjectTab(restPanel, "bolt.svg", _T("rest_tab"));
+            }
             fileActions.setProjectRoot(directory);
             for (const auto &instance : project->getProjects()) {
                 if (const auto cmake = std::get_if<std::shared_ptr<CMakeProject>>(&instance)) {
@@ -453,7 +471,7 @@ export namespace etabli::edit {
                             std::make_shared<SourceEditor>(
                                 path,
                                 context.tooltipManager,
-                                theme.GIT_MARKERS,
+                                theme,
                                 project ? project->getDirectory() : std::filesystem::path{}));
                     }
                 }
@@ -531,7 +549,7 @@ export namespace etabli::edit {
                         source = std::make_shared<SourceEditor>(
                             path,
                             context.tooltipManager,
-                            theme.GIT_MARKERS,
+                            theme,
                             project ? project->getDirectory() : std::filesystem::path{});
                     }
                     const auto &editor = source->getTextEditor();

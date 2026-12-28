@@ -22,6 +22,7 @@ import etabli.edit.sources.syntax_env;
 import etabli.edit.sources.syntax_go;
 import etabli.edit.sources.syntax_go_mod;
 import etabli.edit.sources.syntax_html;
+import etabli.edit.sources.syntax_http;
 import etabli.edit.sources.syntax_ignore;
 import etabli.edit.sources.syntax_js;
 import etabli.edit.sources.syntax_json;
@@ -61,6 +62,7 @@ namespace etabli::edit {
             SyntaxHighlighters::add(std::make_shared<PythonSyntaxHighlighter>());
             SyntaxHighlighters::add(std::make_shared<JsSyntaxHighlighter>());
             SyntaxHighlighters::add(std::make_shared<JsonSyntaxHighlighter>());
+            SyntaxHighlighters::add(std::make_shared<HttpSyntaxHighlighter>());
             SyntaxHighlighters::add(std::make_shared<YamlSyntaxHighlighter>());
             SyntaxHighlighters::add(std::make_shared<TomlSyntaxHighlighter>());
             SyntaxHighlighters::add(std::make_shared<PostgreSqlSyntaxHighlighter>());

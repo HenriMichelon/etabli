@@ -12,6 +12,11 @@ import etabli.edit.events;
 import etabli.edit.project_preferences;
 import etabli.edit.sources.git_line_diff;
 import etabli.edit.ui.theme;
+import etabli.edit.ui.widgets;
+import etabli.edit.sources.text_position;
+import etabli.ui.button;
+import etabli.ui.core;
+import etabli.ui.tooltip;
 import etabli.edit.ui.dialog.search;
 import etabli.json;
 import etabli.locale;
@@ -49,13 +54,14 @@ namespace etabli::edit {
     SourceEditor::SourceEditor(
         const std::filesystem::path &path,
         ui::TooltipManager &tooltips,
-        const GitMarkerColors &gitPalette,
+        const Theme &theme,
         const std::filesystem::path &projectRoot)
         : Widget{WIDGET},
           path{path},
           projectRoot{projectRoot},
           tooltips{tooltips},
-          editor{std::make_shared<TextEditor>(gitPalette)},
+          theme{theme},
+          editor{std::make_shared<TextEditor>(theme.GIT_MARKERS)},
           onDisk{readSource(path)} {
         const auto filename = path.filename().u8string();
         editor->setFileName({filename.begin(), filename.end()});
@@ -79,6 +85,25 @@ namespace etabli::edit {
         setPadding(0.0f);
         skipInvisibleChildren(true);
         searchBar = create<SearchBar>(ui::Alignment::TOP, *editor, tooltips);
+        bool supportsRest{};
+        ctx().signals.fire(QUERY_REST_SUPPORT, {getNativeWindow().id, supportsRest});
+        if (supportsRest && path.extension() == ".http") {
+            const Widgets widgets{theme};
+            const auto toolbar = widgets.addPanelToolbar(*this);
+            const auto run = widgets.addIconButton(*toolbar, "play.svg", ui::Alignment::LEFTCENTER);
+            const auto runAll = widgets.addIconButton(*toolbar, "list-checks.svg", ui::Alignment::LEFTCENTER);
+            tooltips.add(run, _T("rest_run_request"), false);
+            tooltips.add(runAll, _T("rest_run_file"), false);
+            subscribe(ui::UIEvent::OnClick, run->id, [this](const auto &) {
+                ctx().events.pushFrom(
+                    getNativeWindow().id,
+                    RUN_REST_REQUEST,
+                    {path, editor->getText(), editor->getCaret().line + 1});
+            });
+            subscribe(ui::UIEvent::OnClick, runAll->id, [this](const auto &) {
+                ctx().events.pushFrom(getNativeWindow().id, RUN_REST_REQUEST, {path, editor->getText(), std::nullopt});
+            });
+        }
         add(editor, ui::Alignment::FILL);
         editor->setOnBreakpointToggle([this](std::size_t line) {
             ctx().events.pushFrom(getNativeWindow().id, TOGGLE_DEBUG_BREAKPOINT, {path.lexically_normal(), line});

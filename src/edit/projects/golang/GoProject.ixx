@@ -27,6 +27,7 @@ export namespace etabli::edit {
         ~GoProject();
 
         const std::filesystem::path &getDirectory() const { return directory; }
+        bool supportsRest() const { return true; }
         std::string getTypeLabel() const { return "Golang"; }
 
         void attachBottomTabs(

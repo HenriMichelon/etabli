@@ -74,7 +74,21 @@ export namespace etabli::edit {
     inline constexpr Event<GitDiff> OPEN_GIT_DIFF;
     inline constexpr Event<std::filesystem::path> OPEN_LOCAL_HISTORY;
 
-    enum class FileAction { CREATE_DIRECTORY, CREATE_FILE, RENAME, REMOVE, DUPLICATE, HISTORY };
+    struct RestSupportQuery {
+        unique_id windowId;
+        bool &supported;
+    };
+
+    struct RestRunRequest {
+        std::filesystem::path path;
+        std::string text;
+        std::optional<std::size_t> line;
+    };
+
+    inline constexpr Signal<RestSupportQuery> QUERY_REST_SUPPORT;
+    inline constexpr Event<RestRunRequest> RUN_REST_REQUEST;
+
+    enum class FileAction { CREATE_DIRECTORY, CREATE_FILE, CREATE_HTTP_REQUEST, RENAME, REMOVE, DUPLICATE, HISTORY };
 
     struct FileActionRequest {
         FileAction action;
