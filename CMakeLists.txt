@@ -92,7 +92,6 @@ target_link_libraries(etabli
         PRIVATE harfbuzz ICU::uc PNG::PNG JPEG::JPEG nlohmann_json::nlohmann_json)
 target_include_directories(etabli SYSTEM PRIVATE
         "$<TARGET_PROPERTY:nlohmann_json::nlohmann_json,INTERFACE_INCLUDE_DIRECTORIES>")
-target_compile_definitions(etabli PRIVATE ETABLI_SHADER_DIR="${SHADERS_BUILD_DIR}")
 add_dependencies(etabli etabli_shaders)
 
 include(cmake/native_window.cmake)
@@ -135,7 +134,6 @@ foreach(catalog IN LISTS ETABLI_LOCALE_FILES)
     get_filename_component(catalogName "${catalog}" NAME)
     configure_file("${catalog}" "${ETABLI_LOCALE_DIR}/${catalogName}" COPYONLY)
 endforeach()
-target_compile_definitions(etabli PRIVATE ETABLI_LOCALE_DIR="${ETABLI_LOCALE_DIR}")
 
 file(GLOB_RECURSE EDIT_SOURCES CONFIGURE_DEPENDS "${EDIT_SRC_DIR}/*.cpp")
 file(GLOB_RECURSE EDIT_MODULES CONFIGURE_DEPENDS "${EDIT_SRC_DIR}/*.ixx")
@@ -196,20 +194,36 @@ target_sources(edit PRIVATE
         FILE_SET edit_version_module TYPE CXX_MODULES
         BASE_DIRS "${CMAKE_CURRENT_BINARY_DIR}" FILES "${EDIT_VERSION_MODULE}")
 vireo_compile_options(edit PRIVATE)
-target_compile_definitions(edit PRIVATE
-        ETABLI_EDIT_ICON_DIR="${EDIT_ICON_DIR}"
-        ETABLI_EDIT_THEME_PATH="${EDIT_THEME_PATH}")
 target_link_libraries(edit PRIVATE etabli CURL::libcurl MbedTLS::mbedcrypto miniz)
+
+if(CMAKE_CONFIGURATION_TYPES)
+    set(EDIT_BUILD_ROOT "${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG>")
+    add_custom_target(edit_resources
+            COMMAND "${CMAKE_COMMAND}" -E copy_directory "${ETABLI_LOCALE_DIR}" "${EDIT_BUILD_ROOT}/locale"
+            COMMAND "${CMAKE_COMMAND}" -E copy_directory "${SHADERS_BUILD_DIR}" "${EDIT_BUILD_ROOT}/shaders"
+            COMMAND "${CMAKE_COMMAND}" -E copy_directory "${CMAKE_CURRENT_BINARY_DIR}/themes" "${EDIT_BUILD_ROOT}/themes"
+            COMMAND "${CMAKE_COMMAND}" -E copy_directory "${EDIT_ICON_DIR}" "${EDIT_BUILD_ROOT}/icons"
+            VERBATIM)
+    add_dependencies(edit_resources etabli_shaders)
+    add_dependencies(edit edit_resources)
+else()
+    set(EDIT_BUILD_ROOT "${CMAKE_CURRENT_BINARY_DIR}")
+endif()
+set_target_properties(edit PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${EDIT_BUILD_ROOT}/bin")
+
+install(TARGETS edit RUNTIME DESTINATION bin CONFIGURATIONS Release)
+install(DIRECTORY "${ETABLI_LOCALE_DIR}" "${SHADERS_BUILD_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/themes" "${EDIT_ICON_DIR}"
+        DESTINATION . CONFIGURATIONS Release)
+
 if(WIN32)
     target_link_libraries(edit PRIVATE shell32 ws2_32)
+    install(FILES $<TARGET_RUNTIME_DLLS:edit> DESTINATION bin CONFIGURATIONS Release)
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     include(GNUInstallDirs)
     set(EDIT_ICON_INSTALL_DIR "${CMAKE_INSTALL_DATADIR}/icons/hicolor/256x256/apps")
-    target_compile_definitions(edit PRIVATE
-            ETABLI_EDIT_INSTALLED_ICON="${CMAKE_INSTALL_FULL_DATADIR}/icons/hicolor/256x256/apps/etabli-edit.png")
     target_link_libraries(edit PRIVATE liblzma)
     install(FILES "${EDIT_SRC_DIR}/edit.desktop"
-            DESTINATION "${CMAKE_INSTALL_DATADIR}/applications" RENAME etabli-edit.desktop)
+            DESTINATION "${CMAKE_INSTALL_DATADIR}/applications" CONFIGURATIONS Release RENAME etabli-edit.desktop)
     install(FILES "${EDIT_SRC_DIR}/icons/edit.png"
-            DESTINATION "${EDIT_ICON_INSTALL_DIR}" RENAME etabli-edit.png)
+            DESTINATION "${EDIT_ICON_INSTALL_DIR}" CONFIGURATIONS Release RENAME etabli-edit.png)
 endif()

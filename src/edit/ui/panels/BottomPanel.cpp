@@ -21,6 +21,8 @@ import etabli.ui.text;
 import etabli.ui.tooltip;
 import etabli.window_event;
 
+import etabli.utils;
+
 namespace etabli::edit {
     BottomPanel::BottomPanel(
         const Rect &rect,
@@ -185,8 +187,8 @@ namespace etabli::edit {
         if (!collapsed) {
             clearSelectedMarker();
         }
-        toggleIcon->setSVG(
-            ETABLI_EDIT_ICON_DIR "/" + std::string{collapsed ? "arrow-up.svg" : "arrow-down.svg"},
-            theme.ICON_STROKE_WIDTH);
+        const auto path = (getResourceDirectory() / "icons" / (collapsed ? "arrow-up.svg" : "arrow-down.svg"))
+                              .generic_u8string();
+        toggleIcon->setSVG(std::string{path.begin(), path.end()}, theme.ICON_STROKE_WIDTH);
     }
 }

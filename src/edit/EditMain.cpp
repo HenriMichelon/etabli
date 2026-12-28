@@ -7,6 +7,7 @@ import etabli.edit.events;
 import etabli.locale;
 import etabli.log;
 import etabli.native_window;
+import etabli.utils;
 
 namespace {
     std::atomic_flag interrupted;
@@ -50,13 +51,7 @@ int etabliMain(
                                                                     : vireo::ImageFormat::B8G8R8A8_SRGB;
     const etabli::ContextConfiguration contextConfiguration{.backendConfiguration = {.backend = backend}};
 
-    std::filesystem::path iconPath{ETABLI_EDIT_ICON_DIR "/edit.png"};
-#ifdef __linux__
-    std::error_code iconError;
-    if (!std::filesystem::exists(iconPath, iconError)) {
-        iconPath = ETABLI_EDIT_INSTALLED_ICON;
-    }
-#endif
+    auto iconPath = etabli::getResourceDirectory() / "icons" / "edit.png";
 
     const etabli::NativeWindowConfiguration windowConfiguration{
         .title = "Etabli Edit",

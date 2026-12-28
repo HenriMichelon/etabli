@@ -12,6 +12,8 @@ import etabli.ui.panel;
 import etabli.ui.tab_container;
 import etabli.ui.text;
 
+import etabli.utils;
+
 namespace etabli::edit {
     std::shared_ptr<ui::TabContainer> Widgets::addPanelTabs(ui::Widget &parent) const {
         const auto tabs = parent.create<ui::TabContainer>(ui::Alignment::FILL);
@@ -31,7 +33,8 @@ namespace etabli::edit {
     }
 
     std::shared_ptr<ui::IconSVG> Widgets::createIcon(const std::string &iconName) const {
-        const auto icon = std::make_shared<ui::IconSVG>(ETABLI_EDIT_ICON_DIR "/" + iconName, theme.ICON_STROKE_WIDTH);
+        const auto path = (getResourceDirectory() / "icons" / iconName).generic_u8string();
+        const auto icon = std::make_shared<ui::IconSVG>(std::string{path.begin(), path.end()}, theme.ICON_STROKE_WIDTH);
         icon->setSize(ICON_SIZE, ICON_SIZE);
         icon->setScale(theme.ICON_SCALE);
         return icon;

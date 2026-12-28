@@ -44,7 +44,7 @@ namespace etabli {
         const auto locale = currentLocale.substr(0, currentLocale.find_first_of(".@"));
         const auto language = locale.substr(0, locale.find_first_of("_-"));
         const auto catalogPath = [&](const std::string &name) {
-            return std::filesystem::path{ETABLI_LOCALE_DIR} / (file + "_" + name + ".json");
+            return getResourceDirectory() / "locale" / (file + "_" + name + ".json");
         };
         auto path = catalogPath(locale);
         if (!std::filesystem::exists(path)) {

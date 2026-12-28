@@ -4,6 +4,8 @@ import std;
 import etabli.geometry_2d;
 
 export namespace etabli {
+    const std::filesystem::path &getResourceDirectory();
+
     void require(
         auto predicate,
         std::string_view message) {

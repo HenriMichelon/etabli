@@ -7,6 +7,8 @@ import etabli.edit.sources.syntax;
 import etabli.geometry_2d;
 import etabli.json;
 
+import etabli.utils;
+
 namespace etabli::edit {
     namespace {
         Color srgbToLinear(const Color &color) {
@@ -30,7 +32,7 @@ namespace etabli::edit {
                 return fallback;
             }
             try {
-                std::ifstream stream{std::filesystem::path{ETABLI_EDIT_THEME_PATH}.parent_path() / (name + ".json")};
+                std::ifstream stream{getResourceDirectory() / "themes" / (name + ".json")};
                 if (!stream) {
                     return fallback;
                 }
@@ -138,7 +140,7 @@ namespace etabli::edit {
         const auto classic = uses3DStyle(name);
         auto style = ui::Style::create(classic ? "3D" : "material");
         if (classic || name == "slate-material") {
-            std::ifstream stream{std::filesystem::path{ETABLI_EDIT_THEME_PATH}.parent_path() / (name + ".json")};
+            std::ifstream stream{getResourceDirectory() / "themes" / (name + ".json")};
             if (stream) {
                 try {
                     const std::string source{std::istreambuf_iterator<char>{stream}, std::istreambuf_iterator<char>{}};
@@ -211,7 +213,7 @@ namespace etabli::edit {
             }
         };
         const auto name = Preferences{}.getEditorTheme();
-        std::ifstream stream{std::filesystem::path{ETABLI_EDIT_THEME_PATH}.parent_path() / (name + ".json")};
+        std::ifstream stream{getResourceDirectory() / "themes" / (name + ".json")};
         if (!(stream >> std::ws) || stream.eof()) {
             linearizeTerminalColors();
             return theme;

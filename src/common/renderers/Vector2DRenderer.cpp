@@ -4,6 +4,7 @@ import std;
 import etabli.resources.font;
 import etabli.resources.image;
 import etabli.resources.svg;
+import etabli.utils;
 
 namespace etabli {
 
@@ -11,6 +12,21 @@ namespace etabli {
         const vireo::Vireo &device,
         const vireo::ImageFormat outputFormat)
         : device{device.shared_from_this()} {
+        const auto shaderDirectory = getResourceDirectory() / "shaders";
+        const auto loadShader = [&](const std::string &name) {
+            const auto extension = device.getBackend() == vireo::Backend::DIRECTX ? ".dxil" : ".spv";
+            const auto path = shaderDirectory / (name + extension);
+            std::ifstream input{path, std::ios::binary | std::ios::ate};
+            const auto size = input.tellg();
+            if (size <= 0) {
+                throw std::runtime_error("Cannot open compiled shader " + name);
+            }
+            std::vector<char> data(static_cast<std::size_t>(size));
+            if (!input.seekg(0).read(data.data(), static_cast<std::streamsize>(data.size()))) {
+                throw std::runtime_error("Cannot read compiled shader " + name);
+            }
+            return device.createShaderModule(data, name);
+        };
         resources = device.createPipelineResources({}, constants, "Vector 2D resources");
         pipeline = device.createGraphicPipeline(
             {
@@ -18,8 +34,8 @@ namespace etabli {
                 .colorRenderFormats = {outputFormat},
                 .colorBlendDesc =
                     {{.blendEnable = true, .dstAlphaBlendFactor = vireo::BlendFactor::ONE_MINUS_SRC_ALPHA}},
-                .vertexShader = device.createShaderModule(ETABLI_SHADER_DIR "/vector_2d.vert"),
-                .fragmentShader = device.createShaderModule(ETABLI_SHADER_DIR "/vector_2d.frag"),
+                .vertexShader = loadShader("vector_2d.vert"),
+                .fragmentShader = loadShader("vector_2d.frag"),
             },
             "Vector 2D");
 
@@ -48,8 +64,8 @@ namespace etabli {
                 .colorRenderFormats = {outputFormat},
                 .colorBlendDesc =
                     {{.blendEnable = true, .dstAlphaBlendFactor = vireo::BlendFactor::ONE_MINUS_SRC_ALPHA}},
-                .vertexShader = device.createShaderModule(ETABLI_SHADER_DIR "/vector_2d_texture.vert"),
-                .fragmentShader = device.createShaderModule(ETABLI_SHADER_DIR "/vector_2d_texture.frag"),
+                .vertexShader = loadShader("vector_2d_texture.vert"),
+                .fragmentShader = loadShader("vector_2d_texture.frag"),
             },
             "Vector 2D texture");
     }
