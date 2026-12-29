@@ -31,6 +31,7 @@ import etabli.event_manager;
 import etabli.geometry_2d;
 import etabli.locale;
 import etabli.native_window;
+import etabli.renderers.vector_2d;
 import etabli.resources.unique;
 import etabli.ui.alignment;
 import etabli.ui.button;
@@ -88,12 +89,12 @@ namespace etabli {
         if (configuration.role == NativeWindowRole::DESKTOP) {
             auto barWindowConfiguration = configuration;
             barWindowConfiguration.role = NativeWindowRole::TOP_BAR;
-            barWindowConfiguration.size.height = std::max(
-                1,
-                static_cast<int>(std::ceil(appearance.getLayout().statusBarHeight)));
+            const auto barHeight = appearance.getLayout().statusBarHeight;
+            barWindowConfiguration.size.height = std::max(1, static_cast<int>(std::ceil(barHeight)));
+            barWindowConfiguration.rendererConfiguration.canvasHeight = barHeight;
             barWindow = std::make_unique<NativeWindow>(barWindowConfiguration);
             configureAppearance(*barWindow);
-            barRoot = barWindow->createUiWindow(RECT_FULLSCREEN);
+            barRoot = barWindow->createUiWindow({0.0f, 0.0f, VECTOR_2D_SCREEN_SIZE, barHeight});
             barWindow->activateUiWindow(barRoot);
         }
         barRoot->create<DesktopBar>(

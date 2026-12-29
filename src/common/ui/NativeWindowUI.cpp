@@ -46,10 +46,12 @@ namespace etabli {
 
         UiState(
             const vireo::Vireo &device,
-            UiPresentation presentation)
+            UiPresentation presentation,
+            float canvasHeight)
             : renderer{
                   device,
-                  presentation.swapChain->getFormat()},
+                  presentation.swapChain->getFormat(),
+                  canvasHeight},
               presentation{std::move(presentation)},
               defaultFont{ui::createDefaultFont()},
               defaultStyle{ui::Style::create()} {}
@@ -112,7 +114,8 @@ namespace etabli {
                 .commands = std::move(commands),
                 .rendering = std::move(rendering),
                 .requestedExtent = extent,
-                .renderedExtent = swapExtent});
+                .renderedExtent = swapExtent},
+            configuration.rendererConfiguration.canvasHeight);
         uiState->stackWindows = configuration.stackUiWindows;
         resizeUi(swapExtent);
     }
@@ -412,7 +415,8 @@ namespace etabli {
             return modalVisible;
         }
         const auto x = static_cast<float>(event.mouse.x) * VECTOR_2D_SCREEN_SIZE / clientSize.width;
-        const auto y = (1.0f - static_cast<float>(event.mouse.y) / clientSize.height) * VECTOR_2D_SCREEN_SIZE;
+        const auto y = (1.0f - static_cast<float>(event.mouse.y) / clientSize.height) *
+                       uiState->renderer.getCanvasHeight();
         const auto button = static_cast<std::uint32_t>(event.mouse.button);
         if (event.type == Type::mouseButtonPressed) {
             uiState->buttons |= button;

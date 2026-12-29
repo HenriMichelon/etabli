@@ -20,6 +20,7 @@ export namespace etabli {
 
     struct UiRendererConfiguration {
         std::array<float, 4> clearColor{0.032f, 0.036f, 0.045f, 1.0f};
+        float canvasHeight = VECTOR_2D_SCREEN_SIZE;
     };
 
     struct SwapChainConfiguration {

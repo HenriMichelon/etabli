@@ -12,15 +12,17 @@ export namespace etabli {
 
     constexpr float VECTOR_2D_SCREEN_SIZE{1000.0f};
 
-    // Coordinates span 0 to 1000 on each axis, with the origin at the bottom left.
+    // Coordinates start at the bottom left and span 0 to 1000 horizontally.
     // Widths, radii and borders use vertical units.
     class Vector2DRenderer {
     public:
         Vector2DRenderer(
             const vireo::Vireo &device,
-            vireo::ImageFormat outputFormat);
+            vireo::ImageFormat outputFormat,
+            float canvasHeight = VECTOR_2D_SCREEN_SIZE);
 
         void resize(const vireo::Extent &extent);
+        float getCanvasHeight() const { return canvasHeight; }
         float getAspectRatio() const { return aspectRatio; }
         Point2D getPixelSize() const { return pixelSize; }
 
@@ -136,6 +138,7 @@ export namespace etabli {
         Point2D pixelSize{};
         Point2D translation{};
         Color penColor{};
+        const float canvasHeight;
         float aspectRatio{1};
         float transparency{};
         std::map<EventId, Session> sessions;

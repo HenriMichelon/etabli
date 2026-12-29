@@ -10,8 +10,13 @@ namespace etabli {
 
     Vector2DRenderer::Vector2DRenderer(
         const vireo::Vireo &device,
-        const vireo::ImageFormat outputFormat)
-        : device{device.shared_from_this()} {
+        const vireo::ImageFormat outputFormat,
+        const float canvasHeight)
+        : device{device.shared_from_this()},
+          canvasHeight{canvasHeight} {
+        if (!std::isfinite(canvasHeight) || canvasHeight <= 0.0f) {
+            throw std::invalid_argument("Invalid renderer canvas height");
+        }
         const auto shaderDirectory = getResourceDirectory() / "shaders";
         const auto loadShader = [&](const std::string &name) {
             const auto extension = device.getBackend() == vireo::Backend::DIRECTX ? ".dxil" : ".spv";
@@ -111,8 +116,8 @@ namespace etabli {
         pixelSize = {};
         aspectRatio = 1;
         if (size.width && size.height) {
-            pixelSize = {VECTOR_2D_SCREEN_SIZE / size.width, VECTOR_2D_SCREEN_SIZE / size.height};
-            aspectRatio = static_cast<float>(size.width) / size.height;
+            pixelSize = {VECTOR_2D_SCREEN_SIZE / size.width, canvasHeight / size.height};
+            aspectRatio = pixelSize.y / pixelSize.x;
         }
     }
 
@@ -206,6 +211,7 @@ namespace etabli {
         bool textureResourcesRetained = false;
         bool solidResourcesRetained = false;
         const TextureBinding *boundTexture = nullptr;
+        const auto scaleY = VECTOR_2D_SCREEN_SIZE / canvasHeight;
         const auto drawPrimitives = [&](const std::vector<Draw> &items) {
             for (const auto &draw : items) {
                 if (const auto *solid = std::get_if<Primitive>(&draw)) {
@@ -220,7 +226,10 @@ namespace etabli {
                         solidResourcesRetained = true;
                     }
                     auto primitive = *solid;
-                    primitive.pixelSize = pixelSize;
+                    primitive.origin.y *= scaleY;
+                    primitive.axisX.y *= scaleY;
+                    primitive.axisY.y *= scaleY;
+                    primitive.pixelSize = {pixelSize.x, pixelSize.y * scaleY};
                     commands.pushConstants(resources, constants, &primitive);
                 } else {
                     const auto &quad = std::get<TexturedQuad>(draw);
@@ -242,7 +251,10 @@ namespace etabli {
                         commands.keepAlive(quad.texture);
                         boundTexture = quad.texture.get();
                     }
-                    commands.pushConstants(textureResources, textureConstants, &quad.constants);
+                    auto texture = quad.constants;
+                    texture.origin.y *= scaleY;
+                    texture.size.y *= scaleY;
+                    commands.pushConstants(textureResources, textureConstants, &texture);
                 }
                 commands.draw(6);
             }
@@ -308,7 +320,7 @@ namespace etabli {
             scale,
             x,
             y,
-            {-translation.x, -translation.y, VECTOR_2D_SCREEN_SIZE, VECTOR_2D_SCREEN_SIZE},
+            {-translation.x, -translation.y, VECTOR_2D_SCREEN_SIZE, canvasHeight},
             direction);
     }
 
@@ -387,7 +399,7 @@ namespace etabli {
         }
 
         Rect area;
-        area.intersect(rect, {-translation.x, -translation.y, VECTOR_2D_SCREEN_SIZE, VECTOR_2D_SCREEN_SIZE});
+        area.intersect(rect, {-translation.x, -translation.y, VECTOR_2D_SCREEN_SIZE, canvasHeight});
         std::vector<std::pair<float, int>> crossings;
         for (float row = area.y; row < area.y + area.height; row += pixelSize.y) {
             const auto height = std::min(pixelSize.y, area.y + area.height - row);
