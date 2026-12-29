@@ -1,4 +1,4 @@
-module etabli.app.category_window;
+module etabli.app.applications.category_window;
 
 import std;
 import etabli.app.keymap;
@@ -19,9 +19,9 @@ import etabli.ui.table;
 import etabli.ui.text;
 import etabli.utils;
 import etabli.window_event;
-import etabli.app.events;
+import etabli.app.applications.events;
 import etabli.app.theme;
-import etabli.app.tool_catalog;
+import etabli.app.applications.tool_catalog;
 
 namespace etabli {
     CategoryWindow::CategoryWindow(
@@ -48,9 +48,23 @@ namespace etabli {
               showHiddenFiles},
           category{std::move(category)},
           catalog{catalog} {
-        for (const auto &entry : catalog.getEntries()) {
-            if (entry.category == this->category.id) {
-                tools.push_back(entry);
+        const auto &id = this->category.id;
+        if (id.empty()) {
+            tools = {ALL_APPLICATIONS_ENTRY, CATEGORIES_ENTRY};
+        } else {
+            std::unordered_set<std::string_view> applicationIds;
+            for (const auto &entry : catalog.getEntries()) {
+                if (id == ALL_APPLICATIONS_ENTRY.id) {
+                    if (entry.kind == DesktopEntryKind::TOOL && applicationIds.insert(entry.id).second) {
+                        tools.push_back(entry);
+                    }
+                } else if (id == CATEGORIES_ENTRY.id) {
+                    if (entry.kind == DesktopEntryKind::CATEGORY && entry.category.empty()) {
+                        tools.push_back(entry);
+                    }
+                } else if (entry.category == id) {
+                    tools.push_back(entry);
+                }
             }
         }
         setFavorites(favorites);
@@ -154,7 +168,9 @@ namespace etabli {
         for (const auto &entry : tools) {
             const auto fallback = entry.kind == DesktopEntryKind::CATEGORY ? "etabli-folder.svg"
                                                                            : "etabli-applications.svg";
-            const auto path = entry.icon.empty() ? iconDirectory / fallback : std::filesystem::path{entry.icon};
+            const auto path = entry.id == ALL_APPLICATIONS_ENTRY.id ? iconDirectory / entry.icon
+                              : entry.icon.empty()                  ? iconDirectory / fallback
+                                                                    : std::filesystem::path{entry.icon};
             items.push_back({_T(entry.label), path.string(), entry});
         }
         iconGrid->setItems(std::move(items), selection);
@@ -171,7 +187,7 @@ namespace etabli {
     void CategoryWindow::onZoomChanged() { ctx().events.push(CATEGORY_VIEW_CHANGED, id); }
 
     void CategoryWindow::sortEntries(ui::Table::SortOrder order) {
-        if (order == ui::Table::SortOrder::NONE) {
+        if (category.id.empty() || order == ui::Table::SortOrder::NONE) {
             return;
         }
         const auto selection = getSelectedIndex();

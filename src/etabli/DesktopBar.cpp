@@ -1,6 +1,7 @@
 module etabli.app.desktop_bar;
 
 import std;
+import etabli.app.applications.events;
 import etabli.app.desktop_date_format;
 import etabli.app.events;
 import etabli.app.theme;

@@ -13,24 +13,7 @@ export namespace etabli {
         std::optional<WindowState> parentState{};
     };
 
-    struct LaunchFailure {
-        std::string label;
-        std::string reason;
-    };
-
-    struct ApplicationFavoriteRequest {
-        std::string id;
-        bool favorite;
-    };
-
-    inline constexpr Event<ApplicationFavoriteRequest> SET_APPLICATION_FAVORITE{};
-    inline constexpr Event<std::string> APPLICATION_FAVORITES_SAVE_FAILED{};
-    inline constexpr Event<> APPLICATION_FAVORITES_SAVED{};
-    inline constexpr Event<std::string> LAUNCH_TOOL{};
-    inline constexpr Event<std::string> OPEN_CATEGORY{};
     inline constexpr Event<DirectoryRequest> OPEN_DIRECTORY{};
-    inline constexpr Event<LaunchFailure> TOOL_LAUNCH_FAILED{};
-    inline constexpr Event<> TOOL_LAUNCHED{};
     inline constexpr Event<> OPEN_TRASH{};
     inline constexpr Event<> OPEN_SETTINGS{};
     inline constexpr Event<> OPEN_KEYMAP{};
@@ -39,6 +22,5 @@ export namespace etabli {
     inline constexpr Event<std::string> DESKTOP_DATE_FORMAT_CHANGED{};
     inline constexpr Event<std::string> DESKTOP_TIME_FORMAT_CHANGED{};
     inline constexpr Event<> QUIT{};
-    inline constexpr Event<> CATEGORY_VIEW_CHANGED{};
     inline constexpr Event<> SETTINGS_VIEW_CHANGED{};
 }

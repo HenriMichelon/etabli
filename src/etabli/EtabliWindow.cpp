@@ -1,6 +1,8 @@
 module etabli.app.window;
 
 import std;
+import etabli.app.applications;
+import etabli.app.applications.events;
 import etabli.app.desktop_window;
 import etabli.app.desktop_bar;
 import etabli.app.desktop_date_format;
@@ -21,8 +23,6 @@ import etabli.context;
 import etabli.event_manager;
 import etabli.geometry_2d;
 import etabli.locale;
-import etabli.json;
-import etabli.preferences_store;
 import etabli.native_window;
 import etabli.resources.unique;
 import etabli.ui.alignment;
@@ -34,20 +34,22 @@ import etabli.ui.icon;
 import etabli.ui.panel;
 import etabli.utils;
 import etabli.window_event;
-import etabli.app.category_window;
 import etabli.ui.desktop_icon;
 import etabli.app.events;
 import etabli.app.theme;
-import etabli.app.tool_catalog;
 
 namespace etabli {
     EtabliWindow::EtabliWindow(
         const NativeWindowConfiguration &configuration,
-        const ToolCatalog &catalog,
         const theme::Theme &appearance)
-        : catalog{catalog},
-          appearance{appearance},
-          window{configuration} {
+        : appearance{appearance},
+          window{configuration},
+          applications{
+              window,
+              windowStates,
+              appearance,
+              [this] { return getWorkspace(); },
+              [this](const auto &saved) { return getInitialWindowRect(saved); }} {
         window.setUiDefaultStyle(appearance.createStyle());
         window.setUiDefaultFontScale(appearance.getFontScale());
         if (const auto threshold = appearance.getFontSdfThreshold()) {
@@ -67,11 +69,6 @@ namespace etabli {
         homeDirectory = getHomeDirectory();
         createDesktopIcons();
         window.activateUiWindow(desktop);
-        loadApplicationFavorites();
-        subscriptions.subscribe(SET_APPLICATION_FAVORITE, [this](const auto &event) {
-            setApplicationFavorite(event.payload);
-        });
-        subscriptions.subscribe(OPEN_CATEGORY, [this](const auto &event) { openCategory(event.payload); });
         subscriptions.subscribe(OPEN_DIRECTORY, [this](const auto &event) { openDirectory(event.payload); });
         subscriptions.subscribe(OPEN_TRASH, [this](const auto &) { openTrash(); });
         subscriptions.subscribe(OPEN_SETTINGS, [this](const auto &) { openSettings(); });
@@ -136,60 +133,6 @@ namespace etabli {
             }
         });
         restoreWindowSession();
-    }
-
-    void EtabliWindow::loadApplicationFavorites() {
-        try {
-            const auto document = favoritePreferences.load();
-            const auto favorites = document.getRoot()["favorites"];
-            if (!favorites.isArray()) {
-                return;
-            }
-            for (std::size_t index = 0; index < favorites.getSize(); ++index) {
-                auto id = favorites[index].getString();
-                if (!id.empty() && !std::ranges::contains(applicationFavorites, id)) {
-                    applicationFavorites.push_back(std::move(id));
-                }
-            }
-        } catch (const std::exception &error) {
-            std::clog << error.what() << '\n';
-        }
-    }
-
-    void EtabliWindow::setApplicationFavorite(const ApplicationFavoriteRequest &request) {
-        if (!catalog.find(DesktopEntryKind::TOOL, request.id)) {
-            return;
-        }
-        auto updated = applicationFavorites;
-        const auto existing = std::ranges::find(updated, request.id);
-        if (request.favorite) {
-            if (existing != updated.end()) {
-                return;
-            }
-            updated.push_back(request.id);
-        } else {
-            if (existing == updated.end()) {
-                return;
-            }
-            updated.erase(existing);
-        }
-
-        try {
-            const JsonDocument document;
-            const auto favorites = document.getRoot().setArray("favorites");
-            for (const auto &id : updated) {
-                favorites.add(id);
-            }
-            favoritePreferences.save(document);
-        } catch (const std::exception &error) {
-            ctx().events.push(APPLICATION_FAVORITES_SAVE_FAILED, std::string{error.what()});
-            return;
-        }
-        applicationFavorites = std::move(updated);
-        for (const auto &category : categories) {
-            category->setFavorites(applicationFavorites);
-        }
-        ctx().events.push(APPLICATION_FAVORITES_SAVED);
     }
 
     void EtabliWindow::createDesktopIcons() {
@@ -454,7 +397,7 @@ namespace etabli {
         }
 
         const auto &layout = appearance.getLayout();
-        const auto windowCount = categories.size() + directories.size() +
+        const auto windowCount = applications.getWindowCount() + directories.size() +
                                  static_cast<std::size_t>(settings != nullptr) +
                                  static_cast<std::size_t>(keymapSettings != nullptr) +
                                  static_cast<std::size_t>(desktopSettingsHome != nullptr) +
@@ -531,93 +474,6 @@ namespace etabli {
         window.activateUiWindow(directory);
     }
 
-    void EtabliWindow::openCategory(
-        const std::string &id,
-        std::optional<WindowState> restoredState) {
-        const auto open = std::ranges::find(categories, std::string_view{id}, &CategoryWindow::getCategoryId);
-        if (open != categories.end()) {
-            activateCategory(id);
-            return;
-        }
-
-        const DesktopEntry applications{
-            .kind = DesktopEntryKind::CATEGORY,
-            .label = "etabli_applications",
-        };
-        const auto *entry = id.empty() ? &applications : catalog.find(DesktopEntryKind::CATEGORY, id);
-        if (!entry) {
-            return;
-        }
-
-        const auto saved = restoredState ? restoredState : windowStates.load({"category", id});
-        const auto category = std::make_shared<CategoryWindow>(
-            *entry,
-            catalog,
-            applicationFavorites,
-            getWorkspace(),
-            getInitialWindowRect(saved),
-            saved && saved->listView,
-            saved ? saved->zoom : 1.0f,
-            saved && saved->showHiddenFiles,
-            appearance);
-        category->setDefaultKeyboardCloseEnabled(false);
-        window.addUiWindow(category);
-        if (saved) {
-            category->setScrollPosition(saved->scrollPosition);
-        }
-        category->subscribe(
-            ui::UIEvent::OnGotFocus,
-            category->id,
-            [this, weak = std::weak_ptr{category}](const auto &) {
-                if (const auto focused = weak.lock(); focused && focused->hasWindowFocus()) {
-                    activateCategory(focused->getCategoryId());
-                }
-            });
-        category->subscribe(ui::UIEvent::OnClose, category->id, [this, id](const auto &) { closeCategory(id); });
-        const auto save = [this, weak = std::weak_ptr{category}](const auto &) {
-            if (const auto changed = weak.lock()) {
-                saveCategoryState(*changed);
-            }
-        };
-        category->subscribe(ui::FloatingWindow::OnGeometryCommitted, category->id, save);
-        category->subscribe(CATEGORY_VIEW_CHANGED, category->id, save);
-        categories.push_back(category);
-        window.activateUiWindow(category);
-    }
-
-    void EtabliWindow::activateCategory(std::string_view id) {
-        const auto category = std::ranges::find(categories, std::string_view{id}, &CategoryWindow::getCategoryId);
-        if (category != categories.end()) {
-            window.activateUiWindow(*category);
-            categories.splice(categories.end(), categories, category);
-        }
-    }
-
-    void EtabliWindow::closeCategory(const std::string &id) {
-        const auto found = std::ranges::find(categories, std::string_view{id}, &CategoryWindow::getCategoryId);
-        if (found == categories.end()) {
-            return;
-        }
-
-        const auto category = *found;
-        saveCategoryState(*category);
-        categories.erase(found);
-
-        category->close();
-    }
-
-    void EtabliWindow::saveCategoryState(const CategoryWindow &category) const {
-        windowStates.save(
-            {"category", std::string{category.getCategoryId()}},
-            {
-                .rect = category.getRect(),
-                .listView = category.isListView(),
-                .zoom = category.getZoom(),
-                .showHiddenFiles = category.showsHiddenFiles(),
-                .scrollPosition = category.getScrollPosition(),
-            });
-    }
-
     void EtabliWindow::restoreWindowSession() {
         std::shared_ptr<ui::Window> focused;
         for (const auto &entry : windowStates.loadSession()) {
@@ -647,16 +503,10 @@ namespace etabli {
                 if (entry.focused) {
                     focused = dateTimeSettings;
                 }
-            } else if (entry.identity.kind == "category") {
-                openCategory(id, entry.state);
-                if (entry.focused) {
-                    const auto category = std::ranges::find(
-                        categories,
-                        std::string_view{id},
-                        &CategoryWindow::getCategoryId);
-                    if (category != categories.end()) {
-                        focused = *category;
-                    }
+            } else if (entry.identity.kind == Applications::SESSION_KIND) {
+                const auto restored = applications.restore(entry);
+                if (entry.focused && restored) {
+                    focused = restored;
                 }
             } else if (entry.identity.kind == "location") {
                 std::filesystem::path directory;
@@ -702,7 +552,7 @@ namespace etabli {
     void EtabliWindow::saveWindowSession() const {
         const auto focused = window.getUiFocusedWindow();
         std::vector<SessionWindow> session;
-        session.reserve(categories.size() + directories.size());
+        session.reserve(applications.getWindowCount() + directories.size());
         for (const auto &[id, directory] : directories) {
             directory->saveState();
             if (const auto path = directory->getCurrentDirectory()) {
@@ -720,21 +570,7 @@ namespace etabli {
                 });
             }
         }
-        for (const auto &category : categories) {
-            saveCategoryState(*category);
-            session.push_back({
-                {"category", std::string{category->getCategoryId()}},
-                {},
-                {
-                    .rect = category->getRect(),
-                    .listView = category->isListView(),
-                    .zoom = category->getZoom(),
-                    .showHiddenFiles = category->showsHiddenFiles(),
-                    .scrollPosition = category->getScrollPosition(),
-                },
-                category == focused,
-            });
-        }
+        applications.appendSession(session, focused);
         if (settings) {
             const auto state = getSettingsWindowState();
             windowStates.save({"settings", ""}, state);

@@ -1,6 +1,7 @@
 export module etabli.app.window;
 
 import std;
+import etabli.app.applications;
 import etabli.app.settings_home_window;
 import etabli.app.desktop_settings_home_window;
 import etabli.app.desktop_settings_window;
@@ -15,31 +16,24 @@ import etabli.app.window_state_store;
 import etabli.event_subscriptions;
 import etabli.geometry_2d;
 import etabli.native_window;
-import etabli.preferences_store;
 import etabli.ui.core;
-import etabli.app.category_window;
 import etabli.app.theme;
-import etabli.app.tool_catalog;
 
 export namespace etabli {
     class EtabliWindow {
     public:
         EtabliWindow(
             const NativeWindowConfiguration &configuration,
-            const ToolCatalog &catalog,
             const theme::Theme &appearance);
 
         NativeWindow &getNativeWindow() { return window; }
 
     private:
         WindowStateStore windowStates;
-        const PreferencesStore favoritePreferences{"etabli", "application-favorites.json"};
-        std::vector<std::string> applicationFavorites;
-        const ToolCatalog &catalog;
         const theme::Theme &appearance;
         NativeWindow window;
+        Applications applications;
         std::shared_ptr<ui::Window> desktop;
-        std::list<std::shared_ptr<CategoryWindow>> categories;
         std::vector<StorageDevice> disks;
         std::filesystem::path homeDirectory;
         FileClipboard clipboard;
@@ -52,8 +46,6 @@ export namespace etabli {
         std::unordered_set<KeyCode> capturedKeys;
         EventSubscriptions subscriptions;
 
-        void loadApplicationFavorites();
-        void setApplicationFavorite(const ApplicationFavoriteRequest &request);
         void openTrash(std::optional<WindowState> restoredState = {});
         void openSettings(std::optional<WindowState> restoredState = {});
         void openKeymap(std::optional<WindowState> restoredState = {});
@@ -69,12 +61,6 @@ export namespace etabli {
         void openDirectory(
             const DirectoryRequest &request,
             std::optional<WindowState> restoredState = {});
-        void openCategory(
-            const std::string &id,
-            std::optional<WindowState> restoredState = {});
-        void activateCategory(std::string_view id);
-        void closeCategory(const std::string &id);
-        void saveCategoryState(const CategoryWindow &category) const;
         void restoreWindowSession();
         void saveWindowSession() const;
     };

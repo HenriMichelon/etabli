@@ -2,10 +2,10 @@ module;
 #include <gio/gdesktopappinfo.h>
 #include <glib.h>
 
-module etabli.app.xdg_menu;
+module etabli.app.applications.xdg_menu;
 
 import std;
-import etabli.app.tool_catalog;
+import etabli.app.applications.tool_catalog;
 
 namespace etabli {
     namespace {

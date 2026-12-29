@@ -67,6 +67,8 @@
     "etabli_development": "Development",
     "etabli_launch_failed": "Unable to open",
     "etabli_applications": "Applications",
+    "etabli_all_applications": "All Applications",
+    "etabli_categories": "Categories",
     "etabli_add_favorite": "Add to favorites",
     "etabli_remove_favorite": "Remove from favorites",
     "etabli_favorites_save_failed": "Could not save favorites",

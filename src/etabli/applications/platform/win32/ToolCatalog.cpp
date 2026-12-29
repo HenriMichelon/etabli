@@ -4,7 +4,7 @@ module;
 #include <shlobj.h>
 #include <windows.h>
 
-module etabli.app.tool_catalog;
+module etabli.app.applications.tool_catalog;
 
 import std;
 

@@ -1,0 +1,56 @@
+export module etabli.app.applications;
+
+import std;
+import etabli.app.applications.category_window;
+import etabli.app.applications.events;
+import etabli.app.applications.tool_catalog;
+import etabli.app.theme;
+import etabli.app.window_state_store;
+import etabli.event_subscriptions;
+import etabli.geometry_2d;
+import etabli.native_window;
+import etabli.preferences_store;
+import etabli.ui.core;
+
+export namespace etabli {
+    class Applications {
+    public:
+        static constexpr std::string_view SESSION_KIND = "category";
+
+        Applications(
+            NativeWindow &window,
+            const WindowStateStore &windowStates,
+            const theme::Theme &appearance,
+            std::function<Rect()> getWorkspace,
+            std::function<Rect(const std::optional<WindowState> &)> getInitialWindowRect);
+
+        std::size_t getWindowCount() const { return categories.size(); }
+        std::shared_ptr<ui::Window> restore(const SessionWindow &entry);
+        void appendSession(
+            std::vector<SessionWindow> &session,
+            const std::shared_ptr<ui::Window> &focused) const;
+
+    private:
+        NativeWindow &window;
+        const WindowStateStore &windowStates;
+        const theme::Theme &appearance;
+        const std::function<Rect()> getWorkspace;
+        const std::function<Rect(const std::optional<WindowState> &)> getInitialWindowRect;
+        const ToolCatalog catalog;
+        const PreferencesStore favoritePreferences{"etabli", "application-favorites.json"};
+        std::vector<std::string> applicationFavorites;
+        std::list<std::shared_ptr<CategoryWindow>> categories;
+        EventSubscriptions subscriptions;
+
+        void loadApplicationFavorites();
+        void setApplicationFavorite(const ApplicationFavoriteRequest &request);
+        void launch(const std::string &id);
+        std::shared_ptr<ui::Window> openCategory(
+            const std::string &id,
+            std::optional<WindowState> restoredState = {});
+        void activateCategory(std::string_view id);
+        void closeCategory(const std::string &id);
+        WindowState getCategoryState(const CategoryWindow &category) const;
+        void saveCategoryState(const CategoryWindow &category) const;
+    };
+}

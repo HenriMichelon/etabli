@@ -1,4 +1,4 @@
-export module etabli.app.category_window;
+export module etabli.app.applications.category_window;
 
 import std;
 import etabli.app.workbench_window;
@@ -8,9 +8,22 @@ import etabli.ui.core;
 import etabli.ui.table;
 import etabli.window_event;
 import etabli.app.theme;
-import etabli.app.tool_catalog;
+import etabli.app.applications.tool_catalog;
 
 export namespace etabli {
+    inline const DesktopEntry ALL_APPLICATIONS_ENTRY{
+        .kind = DesktopEntryKind::CATEGORY,
+        .id = "all-applications",
+        .label = "etabli_all_applications",
+        .icon = "etabli-applications.svg",
+    };
+
+    inline const DesktopEntry CATEGORIES_ENTRY{
+        .kind = DesktopEntryKind::CATEGORY,
+        .id = "categories",
+        .label = "etabli_categories",
+    };
+
     class CategoryWindow final : public WorkbenchWindow {
     public:
         CategoryWindow(

@@ -1,4 +1,4 @@
-module etabli.app.tool_catalog;
+module etabli.app.applications.tool_catalog;
 
 import std;
 
