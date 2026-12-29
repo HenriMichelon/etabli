@@ -4,6 +4,7 @@ import std;
 import etabli.context;
 import etabli.event_manager;
 import etabli.geometry_2d;
+import etabli.native_window;
 import etabli.resources.unique;
 import etabli.types;
 import etabli.ui.alignment;
@@ -197,6 +198,13 @@ namespace etabli::ui {
             clicked = NO_ITEM;
             ctx().events.push(UIEvent::OnMouseDown, {.button = button, .x = x, .y = y}, id);
             return true;
+        }
+
+        if (icon) {
+            ctx().events.push(
+                UIEvent::OnClickItem,
+                {.index = index, .item = icon, .modifiers = getNativeWindow().getInputModifiers()},
+                id);
         }
 
         constexpr auto doubleClickInterval = std::chrono::milliseconds{400};

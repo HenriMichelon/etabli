@@ -1,0 +1,193 @@
+module etabli.app.workbench_window;
+
+import std;
+import etabli.app.theme;
+import etabli.geometry_2d;
+import etabli.locale;
+import etabli.native_window;
+import etabli.resources.font;
+import etabli.resources.unique;
+import etabli.types;
+import etabli.ui.alignment;
+import etabli.ui.button;
+import etabli.ui.core;
+import etabli.ui.event;
+import etabli.ui.floating_window;
+import etabli.ui.grid;
+import etabli.ui.icon;
+import etabli.ui.icon_grid;
+import etabli.ui.icon_svg;
+import etabli.ui.panel;
+import etabli.ui.ruler_popup;
+import etabli.ui.scroll_bar;
+import etabli.ui.table;
+import etabli.ui.value_select;
+import etabli.utils;
+import etabli.window_event;
+
+namespace etabli {
+    WorkbenchWindow::WorkbenchWindow(
+        ui::FloatingWindowConfiguration configuration,
+        const theme::Theme &appearance,
+        bool listView,
+        float zoom)
+        : FloatingWindow{
+              std::move(configuration),
+              appearance.createWorkbenchWindowStyle(getResourceDirectory() / "icons")},
+          appearance{appearance},
+          listView{listView},
+          zoom{clampZoom(zoom)} {}
+
+    float WorkbenchWindow::clampZoom(float factor) {
+        return std::clamp(
+            factor,
+            theme::Theme::MIN_ICON_ZOOM_PERCENT / 100.0f,
+            theme::Theme::MAX_ICON_ZOOM_PERCENT / 100.0f);
+    }
+
+    void WorkbenchWindow::onAttach() {
+        FloatingWindow::onAttach();
+        getContent().skipInvisibleChildren(true);
+        const auto iconDirectory = getResourceDirectory() / "icons";
+        zoomButton = std::make_shared<ui::Button>();
+        addTitleAction(zoomButton, appearance.getTitleActionButtonResource());
+        viewButton = std::make_shared<ui::Button>();
+        addTitleAction(viewButton, appearance.getTitleActionButtonResource());
+        viewGlyph = viewButton->create<ui::IconSVG>(
+            appearance.getTitleActionIconResource(),
+            ui::Alignment::CENTER,
+            (iconDirectory / (listView ? "view-icons.svg" : "view-list.svg")).string(),
+            appearance.getIconStrokeWidth());
+        viewGlyph->setScale(appearance.getIconScale());
+        viewButton->setName(_T(listView ? "etabli_show_icons" : "etabli_show_list"));
+        zoomButton->setName(_T("etabli_zoom"));
+        const auto zoomGlyph = zoomButton->create<ui::IconSVG>(
+            appearance.getTitleActionIconResource(),
+            ui::Alignment::CENTER,
+            (iconDirectory / "zoom.svg").string(),
+            0.0f);
+        zoomGlyph->setScale(appearance.getIconScale());
+
+        const auto connect = [this](const ui::Button &button, auto action) {
+            subscribe(ui::UIEvent::OnClick, button.id, [this, action](const auto &) { (this->*action)(); });
+            subscribe(ui::UIEvent::OnKeyDown, button.id, [this, action](const auto &event) {
+                if (event.payload.key == KeyCode::enter || event.payload.key == KeyCode::keypadEnter) {
+                    (this->*action)();
+                }
+            });
+        };
+        connect(*viewButton, &WorkbenchWindow::toggleView);
+        connect(*zoomButton, &WorkbenchWindow::toggleZoomPopup);
+    }
+
+    void WorkbenchWindow::createViews() {
+        auto &content = getContent();
+        iconGrid = content.create<ui::IconGrid>(
+            ui::Alignment::FILL,
+            appearance.createWorkbenchIconGridStyle(),
+            getScrollBar());
+        table = content.create<ui::Table>(
+            ui::Alignment::FILL,
+            appearance.getDirectorySelectionResource(),
+            getScrollBar());
+        table->setFont(appearance.getListFont());
+        table->getGrid()->setDrawBackground(false);
+        table->addColumn(_T("etabli_column_name"));
+        table->setVisible(listView);
+        iconGrid->setVisible(!listView);
+        applyZoom();
+    }
+
+    void WorkbenchWindow::onDetach() {
+        closeZoomPopup();
+        viewGlyph.reset();
+        zoomButton.reset();
+        viewButton.reset();
+        table.reset();
+        iconGrid.reset();
+        FloatingWindow::onDetach();
+    }
+
+    void WorkbenchWindow::setListView(bool enabled) {
+        if (listView == enabled) {
+            return;
+        }
+        const auto hadFocus = getFocusedWidget().get() == &activeView();
+        activeView().setVisible(false);
+        listView = enabled;
+        closeZoomPopup();
+        updateViewButton();
+        getScrollBar()->setValue(0);
+        activeView().setVisible(true);
+        if (hadFocus) {
+            activeView().setFocus();
+        }
+    }
+
+    void WorkbenchWindow::updateViewButton() {
+        viewButton->setName(_T(listView ? "etabli_show_icons" : "etabli_show_list"));
+        viewGlyph->setSVG(
+            (getResourceDirectory() / "icons" / (listView ? "view-icons.svg" : "view-list.svg")).string(),
+            appearance.getIconStrokeWidth());
+    }
+
+    void WorkbenchWindow::setZoom(float factor) {
+        zoom = clampZoom(factor);
+        applyZoom();
+    }
+
+    ui::Widget &WorkbenchWindow::activeView() const {
+        if (listView) {
+            return *table;
+        }
+        return *iconGrid;
+    }
+
+    int32 WorkbenchWindow::getSelectedIndex() const {
+        return listView ? table->getSelectedRow() : iconGrid->getSelectedIndex();
+    }
+
+    void WorkbenchWindow::applyZoom() {
+        iconGrid->setZoom(zoom);
+        table->setFontScale(appearance.getFontScale() * zoom);
+        table->setDefaultRowHeight(appearance.getLayout().statusBarHeight * zoom);
+    }
+
+    void WorkbenchWindow::toggleZoomPopup() {
+        if (!zoomPopup.expired()) {
+            closeZoomPopup();
+            return;
+        }
+
+        const auto &button = zoomButton->getRect();
+        const auto &origin = getRect();
+        const auto popup = std::make_shared<ui::RulerPopup>(
+            Rect{origin.x + button.x, origin.y + button.y, button.width, button.height},
+            appearance.getZoomRulerPopupStyle(),
+            _T("etabli_zoom"),
+            theme::Theme::MIN_ICON_ZOOM_PERCENT,
+            theme::Theme::MAX_ICON_ZOOM_PERCENT,
+            zoom * 100.0f,
+            theme::Theme::ICON_ZOOM_STEP_PERCENT,
+            [self = weak_from_this()](float value) {
+                if (const auto owner = self.lock(); owner && owner->isAttached()) {
+                    auto &window = static_cast<WorkbenchWindow &>(*owner);
+                    const auto factor = value / 100.0f;
+                    if (window.zoom != factor) {
+                        window.setZoom(factor);
+                        window.onZoomChanged();
+                    }
+                }
+            });
+        popup->inheritStyle(*this);
+        zoomPopup = popup;
+        getNativeWindow().addUiWindow(popup);
+    }
+
+    void WorkbenchWindow::closeZoomPopup() {
+        if (const auto popup = zoomPopup.lock()) {
+            popup->close();
+        }
+        zoomPopup.reset();
+    }
+}

@@ -2,6 +2,7 @@ module etabli.app.window;
 
 import std;
 import etabli.app.directory_window;
+import etabli.app.file_operations;
 import etabli.app.storage_devices;
 import etabli.app.window_state_store;
 import etabli.main_loop;
@@ -166,8 +167,13 @@ namespace etabli {
         const auto stateKey = request.roots.size() == 1 ? WindowStateStore::directoryKey(request.roots.front())
                                                         : locationKey;
         const auto saved = restoredState ? restoredState : windowStates.load(stateKey);
+        auto initialState = restoredState;
         if (saved) {
             rect = saved->rect;
+        } else if (const auto &parent = request.parentState) {
+            rect.width = parent->rect.width;
+            rect.height = parent->rect.height;
+            initialState = WindowState{rect, parent->listView, parent->zoom};
         }
         const auto directory = std::make_shared<DirectoryWindow>(
             request.title,
@@ -179,7 +185,7 @@ namespace etabli {
             windowStates,
             locationKey,
             request.initialDirectory,
-            restoredState);
+            initialState);
         directories.emplace(request.id, directory);
         window.addUiWindow(directory);
         directory->subscribe(
@@ -320,6 +326,13 @@ namespace etabli {
                 }
                 if (id == "home" && !homeDirectory.empty() && !directory.empty()) {
                     openDirectory({id, _T("etabli_home"), {homeDirectory}, std::move(directory)}, entry.state);
+                } else if (id.starts_with("directory/") && !directory.empty()) {
+                    const auto rootKey = std::string_view{id}.substr(std::string_view{"directory/"}.size());
+                    const auto root = std::filesystem::path{std::u8string{rootKey.begin(), rootKey.end()}};
+                    const auto name = root.filename();
+                    openDirectory(
+                        {id, fileDisplayName(name.empty() ? root : name), {root}, std::move(directory)},
+                        entry.state);
                 } else if (id.starts_with("disk/")) {
                     const auto disk = std::ranges::find(disks, std::string_view{id}.substr(5), &StorageDevice::name);
                     if (disk != disks.end()) {

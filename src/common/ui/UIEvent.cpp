@@ -32,6 +32,7 @@ namespace etabli::ui {
     constinit const Event<UIEventMoveItem> UIEvent::OnMoveItem{};
     constinit const Event<UIEventItem> UIEvent::OnSelectItem{};
     constinit const Event<UIEventExpand> UIEvent::OnExpandItem{};
+    constinit const Event<UIEventClickItem> UIEvent::OnClickItem{};
     constinit const Event<UIEventItem> UIEvent::OnDoubleClickItem{};
     constinit const Event<UIEventSort> UIEvent::OnSortColumn{};
     constinit const Event<UIEventColumn> UIEvent::OnResizeColumn{};

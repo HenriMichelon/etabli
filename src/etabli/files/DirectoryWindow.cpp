@@ -1,10 +1,15 @@
 module etabli.app.directory_window;
 
 import std;
+import etabli.app.workbench_window;
+import etabli.ui.icon;
+import etabli.app.events;
 import etabli.app.file_operations;
 import etabli.app.theme;
 import etabli.app.window_state_store;
+import etabli.context;
 import etabli.directory_watcher;
+import etabli.event_manager;
 import etabli.event_subscriptions;
 import etabli.geometry_2d;
 import etabli.locale;
@@ -18,17 +23,14 @@ import etabli.ui.button;
 import etabli.ui.core;
 import etabli.ui.event;
 import etabli.ui.floating_window;
-import etabli.ui.grid;
 import etabli.ui.icon_grid;
 import etabli.ui.icon_svg;
 import etabli.ui.menu;
 import etabli.ui.panel;
-import etabli.ui.ruler_popup;
 import etabli.ui.scroll_bar;
 import etabli.ui.value_select;
 import etabli.ui.text;
 import etabli.ui.text_edit;
-import etabli.resources.font;
 import etabli.ui.table;
 import etabli.types;
 import etabli.utils;
@@ -46,7 +48,7 @@ namespace etabli {
         WindowStateKey locationKey,
         std::optional<std::filesystem::path> initialDirectory,
         std::optional<WindowState> initialState)
-        : FloatingWindow{
+        : WorkbenchWindow{
               ui::FloatingWindowConfiguration{
                   .title = std::move(title),
                   .initialRect = initialRect,
@@ -54,8 +56,7 @@ namespace etabli {
                   .minimumWidth = appearance.getDirectoryMinimumWidth(),
                   .minimumHeight = appearance.getLayout().categoryMinimumSize.height,
               },
-              appearance.createWorkbenchWindowStyle(getResourceDirectory() / "icons")},
-          appearance{appearance},
+              appearance},
           clipboard{clipboard},
           windowStates{windowStates},
           locationKey{std::move(locationKey)},
@@ -64,9 +65,8 @@ namespace etabli {
           roots{std::move(roots)} {}
 
     void DirectoryWindow::onAttach() {
-        FloatingWindow::onAttach();
+        WorkbenchWindow::onAttach();
         auto &content = getContent();
-        content.skipInvisibleChildren(true);
         const auto bar = content.create<ui::Box>(appearance.getDirectoryToolbarResource(), ui::Alignment::TOP);
         bar->setDrawBackground(false);
         const auto configureButton = [this](
@@ -103,26 +103,12 @@ namespace etabli {
         });
         addButton("refresh.svg", [this] { refresh(); });
         addButton("plus.svg", [this] { runAction(Action::NEW_FOLDER); });
-        zoomButton = std::make_shared<ui::Button>();
-        addTitleAction(zoomButton, appearance.getTitleActionButtonResource());
-        viewButton = std::make_shared<ui::Button>();
-        addTitleAction(viewButton, appearance.getTitleActionButtonResource());
-        viewGlyph = configureButton(viewButton, appearance.getTitleActionIconResource(), "view-list.svg", [this] {
-            toggleView();
-        });
-        viewButton->setName(_T("etabli_show_list"));
         location = bar->create<ui::TextEdit>(ui::Alignment::FILL);
         nameInput = content.create<ui::TextEdit>(appearance.getDirectoryInputResource(), ui::Alignment::TOP);
         nameInput->setVisible(false);
         status = content.create<ui::Text>(ui::Alignment::BOTTOM);
         status->setVisible(false);
-        table = content.create<ui::Table>(
-            ui::Alignment::FILL,
-            appearance.getDirectorySelectionResource(),
-            getScrollBar());
-        table->setFont(appearance.getListFont());
-        table->getGrid()->setDrawBackground(false);
-        table->addColumn(_T("etabli_column_name"));
+        createViews();
         const auto widths = appearance.getDirectoryColumnWidths();
         table->addColumn(_T("etabli_column_type"), widths.type);
         table->addColumn(_T("etabli_column_size"), widths.size);
@@ -140,29 +126,19 @@ namespace etabli {
                 }
             }
         });
-        zoomButton->setName(_T("etabli_zoom"));
-        const auto zoomGlyph = zoomButton->create<ui::IconSVG>(
-            appearance.getTitleActionIconResource(),
-            ui::Alignment::CENTER,
-            (getResourceDirectory() / "icons" / "zoom.svg").string(),
-            0.0f);
-        zoomGlyph->setScale(appearance.getIconScale());
-        subscribe(ui::UIEvent::OnClick, zoomButton->id, [this](const auto &) { toggleZoomPopup(); });
-        subscribe(ui::UIEvent::OnKeyDown, zoomButton->id, [this](const auto &event) {
-            if (event.payload.key == KeyCode::enter || event.payload.key == KeyCode::keypadEnter) {
-                toggleZoomPopup();
-            }
-        });
-        iconGrid = content.create<ui::IconGrid>(
-            ui::Alignment::FILL,
-            appearance.createWorkbenchIconGridStyle(),
-            getScrollBar());
-        table->setVisible(false);
-
         const auto connectView = [this](const ui::Widget &widget) {
+            subscribe(ui::UIEvent::OnClickItem, widget.id, [this](const auto &event) {
+                if (event.payload.item) {
+                    activate(
+                        event.payload.item->template getUserData<std::filesystem::path>(),
+                        event.payload.modifiers.shift ? Activation::SHIFT_CLICK : Activation::CLICK);
+                }
+            });
             subscribe(ui::UIEvent::OnDoubleClickItem, widget.id, [this](const auto &event) {
                 if (event.payload.item) {
-                    activate(event.payload.item->template getUserData<std::filesystem::path>());
+                    activate(
+                        event.payload.item->template getUserData<std::filesystem::path>(),
+                        Activation::DOUBLE_CLICK);
                 }
             });
             subscribe(ui::UIEvent::OnMouseDown, widget.id, [this](const auto &event) {
@@ -193,16 +169,10 @@ namespace etabli {
     void DirectoryWindow::onDetach() {
         subscriptions.clear();
         watcher.reset();
-        closeZoomPopup();
-        zoomButton.reset();
-        viewButton.reset();
-        viewGlyph.reset();
-        iconGrid.reset();
-        table.reset();
         status.reset();
         nameInput.reset();
         location.reset();
-        FloatingWindow::onDetach();
+        WorkbenchWindow::onDetach();
     }
 
     void DirectoryWindow::watchDirectory() {
@@ -238,7 +208,8 @@ namespace etabli {
             return;
         }
         const auto rect = getRect();
-        const auto listView = view == View::LIST;
+        const auto listView = isListView();
+        const auto zoom = getZoom();
         const auto geometryChanged = rect != lastSavedWindowRect;
         if (savedState && !geometryChanged && savedState->listView == listView && savedState->zoom == zoom) {
             return;
@@ -257,13 +228,8 @@ namespace etabli {
         savedState = windowStates.load(currentStateKey());
         const auto state = initialState.value_or(savedState.value_or(WindowState{}));
         initialState.reset();
-        const auto listView = state.listView;
-        zoom = std::clamp(
-            state.zoom,
-            theme::Theme::MIN_ICON_ZOOM_PERCENT / 100.0f,
-            theme::Theme::MAX_ICON_ZOOM_PERCENT / 100.0f);
-        applyZoom();
-        setView(listView ? View::LIST : View::ICONS);
+        setZoom(state.zoom);
+        setListView(state.listView);
         watchDirectory();
         refresh();
     }
@@ -299,14 +265,30 @@ namespace etabli {
         showCurrentLocation();
     }
 
-    void DirectoryWindow::activate(const std::filesystem::path &path) {
+    void DirectoryWindow::activate(
+        const std::filesystem::path &path,
+        Activation activation) {
         if (path.empty()) {
             return;
         }
         try {
             if (std::filesystem::is_directory(path)) {
-                navigate(path);
-            } else {
+                if (activation == Activation::CLICK) {
+                    const auto key = WindowStateStore::directoryKey(path);
+                    const auto name = path.filename();
+                    ctx().events.push(
+                        OPEN_DIRECTORY,
+                        DirectoryRequest{
+                            "directory/" + key.key,
+                            fileDisplayName(name.empty() ? path : name),
+                            {path},
+                            std::nullopt,
+                            WindowState{getRect(), isListView(), getZoom()},
+                        });
+                } else if (activation != Activation::DOUBLE_CLICK) {
+                    navigate(path);
+                }
+            } else if (activation == Activation::OPEN || activation == Activation::DOUBLE_CLICK) {
                 openFile(path);
             }
         } catch (const std::exception &error) {
@@ -374,7 +356,7 @@ namespace etabli {
     void DirectoryWindow::showEntries(const std::filesystem::path &selected) {
         const auto match = std::ranges::find(entries, selected, &DirectoryEntry::path);
         const auto index = match == entries.end() ? -1 : static_cast<int32>(match - entries.begin());
-        if (view == View::LIST) {
+        if (isListView()) {
             table->setRowModel(
                 static_cast<int32>(entries.size()),
                 [this](int32 row, int32 column) { return createCell(row, column); },
@@ -400,92 +382,22 @@ namespace etabli {
 
     void DirectoryWindow::clearView() {
         getScrollBar()->setValue(0);
-        if (view == View::LIST) {
+        if (isListView()) {
             table->setRowModel(0, {});
         } else {
             iconGrid->setItems({});
         }
     }
 
-    ui::Widget &DirectoryWindow::activeView() const {
-        if (view == View::LIST) {
-            return *table;
-        }
-        return *iconGrid;
-    }
-
-    void DirectoryWindow::applyZoom() {
-        iconGrid->setZoom(zoom);
-        table->setFontScale(appearance.getFontScale() * zoom);
-        table->setDefaultRowHeight(appearance.getLayout().statusBarHeight * zoom);
-    }
-
-    void DirectoryWindow::toggleZoomPopup() {
-        if (!zoomPopup.expired()) {
-            closeZoomPopup();
-            return;
-        }
-
-        const auto &button = zoomButton->getRect();
-        const auto &origin = getRect();
-        const auto popup = std::make_shared<ui::RulerPopup>(
-            Rect{origin.x + button.x, origin.y + button.y, button.width, button.height},
-            appearance.getZoomRulerPopupStyle(),
-            _T("etabli_zoom"),
-            theme::Theme::MIN_ICON_ZOOM_PERCENT,
-            theme::Theme::MAX_ICON_ZOOM_PERCENT,
-            zoom * 100.0f,
-            theme::Theme::ICON_ZOOM_STEP_PERCENT,
-            [self = weak_from_this()](float value) {
-                if (const auto owner = self.lock(); owner && owner->isAttached()) {
-                    auto &window = static_cast<DirectoryWindow &>(*owner);
-                    const auto factor = value / 100.0f;
-                    if (window.zoom != factor) {
-                        window.zoom = factor;
-                        window.applyZoom();
-                        window.saveState();
-                    }
-                }
-            });
-        popup->inheritStyle(*this);
-        zoomPopup = popup;
-        getNativeWindow().addUiWindow(popup);
-    }
-
-    void DirectoryWindow::closeZoomPopup() {
-        if (const auto popup = zoomPopup.lock()) {
-            popup->close();
-        }
-        zoomPopup.reset();
-    }
-
     void DirectoryWindow::toggleView() {
         const auto selection = selectedPath();
-        setView(view == View::LIST ? View::ICONS : View::LIST);
+        setListView(!isListView());
         showEntries(selection);
         activeView().setFocus();
         saveState();
     }
 
-    void DirectoryWindow::setView(View newView) {
-        if (newView == view) {
-            return;
-        }
-        const auto hadFocus = getFocusedWidget().get() == &activeView();
-        activeView().setVisible(false);
-        view = newView;
-        const auto showIcons = view == View::LIST;
-        closeZoomPopup();
-        viewGlyph->setSVG(
-            (getResourceDirectory() / "icons" / (showIcons ? "view-icons.svg" : "view-list.svg")).string(),
-            appearance.getIconStrokeWidth());
-        viewButton->setName(_T(showIcons ? "etabli_show_icons" : "etabli_show_list"));
-        getScrollBar()->setValue(0);
-        activeView().setVisible(true);
-        if (hadFocus) {
-            activeView().setFocus();
-        }
-    }
+    void DirectoryWindow::onZoomChanged() { saveState(); }
 
     std::shared_ptr<ui::Widget> DirectoryWindow::createCell(
         int32 row,
@@ -524,7 +436,7 @@ namespace etabli {
     }
 
     std::filesystem::path DirectoryWindow::selectedPath() const {
-        const auto row = view == View::LIST ? table->getSelectedRow() : iconGrid->getSelectedIndex();
+        const auto row = getSelectedIndex();
         if (row >= 0 && static_cast<std::size_t>(row) < entries.size()) {
             return entries[row].path;
         }
@@ -717,6 +629,6 @@ namespace etabli {
                 return true;
             }
         }
-        return FloatingWindow::onKeyDown(key);
+        return WorkbenchWindow::onKeyDown(key);
     }
 }

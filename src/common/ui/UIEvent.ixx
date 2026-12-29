@@ -104,6 +104,12 @@ export namespace etabli::ui {
         std::shared_ptr<Widget> item; //!< Item widget, or nullptr
     };
 
+    struct UIEventClickItem {
+        int32 index;
+        std::shared_ptr<Widget> item;
+        KeyModifiers modifiers;
+    };
+
     /**
      * Parameters for UIEvent::OnMoveItem.
      */
@@ -165,17 +171,18 @@ export namespace etabli::ui {
         static const Event<UIEventState> OnStateChange; //!< A CheckWidget state changed
         static const Event<UIEventNumber>
             OnNumberChange; //!< NumberEdit committed value changed; payload UIEventNumber (double)
-        static const Event<UIEventValue> OnValueChange;    //!< Value of a ValueSelect widget changed
-        static const Event<std::any> OnUserDataChange;     //!< user value of a widget changed
-        static const Event<UIEventRange> OnRangeChange;    //!< Range of a ValueSelect widget changed
-        static const Event<UIEventColor> OnColorChange;    //!< Color of a ColorSelector widget changed
-        static const Event<> OnResize;                     //!< A Window size changed
-        static const Event<> OnMove;                       //!< A Window position changed
-        static const Event<UIEventItem> OnInsertItem;      //!< An item was inserted into a List
-        static const Event<UIEventItem> OnRemoveItem;      //!< An item was removed from a List
-        static const Event<UIEventMoveItem> OnMoveItem;    //!< A tab moved to another index
-        static const Event<UIEventItem> OnSelectItem;      //!< The selected item of a List changed
-        static const Event<UIEventExpand> OnExpandItem;    //!< An item of a TreeView was expanded or collapsed
+        static const Event<UIEventValue> OnValueChange; //!< Value of a ValueSelect widget changed
+        static const Event<std::any> OnUserDataChange;  //!< user value of a widget changed
+        static const Event<UIEventRange> OnRangeChange; //!< Range of a ValueSelect widget changed
+        static const Event<UIEventColor> OnColorChange; //!< Color of a ColorSelector widget changed
+        static const Event<> OnResize;                  //!< A Window size changed
+        static const Event<> OnMove;                    //!< A Window position changed
+        static const Event<UIEventItem> OnInsertItem;   //!< An item was inserted into a List
+        static const Event<UIEventItem> OnRemoveItem;   //!< An item was removed from a List
+        static const Event<UIEventMoveItem> OnMoveItem; //!< A tab moved to another index
+        static const Event<UIEventItem> OnSelectItem;   //!< The selected item of a List changed
+        static const Event<UIEventExpand> OnExpandItem; //!< An item of a TreeView was expanded or collapsed
+        static const Event<UIEventClickItem> OnClickItem;
         static const Event<UIEventItem> OnDoubleClickItem; //!< An item of a TreeView was double-clicked
         static const Event<UIEventSort> OnSortColumn; //!< The sorted column or the sort direction of a Table changed
         static const Event<UIEventColumn>

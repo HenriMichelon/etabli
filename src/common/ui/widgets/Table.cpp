@@ -560,21 +560,34 @@ namespace etabli::ui {
         if (button == MouseButton::right) {
             clickedRow = NO_ROW;
             ctx().events.push(UIEvent::OnMouseDown, {.button = button, .x = x, .y = y}, id);
-        } else {
-            constexpr auto doubleClickInterval = std::chrono::milliseconds{400};
-            const auto now = std::chrono::steady_clock::now();
-            if (row != NO_ROW && row == clickedRow && now - lastClick <= doubleClickInterval) {
-                const auto firstCell = getCell(row - firstRow, 0);
-                const auto &children = firstCell->_getChildren();
-                ctx().events.push(
-                    UIEvent::OnDoubleClickItem,
-                    {.index = row, .item = children.size() < 2 ? nullptr : children.back()},
-                    id);
-                clickedRow = NO_ROW;
-            } else {
-                clickedRow = row;
-                lastClick = now;
+            return true;
+        }
+
+        if (row == NO_ROW) {
+            clickedRow = NO_ROW;
+            return true;
+        }
+
+        std::shared_ptr<Widget> item;
+        if (const auto firstCell = getCell(row - firstRow, 0)) {
+            const auto &children = firstCell->_getChildren();
+            if (children.size() >= 2) {
+                item = children.back();
             }
+        }
+        ctx().events.push(
+            UIEvent::OnClickItem,
+            {.index = row, .item = item, .modifiers = getNativeWindow().getInputModifiers()},
+            id);
+
+        constexpr auto doubleClickInterval = std::chrono::milliseconds{400};
+        const auto now = std::chrono::steady_clock::now();
+        if (row == clickedRow && now - lastClick <= doubleClickInterval) {
+            ctx().events.push(UIEvent::OnDoubleClickItem, {.index = row, .item = item}, id);
+            clickedRow = NO_ROW;
+        } else {
+            clickedRow = row;
+            lastClick = now;
         }
         return true;
     }
