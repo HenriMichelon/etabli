@@ -58,12 +58,13 @@ namespace etabli {
         content.skipInvisibleChildren(true);
         const auto bar = content.create<ui::Box>(appearance.getDirectoryToolbarResource(), ui::Alignment::TOP);
         bar->setDrawBackground(false);
-        const auto addButton = [this, &bar](const char *glyph, auto action) {
-            const auto button = bar->create<ui::Button>(
-                appearance.getDirectoryButtonResource(),
-                ui::Alignment::LEFTCENTER);
+        const auto configureButton = [this](
+                                         const std::shared_ptr<ui::Button> &button,
+                                         const std::string &iconResource,
+                                         const char *glyph,
+                                         auto action) {
             const auto icon = button->create<ui::IconSVG>(
-                appearance.getQuitIconResource(),
+                iconResource,
                 ui::Alignment::CENTER,
                 (getResourceDirectory() / "icons" / glyph).string(),
                 appearance.getIconStrokeWidth());
@@ -74,7 +75,13 @@ namespace etabli {
                     action();
                 }
             });
-            return std::pair{button, icon};
+            return icon;
+        };
+        const auto addButton = [this, &bar, &configureButton](const char *glyph, auto action) {
+            const auto button = bar->create<ui::Button>(
+                appearance.getDirectoryButtonResource(),
+                ui::Alignment::LEFTCENTER);
+            configureButton(button, appearance.getQuitIconResource(), glyph, action);
         };
         addButton("arrow-left.svg", [this] { stepHistory(-1); });
         addButton("arrow-right.svg", [this] { stepHistory(1); });
@@ -85,9 +92,11 @@ namespace etabli {
         });
         addButton("refresh.svg", [this] { refresh(); });
         addButton("plus.svg", [this] { runAction(Action::NEW_FOLDER); });
-        auto [toggle, glyph] = addButton("view-list.svg", [this] { toggleView(); });
-        viewButton = std::move(toggle);
-        viewGlyph = std::move(glyph);
+        viewButton = std::make_shared<ui::Button>();
+        addTitleAction(viewButton, appearance.getTitleActionButtonResource());
+        viewGlyph = configureButton(viewButton, appearance.getTitleActionIconResource(), "view-list.svg", [this] {
+            toggleView();
+        });
         viewButton->setName(_T("etabli_show_list"));
         location = bar->create<ui::TextEdit>(ui::Alignment::FILL);
         nameInput = content.create<ui::TextEdit>(appearance.getDirectoryInputResource(), ui::Alignment::TOP);
@@ -120,7 +129,7 @@ namespace etabli {
         });
         iconGrid = content.create<ui::IconGrid>(
             ui::Alignment::FILL,
-            appearance.createDirectoryIconGridStyle(),
+            appearance.createWorkbenchIconGridStyle(),
             getScrollBar());
         table->setVisible(false);
 

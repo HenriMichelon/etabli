@@ -2,7 +2,13 @@ export module etabli.app.category_window;
 
 import std;
 import etabli.geometry_2d;
+import etabli.types;
+import etabli.ui.button;
+import etabli.ui.core;
 import etabli.ui.floating_window;
+import etabli.ui.icon_svg;
+import etabli.ui.table;
+import etabli.ui.icon_grid;
 import etabli.window_event;
 import etabli.app.theme;
 import etabli.app.tool_catalog;
@@ -21,25 +27,24 @@ export namespace etabli {
 
         void onAttach() override;
         void onDetach() override;
-        void onResize() override;
-        bool onMouseDown(
-            MouseButton button,
-            float x,
-            float y) override;
-        bool onMouseUp(
-            MouseButton button,
-            float x,
-            float y) override;
+        bool onKeyDown(KeyCode key) override;
 
     private:
         const theme::Theme &appearance;
         DesktopEntry category;
-        std::string iconResource;
         std::vector<DesktopEntry> tools;
-        std::size_t columns{};
-        std::size_t visibleRows{};
-        std::size_t firstRow{};
+        std::shared_ptr<ui::IconGrid> iconGrid;
+        std::shared_ptr<ui::Table> table;
+        std::shared_ptr<ui::Button> viewButton;
+        std::shared_ptr<ui::IconSVG> viewGlyph;
+        bool listView{};
 
-        void layoutIcons();
+        ui::Widget &activeView() const;
+        int32 getSelectedIndex() const;
+        void showEntries(int32 selection);
+        void toggleView();
+        void sortEntries(ui::Table::SortOrder order);
+
+        void activate(const DesktopEntry &entry);
     };
 }

@@ -8,6 +8,7 @@ import etabli.resources.unique;
 import etabli.ui.alignment;
 import etabli.ui.box;
 import etabli.ui.core;
+import etabli.ui.icon_image;
 import etabli.ui.icon_svg;
 import etabli.ui.text;
 import etabli.window_event;
@@ -27,7 +28,11 @@ export namespace etabli::ui {
             const std::string &label,
             const std::string &iconPath,
             const std::string &iconResource = {}) {
-            create<IconSVG>(iconResource, Alignment::TOPCENTER, iconPath);
+            if (iconPath.ends_with(".png")) {
+                create<IconImage>(iconResource, Alignment::TOPCENTER, iconPath);
+            } else {
+                create<IconSVG>(iconResource, Alignment::TOPCENTER, iconPath);
+            }
             create<Text>(Alignment::TOPCENTER, label);
         }
 

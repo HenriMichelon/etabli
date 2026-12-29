@@ -178,6 +178,10 @@ namespace etabli::theme {
 
     std::string Theme::getGlyphResource() const { return sizeResource(layout.glyphSize); }
 
+    std::string Theme::getTitleActionButtonResource() const { return sizeResource(layout.categoryCloseButtonSize); }
+
+    std::string Theme::getTitleActionIconResource() const { return sizeResource(layout.categoryCloseIconSize); }
+
     std::string Theme::getDirectoryToolbarResource() const { return std::format("height={}", layout.statusBarHeight); }
 
     std::string Theme::getDirectoryButtonResource() const {
@@ -188,7 +192,7 @@ namespace etabli::theme {
 
     std::string Theme::getDirectorySelectionResource() const { return withColor("style=FLAT", iconSelection); }
 
-    ui::IconGridStyle Theme::createDirectoryIconGridStyle() const {
+    ui::IconGridStyle Theme::createWorkbenchIconGridStyle() const {
         return {
             .itemWidth = layout.desktopIconSize.width,
             .itemHeight = layout.desktopIconSize.height,
@@ -217,8 +221,8 @@ namespace etabli::theme {
             .titleResource = withColor(
                 std::format("height={};style={}", layout.categoryTitleHeight, chrome.categoryTitle),
                 categoryTitleBackground),
-            .closeButtonResource = sizeResource(layout.categoryCloseButtonSize),
-            .closeIconResource = sizeResource(layout.categoryCloseIconSize),
+            .closeButtonResource = getTitleActionButtonResource(),
+            .closeIconResource = getTitleActionIconResource(),
             .sideRailResource = std::format("width={}", layout.categoryScrollWidth),
             .gripResource = std::format("height={};style={}", layout.categoryGripHeight, chrome.categoryGrip),
             .gripIconResource = sizeResource(layout.categoryGripIconSize),

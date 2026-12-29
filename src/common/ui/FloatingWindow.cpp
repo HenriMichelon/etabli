@@ -64,6 +64,12 @@ namespace etabli::ui {
         return *sideRail;
     }
 
+    void FloatingWindow::addTitleAction(
+        const std::shared_ptr<Widget> &action,
+        const std::string &resource) {
+        titleBar->addAfter(action, nullptr, Alignment::RIGHTCENTER, resource);
+    }
+
     void FloatingWindow::onAttach() {
         setWidget(std::make_shared<Panel>(), style.frameResource);
 

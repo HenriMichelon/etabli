@@ -6,13 +6,20 @@ import etabli.event_manager;
 import etabli.geometry_2d;
 import etabli.locale;
 import etabli.resources.unique;
+import etabli.types;
 import etabli.ui.alignment;
+import etabli.ui.button;
 import etabli.ui.core;
-import etabli.ui.desktop_icon;
 import etabli.ui.event;
 import etabli.ui.floating_window;
+import etabli.ui.grid;
+import etabli.ui.icon;
+import etabli.ui.icon_svg;
+import etabli.ui.icon_grid;
 import etabli.ui.panel;
 import etabli.ui.scroll_bar;
+import etabli.ui.table;
+import etabli.ui.text;
 import etabli.ui.value_select;
 import etabli.utils;
 import etabli.window_event;
@@ -37,8 +44,7 @@ namespace etabli {
               },
               appearance.createWorkbenchWindowStyle(getResourceDirectory() / "icons")},
           appearance{appearance},
-          category{std::move(category)},
-          iconResource{appearance.getDesktopIconResource()} {
+          category{std::move(category)} {
         for (const auto &entry : entries) {
             if (entry.category == this->category.id) {
                 tools.push_back(entry);
@@ -48,86 +54,139 @@ namespace etabli {
 
     void CategoryWindow::onAttach() {
         FloatingWindow::onAttach();
-        subscribe(ui::UIEvent::OnValueChange, getScrollBar()->id, [this](const auto &) { layoutIcons(); });
-        layoutIcons();
+        const auto iconDirectory = getResourceDirectory() / "icons";
+        viewButton = std::make_shared<ui::Button>();
+        addTitleAction(viewButton, appearance.getTitleActionButtonResource());
+        viewButton->setName(_T("etabli_show_list"));
+        viewGlyph = viewButton->create<ui::IconSVG>(
+            appearance.getTitleActionIconResource(),
+            ui::Alignment::CENTER,
+            (iconDirectory / "view-list.svg").string(),
+            appearance.getIconStrokeWidth());
+        viewGlyph->setScale(appearance.getIconScale());
+        subscribe(ui::UIEvent::OnClick, viewButton->id, [this](const auto &) { toggleView(); });
+        subscribe(ui::UIEvent::OnKeyDown, viewButton->id, [this](const auto &event) {
+            if (event.payload.key == KeyCode::enter || event.payload.key == KeyCode::keypadEnter) {
+                toggleView();
+            }
+        });
+
+        auto &content = getContent();
+        content.skipInvisibleChildren(true);
+        iconGrid = content.create<ui::IconGrid>(
+            ui::Alignment::FILL,
+            appearance.createWorkbenchIconGridStyle(),
+            getScrollBar());
+        table = content.create<ui::Table>(
+            ui::Alignment::FILL,
+            appearance.getDirectorySelectionResource(),
+            getScrollBar());
+        table->getGrid()->setDrawBackground(false);
+        table->setDefaultRowHeight(appearance.getLayout().statusBarHeight);
+        table->addColumn(_T("etabli_column_name"));
+        table->setVisible(false);
+
+        const auto connect = [this](const ui::Widget &view) {
+            subscribe(ui::UIEvent::OnDoubleClickItem, view.id, [this](const auto &event) {
+                if (event.payload.item) {
+                    activate(event.payload.item->template getUserData<DesktopEntry>());
+                }
+            });
+        };
+        connect(*iconGrid);
+        connect(*table);
+
+        subscribe(ui::UIEvent::OnSortColumn, table->id, [this](const auto &event) {
+            sortEntries(static_cast<ui::Table::SortOrder>(event.payload.order));
+        });
+        showEntries(tools.empty() ? ui::IconGrid::NO_ITEM : 0);
     }
 
     void CategoryWindow::onDetach() {
-        columns = 0;
-        visibleRows = 0;
-        firstRow = 0;
+        viewGlyph.reset();
+        viewButton.reset();
+        table.reset();
+        iconGrid.reset();
         FloatingWindow::onDetach();
     }
 
-    void CategoryWindow::onResize() { layoutIcons(); }
-
-    bool CategoryWindow::onMouseDown(
-        MouseButton button,
-        float x,
-        float y) {
-        if (button == MouseButton::wheel) {
-            getScrollBar()->setValue(getScrollBar()->getValue() - 1);
-            return true;
+    ui::Widget &CategoryWindow::activeView() const {
+        if (listView) {
+            return *table;
         }
-        return FloatingWindow::onMouseDown(button, x, y);
+        return *iconGrid;
     }
 
-    bool CategoryWindow::onMouseUp(
-        MouseButton button,
-        float,
-        float) {
-        if (button != MouseButton::wheel) {
-            return false;
-        }
-        getScrollBar()->setValue(getScrollBar()->getValue() + 1);
-        return true;
+    int32 CategoryWindow::getSelectedIndex() const {
+        return listView ? table->getSelectedRow() : iconGrid->getSelectedIndex();
     }
 
-    void CategoryWindow::layoutIcons() {
-        const auto &scrollBar = getScrollBar();
-        if (!scrollBar) {
-            return;
-        }
-        auto &iconGrid = getContent();
-        const auto &layout = appearance.getLayout();
-        const auto rowHeight = std::max(layout.categoryRowHeight, layout.desktopIconSize.height);
-        const auto newColumns = static_cast<std::size_t>(
-            std::max(1.0f, std::floor(iconGrid.getWidth() / (layout.desktopIconSize.width + 1))));
-        const auto newVisibleRows = static_cast<std::size_t>(
-            std::max(1.0f, std::floor(iconGrid.getHeight() / (rowHeight + 1))));
-        const auto rowCount = (tools.size() + newColumns - 1) / newColumns;
-        const auto maxFirstRow = rowCount - std::min(rowCount, newVisibleRows);
-        scrollBar->setMax(static_cast<float>(maxFirstRow));
-        const auto newFirstRow = std::min(maxFirstRow, static_cast<std::size_t>(std::round(scrollBar->getValue())));
-        if (newColumns == columns && newVisibleRows == visibleRows && newFirstRow == firstRow) {
+    void CategoryWindow::showEntries(int32 selection) {
+        if (listView) {
+            table->setRowModel(
+                static_cast<int32>(tools.size()),
+                [this](int32 row, int32) {
+                    const auto &entry = tools[row];
+                    const auto name = std::make_shared<ui::Text>(_T(entry.label));
+                    name->setUserData(entry);
+                    return name;
+                },
+                selection);
             return;
         }
 
-        columns = newColumns;
-        visibleRows = newVisibleRows;
-        firstRow = newFirstRow;
-        const auto hadIconFocus = std::dynamic_pointer_cast<ui::DesktopIcon>(getFocusedWidget()) != nullptr;
-        iconGrid.removeAll();
         const auto iconDirectory = getResourceDirectory() / "icons";
-        const auto glyphResource = appearance.getGlyphResource();
-        for (auto rowIndex = firstRow; rowIndex < std::min(rowCount, firstRow + visibleRows); ++rowIndex) {
-            const auto row = iconGrid.create<ui::Panel>(ui::Alignment::TOP);
-            row->setDrawBackground(false);
-            row->setHeight(rowHeight);
-            const auto start = rowIndex * columns;
-            for (auto index = start; index < std::min(tools.size(), start + columns); ++index) {
-                const auto &entry = tools[index];
-                const auto icon = row->create<ui::DesktopIcon>(iconResource, ui::Alignment::LEFTTOP);
-                icon->setPadding(layout.iconPadding);
-                icon->setContent(_T(entry.label), (iconDirectory / entry.icon).string(), glyphResource);
-                icon->subscribe(ui::DesktopIcon::ACTIVATED, icon->id, [kind = entry.kind, id = entry.id](const auto &) {
-                    const auto &request = kind == DesktopEntryKind::TOOL ? LAUNCH_TOOL : OPEN_CATEGORY;
-                    ctx().events.push(request, id);
-                });
+        std::vector<ui::IconGridItem> items;
+        items.reserve(tools.size());
+        for (const auto &entry : tools) {
+            items.push_back({_T(entry.label), (iconDirectory / entry.icon).string(), entry});
+        }
+        iconGrid->setItems(std::move(items), selection);
+    }
+
+    void CategoryWindow::toggleView() {
+        const auto selection = getSelectedIndex();
+        activeView().setVisible(false);
+        listView = !listView;
+        const auto iconDirectory = getResourceDirectory() / "icons";
+        viewButton->setName(_T(listView ? "etabli_show_icons" : "etabli_show_list"));
+        viewGlyph->setSVG(
+            (iconDirectory / (listView ? "view-icons.svg" : "view-list.svg")).string(),
+            appearance.getIconStrokeWidth());
+        getScrollBar()->setValue(0);
+        activeView().setVisible(true);
+        showEntries(selection);
+        activeView().setFocus();
+    }
+
+    void CategoryWindow::sortEntries(ui::Table::SortOrder order) {
+        if (order == ui::Table::SortOrder::NONE) {
+            return;
+        }
+        const auto selection = getSelectedIndex();
+        const auto selectedId = selection >= 0 ? tools[selection].id : std::string{};
+        std::ranges::stable_sort(tools, [order](const auto &left, const auto &right) {
+            const auto leftName = _T(left.label);
+            const auto rightName = _T(right.label);
+            return order == ui::Table::SortOrder::ASCENDING ? leftName < rightName : rightName < leftName;
+        });
+        const auto selected = std::ranges::find(tools, selectedId, &DesktopEntry::id);
+        showEntries(selected == tools.end() ? ui::Table::NO_ROW : static_cast<int32>(selected - tools.begin()));
+    }
+
+    bool CategoryWindow::onKeyDown(KeyCode key) {
+        if (getFocusedWidget().get() == &activeView() && (key == KeyCode::enter || key == KeyCode::keypadEnter)) {
+            const auto selected = getSelectedIndex();
+            if (selected >= 0) {
+                activate(tools[selected]);
+                return true;
             }
         }
-        if (hadIconFocus) {
-            focusNextWidget();
-        }
+        return FloatingWindow::onKeyDown(key);
+    }
+
+    void CategoryWindow::activate(const DesktopEntry &entry) {
+        const auto &request = entry.kind == DesktopEntryKind::TOOL ? LAUNCH_TOOL : OPEN_CATEGORY;
+        ctx().events.push(request, entry.id);
     }
 }

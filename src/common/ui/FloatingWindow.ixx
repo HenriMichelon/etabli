@@ -71,6 +71,11 @@ export namespace etabli::ui {
             float x,
             float y) override;
 
+    protected:
+        void addTitleAction(
+            const std::shared_ptr<Widget> &action,
+            const std::string &resource);
+
     private:
         FloatingWindowConfiguration configuration;
         FloatingWindowStyle style;

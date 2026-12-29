@@ -75,11 +75,13 @@ export namespace etabli::theme {
         std::string getQuitIconResource() const;
         std::string getDesktopIconResource() const;
         std::string getGlyphResource() const;
+        std::string getTitleActionButtonResource() const;
+        std::string getTitleActionIconResource() const;
         std::string getDirectoryToolbarResource() const;
         std::string getDirectoryButtonResource() const;
         std::string getDirectoryInputResource() const;
         std::string getDirectorySelectionResource() const;
-        ui::IconGridStyle createDirectoryIconGridStyle() const;
+        ui::IconGridStyle createWorkbenchIconGridStyle() const;
         DirectoryColumnWidths getDirectoryColumnWidths() const;
         float getDirectoryMinimumWidth() const;
         ui::FloatingWindowStyle createWorkbenchWindowStyle(const std::filesystem::path &iconDirectory) const;
