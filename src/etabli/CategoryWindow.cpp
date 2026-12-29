@@ -20,6 +20,7 @@ import etabli.ui.icon_grid;
 import etabli.ui.panel;
 import etabli.ui.ruler_popup;
 import etabli.ui.scroll_bar;
+import etabli.resources.font;
 import etabli.ui.table;
 import etabli.ui.text;
 import etabli.ui.value_select;
@@ -91,7 +92,6 @@ namespace etabli {
             (getResourceDirectory() / "icons" / "zoom.svg").string(),
             0.0f);
         zoomGlyph->setScale(appearance.getIconScale());
-        zoomButton->setVisible(!listView);
         subscribe(ui::UIEvent::OnClick, zoomButton->id, [this](const auto &) { toggleZoomPopup(); });
         subscribe(ui::UIEvent::OnKeyDown, zoomButton->id, [this](const auto &event) {
             if (event.payload.key == KeyCode::enter || event.payload.key == KeyCode::keypadEnter) {
@@ -102,16 +102,16 @@ namespace etabli {
             ui::Alignment::FILL,
             appearance.createWorkbenchIconGridStyle(),
             getScrollBar());
-        iconGrid->setZoom(zoom);
         table = content.create<ui::Table>(
             ui::Alignment::FILL,
             appearance.getDirectorySelectionResource(),
             getScrollBar());
+        table->setFont(appearance.getListFont());
         table->getGrid()->setDrawBackground(false);
-        table->setDefaultRowHeight(appearance.getLayout().statusBarHeight);
         table->addColumn(_T("etabli_column_name"));
         table->setVisible(listView);
         iconGrid->setVisible(!listView);
+        applyZoom();
 
         const auto connect = [this](const ui::Widget &view) {
             subscribe(ui::UIEvent::OnDoubleClickItem, view.id, [this](const auto &event) {
@@ -173,10 +173,13 @@ namespace etabli {
         iconGrid->setItems(std::move(items), selection);
     }
 
+    void CategoryWindow::applyZoom() {
+        iconGrid->setZoom(zoom);
+        table->setFontScale(appearance.getFontScale() * zoom);
+        table->setDefaultRowHeight(appearance.getLayout().statusBarHeight * zoom);
+    }
+
     void CategoryWindow::toggleZoomPopup() {
-        if (listView) {
-            return;
-        }
         if (!zoomPopup.expired()) {
             closeZoomPopup();
             return;
@@ -198,7 +201,7 @@ namespace etabli {
                     const auto factor = value / 100.0f;
                     if (window.zoom != factor) {
                         window.zoom = factor;
-                        window.iconGrid->setZoom(factor);
+                        window.applyZoom();
                         ctx().events.push(CATEGORY_VIEW_CHANGED, window.id);
                     }
                 }
@@ -219,7 +222,6 @@ namespace etabli {
         const auto selection = getSelectedIndex();
         activeView().setVisible(false);
         listView = !listView;
-        zoomButton->setVisible(!listView);
         closeZoomPopup();
         const auto iconDirectory = getResourceDirectory() / "icons";
         viewButton->setName(_T(listView ? "etabli_show_icons" : "etabli_show_list"));

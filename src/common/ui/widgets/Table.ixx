@@ -224,7 +224,9 @@ export namespace etabli::ui {
         /**
          * Sets the height given to the rows added without an explicit height.
          */
-        void setDefaultRowHeight(const float height) { rowHeight = height; }
+        void setDefaultRowHeight(float height);
+
+        void setFontScale(float scale) override;
 
         /**
          * Returns the height given to the rows added without an explicit height.

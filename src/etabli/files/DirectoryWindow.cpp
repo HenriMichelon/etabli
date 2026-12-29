@@ -28,6 +28,7 @@ import etabli.ui.scroll_bar;
 import etabli.ui.value_select;
 import etabli.ui.text;
 import etabli.ui.text_edit;
+import etabli.resources.font;
 import etabli.ui.table;
 import etabli.types;
 import etabli.utils;
@@ -119,8 +120,8 @@ namespace etabli {
             ui::Alignment::FILL,
             appearance.getDirectorySelectionResource(),
             getScrollBar());
+        table->setFont(appearance.getListFont());
         table->getGrid()->setDrawBackground(false);
-        table->setDefaultRowHeight(appearance.getLayout().statusBarHeight);
         table->addColumn(_T("etabli_column_name"));
         const auto widths = appearance.getDirectoryColumnWidths();
         table->addColumn(_T("etabli_column_type"), widths.type);
@@ -146,7 +147,6 @@ namespace etabli {
             (getResourceDirectory() / "icons" / "zoom.svg").string(),
             0.0f);
         zoomGlyph->setScale(appearance.getIconScale());
-        zoomButton->setVisible(view == View::ICONS);
         subscribe(ui::UIEvent::OnClick, zoomButton->id, [this](const auto &) { toggleZoomPopup(); });
         subscribe(ui::UIEvent::OnKeyDown, zoomButton->id, [this](const auto &event) {
             if (event.payload.key == KeyCode::enter || event.payload.key == KeyCode::keypadEnter) {
@@ -262,7 +262,7 @@ namespace etabli {
             state.zoom,
             theme::Theme::MIN_ICON_ZOOM_PERCENT / 100.0f,
             theme::Theme::MAX_ICON_ZOOM_PERCENT / 100.0f);
-        iconGrid->setZoom(zoom);
+        applyZoom();
         setView(listView ? View::LIST : View::ICONS);
         watchDirectory();
         refresh();
@@ -414,10 +414,13 @@ namespace etabli {
         return *iconGrid;
     }
 
+    void DirectoryWindow::applyZoom() {
+        iconGrid->setZoom(zoom);
+        table->setFontScale(appearance.getFontScale() * zoom);
+        table->setDefaultRowHeight(appearance.getLayout().statusBarHeight * zoom);
+    }
+
     void DirectoryWindow::toggleZoomPopup() {
-        if (view == View::LIST) {
-            return;
-        }
         if (!zoomPopup.expired()) {
             closeZoomPopup();
             return;
@@ -439,7 +442,7 @@ namespace etabli {
                     const auto factor = value / 100.0f;
                     if (window.zoom != factor) {
                         window.zoom = factor;
-                        window.iconGrid->setZoom(factor);
+                        window.applyZoom();
                         window.saveState();
                     }
                 }
@@ -472,7 +475,6 @@ namespace etabli {
         activeView().setVisible(false);
         view = newView;
         const auto showIcons = view == View::LIST;
-        zoomButton->setVisible(!showIcons);
         closeZoomPopup();
         viewGlyph->setSVG(
             (getResourceDirectory() / "icons" / (showIcons ? "view-icons.svg" : "view-list.svg")).string(),

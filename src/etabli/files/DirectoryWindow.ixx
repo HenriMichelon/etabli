@@ -100,6 +100,7 @@ export namespace etabli {
         void showEntries(const std::filesystem::path &selected);
         void clearView();
         void toggleView();
+        void applyZoom();
         void toggleZoomPopup();
         void closeZoomPopup();
         ui::Widget &activeView() const;

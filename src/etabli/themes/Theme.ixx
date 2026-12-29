@@ -4,6 +4,7 @@ import std;
 import etabli.ui.icon_grid;
 import etabli.ui.ruler_popup;
 import etabli.geometry_2d;
+import etabli.resources.font;
 import etabli.ui.core;
 import etabli.ui.floating_window;
 import etabli.ui.theme_document;
@@ -70,6 +71,7 @@ export namespace etabli::theme {
         const std::string &getQuitIcon() const { return chrome.quitIcon; }
 
         std::shared_ptr<ui::Style> createStyle() const;
+        std::shared_ptr<Font> getListFont() const;
         float getFontScale() const;
         float getIconScale() const;
         float getIconStrokeWidth() const;
@@ -94,6 +96,7 @@ export namespace etabli::theme {
 
     private:
         ui::ThemeDocument document;
+        mutable std::shared_ptr<Font> listFont;
         ThemeLayout layout{};
         ThemeChrome chrome;
         std::optional<Color> desktopBackground;

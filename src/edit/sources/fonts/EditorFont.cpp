@@ -4,6 +4,7 @@ import std;
 import etabli.edit.preferences;
 import etabli.edit.ui.theme;
 import etabli.resources.font;
+import etabli.ui.monospace_font;
 
 namespace etabli::edit {
     namespace {
@@ -31,13 +32,7 @@ namespace etabli::edit {
         if (const auto font = cached.lock(); font && cachedSettings == settings) {
             return font;
         }
-        const auto font = std::make_shared<Font>(
-            editorFontFace(),
-            editorFontMetadata(),
-            editorFontAtlas(),
-            "JetBrainsMono-ExtraLight");
-        font->setRoundedInterior(0.85f);
-        font->setRoundedOutline(0.45f);
+        const auto font = ui::createMonospaceFont();
         if (settings.threshold) {
             font->setOutlineThreshold(*settings.threshold);
         }

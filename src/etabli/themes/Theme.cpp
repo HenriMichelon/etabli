@@ -5,9 +5,11 @@ import etabli.ui.icon_grid;
 import etabli.ui.ruler_popup;
 import etabli.geometry_2d;
 import etabli.json;
+import etabli.resources.font;
 import etabli.ui.core;
 import etabli.ui.floating_window;
 import etabli.ui.icon_svg;
+import etabli.ui.monospace_font;
 import etabli.ui.theme_document;
 
 namespace etabli::theme {
@@ -150,6 +152,17 @@ namespace etabli::theme {
     }
 
     std::shared_ptr<ui::Style> Theme::createStyle() const { return document.createStyle(); }
+
+    std::shared_ptr<Font> Theme::getListFont() const {
+        if (!listFont) {
+            listFont = ui::createMonospaceFont();
+            if (const auto threshold = document.fontSdfThreshold("monospaceSdfThreshold")) {
+                listFont->setOutlineThreshold(*threshold);
+            }
+            listFont->setSdfEdgeWidth(getFontSdfEdgeWidth());
+        }
+        return listFont;
+    }
 
     float Theme::getFontScale() const { return document.fontScale(); }
 

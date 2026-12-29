@@ -1,6 +1,8 @@
-module etabli.edit.sources.editor_font;
+module etabli.ui.monospace_font;
 
-namespace etabli::edit {
+import std;
+
+namespace etabli::ui {
     namespace {
         constexpr std::string_view CHUNKS[]{
             {"\x89\x50\x4e\x47\x0d\x0a\x1a\x0a\x00\x00\x00\x0d\x49\x48\x44\x52\x00\x00\x02\xf8\x00\x00\x02\xf8"
@@ -38877,7 +38879,7 @@ namespace etabli::edit {
         };
     }
 
-    std::vector<char> editorFontAtlas() {
+    std::vector<char> monospaceFontAtlas() {
         std::vector<char> data;
         data.reserve(904607);
         for (const auto chunk : CHUNKS) {

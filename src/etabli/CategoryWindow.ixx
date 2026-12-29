@@ -51,6 +51,7 @@ export namespace etabli {
         int32 getSelectedIndex() const;
         void showEntries(int32 selection);
         void toggleView();
+        void applyZoom();
         void toggleZoomPopup();
         void closeZoomPopup();
         void sortEntries(ui::Table::SortOrder order);

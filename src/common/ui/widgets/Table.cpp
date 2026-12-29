@@ -326,6 +326,32 @@ namespace etabli::ui {
                                                                              : SortOrder::ASCENDING);
     }
 
+    void Table::setDefaultRowHeight(const float height) {
+        if (rowHeight == height) {
+            return;
+        }
+        rowHeight = height;
+        if (rowScroll) {
+            clickedRow = NO_ROW;
+            for (int32 row = 0; row < getRowCount(); ++row) {
+                setRowHeight(row, height);
+            }
+            updateRowViewport();
+        }
+    }
+
+    void Table::setFontScale(const float scale) {
+        Widget::setFontScale(scale);
+        for (const auto &column : columns) {
+            if (const auto title = std::dynamic_pointer_cast<Text>(column.title)) {
+                float width, height;
+                title->getSize(width, height);
+                title->setSize(width, height);
+            }
+        }
+        updateHeader();
+    }
+
     void Table::setHeaderHeight(const float height) {
         if (headerHeight == height) {
             return;
