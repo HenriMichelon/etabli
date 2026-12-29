@@ -2,6 +2,7 @@ module etabli.edit.ui.panel.terminal;
 
 import std;
 import etabli.context;
+import etabli.deferred_actions;
 import etabli.edit.events;
 import etabli.edit.keymap;
 import etabli.edit.sources.editor_font;
@@ -203,6 +204,7 @@ namespace etabli::edit {
         scrollBar.reset();
         tabBar.reset();
         startScheduled = false;
+        outputRefreshScheduled = false;
     }
 
     std::filesystem::path TerminalPanel::projectDirectory() const {
@@ -562,11 +564,22 @@ namespace etabli::edit {
         if (!isVisible() && onHiddenOutput) {
             onHiddenOutput();
         }
-        if (source != session) {
+        if (source != session || outputRefreshScheduled) {
             return;
         }
-        updateScrollBar(isAtBottom());
-        refresh();
+        outputRefreshScheduled = true;
+        ctx().defer.push([this, weak = weak_from_this(), area = std::weak_ptr{terminalArea}] {
+            const auto owner = weak.lock();
+            const auto attachedArea = area.lock();
+            if (!owner || !attachedArea || terminalArea != attachedArea) {
+                return;
+            }
+            outputRefreshScheduled = false;
+            updateScrollBar(isAtBottom());
+            if (isVisible()) {
+                refresh();
+            }
+        });
     }
 
     void TerminalPanel::updateScrollBar(const bool toBottom) const {

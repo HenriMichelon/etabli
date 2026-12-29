@@ -117,6 +117,7 @@ export namespace etabli::edit {
         bool selecting{false};
         bool hasSelection{false};
         bool startScheduled{false};
+        bool outputRefreshScheduled{false};
 
         std::filesystem::path projectDirectory() const;
 

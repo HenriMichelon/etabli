@@ -135,7 +135,11 @@ namespace etabli::edit {
             }
             {
                 auto lock = std::scoped_lock{shared->mutex};
-                shared->data.append(buffer.data(), static_cast<std::size_t>(count));
+                const auto size = static_cast<std::size_t>(count);
+                if (shared->batches.empty() || shared->batches.back().size() + size > READ_BUFFER_SIZE) {
+                    shared->batches.emplace_back();
+                }
+                shared->batches.back().append(buffer.data(), size);
             }
             scheduleDrain(shared);
         }
@@ -151,26 +155,36 @@ namespace etabli::edit {
             if (!shared->alive.load()) {
                 return;
             }
-            drain();
+            drain(shared);
         });
     }
 
-    void TerminalSession::drain() {
-        if (pending == nullptr) {
-            return;
-        }
+    void TerminalSession::drain(const std::shared_ptr<Pending> &shared) {
         auto data = std::string{};
         auto exited = false;
+        auto moreOutput = false;
         {
-            auto lock = std::scoped_lock{pending->mutex};
-            data.swap(pending->data);
-            exited = pending->exited;
+            auto lock = std::scoped_lock{shared->mutex};
+            if (!shared->batches.empty()) {
+                data.swap(shared->batches.front());
+                shared->batches.pop_front();
+            }
+            moreOutput = !shared->batches.empty();
+            if (!moreOutput) {
+                exited = std::exchange(shared->exited, false);
+            }
+        }
+        if (moreOutput) {
+            scheduleDrain(shared);
         }
         if (!data.empty()) {
             emulator.write(data);
             if (onData) {
                 onData(data);
             }
+        }
+        if (!shared->alive.load()) {
+            return;
         }
         if (exited && running) {
             running = false;

@@ -58,7 +58,7 @@ export namespace etabli::edit {
     private:
         struct Pending {
             std::mutex mutex;
-            std::string data;
+            std::deque<std::string> batches;
             bool exited{false};
             std::atomic<bool> scheduled{false};
             std::atomic<bool> alive{true};
@@ -81,9 +81,8 @@ export namespace etabli::edit {
 
         void scheduleDrain(const std::shared_ptr<Pending> &shared);
 
-        void drain();
+        void drain(const std::shared_ptr<Pending> &shared);
 
         void joinReader();
     };
-
 }
