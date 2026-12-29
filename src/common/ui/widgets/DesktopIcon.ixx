@@ -10,6 +10,7 @@ import etabli.resources.unique;
 import etabli.ui.alignment;
 import etabli.ui.box;
 import etabli.ui.core;
+import etabli.ui.event;
 import etabli.ui.icon_image;
 import etabli.ui.icon_svg;
 import etabli.ui.text;
@@ -19,8 +20,9 @@ export namespace etabli::ui {
     class DesktopIcon final : public Box {
     public:
         inline static const Event<> ACTIVATED;
+        inline static const Event<> POSITION_COMMITTED;
 
-        DesktopIcon() {
+        DesktopIcon(std::optional<float> dragThreshold = {}) : dragThreshold{dragThreshold} {
             allowFocus = true;
             consumeMouseEvent = true;
             redrawOnMouseMove = true;
@@ -66,13 +68,47 @@ export namespace etabli::ui {
             return consumed;
         }
 
+        void onAttach() override {
+            if (!dragThreshold) {
+                return;
+            }
+            const auto nativeId = getNativeWindow().id;
+            subscribe(UIEvent::OnMouseMove, nativeId, [this](const auto &event) {
+                if ((event.payload.buttonsState & static_cast<uint32>(MouseButton::left)) != 0) {
+                    updateDrag(event.payload.x, event.payload.y);
+                } else {
+                    finishDrag();
+                }
+            });
+            subscribe(UIEvent::OnMouseUp, nativeId, [this](const auto &event) {
+                if (!press || event.payload.button != MouseButton::left) {
+                    return;
+                }
+                updateDrag(event.payload.x, event.payload.y);
+                const auto click = !dragging && getScreenRect().contains(event.payload.x, event.payload.y);
+                finishDrag();
+                if (click) {
+                    activate();
+                }
+            });
+        }
+
         void onMouseLeave() override { resetHoverCursor(); }
 
-        void onHide() override { resetHoverCursor(); }
+        void onHide() override {
+            finishDrag();
+            resetHoverCursor();
+        }
 
-        void onDetach() override { resetHoverCursor(); }
+        void onDetach() override {
+            finishDrag();
+            resetHoverCursor();
+        }
 
-        void onDisable() override { resetHoverCursor(); }
+        void onDisable() override {
+            finishDrag();
+            resetHoverCursor();
+        }
 
         bool eventMouseDown(
             MouseButton button,
@@ -81,7 +117,14 @@ export namespace etabli::ui {
             if (button != MouseButton::left) {
                 return false;
             }
-            return Box::eventMouseDown(button, x, y);
+            const auto consumed = Box::eventMouseDown(button, x, y);
+            if (consumed && dragThreshold) {
+                const auto rect = getRect();
+                const auto screen = getScreenRect();
+                press = Point2D{x + screen.x - rect.x, y + screen.y - rect.y};
+                initialPosition = {rect.x, rect.y};
+            }
+            return consumed;
         }
 
         bool eventMouseUp(
@@ -94,6 +137,9 @@ export namespace etabli::ui {
             const auto inside = getRect().contains(x, y);
             Box::eventMouseUp(button, x, y);
             setPushed(false);
+            if (press) {
+                return true;
+            }
             if (!inside) {
                 return false;
             }
@@ -111,13 +157,55 @@ export namespace etabli::ui {
 
         void onGotFocus() override { setDrawBackground(true); }
 
-        void onLostFocus() override { setDrawBackground(false); }
+        void onLostFocus() override {
+            finishDrag();
+            setDrawBackground(false);
+        }
 
     private:
         std::weak_ptr<Widget> glyph;
+        std::optional<float> dragThreshold;
+        std::optional<Point2D> press;
+        Point2D initialPosition{};
+        bool dragging{};
         bool defaultKeyboardActivationEnabled{true};
         bool handCursorEnabled{true};
         bool handCursorActive{};
+
+        void updateDrag(
+            float x,
+            float y) {
+            if (!press || !getParent()) {
+                return;
+            }
+            const auto dx = x - press->x;
+            const auto dy = y - press->y;
+            if (!dragging && std::hypot(dx, dy) <= *dragThreshold) {
+                return;
+            }
+
+            dragging = true;
+            const auto &area = getParent()->getRect();
+            const auto &rect = getRect();
+            setPos(
+                std::clamp(initialPosition.x + dx, area.x, area.x + std::max(0.0f, area.width - rect.width)),
+                std::clamp(initialPosition.y + dy, area.y, area.y + std::max(0.0f, area.height - rect.height)));
+        }
+
+        void finishDrag() {
+            if (!press) {
+                return;
+            }
+            press.reset();
+            setPushed(false);
+            if (dragging) {
+                dragging = false;
+                const auto &rect = getRect();
+                if (rect.x != initialPosition.x || rect.y != initialPosition.y) {
+                    ctx().events.push(POSITION_COMMITTED, id);
+                }
+            }
+        }
 
         void resetHoverCursor() {
             if (handCursorActive) {

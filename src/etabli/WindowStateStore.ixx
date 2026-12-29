@@ -33,6 +33,11 @@ export namespace etabli {
             const WindowStateKey &key,
             const WindowState &state) const;
 
+        std::optional<Point2D> loadDesktopIconPosition(const std::string &key) const;
+        bool saveDesktopIconPosition(
+            const std::string &key,
+            Point2D position) const;
+
         std::vector<SessionWindow> loadSession() const;
         void saveSession(std::span<const SessionWindow> windows) const;
 

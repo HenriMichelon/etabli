@@ -249,6 +249,19 @@ namespace etabli {
         return saved;
     }
 
+    std::optional<Point2D> WindowStateStore::loadDesktopIconPosition(const std::string &key) const {
+        if (const auto state = load({"desktop_icon", key})) {
+            return Point2D{state->rect.x, state->rect.y};
+        }
+        return {};
+    }
+
+    bool WindowStateStore::saveDesktopIconPosition(
+        const std::string &key,
+        Point2D position) const {
+        return save({"desktop_icon", key}, {{position.x, position.y, 1.0f, 1.0f}});
+    }
+
     std::vector<SessionWindow> WindowStateStore::loadSession() const {
         std::vector<SessionWindow> windows;
         if (!database) {

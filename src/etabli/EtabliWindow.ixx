@@ -8,7 +8,6 @@ import etabli.app.directory_window;
 import etabli.app.events;
 import etabli.app.storage_devices;
 import etabli.app.window_state_store;
-import etabli.ui.panel;
 import etabli.event_subscriptions;
 import etabli.geometry_2d;
 import etabli.native_window;
@@ -34,10 +33,8 @@ export namespace etabli {
         NativeWindow window;
         std::shared_ptr<ui::Window> desktop;
         std::list<std::shared_ptr<CategoryWindow>> categories;
-        std::shared_ptr<ui::Panel> grid;
         std::vector<StorageDevice> disks;
         std::filesystem::path homeDirectory;
-        std::size_t desktopColumns{};
         FileClipboard clipboard;
         std::map<std::string, std::shared_ptr<DirectoryWindow>, std::less<>> directories;
         std::shared_ptr<SettingsHomeWindow> settings;
@@ -49,7 +46,7 @@ export namespace etabli {
         void openKeymap(std::optional<WindowState> restoredState = {});
         WindowState getSettingsWindowState() const;
         WindowState getKeymapWindowState() const;
-        void layoutDesktop();
+        void createDesktopIcons();
         Rect getWorkspace() const;
         Rect getInitialWindowRect(const std::optional<WindowState> &saved) const;
         void openDirectory(

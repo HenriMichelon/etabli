@@ -66,13 +66,9 @@ namespace etabli {
         });
         desktop->subscribe(TOOL_LAUNCHED, [status](const auto &) { status->setText({}); });
 
-        grid = desktop->create<ui::Panel>(ui::Alignment::FILL);
-        grid->setDrawBackground(false);
-        grid->setPadding(layout.desktopPadding);
         disks = getStorageDevices();
         homeDirectory = getHomeDirectory();
-        layoutDesktop();
-        desktop->subscribe(ui::UIEvent::OnResize, desktop->id, [this](const auto &) { layoutDesktop(); });
+        createDesktopIcons();
         subscriptions.subscribe(OPEN_CATEGORY, [this](const auto &event) { openCategory(event.payload); });
         subscriptions.subscribe(OPEN_DIRECTORY, [this](const auto &event) { openDirectory(event.payload); });
         subscriptions.subscribe(OPEN_SETTINGS, [this](const auto &) { openSettings(); });
@@ -128,27 +124,58 @@ namespace etabli {
         restoreWindowSession();
     }
 
-    void EtabliWindow::layoutDesktop() {
+    void EtabliWindow::createDesktopIcons() {
         const auto &layout = appearance.getLayout();
-        const auto columns = static_cast<std::size_t>(std::max(
-            1.0f,
-            std::floor(desktop->getWidth() / (layout.desktopIconSize.width + 2 * layout.desktopPadding))));
-        if (columns == desktopColumns) {
-            return;
-        }
-        desktopColumns = columns;
-        grid->removeAll();
+        const auto surface = desktop->create<ui::Panel>(ui::Alignment::FILL);
+        surface->setDrawBackground(false);
         const auto iconDirectory = getResourceDirectory() / "icons";
-        std::shared_ptr<ui::Panel> row;
-        std::size_t index{};
-        const auto addIcon = [&](const std::string &title, const char *glyph, auto action) {
-            if (index % columns == 0) {
-                row = grid->create<ui::Panel>(ui::Alignment::TOP);
-                row->setDrawBackground(false);
-                row->setHeight(layout.desktopIconSize.height);
+        Point2D nextPosition{layout.desktopPadding, layout.desktopPadding};
+        const auto addIcon = [&](const std::string &key, const std::string &title, const char *glyph, auto action) {
+            const auto &size = layout.desktopIconSize;
+            if (nextPosition.x > layout.desktopPadding &&
+                nextPosition.x + size.width + layout.desktopPadding > surface->getWidth()) {
+                nextPosition.x = layout.desktopPadding;
+                nextPosition.y += size.height + layout.desktopPadding;
             }
-            ++index;
-            const auto icon = row->create<ui::DesktopIcon>(appearance.getDesktopIconResource(), ui::Alignment::LEFTTOP);
+            const auto position = std::make_shared<Point2D>(
+                windowStates.loadDesktopIconPosition(key).value_or(nextPosition));
+            nextPosition.x += size.width + layout.desktopPadding;
+
+            const auto icon = surface->create<ui::DesktopIcon>(
+                appearance.getDesktopIconResource(),
+                ui::Alignment::NONE,
+                layout.desktopPadding / 2.0f);
+            icon->setSize(size.width, size.height);
+            const auto placeIcon = [position, weak = std::weak_ptr{icon}] {
+                if (const auto widget = weak.lock()) {
+                    const auto &area = widget->getParent()->getRect();
+                    const auto &rect = widget->getRect();
+                    const auto x = std::clamp(position->x, 0.0f, std::max(0.0f, area.width - rect.width));
+                    const auto y = std::clamp(position->y, 0.0f, std::max(0.0f, area.height - rect.height));
+                    widget->setPos(area.x + x, area.y + area.height - rect.height - y);
+                }
+            };
+            placeIcon();
+            icon->subscribe(
+                ui::UIEvent::OnResize,
+                surface->id,
+                [placeIcon, surface = std::weak_ptr{surface}, previousArea = surface->getRect()](const auto &) mutable {
+                    if (const auto panel = surface.lock(); panel && panel->getRect() != previousArea) {
+                        previousArea = panel->getRect();
+                        placeIcon();
+                    }
+                });
+            icon->subscribe(
+                ui::DesktopIcon::POSITION_COMMITTED,
+                icon->id,
+                [this, key, position, weak = std::weak_ptr{icon}](const auto &) {
+                    if (const auto widget = weak.lock()) {
+                        const auto &area = widget->getParent()->getRect();
+                        const auto &rect = widget->getRect();
+                        *position = {rect.x - area.x, area.y + area.height - rect.height - rect.y};
+                        windowStates.saveDesktopIconPosition(key, *position);
+                    }
+                });
             icon->setDefaultKeyboardActivationEnabled(false);
             icon->setPadding(layout.iconPadding);
             icon->setContent(title, (iconDirectory / glyph).string(), appearance.getGlyphResource());
@@ -161,22 +188,26 @@ namespace etabli {
 
         for (const auto &disk : disks) {
             const auto title = std::format("{} {}", _T("etabli_disk"), disk.name);
-            addIcon(title, "etabli-disk.svg", [request = DirectoryRequest{"disk/" + disk.name, title, disk.volumes}] {
+            const auto key = "disk/" + disk.name;
+            addIcon(key, title, "etabli-disk.svg", [request = DirectoryRequest{key, title, disk.volumes}] {
                 ctx().events.push(OPEN_DIRECTORY, request);
             });
         }
         const auto homeTitle = _T("etabli_home");
         const auto home = addIcon(
+            "home",
             homeTitle,
             "etabli-folder.svg",
             [request = DirectoryRequest{"home", homeTitle, {homeDirectory}}] {
                 ctx().events.push(OPEN_DIRECTORY, request);
             });
         home->setEnabled(!homeDirectory.empty());
-        addIcon(_T("etabli_applications"), "etabli-applications.svg", [] {
+        addIcon("applications", _T("etabli_applications"), "etabli-applications.svg", [] {
             ctx().events.push(OPEN_CATEGORY, std::string{});
         });
-        addIcon(_T("etabli_settings"), appearance.getSettingsIcon(), [] { ctx().events.push(OPEN_SETTINGS); });
+        addIcon("settings", _T("etabli_settings"), appearance.getSettingsIcon(), [] {
+            ctx().events.push(OPEN_SETTINGS);
+        });
     }
 
     void EtabliWindow::openSettings(std::optional<WindowState> restoredState) {
