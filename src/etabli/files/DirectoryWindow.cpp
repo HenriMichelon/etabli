@@ -48,6 +48,38 @@ import etabli.window_event;
 
 namespace etabli {
     namespace {
+        std::string formatFileSize(std::uintmax_t bytes) {
+            constexpr std::array units{
+                "etabli_bytes",
+                "etabli_kibibytes",
+                "etabli_mebibytes",
+                "etabli_gibibytes",
+                "etabli_tebibytes",
+                "etabli_pebibytes",
+                "etabli_exbibytes"};
+            constexpr double unitSize = 1024.0;
+            if (bytes < 1024) {
+                return std::format("{} {}", bytes, _T(units.front()));
+            }
+
+            auto size = static_cast<double>(bytes);
+            std::size_t unit = 0;
+            while (size >= unitSize && unit + 1 < units.size()) {
+                size /= unitSize;
+                ++unit;
+            }
+
+            auto tenths = static_cast<std::uintmax_t>(std::round(size * 10));
+            if (tenths == 10240 && unit + 1 < units.size()) {
+                tenths = 10;
+                ++unit;
+            }
+            if (tenths % 10 == 0) {
+                return std::format("{} {}", tenths / 10, _T(units[unit]));
+            }
+            return std::format("{}{}{} {}", tenths / 10, _T("etabli_decimal_separator"), tenths % 10, _T(units[unit]));
+        }
+
         bool isHidden(const std::filesystem::path &path) {
 #ifdef _WIN32
             const auto attributes = GetFileAttributesW(path.c_str());
@@ -135,19 +167,23 @@ namespace etabli {
 
         subscribe(ui::UIEvent::OnSortColumn, table->id, [this](const auto &event) {
             const auto column = event.payload.column;
-            if (column != ui::Table::NO_COLUMN) {
+            if (column != ui::Table::NO_COLUMN && column == table->getSortedColumn() &&
+                event.payload.order == static_cast<int32>(table->getSortOrder())) {
                 const auto order = event.payload.order == static_cast<int32>(ui::Table::SortOrder::DESCENDING);
                 if (sort != static_cast<Sort>(column) || descending != order) {
                     sort = static_cast<Sort>(column);
                     descending = order;
                     presentEntries(selectedPaths());
+                    saveState();
                 }
             }
         });
         const auto connectView = [this](const ui::Widget &widget) {
             subscribe(ui::UIEvent::OnClickItem, widget.id, [this](const auto &event) {
                 if (event.payload.item) {
-                    activate(event.payload.item->template getUserData<std::filesystem::path>(), Activation::ITEM_CLICK);
+                    activate(
+                        event.payload.item->template getUserData<std::filesystem::path>(),
+                        event.payload.modifiers.alt ? Activation::OPEN : Activation::ITEM_CLICK);
                 }
             });
             subscribe(ui::UIEvent::OnMouseDown, widget.id, [this](const auto &event) {
@@ -221,9 +257,11 @@ namespace etabli {
         const auto zoom = getZoom();
         const auto showHiddenFiles = showsHiddenFiles();
         const auto scrollPosition = getScrollPosition();
+        const auto sortColumn = static_cast<int>(sort);
         const auto geometryChanged = rect != lastSavedWindowRect;
         if (savedState && !geometryChanged && savedState->listView == listView && savedState->zoom == zoom &&
-            savedState->showHiddenFiles == showHiddenFiles && savedState->scrollPosition == scrollPosition) {
+            savedState->showHiddenFiles == showHiddenFiles && savedState->scrollPosition == scrollPosition &&
+            savedState->sortColumn == sortColumn && savedState->sortDescending == descending) {
             return;
         }
         const WindowState state{
@@ -232,6 +270,8 @@ namespace etabli {
             .zoom = zoom,
             .showHiddenFiles = showHiddenFiles,
             .scrollPosition = scrollPosition,
+            .sortColumn = sortColumn,
+            .sortDescending = descending,
         };
         if (windowStates.save(currentStateKey(), state)) {
             savedState = state;
@@ -246,6 +286,16 @@ namespace etabli {
         savedState = windowStates.load(currentStateKey());
         const auto state = initialState.value_or(savedState.value_or(WindowState{}));
         initialState.reset();
+        if (state.sortColumn >= static_cast<int>(Sort::NAME) && state.sortColumn <= static_cast<int>(Sort::DATE)) {
+            sort = static_cast<Sort>(state.sortColumn);
+            descending = state.sortDescending;
+        } else {
+            sort = Sort::NAME;
+            descending = false;
+        }
+        table->sort(
+            static_cast<int32>(sort),
+            descending ? ui::Table::SortOrder::DESCENDING : ui::Table::SortOrder::ASCENDING);
         setZoom(state.zoom);
         setListView(state.listView);
         setShowHiddenFiles(state.showHiddenFiles);
@@ -286,15 +336,17 @@ namespace etabli {
     }
 
     void DirectoryWindow::goBack() {
+        if (historyIndex > 0) {
+            stepHistory(-1);
+            return;
+        }
         if (!isVolumeList()) {
             const auto &current = history[historyIndex];
             const auto parent = current.parent_path();
             if (!parent.empty() && parent != current) {
                 openDirectoryWindow(parent);
-                return;
             }
         }
-        stepHistory(-1);
     }
 
     void DirectoryWindow::openDirectoryWindow(const std::filesystem::path &path) {
@@ -464,7 +516,10 @@ namespace etabli {
         }
         case Sort::SIZE:
             if (entry.size) {
-                return std::make_shared<ui::Text>(std::format("{} {}", *entry.size, _T("etabli_bytes")));
+                auto cell = std::make_shared<ui::Panel>();
+                cell->setDrawBackground(false);
+                cell->create<ui::Text>(ui::Alignment::RIGHTCENTER, formatFileSize(*entry.size));
+                return cell;
             }
             break;
         case Sort::DATE:

@@ -51,6 +51,8 @@ namespace etabli {
                 sqlite3_column_int(statement, column + 6) != 0,
                 readText(statement, column + 7),
                 std::isfinite(scrollPosition) && scrollPosition >= 0.0f ? scrollPosition : 0.0f,
+                sqlite3_column_int(statement, column + 9),
+                sqlite3_column_int(statement, column + 10) != 0,
             };
         }
 
@@ -74,7 +76,9 @@ namespace etabli {
                        state.selection.size(),
                        SQLITE_TRANSIENT,
                        SQLITE_UTF8) == SQLITE_OK &&
-                   sqlite3_bind_double(statement, column + 8, state.scrollPosition) == SQLITE_OK;
+                   sqlite3_bind_double(statement, column + 8, state.scrollPosition) == SQLITE_OK &&
+                   sqlite3_bind_int(statement, column + 9, state.sortColumn) == SQLITE_OK &&
+                   sqlite3_bind_int(statement, column + 10, state.sortDescending) == SQLITE_OK;
         }
     }
 
@@ -173,7 +177,9 @@ namespace etabli {
             if (!addColumn(table, "zoom", "REAL NOT NULL DEFAULT 1.0") ||
                 !addColumn(table, "show_hidden_files", "INTEGER NOT NULL DEFAULT 0") ||
                 !addColumn(table, "selection", "TEXT NOT NULL DEFAULT ''") ||
-                !addColumn(table, "scroll_position", "REAL NOT NULL DEFAULT 0")) {
+                !addColumn(table, "scroll_position", "REAL NOT NULL DEFAULT 0") ||
+                !addColumn(table, "sort_column", "INTEGER NOT NULL DEFAULT 0") ||
+                !addColumn(table, "sort_descending", "INTEGER NOT NULL DEFAULT 0")) {
                 return;
             }
         }
@@ -183,7 +189,8 @@ namespace etabli {
         }
 
         constexpr auto
-            select = "SELECT x, y, width, height, view, zoom, show_hidden_files, selection, scroll_position FROM "
+            select = "SELECT x, y, width, height, view, zoom, show_hidden_files, selection, scroll_position, "
+                     "sort_column, sort_descending FROM "
                      "window_state WHERE "
                      "kind = ?1 AND key = ?2";
         if (sqlite3_prepare_v2(connection, select, -1, &statement, nullptr) != SQLITE_OK) {
@@ -192,17 +199,20 @@ namespace etabli {
         storage->read.reset(statement);
 
         constexpr auto upsert = R"sql(
-            INSERT INTO window_state (kind, key, x, y, width, height, view, zoom, show_hidden_files, selection, scroll_position)
-            VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
+            INSERT INTO window_state (kind, key, x, y, width, height, view, zoom, show_hidden_files, selection,
+                                      scroll_position, sort_column, sort_descending)
+            VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
             ON CONFLICT (kind, key) DO UPDATE SET
                 x = excluded.x, y = excluded.y, width = excluded.width,
                 height = excluded.height, view = excluded.view, zoom = excluded.zoom,
                 show_hidden_files = excluded.show_hidden_files, selection = excluded.selection,
-                scroll_position = excluded.scroll_position
+                scroll_position = excluded.scroll_position, sort_column = excluded.sort_column,
+                sort_descending = excluded.sort_descending
             WHERE x <> excluded.x OR y <> excluded.y OR width <> excluded.width
                 OR height <> excluded.height OR view <> excluded.view OR zoom <> excluded.zoom
                 OR show_hidden_files <> excluded.show_hidden_files OR selection <> excluded.selection
-                OR scroll_position <> excluded.scroll_position
+                OR scroll_position <> excluded.scroll_position OR sort_column <> excluded.sort_column
+                OR sort_descending <> excluded.sort_descending
         )sql";
         if (sqlite3_prepare_v2(connection, upsert, -1, &statement, nullptr) == SQLITE_OK) {
             storage->write.reset(statement);
@@ -276,7 +286,7 @@ namespace etabli {
         }
         sqlite3_stmt *statement{};
         constexpr auto select = "SELECT kind, key, directory, x, y, width, height, view, zoom, show_hidden_files, "
-                                "selection, scroll_position, focused FROM "
+                                "selection, scroll_position, sort_column, sort_descending, focused FROM "
                                 "session_window "
                                 "ORDER BY position";
         if (sqlite3_prepare_v2(database->connection.get(), select, -1, &statement, nullptr) != SQLITE_OK) {
@@ -292,7 +302,7 @@ namespace etabli {
                     {readText(query.get(), 0), readText(query.get(), 1)},
                     std::u8string{directory.begin(), directory.end()},
                     state,
-                    sqlite3_column_int(query.get(), 12) != 0,
+                    sqlite3_column_int(query.get(), 14) != 0,
                 });
             }
         }
@@ -309,8 +319,9 @@ namespace etabli {
         auto *connection = database->connection.get();
         sqlite3_stmt *statement{};
         constexpr auto insert = "INSERT INTO session_window (kind, key, directory, x, y, width, height, view, zoom, "
-                                "show_hidden_files, selection, scroll_position, position, focused)"
-                                " VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)";
+                                "show_hidden_files, selection, scroll_position, sort_column, sort_descending, "
+                                "position, focused)"
+                                " VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)";
         if (sqlite3_prepare_v2(connection, insert, -1, &statement, nullptr) != SQLITE_OK) {
             return;
         }
@@ -322,6 +333,14 @@ namespace etabli {
         for (std::size_t index = 0; saved && index < windows.size(); ++index) {
             const auto &entry = windows[index];
             const auto &directory = entry.directory;
+            auto state = entry.state;
+            if (entry.identity.kind == "location") {
+                const auto key = directory.empty() ? entry.identity : directoryKey(std::filesystem::path{directory});
+                if (const auto stored = load(key)) {
+                    state.sortColumn = stored->sortColumn;
+                    state.sortDescending = stored->sortDescending;
+                }
+            }
             saved = bindKey(query.get(), entry.identity) &&
                     sqlite3_bind_text64(
                         query.get(),
@@ -330,9 +349,9 @@ namespace etabli {
                         directory.size(),
                         SQLITE_TRANSIENT,
                         SQLITE_UTF8) == SQLITE_OK &&
-                    bindState(query.get(), 4, entry.state) &&
-                    sqlite3_bind_int64(query.get(), 13, static_cast<sqlite3_int64>(index)) == SQLITE_OK &&
-                    sqlite3_bind_int(query.get(), 14, entry.focused) == SQLITE_OK &&
+                    bindState(query.get(), 4, state) &&
+                    sqlite3_bind_int64(query.get(), 15, static_cast<sqlite3_int64>(index)) == SQLITE_OK &&
+                    sqlite3_bind_int(query.get(), 16, entry.focused) == SQLITE_OK &&
                     sqlite3_step(query.get()) == SQLITE_DONE;
             sqlite3_reset(query.get());
             sqlite3_clear_bindings(query.get());

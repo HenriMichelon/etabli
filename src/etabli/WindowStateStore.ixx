@@ -16,6 +16,8 @@ export namespace etabli {
         bool showHiddenFiles{};
         std::string selection{};
         float scrollPosition{};
+        int sortColumn{};
+        bool sortDescending{};
     };
 
     struct SessionWindow {

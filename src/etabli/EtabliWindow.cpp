@@ -216,10 +216,10 @@ namespace etabli {
         addIcon("applications", _T("etabli_applications"), "etabli-applications.svg", [] {
             ctx().events.push(OPEN_CATEGORY, std::string{});
         });
-        addIcon("trash", _T("etabli_trash_window"), "etabli-trash.svg", [] { ctx().events.push(OPEN_TRASH); });
         addIcon("settings", _T("etabli_settings"), appearance.getSettingsIcon(), [] {
             ctx().events.push(OPEN_SETTINGS);
         });
+        addIcon("trash", _T("etabli_trash_window"), "etabli-trash.svg", [] { ctx().events.push(OPEN_TRASH); });
     }
 
     void EtabliWindow::openTrash(std::optional<WindowState> restoredState) {
