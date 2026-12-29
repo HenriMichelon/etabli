@@ -255,7 +255,7 @@ target_link_libraries(etabli PRIVATE etabli_sqlite)
 
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND USE_WAYLAND)
     add_custom_target(etabli-nested
-        COMMAND "${CMAKE_CURRENT_SOURCE_DIR}/scripts/etabli-nested" "$<TARGET_FILE:etabli>"
+        COMMAND "${CMAKE_CURRENT_SOURCE_DIR}/src/etabli/etabli-nested" "$<TARGET_FILE:etabli>"
         DEPENDS etabli
         USES_TERMINAL
         VERBATIM)

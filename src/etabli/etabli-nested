@@ -19,7 +19,12 @@ command -v labwc >/dev/null || {
 
 dev_directory="$(mktemp -d)"
 compositor_pid=''
+maximize_pid=''
 cleanup() {
+    if [[ -n "$maximize_pid" ]]; then
+        kill "$maximize_pid" 2>/dev/null || true
+        wait "$maximize_pid" 2>/dev/null || true
+    fi
     if [[ -n "$compositor_pid" ]]; then
         kill "$compositor_pid" 2>/dev/null || true
         wait "$compositor_pid" 2>/dev/null || true
@@ -51,9 +56,40 @@ if [[ -n "${WAYLAND_DISPLAY:-}" ]]; then
 else
     nested_backend=x11
 fi
+
+list_nested_windows() {
+    wmctrl -l | awk '/ wlroots - X11-[0-9]+$/ { print $1 }'
+}
+
+maximize_nested=false
+if [[ "$nested_backend" == x11 ]] && command -v wmctrl >/dev/null; then
+    existing_nested_windows="$(list_nested_windows)"
+    maximize_nested=true
+fi
+
 ETABLI_NESTED_DIR="$dev_directory" LABWC_UPDATE_ACTIVATION_ENV=0 WLR_BACKENDS="$nested_backend" \
     labwc -C "$dev_directory/labwc" &
 compositor_pid=$!
+
+if "$maximize_nested"; then
+    (
+        for (( attempt = 0; attempt < 30; ++attempt )); do
+            if ! kill -0 "$compositor_pid" 2>/dev/null; then
+                break
+            fi
+            current_nested_windows="$(list_nested_windows)"
+            while IFS= read -r nested_window; do
+                if [[ -n "$nested_window" &&
+                      $'\n'"$existing_nested_windows"$'\n' != *$'\n'"$nested_window"$'\n'* ]] &&
+                    wmctrl -i -r "$nested_window" -b add,maximized_vert,maximized_horz; then
+                    exit 0
+                fi
+            done <<< "$current_nested_windows"
+            sleep 0.1
+        done
+    ) &
+    maximize_pid=$!
+fi
 
 for (( attempt = 0; attempt < 100; ++attempt )); do
     if [[ -s "$dev_directory/display" ]] || ! kill -0 "$compositor_pid" 2>/dev/null; then
@@ -67,6 +103,7 @@ if [[ ! -s "$dev_directory/display" ]]; then
 fi
 
 nested_display="$(<"$dev_directory/display")"
+
 printf 'To launch another Wayland client here: env -u WAYLAND_SOCKET WAYLAND_DISPLAY=%q <command>\n' "$nested_display"
 
 while kill -0 "$compositor_pid" 2>/dev/null; do
