@@ -74,8 +74,15 @@ export namespace etabli::theme {
         float getSettingsFieldHeight() const { return layout.categoryTitleHeight; }
 
         float getDesktopBarSettingsMinimumHeight() const {
-            return layout.categoryTitleHeight + 4 * getSettingsFieldHeight();
+            return layout.categoryTitleHeight + 5 * getSettingsFieldHeight();
         }
+        Size getLogoutDialogSize() const {
+            return {layout.categoryMinimumSize.width + 5 * getSettingsFieldHeight(), 4 * getSettingsFieldHeight()};
+        }
+        float getLogoutActionSide() const { return 3 * getSettingsFieldHeight(); }
+        float getLogoutActionIconSize() const { return 1.65f * getSettingsFieldHeight(); }
+        float getLogoutActionSpacing() const { return getSettingsFieldHeight() / 6; }
+        float getLogoutActionLabelScale() const { return 0.8f * getFontScale(); }
         float getDesktopSettingsMinimumHeight() const {
             return layout.categoryTitleHeight + 9 * getSettingsFieldHeight();
         }

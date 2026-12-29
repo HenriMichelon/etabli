@@ -46,6 +46,18 @@ namespace etabli {
             const auto zoom = static_cast<float>(sqlite3_column_double(statement, column + 5));
             const auto scrollPosition = static_cast<float>(sqlite3_column_double(statement, column + 8));
             const auto bar = sqlite3_column_int(statement, column + 13);
+            DesktopBarConfiguration configuration;
+            configuration.enabled(DesktopBarItem::RUNNING_APPLICATIONS) = (bar & 1) != 0;
+            configuration.enabled(DesktopBarItem::DATE_TIME) = (bar & 2) != 0;
+            configuration.enabled(DesktopBarItem::LOGOUT) = (bar & 8) == 0;
+            if ((bar & 4) != 0) {
+                std::swap(configuration.items[0], configuration.items[1]);
+            }
+            const auto logoutPosition = 2 - std::min((bar >> 4) & 3, 2);
+            std::rotate(
+                configuration.items.begin() + logoutPosition,
+                configuration.items.end() - 1,
+                configuration.items.end());
             return {
                 rect,
                 view && std::string_view{reinterpret_cast<const char *>(view)} == "list",
@@ -57,7 +69,7 @@ namespace etabli {
                 sqlite3_column_int(statement, column + 10) != 0,
                 readText(statement, column + 11),
                 readText(statement, column + 12),
-                {.runningApplications = (bar & 1) != 0, .dateTime = (bar & 2) != 0, .dateTimeFirst = (bar & 4) != 0},
+                configuration,
             };
         }
 
@@ -66,9 +78,15 @@ namespace etabli {
             int column,
             const WindowState &state) {
             const auto &rect = state.rect;
-            const auto bar = static_cast<int>(state.desktopBar.runningApplications) |
-                             (static_cast<int>(state.desktopBar.dateTime) << 1) |
-                             (static_cast<int>(state.desktopBar.dateTimeFirst) << 2);
+            const auto &configuration = state.desktopBar;
+            const auto applications = std::ranges::find(configuration.items, DesktopBarItem::RUNNING_APPLICATIONS);
+            const auto dateTime = std::ranges::find(configuration.items, DesktopBarItem::DATE_TIME);
+            const auto logout = std::ranges::find(configuration.items, DesktopBarItem::LOGOUT);
+            const auto bar = static_cast<int>(configuration.enabled(DesktopBarItem::RUNNING_APPLICATIONS)) |
+                             (static_cast<int>(configuration.enabled(DesktopBarItem::DATE_TIME)) << 1) |
+                             (static_cast<int>(dateTime < applications) << 2) |
+                             (static_cast<int>(!configuration.enabled(DesktopBarItem::LOGOUT)) << 3) |
+                             (static_cast<int>(configuration.items.end() - logout - 1) << 4);
             return sqlite3_bind_double(statement, column, rect.x) == SQLITE_OK &&
                    sqlite3_bind_double(statement, column + 1, rect.y) == SQLITE_OK &&
                    sqlite3_bind_double(statement, column + 2, rect.width) == SQLITE_OK &&
@@ -341,9 +359,9 @@ namespace etabli {
         return windows;
     }
 
-    void WindowStateStore::saveSession(std::span<const SessionWindow> windows) const {
+    bool WindowStateStore::saveSession(std::span<const SessionWindow> windows) const {
         if (!database) {
-            return;
+            return false;
         }
         auto *connection = database->connection.get();
         sqlite3_stmt *statement{};
@@ -353,11 +371,11 @@ namespace etabli {
                      "desktop_date_format, desktop_time_format, desktop_bar, position, focused)"
                      " VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)";
         if (sqlite3_prepare_v2(connection, insert, -1, &statement, nullptr) != SQLITE_OK) {
-            return;
+            return false;
         }
         const std::unique_ptr<sqlite3_stmt, decltype(&sqlite3_finalize)> query{statement, sqlite3_finalize};
         if (sqlite3_exec(connection, "BEGIN IMMEDIATE", nullptr, nullptr, nullptr) != SQLITE_OK) {
-            return;
+            return false;
         }
         auto saved = sqlite3_exec(connection, "DELETE FROM session_window", nullptr, nullptr, nullptr) == SQLITE_OK;
         for (std::size_t index = 0; saved && index < windows.size(); ++index) {
@@ -388,6 +406,8 @@ namespace etabli {
         }
         if (!saved || sqlite3_exec(connection, "COMMIT", nullptr, nullptr, nullptr) != SQLITE_OK) {
             sqlite3_exec(connection, "ROLLBACK", nullptr, nullptr, nullptr);
+            return false;
         }
+        return true;
     }
 }

@@ -1,5 +1,6 @@
 module etabli.ui.dialog_box;
 
+import std;
 import etabli.utils;
 import etabli.ui.alignment;
 import etabli.ui.core;
@@ -65,7 +66,7 @@ namespace etabli::ui {
         closeButton->setSize(size / getWindow().getAspectRatio(), size);
         closeButton->create<CrossMark>("height=" + std::to_string(size * 0.6f), Alignment::CENTER);
         titleBar->setSize(0.0f, std::max(titleHeight, size + 2 * titlePadding));
-        box->create<HLine>(resSeparator, Alignment::TOP);
+        titleSeparator = box->create<HLine>(resSeparator, Alignment::TOP);
         buttonBar = box->create<Widget>(Alignment::BOTTOM);
         buttonBar->setSize(0, buttonHeight + 2 * DEFAULT_PADDING);
         buttonBar->setPadding(DEFAULT_PADDING);
@@ -133,7 +134,11 @@ namespace etabli::ui {
     void DialogBox::eventAttach() {
         Widget::eventAttach();
         subscribe(UIEvent::OnClick, closeButton->id, [this](const EventMessage<UIEventClick> &) {
-            ctx().events.push(UIEvent::OnClose, id);
+            if (closeAction) {
+                closeAction();
+            } else {
+                ctx().events.push(UIEvent::OnClose, id);
+            }
         });
         for (auto index = 0; index < getCount(); ++index) {
             const auto &item = buttons[index];
@@ -160,6 +165,20 @@ namespace etabli::ui {
         if (closeButton) {
             closeButton->setVisible(visible);
         }
+    }
+
+    void DialogBox::setCloseAction(std::function<void()> action) { closeAction = std::move(action); }
+
+    void DialogBox::setTitleSeparatorVisible(bool visible) {
+        require([&] { return titleSeparator != nullptr; }, "DialogBox must be attached before changing the separator");
+        box->skipInvisibleChildren(true);
+        titleSeparator->setVisible(visible);
+    }
+
+    void DialogBox::setButtonBarVisible(bool visible) {
+        auto &bar = getButtonBar();
+        box->skipInvisibleChildren(true);
+        bar.setVisible(visible);
     }
 
     void DialogBox::setTitle(const std::string &title) {

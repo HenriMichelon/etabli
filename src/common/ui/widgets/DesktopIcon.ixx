@@ -13,6 +13,7 @@ import etabli.ui.core;
 import etabli.ui.event;
 import etabli.ui.icon_image;
 import etabli.ui.icon_svg;
+import etabli.ui.panel;
 import etabli.ui.text;
 import etabli.window_event;
 
@@ -22,11 +23,20 @@ export namespace etabli::ui {
         inline static const Event<> ACTIVATED;
         inline static const Event<> POSITION_COMMITTED;
 
-        DesktopIcon(std::optional<float> dragThreshold = {}) : dragThreshold{dragThreshold} {
+        enum class Presentation { DESKTOP, BUTTON };
+
+        DesktopIcon(
+            std::optional<float> dragThreshold = {},
+            Presentation presentation = Presentation::DESKTOP)
+            : Box{presentation == Presentation::BUTTON ? BUTTON : BOX},
+              dragThreshold{dragThreshold},
+              presentation{presentation} {
             allowFocus = true;
             consumeMouseEvent = true;
             redrawOnMouseMove = true;
-            setDrawBackground(false);
+            redrawOnMouseEvent = presentation == Presentation::BUTTON;
+            moveChildrenOnPush = presentation == Presentation::BUTTON;
+            setDrawBackground(presentation == Presentation::BUTTON);
         }
 
         void setDefaultKeyboardActivationEnabled(bool enabled) { defaultKeyboardActivationEnabled = enabled; }
@@ -41,13 +51,38 @@ export namespace etabli::ui {
         void setContent(
             const std::string &label,
             const std::string &iconPath,
-            const std::string &iconResource = {}) {
+            const std::string &iconResource = {},
+            std::optional<float> labelScale = {},
+            float spacing = 0.0f) {
+            const auto group = presentation == Presentation::BUTTON && !label.empty() ? create<Panel>(Alignment::CENTER)
+                                                                                      : nullptr;
+            auto &content = group ? static_cast<Widget &>(*group) : static_cast<Widget &>(*this);
+            const auto alignment = label.empty() ? Alignment::CENTER : Alignment::TOPCENTER;
             if (iconPath.ends_with(".png")) {
-                glyph = create<IconImage>(iconResource, Alignment::TOPCENTER, iconPath);
+                glyph = content.create<IconImage>(iconResource, alignment, iconPath);
             } else {
-                glyph = create<IconSVG>(iconResource, Alignment::TOPCENTER, iconPath, 0.0f);
+                glyph = content.create<IconSVG>(iconResource, alignment, iconPath, 0.0f);
             }
-            create<Text>(Alignment::TOPCENTER, label);
+            if (label.empty()) {
+                return;
+            }
+
+            const auto text = content.create<Text>(group ? Alignment::BOTTOMCENTER : Alignment::TOPCENTER, label);
+            if (labelScale) {
+                text->setFontScale(*labelScale);
+                const auto availableWidth = getRequestedWidth() - 2 * (getHBorder() + getPadding());
+                if (availableWidth > 0.0f && text->getRequestedWidth() > availableWidth) {
+                    text->setFontScale(*labelScale * availableWidth / text->getRequestedWidth());
+                }
+            }
+            if (group) {
+                group->setDrawBackground(false);
+                if (const auto icon = glyph.lock()) {
+                    group->setSize(
+                        std::max(icon->getRequestedWidth(), text->getRequestedWidth()),
+                        icon->getRequestedHeight() + spacing + text->getRequestedHeight());
+                }
+            }
         }
 
         bool eventMouseMove(
@@ -159,12 +194,13 @@ export namespace etabli::ui {
 
         void onLostFocus() override {
             finishDrag();
-            setDrawBackground(false);
+            setDrawBackground(presentation == Presentation::BUTTON);
         }
 
     private:
         std::weak_ptr<Widget> glyph;
         std::optional<float> dragThreshold;
+        Presentation presentation;
         std::optional<Point2D> press;
         Point2D initialPosition{};
         bool dragging{};

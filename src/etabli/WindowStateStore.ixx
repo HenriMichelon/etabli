@@ -47,7 +47,7 @@ export namespace etabli {
             Point2D position) const;
 
         std::vector<SessionWindow> loadSession() const;
-        void saveSession(std::span<const SessionWindow> windows) const;
+        bool saveSession(std::span<const SessionWindow> windows) const;
 
         static WindowStateKey directoryKey(const std::filesystem::path &path);
 

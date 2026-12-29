@@ -65,6 +65,10 @@ export namespace etabli::ui {
          */
         void setCloseButtonVisible(bool visible);
 
+        void setCloseAction(std::function<void()> action);
+        void setTitleSeparatorVisible(bool visible);
+        void setButtonBarVisible(bool visible);
+
         bool isCloseButtonVisible() const { return closeButtonVisible; }
 
         /**
@@ -161,6 +165,8 @@ export namespace etabli::ui {
         bool closeButtonVisible{false};
         std::shared_ptr<Button> closeButton;
         std::shared_ptr<Box> box;
+        std::shared_ptr<Widget> titleSeparator;
+        std::function<void()> closeAction;
         std::shared_ptr<Text> titleText;
         std::shared_ptr<Widget> content;
         std::shared_ptr<Widget> buttonBar;

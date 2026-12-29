@@ -7,12 +7,15 @@ import etabli.app.desktop_bar_item;
 import etabli.app.events;
 import etabli.app.running_applications_bar_item;
 import etabli.app.theme;
+import etabli.context;
 import etabli.event_manager;
 import etabli.locale;
 import etabli.resources.font;
 import etabli.ui.alignment;
 import etabli.ui.core;
+import etabli.ui.desktop_icon;
 import etabli.ui.text;
+import etabli.utils;
 
 namespace etabli {
     DesktopBar::DesktopBar(
@@ -58,7 +61,7 @@ namespace etabli {
             remove(item);
         }
         items.clear();
-        for (const auto item : configuration.items()) {
+        for (const auto item : configuration.items) {
             if (!configuration.enabled(item)) {
                 continue;
             }
@@ -71,6 +74,23 @@ namespace etabli {
             case DesktopBarItem::DATE_TIME:
                 widget = std::make_shared<DateTimeBarItem>(dateFormat, timeFormat);
                 break;
+            case DesktopBarItem::LOGOUT: {
+                const auto icon = addAfter(
+                    std::make_shared<ui::DesktopIcon>(),
+                    nullptr,
+                    ui::Alignment::RIGHTCENTER,
+                    appearance.getDirectoryButtonResource());
+                icon->setName(_T("etabli_logout"));
+                icon->setContent(
+                    {},
+                    (getResourceDirectory() / "icons" / "etabli-logout.svg").string(),
+                    appearance.getQuitIconResource());
+                icon->subscribe(ui::DesktopIcon::ACTIVATED, icon->id, [](const auto &) {
+                    ctx().events.push(OPEN_LOGOUT);
+                });
+                items.push_back(icon);
+                continue;
+            }
             }
             items.push_back(addAfter(widget, nullptr, ui::Alignment::RIGHTCENTER));
         }

@@ -43,23 +43,31 @@ namespace etabli {
             const auto row = content.create<ui::Panel>(rowResource, ui::Alignment::TOP);
             row->setDrawBackground(false);
             checks[index] = row->create<ui::CheckBox>(ui::Alignment::LEFTCENTER);
-            const auto move = row->create<ui::Button>(
-                appearance.getDirectoryButtonResource(),
-                ui::Alignment::RIGHTCENTER);
-            const auto icon = move->create<ui::IconSVG>(
-                appearance.getQuitIconResource(),
-                ui::Alignment::CENTER,
-                (iconDirectory / (index == 0 ? "arrow-down.svg" : "arrow-up.svg")).string(),
-                appearance.getIconStrokeWidth());
-            icon->setScale(appearance.getIconScale());
+            const auto addMove = [&](std::size_t destination, const char *glyph) {
+                const auto move = row->create<ui::Button>(
+                    appearance.getDirectoryButtonResource(),
+                    ui::Alignment::RIGHTCENTER);
+                const auto icon = move->create<ui::IconSVG>(
+                    appearance.getQuitIconResource(),
+                    ui::Alignment::CENTER,
+                    (iconDirectory / glyph).string(),
+                    appearance.getIconStrokeWidth());
+                icon->setScale(appearance.getIconScale());
+                subscribe(ui::UIEvent::OnClick, move->id, [this, index, destination](const auto &) {
+                    std::swap(configuration.items[index], configuration.items[destination]);
+                    updateRows();
+                    publishConfiguration();
+                });
+            };
+            if (index + 1 < checks.size()) {
+                addMove(index + 1, "arrow-down.svg");
+            }
+            if (index > 0) {
+                addMove(index - 1, "arrow-up.svg");
+            }
             labels[index] = row->create<ui::Text>(ui::Alignment::LEFTCENTER);
-            subscribe(ui::UIEvent::OnClick, move->id, [this](const auto &) {
-                configuration.dateTimeFirst = !configuration.dateTimeFirst;
-                updateRows();
-                publishConfiguration();
-            });
             subscribe(ui::UIEvent::OnStateChange, checks[index]->id, [this, index](const auto &) {
-                auto &enabled = configuration.enabled(configuration.items()[index]);
+                auto &enabled = configuration.enabled(configuration.items[index]);
                 const auto checked = checks[index]->getState() == ui::CheckWidget::CHECK;
                 if (enabled != checked) {
                     enabled = checked;
@@ -71,12 +79,20 @@ namespace etabli {
     }
 
     void DesktopBarSettingsWindow::updateRows() {
-        const auto items = configuration.items();
+        const auto &items = configuration.items;
         for (std::size_t index = 0; index < items.size(); ++index) {
             const auto item = items[index];
-            labels[index]->setText(
-                _T(item == DesktopBarItem::DATE_TIME ? "etabli_date_time_settings"
-                                                     : "etabli_desktop_bar_running_applications"));
+            switch (item) {
+            case DesktopBarItem::RUNNING_APPLICATIONS:
+                labels[index]->setText(_T("etabli_desktop_bar_running_applications"));
+                break;
+            case DesktopBarItem::DATE_TIME:
+                labels[index]->setText(_T("etabli_date_time_settings"));
+                break;
+            case DesktopBarItem::LOGOUT:
+                labels[index]->setText(_T("etabli_logout"));
+                break;
+            }
             checks[index]->setState(configuration.enabled(item) ? ui::CheckWidget::CHECK : ui::CheckWidget::UNCHECK);
         }
     }

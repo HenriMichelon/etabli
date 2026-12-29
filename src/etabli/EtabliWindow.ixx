@@ -6,6 +6,8 @@ import etabli.app.settings_home_window;
 import etabli.app.desktop_settings_home_window;
 import etabli.app.desktop_bar_settings_window;
 import etabli.app.desktop_settings_window;
+import etabli.app.logout_dialog;
+import etabli.app.session_actions;
 import etabli.app.keymap_window;
 import etabli.window_event;
 import etabli.app.directory_window;
@@ -45,9 +47,18 @@ export namespace etabli {
         std::shared_ptr<DesktopSettingsHomeWindow> desktopSettingsHome;
         std::shared_ptr<DesktopSettingsWindow> dateTimeSettings;
         std::shared_ptr<DesktopBarSettingsWindow> desktopBarSettings;
+        std::shared_ptr<LogoutDialog> logoutDialog;
+        std::weak_ptr<ui::Window> logoutPreviousFocus;
+        std::future<std::vector<SessionAction>> sessionActions;
+        std::future<std::optional<std::string>> sessionActionResult;
+        bool skipAutomaticSessionSave{};
         std::unordered_set<KeyCode> capturedKeys;
         EventSubscriptions subscriptions;
 
+        void openLogoutDialog();
+        void closeLogoutDialog();
+        void requestSessionAction(SessionAction action);
+        void updateLogoutDialog();
         void openTrash(std::optional<WindowState> restoredState = {});
         void openSettings(std::optional<WindowState> restoredState = {});
         void openKeymap(std::optional<WindowState> restoredState = {});
@@ -66,6 +77,6 @@ export namespace etabli {
             const DirectoryRequest &request,
             std::optional<WindowState> restoredState = {});
         void restoreWindowSession();
-        void saveWindowSession() const;
+        bool saveWindowSession() const;
     };
 }

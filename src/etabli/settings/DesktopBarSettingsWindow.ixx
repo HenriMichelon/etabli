@@ -24,8 +24,8 @@ export namespace etabli {
 
     private:
         DesktopBarConfiguration configuration;
-        std::array<std::shared_ptr<ui::CheckBox>, 2> checks;
-        std::array<std::shared_ptr<ui::Text>, 2> labels;
+        std::array<std::shared_ptr<ui::CheckBox>, DesktopBarConfiguration::itemCount> checks;
+        std::array<std::shared_ptr<ui::Text>, DesktopBarConfiguration::itemCount> labels;
 
         void updateRows();
         void publishConfiguration();

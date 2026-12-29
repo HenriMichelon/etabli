@@ -10,6 +10,8 @@ import etabli.app.desktop_bar_settings_window;
 import etabli.app.desktop_date_format;
 import etabli.app.desktop_settings_home_window;
 import etabli.app.desktop_settings_window;
+import etabli.app.logout_dialog;
+import etabli.app.session_actions;
 import etabli.app.workbench_window;
 import etabli.app.settings_home_window;
 import etabli.app.keymap_window;
@@ -42,6 +44,15 @@ import etabli.app.events;
 import etabli.app.theme;
 
 namespace etabli {
+    namespace {
+        auto runSessionTask(auto operation) {
+            std::packaged_task<std::invoke_result_t<decltype(operation)>()> task{std::move(operation)};
+            auto future = task.get_future();
+            std::thread{std::move(task)}.detach();
+            return future;
+        }
+    }
+
     EtabliWindow::EtabliWindow(
         const NativeWindowConfiguration &configuration,
         const theme::Theme &appearance)
@@ -137,17 +148,77 @@ namespace etabli {
                 capturedKeys.erase(event.payload.code);
             }
         });
+        subscriptions.subscribe(OPEN_LOGOUT, [this](const auto &) { openLogoutDialog(); });
+        subscriptions.subscribe(CANCEL_LOGOUT, [this](const auto &) {
+            if (!sessionActionResult.valid()) {
+                closeLogoutDialog();
+            }
+        });
+        subscriptions.subscribe(REQUEST_SESSION_ACTION, [this](const auto &event) {
+            requestSessionAction(event.payload);
+        });
+        subscriptions.subscribe(MainLoop::PROCESS, [this](const auto &) { updateLogoutDialog(); });
         subscriptions.subscribe(MainLoop::BEFORE_WINDOW_CLOSE, [this](const auto &event) {
-            if (event.payload == &window) {
+            if (event.payload == &window && !skipAutomaticSessionSave) {
                 saveWindowSession();
             }
         });
         subscriptions.subscribe(MainLoop::QUIT, [this](const auto &) {
-            if (window.isOpen()) {
+            if (window.isOpen() && !skipAutomaticSessionSave) {
                 saveWindowSession();
             }
         });
         restoreWindowSession();
+    }
+
+    void EtabliWindow::openLogoutDialog() {
+        if (logoutDialog) {
+            return;
+        }
+
+        logoutPreviousFocus = window.getUiFocusedWindow();
+        logoutDialog = std::make_shared<LogoutDialog>(appearance);
+        logoutDialog->add(*desktop);
+        logoutDialog->show();
+        sessionActions = runSessionTask(getAvailableSessionActions);
+    }
+
+    void EtabliWindow::closeLogoutDialog() {
+        if (logoutDialog) {
+            const auto dialog = std::exchange(logoutDialog, {});
+            dialog->close();
+            logoutPreviousFocus.reset();
+        }
+    }
+
+    void EtabliWindow::requestSessionAction(SessionAction action) {
+        if (!logoutDialog || sessionActionResult.valid()) {
+            return;
+        }
+
+        if (endsSession(action)) {
+            skipAutomaticSessionSave = true;
+        }
+        logoutDialog->setBusy();
+        sessionActionResult = runSessionTask([action] { return performSessionAction(action); });
+    }
+
+    void EtabliWindow::updateLogoutDialog() {
+        using namespace std::chrono_literals;
+        if (sessionActions.valid() && sessionActions.wait_for(0s) == std::future_status::ready) {
+            auto actions = sessionActions.get();
+            if (logoutDialog) {
+                logoutDialog->setActions(std::move(actions));
+            }
+        }
+        if (sessionActionResult.valid() && sessionActionResult.wait_for(0s) == std::future_status::ready) {
+            if (const auto error = sessionActionResult.get()) {
+                skipAutomaticSessionSave = false;
+                logoutDialog->showError(*error);
+            } else {
+                closeLogoutDialog();
+            }
+        }
     }
 
     void EtabliWindow::createDesktopIcons() {
@@ -603,8 +674,8 @@ namespace etabli {
         }
     }
 
-    void EtabliWindow::saveWindowSession() const {
-        const auto focused = window.getUiFocusedWindow();
+    bool EtabliWindow::saveWindowSession() const {
+        const auto focused = logoutDialog ? logoutPreviousFocus.lock() : window.getUiFocusedWindow();
         std::vector<SessionWindow> session;
         session.reserve(applications.getWindowCount() + directories.size());
         for (const auto &[id, directory] : directories) {
@@ -655,6 +726,6 @@ namespace etabli {
             trash->saveState();
             session.push_back({{"trash", ""}, {}, trash->getState(), trash == focused});
         }
-        windowStates.saveSession(session);
+        return windowStates.saveSession(session);
     }
 }
