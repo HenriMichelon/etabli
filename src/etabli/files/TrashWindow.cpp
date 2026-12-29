@@ -91,11 +91,11 @@ namespace etabli {
     void TrashWindow::refresh() {
         const auto selected = selectedIds();
         try {
-            entries = listTrash(showsHiddenFiles());
+            trashEntries = listTrash(showsHiddenFiles());
             sortEntries();
             status->setVisible(false);
         } catch (const std::exception &) {
-            entries.clear();
+            trashEntries.clear();
             status->setText(_T("etabli_trash_read_failed"));
             status->setVisible(true);
         }
@@ -119,7 +119,7 @@ namespace etabli {
     void TrashWindow::sortEntries() {
         const auto byDate = isListView() && sortColumn == DELETION_DATE_COLUMN;
         const auto descending = isListView() && sortDescending;
-        std::ranges::sort(entries, [byDate, descending](const TrashEntry &left, const TrashEntry &right) {
+        std::ranges::sort(trashEntries, [byDate, descending](const TrashEntry &left, const TrashEntry &right) {
             if (byDate && left.deletionDate != right.deletionDate) {
                 if (left.deletionDate.empty() || right.deletionDate.empty()) {
                     return !left.deletionDate.empty();
@@ -143,7 +143,13 @@ namespace etabli {
         return selected;
     }
 
+    void TrashWindow::onNameFilterChanged() { showEntries(selectedIds()); }
+
     void TrashWindow::showEntries(const std::set<std::string> &selected) {
+        entries.clear();
+        std::ranges::copy_if(trashEntries, std::back_inserter(entries), [this](const auto &entry) {
+            return matchesNameFilter(entry.name);
+        });
         std::set<int32> indices;
         for (int32 index = 0; index < static_cast<int32>(entries.size()); ++index) {
             if (selected.contains(entries[index].id)) {

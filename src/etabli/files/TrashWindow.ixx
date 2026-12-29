@@ -29,6 +29,7 @@ export namespace etabli {
 
         const WindowStateStore &windowStates;
         std::shared_ptr<ui::Text> status;
+        std::vector<TrashEntry> trashEntries;
         std::vector<TrashEntry> entries;
         int sortColumn{};
         bool sortDescending{};
@@ -46,5 +47,7 @@ export namespace etabli {
         void toggleView() override;
         void onZoomChanged() override;
         void onHiddenFilesChanged() override;
+
+        void onNameFilterChanged() override;
     };
 }

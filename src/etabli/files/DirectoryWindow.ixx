@@ -69,6 +69,7 @@ export namespace etabli {
         EventSubscriptions subscriptions;
         std::shared_ptr<ui::TextEdit> location;
         std::shared_ptr<ui::Text> status;
+        std::vector<DirectoryEntry> directoryEntries;
         std::vector<DirectoryEntry> entries;
 
         WindowStateKey currentStateKey() const;
@@ -99,5 +100,7 @@ export namespace etabli {
             float y);
         std::set<std::filesystem::path> selectedPaths() const;
         bool isVolumeList() const;
+
+        void onNameFilterChanged() override;
     };
 }

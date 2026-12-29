@@ -6,6 +6,7 @@ import etabli.types;
 import etabli.ui.button;
 import etabli.ui.core;
 import etabli.ui.floating_window;
+import etabli.ui.name_filter;
 import etabli.ui.icon_grid;
 import etabli.ui.icon_svg;
 import etabli.ui.menu;
@@ -23,6 +24,8 @@ export namespace etabli {
         void setScrollPosition(float position);
 
         bool showsHiddenFiles() const { return showHiddenFiles; }
+
+        bool clearNameFilter() { return nameFilter.clear(); }
 
         void onAttach() override;
         void onDetach() override;
@@ -50,7 +53,13 @@ export namespace etabli {
         const std::set<int32> &getSelectedIndices() const;
         void setSelectedIndices(std::set<int32> indices);
 
+        bool hasNameFilterFocus() const { return nameFilter.hasFocus(); }
+        bool matchesNameFilter(std::string_view name) const { return nameFilter.matches(name); }
+        virtual void onNameFilterChanged() = 0;
+
     private:
+        ui::NameFilter nameFilter;
+
         std::shared_ptr<ui::Button> viewButton;
         std::shared_ptr<ui::Button> zoomButton;
         std::shared_ptr<ui::Button> preferencesButton;
@@ -61,6 +70,8 @@ export namespace etabli {
         float zoom{1.0f};
         bool showHiddenFiles{};
 
+        bool onTextInput(const std::string &text) override;
+        void onUnhandledTextInput(const std::string &text) override;
         static float clampZoom(float factor);
         void applyZoom();
         void openPreferencesPopup();

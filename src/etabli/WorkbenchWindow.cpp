@@ -52,7 +52,7 @@ namespace etabli {
 
     void WorkbenchWindow::onAttach() {
         FloatingWindow::onAttach();
-        getContent().skipInvisibleChildren(true);
+        nameFilter.attach(*this, getContent(), appearance.getSettingsFieldHeight(), [this] { onNameFilterChanged(); });
         const auto iconDirectory = getResourceDirectory() / "icons";
         preferencesButton = std::make_shared<ui::Button>();
         addTitleAction(preferencesButton, appearance.getTitleActionButtonResource());
@@ -118,6 +118,7 @@ namespace etabli {
     }
 
     void WorkbenchWindow::onDetach() {
+        nameFilter.detach();
         closeZoomPopup();
         if (const auto popup = preferencesPopup.lock()) {
             popup->close();
@@ -304,4 +305,7 @@ namespace etabli {
         }
         zoomPopup.reset();
     }
+    bool WorkbenchWindow::onTextInput(const std::string &text) { return nameFilter.input(*this, text); }
+
+    void WorkbenchWindow::onUnhandledTextInput(const std::string &text) { onTextInput(text); }
 }

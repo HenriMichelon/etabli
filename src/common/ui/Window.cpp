@@ -236,11 +236,14 @@ namespace etabli::ui {
         }
         bool consumed = false;
         if (focusedWidget) {
-            focusedWidget->eventTextInput(text);
+            const auto target = focusedWidget;
+            if (!target->eventTextInput(text)) {
+                onUnhandledTextInput(text);
+            }
             consumed = true;
         }
         if (!consumed) {
-            consumed |= onTextInput(text);
+            consumed = onTextInput(text);
         }
         if (!consumed) {
             ctx().events.push(UIEvent::OnTextInput, {text}, id);

@@ -76,7 +76,7 @@ namespace etabli {
             return;
         }
 
-        const auto selection = iconGrid ? getSelectedIndex() : ui::IconGrid::NO_ITEM;
+        const auto selection = iconGrid ? selectedTool() : ui::IconGrid::NO_ITEM;
         const auto selected = selection >= 0 ? std::optional{tools[selection]} : std::nullopt;
         const auto scroll = iconGrid ? getScrollPosition() : 0.0f;
         tools.erase(tools.begin(), tools.begin() + pinnedCount);
@@ -101,7 +101,7 @@ namespace etabli {
     void CategoryWindow::showFavoriteMenu(
         float x,
         float y) {
-        const auto selection = getSelectedIndex();
+        const auto selection = selectedTool();
         if (selection < 0 || tools[selection].kind != DesktopEntryKind::TOOL) {
             return;
         }
@@ -148,24 +148,43 @@ namespace etabli {
         showEntries(ui::IconGrid::NO_ITEM);
     }
 
+    int32 CategoryWindow::selectedTool() const {
+        const auto row = getSelectedIndex();
+        return row < 0 || static_cast<std::size_t>(row) >= visibleTools.size() ? ui::IconGrid::NO_ITEM
+                                                                               : visibleTools[row];
+    }
+
+    void CategoryWindow::onNameFilterChanged() { showEntries(selectedTool()); }
+
     void CategoryWindow::showEntries(int32 selection) {
+        visibleTools.clear();
+        int32 visibleSelection = ui::IconGrid::NO_ITEM;
+        for (int32 index = 0; index < static_cast<int32>(tools.size()); ++index) {
+            if (matchesNameFilter(_T(tools[index].label))) {
+                if (index == selection) {
+                    visibleSelection = static_cast<int32>(visibleTools.size());
+                }
+                visibleTools.push_back(index);
+            }
+        }
         if (isListView()) {
             table->setRowModel(
-                static_cast<int32>(tools.size()),
+                static_cast<int32>(visibleTools.size()),
                 [this](int32 row, int32) {
-                    const auto &entry = tools[row];
+                    const auto &entry = tools[visibleTools[row]];
                     const auto name = std::make_shared<ui::Text>(_T(entry.label));
                     name->setUserData(entry);
                     return name;
                 },
-                selection);
+                visibleSelection);
             return;
         }
 
         const auto iconDirectory = getResourceDirectory() / "icons";
         std::vector<ui::IconGridItem> items;
-        items.reserve(tools.size());
-        for (const auto &entry : tools) {
+        items.reserve(visibleTools.size());
+        for (const auto index : visibleTools) {
+            const auto &entry = tools[index];
             const auto fallback = entry.kind == DesktopEntryKind::CATEGORY ? "etabli-folder.svg"
                                                                            : "etabli-applications.svg";
             const auto path = entry.id == ALL_APPLICATIONS_ENTRY.id ? iconDirectory / entry.icon
@@ -173,11 +192,11 @@ namespace etabli {
                                                                     : std::filesystem::path{entry.icon};
             items.push_back({_T(entry.label), path.string(), entry});
         }
-        iconGrid->setItems(std::move(items), selection);
+        iconGrid->setItems(std::move(items), visibleSelection);
     }
 
     void CategoryWindow::toggleView() {
-        const auto selection = getSelectedIndex();
+        const auto selection = selectedTool();
         setListView(!isListView());
         showEntries(selection);
         activeView().setFocus();
@@ -190,7 +209,7 @@ namespace etabli {
         if (category.id.empty() || order == ui::Table::SortOrder::NONE) {
             return;
         }
-        const auto selection = getSelectedIndex();
+        const auto selection = selectedTool();
         const auto selectedId = selection >= 0 ? tools[selection].id : std::string{};
         std::stable_sort(tools.begin() + pinnedCount, tools.end(), [order](const auto &left, const auto &right) {
             const auto leftName = _T(left.label);
@@ -207,7 +226,7 @@ namespace etabli {
         }
         if (getFocusedWidget().get() == &activeView() &&
             Keymap::instance().match(ShortcutContext::APPLICATIONS, key) == ShortcutCommand::LAUNCH) {
-            const auto selected = getSelectedIndex();
+            const auto selected = selectedTool();
             if (selected >= 0) {
                 activate(tools[selected]);
                 return true;

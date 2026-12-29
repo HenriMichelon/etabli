@@ -25,5 +25,7 @@ export namespace etabli {
         void toggleView() override;
         void onZoomChanged() override;
         void showEntry(int32 selection);
+
+        void onNameFilterChanged() override;
     };
 }

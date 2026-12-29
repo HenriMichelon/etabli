@@ -1,6 +1,7 @@
 module etabli.app.settings_home_window;
 
 import std;
+import std;
 import etabli.app.events;
 import etabli.app.keymap;
 import etabli.app.theme;
@@ -60,7 +61,7 @@ namespace etabli {
         const auto connect = [this](const ui::Widget &view) {
             subscribe(ui::UIEvent::OnClickItem, view.id, [](const auto &event) {
                 if (event.payload.item) {
-                    openEntry(event.payload.index);
+                    openEntry(event.payload.item->template getUserData<int32>());
                 }
             });
         };
@@ -75,7 +76,7 @@ namespace etabli {
         }
         if (getFocusedWidget().get() == &activeView() && getSelectedIndex() >= 0 &&
             Keymap::instance().match(ShortcutContext::CONTROLS, key) == ShortcutCommand::ACTIVATE_CONTROL) {
-            openEntry(getSelectedIndex());
+            openEntry(visibleEntries[getSelectedIndex()]);
             return true;
         }
         return false;
@@ -91,22 +92,33 @@ namespace etabli {
 
     void SettingsHomeWindow::onZoomChanged() { ctx().events.push(SETTINGS_VIEW_CHANGED, id); }
 
+    void SettingsHomeWindow::onNameFilterChanged() { showEntries(ui::IconGrid::NO_ITEM); }
+
     void SettingsHomeWindow::showEntries(int32 selection) {
-        if (isListView()) {
-            table->setRowModel(
-                2,
-                [](int32 row, int32) {
-                    return std::make_shared<ui::Text>(_T(row == 0 ? "etabli_keymap" : "etabli_desktop_settings"));
-                },
-                selection);
-            return;
+        const std::array names{_T("etabli_keymap"), _T("etabli_desktop_settings")};
+        const std::array glyphs{appearance.getKeymapIcon(), appearance.getDesktopSettingsIcon()};
+        const auto directory = getResourceDirectory() / "icons";
+        visibleEntries.clear();
+        std::vector<ui::IconGridItem> items;
+        for (int32 index = 0; index < static_cast<int32>(names.size()); ++index) {
+            if (matchesNameFilter(names[index])) {
+                visibleEntries.push_back(index);
+                items.push_back({names[index], (directory / glyphs[index]).string(), index});
+            }
         }
 
-        iconGrid->setItems(
-            {{_T("etabli_keymap"), (getResourceDirectory() / "icons" / appearance.getKeymapIcon()).string(), {}},
-             {_T("etabli_desktop_settings"),
-              (getResourceDirectory() / "icons" / appearance.getDesktopSettingsIcon()).string(),
-              {}}},
-            selection);
+        if (isListView()) {
+            table->setRowModel(
+                static_cast<int32>(visibleEntries.size()),
+                [this, names](int32 row, int32) {
+                    const auto index = visibleEntries[row];
+                    const auto label = std::make_shared<ui::Text>(names[index]);
+                    label->setUserData(index);
+                    return label;
+                },
+                selection);
+        } else {
+            iconGrid->setItems(std::move(items), selection);
+        }
     }
 }

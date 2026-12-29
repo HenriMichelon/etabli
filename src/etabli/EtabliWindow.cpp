@@ -8,6 +8,7 @@ import etabli.app.desktop_bar;
 import etabli.app.desktop_date_format;
 import etabli.app.desktop_settings_home_window;
 import etabli.app.desktop_settings_window;
+import etabli.app.workbench_window;
 import etabli.app.settings_home_window;
 import etabli.app.keymap_window;
 import etabli.app.keymap;
@@ -89,6 +90,15 @@ namespace etabli {
             const auto focused = window.getUiFocusedWindow();
             if (!focused) {
                 return;
+            }
+            if (input.key.code == KeyCode::escape && !input.key.modifiers.ctrl && !input.key.modifiers.alt &&
+                !input.key.modifiers.super && !input.key.modifiers.shift) {
+                if (const auto workbench = std::dynamic_pointer_cast<WorkbenchWindow>(focused);
+                    workbench && workbench->clearNameFilter()) {
+                    capturedKeys.insert(input.key.code);
+                    input.handled = true;
+                    return;
+                }
             }
             if (const auto directory = std::dynamic_pointer_cast<DirectoryWindow>(focused);
                 directory && directory->handleInputShortcut(input.key)) {
@@ -336,6 +346,7 @@ namespace etabli {
             .zoom = desktopSettingsHome->getZoom(),
             .showHiddenFiles = desktopSettingsHome->showsHiddenFiles(),
             .scrollPosition = desktopSettingsHome->getScrollPosition(),
+
         };
     }
 
@@ -380,6 +391,7 @@ namespace etabli {
             .zoom = settings->getZoom(),
             .showHiddenFiles = settings->showsHiddenFiles(),
             .scrollPosition = settings->getScrollPosition(),
+
         };
     }
 
@@ -565,6 +577,7 @@ namespace etabli {
                         .zoom = directory->getZoom(),
                         .showHiddenFiles = directory->showsHiddenFiles(),
                         .scrollPosition = directory->getScrollPosition(),
+
                     },
                     directory == focused,
                 });

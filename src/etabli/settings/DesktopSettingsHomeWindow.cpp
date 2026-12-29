@@ -79,7 +79,14 @@ namespace etabli {
 
     void DesktopSettingsHomeWindow::onZoomChanged() { ctx().events.push(SETTINGS_VIEW_CHANGED, id); }
 
+    void DesktopSettingsHomeWindow::onNameFilterChanged() { showEntry(ui::IconGrid::NO_ITEM); }
+
     void DesktopSettingsHomeWindow::showEntry(int32 selection) {
+        if (!matchesNameFilter(_T("etabli_date_time_settings"))) {
+            table->setRowModel(0, {});
+            iconGrid->setItems({});
+            return;
+        }
         if (isListView()) {
             table->setRowModel(
                 1,

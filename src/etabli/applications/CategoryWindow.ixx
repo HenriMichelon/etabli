@@ -45,6 +45,7 @@ export namespace etabli {
         bool onShortcutKey(const Key &key) override;
 
     private:
+        std::vector<int32> visibleTools;
         DesktopEntry category;
         const ToolCatalog &catalog;
         std::vector<DesktopEntry> tools;
@@ -61,5 +62,8 @@ export namespace etabli {
         void sortEntries(ui::Table::SortOrder order);
 
         void activate(const DesktopEntry &entry);
+
+        int32 selectedTool() const;
+        void onNameFilterChanged() override;
     };
 }

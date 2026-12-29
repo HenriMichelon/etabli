@@ -343,6 +343,7 @@ export namespace etabli::ui {
          * Event called on user input
          */
         virtual bool onTextInput(const std::string &text) { return false; }
+        virtual void onUnhandledTextInput(const std::string &) {}
 
         /**
          * Event called when a key was released.

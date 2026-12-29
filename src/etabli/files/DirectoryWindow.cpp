@@ -386,11 +386,11 @@ namespace etabli {
 
     void DirectoryWindow::refresh() {
         const auto selected = selectedPaths();
-        entries.clear();
+        directoryEntries.clear();
         std::error_code error;
         if (isVolumeList()) {
             for (const auto &root : roots) {
-                entries.push_back({root, true});
+                directoryEntries.push_back({root, true});
             }
         } else {
             for (std::filesystem::directory_iterator item{history[historyIndex], error};
@@ -411,12 +411,12 @@ namespace etabli {
                 if (!metadataError) {
                     entry.modified = modified;
                 }
-                entries.push_back(std::move(entry));
+                directoryEntries.push_back(std::move(entry));
             }
         }
 
         presentEntries(selected);
-        showStatus(error ? error.message() : isVolumeList() && entries.empty() ? _T("etabli_no_volumes") : "");
+        showStatus(error ? error.message() : isVolumeList() && directoryEntries.empty() ? _T("etabli_no_volumes") : "");
     }
 
     void DirectoryWindow::showStatus(const std::string &message) {
@@ -425,7 +425,7 @@ namespace etabli {
     }
 
     void DirectoryWindow::presentEntries(const std::set<std::filesystem::path> &selected) {
-        std::ranges::sort(entries, [this](const auto &left, const auto &right) {
+        std::ranges::sort(directoryEntries, [this](const auto &left, const auto &right) {
             if (left.folder != right.folder) {
                 return left.folder;
             }
@@ -444,7 +444,13 @@ namespace etabli {
         showEntries(selected);
     }
 
+    void DirectoryWindow::onNameFilterChanged() { showEntries(selectedPaths()); }
+
     void DirectoryWindow::showEntries(const std::set<std::filesystem::path> &selected) {
+        entries.clear();
+        std::ranges::copy_if(directoryEntries, std::back_inserter(entries), [this](const auto &entry) {
+            return matchesNameFilter(fileDisplayName(isVolumeList() ? entry.path : entry.path.filename()));
+        });
         std::set<int32> indices;
         for (int32 index = 0; index < static_cast<int32>(entries.size()); ++index) {
             if (selected.contains(entries[index].path)) {
@@ -679,6 +685,9 @@ namespace etabli {
     }
 
     bool DirectoryWindow::onShortcutKey(const Key &key) {
+        if (hasNameFilterFocus()) {
+            return false;
+        }
         if (key.code == KeyCode::backspace && !key.modifiers.ctrl && !key.modifiers.shift && !key.modifiers.alt &&
             !key.modifiers.super && getFocusedWidget() != location) {
             goBack();
