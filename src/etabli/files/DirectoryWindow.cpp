@@ -679,6 +679,11 @@ namespace etabli {
     }
 
     bool DirectoryWindow::onShortcutKey(const Key &key) {
+        if (key.code == KeyCode::backspace && !key.modifiers.ctrl && !key.modifiers.shift && !key.modifiers.alt &&
+            !key.modifiers.super && getFocusedWidget() != location) {
+            goBack();
+            return true;
+        }
         if (WorkbenchWindow::onShortcutKey(key)) {
             return true;
         }
