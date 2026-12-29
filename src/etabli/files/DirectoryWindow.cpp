@@ -1,3 +1,12 @@
+module;
+
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
+
 module etabli.app.directory_window;
 
 import std;
@@ -37,6 +46,17 @@ import etabli.utils;
 import etabli.window_event;
 
 namespace etabli {
+    namespace {
+        bool isHidden(const std::filesystem::path &path) {
+#ifdef _WIN32
+            const auto attributes = GetFileAttributesW(path.c_str());
+            return attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_HIDDEN) != 0;
+#else
+            return path.filename().native().starts_with('.');
+#endif
+        }
+    }
+
     DirectoryWindow::DirectoryWindow(
         std::string title,
         std::vector<std::filesystem::path> roots,
@@ -210,11 +230,17 @@ namespace etabli {
         const auto rect = getRect();
         const auto listView = isListView();
         const auto zoom = getZoom();
+        const auto showHiddenFiles = showsHiddenFiles();
         const auto geometryChanged = rect != lastSavedWindowRect;
-        if (savedState && !geometryChanged && savedState->listView == listView && savedState->zoom == zoom) {
+        if (savedState && !geometryChanged && savedState->listView == listView && savedState->zoom == zoom &&
+            savedState->showHiddenFiles == showHiddenFiles) {
             return;
         }
-        const WindowState state{savedState && !geometryChanged ? savedState->rect : rect, listView, zoom};
+        const WindowState state{
+            savedState && !geometryChanged ? savedState->rect : rect,
+            listView,
+            zoom,
+            showHiddenFiles};
         if (windowStates.save(currentStateKey(), state)) {
             savedState = state;
             lastSavedWindowRect = rect;
@@ -230,6 +256,7 @@ namespace etabli {
         initialState.reset();
         setZoom(state.zoom);
         setListView(state.listView);
+        setShowHiddenFiles(state.showHiddenFiles);
         watchDirectory();
         refresh();
     }
@@ -283,7 +310,7 @@ namespace etabli {
                             fileDisplayName(name.empty() ? path : name),
                             {path},
                             std::nullopt,
-                            WindowState{getRect(), isListView(), getZoom()},
+                            WindowState{getRect(), isListView(), getZoom(), showsHiddenFiles()},
                         });
                 } else if (activation != Activation::DOUBLE_CLICK) {
                     navigate(path);
@@ -308,6 +335,9 @@ namespace etabli {
             for (std::filesystem::directory_iterator item{history[historyIndex], error};
                  !error && item != std::filesystem::directory_iterator{};
                  item.increment(error)) {
+                if (!showsHiddenFiles() && isHidden(item->path())) {
+                    continue;
+                }
                 std::error_code metadataError;
                 DirectoryEntry entry{item->path(), item->is_directory(metadataError)};
                 if (item->is_regular_file(metadataError)) {
@@ -398,6 +428,11 @@ namespace etabli {
     }
 
     void DirectoryWindow::onZoomChanged() { saveState(); }
+
+    void DirectoryWindow::onHiddenFilesChanged() {
+        refresh();
+        saveState();
+    }
 
     std::shared_ptr<ui::Widget> DirectoryWindow::createCell(
         int32 row,

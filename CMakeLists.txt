@@ -233,21 +233,7 @@ target_sources(edit PRIVATE
 target_link_libraries(edit PRIVATE CURL::libcurl MbedTLS::mbedcrypto miniz)
 
 etabli_add_application(etabli "${ETABLI_SRC_DIR}" Etabli.rc)
-FetchContent_Declare(etabli_sqlite
-        URL https://sqlite.org/2026/sqlite-amalgamation-3550000.zip
-        URL_HASH SHA3_256=d1ae05ff834bde94ce8d795034d3727ea12fae09711b96703539ba580b824214
-        DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
-FetchContent_MakeAvailable(etabli_sqlite)
-add_library(etabli_sqlite STATIC "${etabli_sqlite_SOURCE_DIR}/sqlite3.c")
-target_include_directories(etabli_sqlite SYSTEM PUBLIC "${etabli_sqlite_SOURCE_DIR}")
-target_compile_definitions(etabli_sqlite PRIVATE SQLITE_OMIT_LOAD_EXTENSION)
-if(MSVC)
-    get_target_property(etabli_msvc_runtime etabli MSVC_RUNTIME_LIBRARY)
-    set_target_properties(etabli_sqlite PROPERTIES MSVC_RUNTIME_LIBRARY "${etabli_msvc_runtime}")
-elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    find_package(Threads REQUIRED)
-    target_link_libraries(etabli_sqlite PRIVATE Threads::Threads)
-endif()
+add_etabli_sqlite(etabli)
 target_link_libraries(etabli PRIVATE etabli_sqlite)
 
 if(CMAKE_CONFIGURATION_TYPES)

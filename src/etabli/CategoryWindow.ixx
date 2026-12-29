@@ -20,6 +20,7 @@ export namespace etabli {
             Rect initialRect,
             bool listView,
             float zoom,
+            bool showHiddenFiles,
             const theme::Theme &appearance);
 
         std::string_view getCategoryId() const { return category.id; }

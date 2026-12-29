@@ -86,6 +86,7 @@ export namespace etabli {
         void clearView();
         void toggleView() override;
         void onZoomChanged() override;
+        void onHiddenFilesChanged() override;
         void watchDirectory();
         void showStatus(const std::string &message);
         std::shared_ptr<ui::Widget> createCell(

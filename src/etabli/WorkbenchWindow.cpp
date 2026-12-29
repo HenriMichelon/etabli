@@ -10,6 +10,8 @@ import etabli.resources.unique;
 import etabli.types;
 import etabli.ui.alignment;
 import etabli.ui.button;
+import etabli.ui.check_box;
+import etabli.ui.check_widget;
 import etabli.ui.core;
 import etabli.ui.event;
 import etabli.ui.floating_window;
@@ -17,6 +19,7 @@ import etabli.ui.grid;
 import etabli.ui.icon;
 import etabli.ui.icon_grid;
 import etabli.ui.icon_svg;
+import etabli.ui.menu;
 import etabli.ui.panel;
 import etabli.ui.ruler_popup;
 import etabli.ui.scroll_bar;
@@ -30,13 +33,15 @@ namespace etabli {
         ui::FloatingWindowConfiguration configuration,
         const theme::Theme &appearance,
         bool listView,
-        float zoom)
+        float zoom,
+        bool showHiddenFiles)
         : FloatingWindow{
               std::move(configuration),
               appearance.createWorkbenchWindowStyle(getResourceDirectory() / "icons")},
           appearance{appearance},
           listView{listView},
-          zoom{clampZoom(zoom)} {}
+          zoom{clampZoom(zoom)},
+          showHiddenFiles{showHiddenFiles} {}
 
     float WorkbenchWindow::clampZoom(float factor) {
         return std::clamp(
@@ -49,6 +54,15 @@ namespace etabli {
         FloatingWindow::onAttach();
         getContent().skipInvisibleChildren(true);
         const auto iconDirectory = getResourceDirectory() / "icons";
+        preferencesButton = std::make_shared<ui::Button>();
+        addTitleAction(preferencesButton, appearance.getTitleActionButtonResource());
+        preferencesButton->setName(_T("etabli_window_preferences"));
+        const auto preferencesGlyph = preferencesButton->create<ui::IconSVG>(
+            appearance.getTitleActionIconResource(),
+            ui::Alignment::CENTER,
+            (iconDirectory / "window-preferences.svg").string(),
+            0.0f);
+        preferencesGlyph->setScale(appearance.getIconScale());
         zoomButton = std::make_shared<ui::Button>();
         addTitleAction(zoomButton, appearance.getTitleActionButtonResource());
         viewButton = std::make_shared<ui::Button>();
@@ -78,6 +92,7 @@ namespace etabli {
         };
         connect(*viewButton, &WorkbenchWindow::toggleView);
         connect(*zoomButton, &WorkbenchWindow::toggleZoomPopup);
+        connect(*preferencesButton, &WorkbenchWindow::openPreferencesPopup);
     }
 
     void WorkbenchWindow::createViews() {
@@ -100,6 +115,11 @@ namespace etabli {
 
     void WorkbenchWindow::onDetach() {
         closeZoomPopup();
+        if (const auto popup = preferencesPopup.lock()) {
+            popup->close();
+        }
+        preferencesPopup.reset();
+        preferencesButton.reset();
         viewGlyph.reset();
         zoomButton.reset();
         viewButton.reset();
@@ -152,6 +172,47 @@ namespace etabli {
         table->setFontScale(appearance.getFontScale() * zoom);
         table->setDefaultRowHeight(appearance.getLayout().statusBarHeight * zoom);
     }
+
+    void WorkbenchWindow::openPreferencesPopup() {
+        closeZoomPopup();
+        const auto &button = preferencesButton->getRect();
+        const auto &origin = getRect();
+        const auto popup = std::make_shared<ui::PopupMenu>(
+            Rect{origin.x + button.x, origin.y + button.y, 0, 0},
+            [checked = showsHiddenFiles()](ui::MenuBox &menu) {
+                const auto check = std::make_shared<ui::CheckBox>();
+                menu.addItem(_T("etabli_hidden_file"), "", "", "", check);
+                check->setState(checked ? ui::CheckWidget::CHECK : ui::CheckWidget::UNCHECK);
+                menu.addSeparator();
+                menu.addItem(_T("etabli_reset_window_preferences"));
+            },
+            [self = weak_from_this()](int32 index) {
+                if (const auto owner = self.lock(); owner && owner->isAttached()) {
+                    auto &window = static_cast<WorkbenchWindow &>(*owner);
+                    if (index == 0) {
+                        window.setShowHiddenFiles(!window.showsHiddenFiles());
+                        window.onHiddenFilesChanged();
+                    } else if (index == 1) {
+                        const auto wasShowingHiddenFiles = window.showsHiddenFiles();
+                        window.setShowHiddenFiles(false);
+                        window.setZoom(1.0f);
+                        if (window.isListView()) {
+                            window.toggleView();
+                        } else {
+                            window.onZoomChanged();
+                        }
+                        if (wasShowingHiddenFiles) {
+                            window.onHiddenFilesChanged();
+                        }
+                    }
+                }
+            });
+        popup->inheritStyle(*this);
+        preferencesPopup = popup;
+        getNativeWindow().addUiWindow(popup);
+    }
+
+    void WorkbenchWindow::onHiddenFilesChanged() { onZoomChanged(); }
 
     void WorkbenchWindow::toggleZoomPopup() {
         if (!zoomPopup.expired()) {

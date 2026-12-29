@@ -13,6 +13,7 @@ export namespace etabli {
         Rect rect;
         bool listView{};
         float zoom{1.0f};
+        bool showHiddenFiles{};
     };
 
     struct SessionWindow {

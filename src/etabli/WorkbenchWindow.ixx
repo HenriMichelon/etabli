@@ -8,6 +8,7 @@ import etabli.ui.core;
 import etabli.ui.floating_window;
 import etabli.ui.icon_grid;
 import etabli.ui.icon_svg;
+import etabli.ui.menu;
 import etabli.ui.ruler_popup;
 import etabli.ui.table;
 
@@ -16,6 +17,8 @@ export namespace etabli {
     public:
         float getZoom() const { return zoom; }
         bool isListView() const { return listView; }
+
+        bool showsHiddenFiles() const { return showHiddenFiles; }
 
         void onAttach() override;
         void onDetach() override;
@@ -29,28 +32,35 @@ export namespace etabli {
             ui::FloatingWindowConfiguration configuration,
             const theme::Theme &appearance,
             bool listView = false,
-            float zoom = 1.0f);
+            float zoom = 1.0f,
+            bool showHiddenFiles = false);
 
         void createViews();
         void setListView(bool enabled);
         void setZoom(float factor);
+        void setShowHiddenFiles(bool enabled) { showHiddenFiles = enabled; }
         ui::Widget &activeView() const;
         int32 getSelectedIndex() const;
 
     private:
         std::shared_ptr<ui::Button> viewButton;
         std::shared_ptr<ui::Button> zoomButton;
+        std::shared_ptr<ui::Button> preferencesButton;
         std::shared_ptr<ui::IconSVG> viewGlyph;
         std::weak_ptr<ui::RulerPopup> zoomPopup;
+        std::weak_ptr<ui::PopupMenu> preferencesPopup;
         bool listView{};
         float zoom{1.0f};
+        bool showHiddenFiles{};
 
         static float clampZoom(float factor);
         void applyZoom();
+        void openPreferencesPopup();
         void toggleZoomPopup();
         void closeZoomPopup();
         void updateViewButton();
         virtual void toggleView() = 0;
         virtual void onZoomChanged() = 0;
+        virtual void onHiddenFilesChanged();
     };
 }

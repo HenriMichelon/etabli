@@ -28,6 +28,7 @@ namespace etabli {
         Rect initialRect,
         bool listView,
         float zoom,
+        bool showHiddenFiles,
         const theme::Theme &appearance)
         : WorkbenchWindow{
               ui::FloatingWindowConfiguration{
@@ -39,7 +40,8 @@ namespace etabli {
               },
               appearance,
               listView,
-              zoom},
+              zoom,
+              showHiddenFiles},
           category{std::move(category)} {
         for (const auto &entry : entries) {
             if (entry.category == this->category.id) {

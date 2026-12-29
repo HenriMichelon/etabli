@@ -173,7 +173,7 @@ namespace etabli {
         } else if (const auto &parent = request.parentState) {
             rect.width = parent->rect.width;
             rect.height = parent->rect.height;
-            initialState = WindowState{rect, parent->listView, parent->zoom};
+            initialState = WindowState{rect, parent->listView, parent->zoom, parent->showHiddenFiles};
         }
         const auto directory = std::make_shared<DirectoryWindow>(
             request.title,
@@ -248,6 +248,7 @@ namespace etabli {
             rect,
             saved && saved->listView,
             saved ? saved->zoom : 1.0f,
+            saved && saved->showHiddenFiles,
             appearance);
         window.addUiWindow(category);
         category->subscribe(
@@ -304,7 +305,7 @@ namespace etabli {
     void EtabliWindow::saveCategoryState(const CategoryWindow &category) const {
         windowStates.save(
             {"category", std::string{category.getCategoryId()}},
-            {category.getRect(), category.isListView(), category.getZoom()});
+            {category.getRect(), category.isListView(), category.getZoom(), category.showsHiddenFiles()});
     }
 
     void EtabliWindow::restoreWindowSession() {
@@ -353,7 +354,10 @@ namespace etabli {
                 session.push_back({
                     {"location", id},
                     path->generic_u8string(),
-                    {directory->getRect(), directory->isListView(), directory->getZoom()},
+                    {directory->getRect(),
+                     directory->isListView(),
+                     directory->getZoom(),
+                     directory->showsHiddenFiles()},
                 });
             }
         }
@@ -362,7 +366,7 @@ namespace etabli {
             session.push_back({
                 {"category", std::string{category->getCategoryId()}},
                 {},
-                {category->getRect(), category->isListView(), category->getZoom()},
+                {category->getRect(), category->isListView(), category->getZoom(), category->showsHiddenFiles()},
             });
         }
         windowStates.saveSession(session);
