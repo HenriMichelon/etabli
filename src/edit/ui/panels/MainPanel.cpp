@@ -59,8 +59,8 @@ namespace etabli::edit {
         const auto symbols = std::make_shared<SourceTreePanel>(theme, preferences, tooltips);
         git = std::make_shared<GitPanel>(theme, tooltips, root, openFile);
         addTab(filesIcon, files);
-        addTab(symbolsIcon, symbols);
         addTab(gitIcon, git);
+        addTab(symbolsIcon, symbols);
         tooltips.add(filesIcon, _T("files_tab"), true);
         tooltips.add(symbolsIcon, _T("source_tree_title"), true);
         tooltips.add(gitIcon, _T("git_tab"), true);
