@@ -58,17 +58,19 @@ include(cmake/shaders.cmake)
 #######################################################
 file(GLOB_RECURSE ETABLI_SOURCES CONFIGURE_DEPENDS "${SRC_DIR}/*.cpp")
 list(FILTER ETABLI_SOURCES EXCLUDE REGEX "/platform/[^/]+/Main[.]cpp$")
-list(FILTER ETABLI_SOURCES EXCLUDE REGEX "/platform/[^/]+/(DirectoryWatcher|ProcessRunner|ToolLauncher)[.]cpp$")
+list(FILTER ETABLI_SOURCES EXCLUDE REGEX "/platform/[^/]+/(DirectoryWatcher|ProcessRunner|RunningApplications|ToolLauncher)[.]cpp$")
 list(FILTER ETABLI_SOURCES EXCLUDE REGEX "/ui/")
 if(WIN32)
     list(APPEND ETABLI_SOURCES
             "${SRC_DIR}/platform/win32/DirectoryWatcher.cpp"
             "${SRC_DIR}/platform/win32/ProcessRunner.cpp"
+            "${SRC_DIR}/platform/win32/RunningApplications.cpp"
             "${SRC_DIR}/platform/win32/ToolLauncher.cpp")
 else()
     list(APPEND ETABLI_SOURCES
             "${SRC_DIR}/platform/linux/DirectoryWatcher.cpp"
             "${SRC_DIR}/platform/linux/ProcessRunner.cpp"
+            "${SRC_DIR}/platform/linux/RunningApplications.cpp"
             "${SRC_DIR}/platform/linux/ToolLauncher.cpp")
 endif()
 file(GLOB_RECURSE ETABLI_MODULES CONFIGURE_DEPENDS "${SRC_DIR}/*.ixx")
@@ -97,6 +99,19 @@ target_include_directories(etabli_core SYSTEM PRIVATE
 add_dependencies(etabli_core etabli_shaders)
 
 include(cmake/native_window.cmake)
+
+if(WIN32)
+    target_link_libraries(etabli_core PRIVATE dwmapi shell32)
+elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    find_package(PkgConfig REQUIRED)
+    pkg_check_modules(APPLICATIONS_XCB REQUIRED IMPORTED_TARGET xcb)
+    target_link_libraries(etabli_core PRIVATE PkgConfig::APPLICATIONS_XCB)
+    pkg_check_modules(APPLICATIONS_XFW QUIET IMPORTED_TARGET libxfce4windowing-0>=4.19.3 gtk+-3.0 wayland-client)
+    if(APPLICATIONS_XFW_FOUND)
+        target_compile_definitions(etabli_core PRIVATE ETABLI_XFW)
+        target_link_libraries(etabli_core PRIVATE PkgConfig::APPLICATIONS_XFW)
+    endif()
+endif()
 
 set(UI_SRC_DIR "${SRC_DIR}/ui")
 file(GLOB_RECURSE ETABLI_UI_SOURCES CONFIGURE_DEPENDS "${UI_SRC_DIR}/*.cpp")

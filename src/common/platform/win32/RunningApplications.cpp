@@ -1,0 +1,139 @@
+module;
+#include <windows.h>
+
+#include <dwmapi.h>
+#include <initguid.h>
+#include <propkey.h>
+#include <propsys.h>
+#include <shellapi.h>
+#include <shobjidl.h>
+
+module etabli.running_applications;
+
+import std;
+
+namespace etabli {
+    namespace {
+        struct ApplicationEnumeration {
+            std::map<std::wstring, std::wstring> applications;
+            std::exception_ptr error;
+        };
+
+        std::wstring applicationId(HWND window) {
+            IPropertyStore *store{};
+            if (FAILED(SHGetPropertyStoreForWindow(window, IID_PPV_ARGS(&store)))) {
+                return {};
+            }
+            const auto release = [](IPropertyStore *value) { value->Release(); };
+            const std::unique_ptr<IPropertyStore, decltype(release)> properties{store, release};
+            PROPVARIANT value{};
+            const auto clear = [](PROPVARIANT *property) { PropVariantClear(property); };
+            const std::unique_ptr<PROPVARIANT, decltype(clear)> property{&value, clear};
+            if (SUCCEEDED(properties->GetValue(PKEY_AppUserModel_ID, &value)) && value.vt == VT_LPWSTR &&
+                value.pwszVal) {
+                return value.pwszVal;
+            }
+            return {};
+        }
+
+        std::wstring executablePath(DWORD processId) {
+            const auto closeProcess = [](void *process) { CloseHandle(process); };
+            const std::unique_ptr<void, decltype(closeProcess)> process{
+                OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, processId),
+                closeProcess};
+            if (!process) {
+                return {};
+            }
+            std::wstring path(32768, L'\0');
+            auto length = static_cast<DWORD>(path.size());
+            if (!QueryFullProcessImageNameW(process.get(), 0, path.data(), &length)) {
+                return {};
+            }
+            path.resize(length);
+            return path;
+        }
+
+        BOOL CALLBACK collectApplication(
+            HWND window,
+            LPARAM data) {
+            auto &state = *reinterpret_cast<ApplicationEnumeration *>(data);
+            try {
+                const auto styles = GetWindowLongPtrW(window, GWL_EXSTYLE);
+                const auto forced = (styles & WS_EX_APPWINDOW) != 0;
+                if (!IsWindowVisible(window) || window == GetShellWindow() ||
+                    (!forced && ((styles & WS_EX_TOOLWINDOW) != 0 || GetWindow(window, GW_OWNER)))) {
+                    return TRUE;
+                }
+                DWORD cloaked{};
+                if (SUCCEEDED(DwmGetWindowAttribute(window, DWMWA_CLOAKED, &cloaked, sizeof(cloaked))) && cloaked) {
+                    return TRUE;
+                }
+
+                DWORD processId{};
+                GetWindowThreadProcessId(window, &processId);
+                const auto executable = executablePath(processId);
+                const auto appId = applicationId(window);
+                std::wstring title(GetWindowTextLengthW(window) + 1, L'\0');
+                title.resize(GetWindowTextW(window, title.data(), static_cast<int>(title.size())));
+                if (title.empty() && !forced) {
+                    return TRUE;
+                }
+
+                if (!appId.empty()) {
+                    auto name = appId;
+                    const auto separator = name.rfind(L'!');
+                    if (separator != std::wstring::npos && !title.empty()) {
+                        name = title;
+                    } else if (!executable.empty()) {
+                        name = std::filesystem::path{executable}.stem().native();
+                    }
+                    state.applications.try_emplace(L"app:" + appId, std::move(name));
+                } else if (!executable.empty()) {
+                    auto key = executable;
+                    CharLowerBuffW(key.data(), static_cast<DWORD>(key.size()));
+                    state.applications.try_emplace(L"exe:" + key, std::filesystem::path{executable}.stem().native());
+                } else if (!title.empty()) {
+                    state.applications.try_emplace(L"pid:" + std::to_wstring(processId), std::move(title));
+                }
+                return TRUE;
+            } catch (...) {
+                state.error = std::current_exception();
+                return FALSE;
+            }
+        }
+
+        std::string utf8(const std::wstring &name) {
+            const auto size = static_cast<int>(name.size());
+            const auto bytes = WideCharToMultiByte(CP_UTF8, 0, name.data(), size, nullptr, 0, nullptr, nullptr);
+            std::string converted(bytes, '\0');
+            if (bytes > 0) {
+                WideCharToMultiByte(CP_UTF8, 0, name.data(), size, converted.data(), bytes, nullptr, nullptr);
+            }
+            return converted;
+        }
+    }
+
+    std::optional<std::vector<std::string>> getRunningApplications() {
+        const auto initialized = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+        const auto uninitialize = [initialized](void *) {
+            if (SUCCEEDED(initialized)) {
+                CoUninitialize();
+            }
+        };
+        ApplicationEnumeration state;
+        const std::unique_ptr<void, decltype(uninitialize)> apartment{&state, uninitialize};
+        if (!EnumWindows(collectApplication, reinterpret_cast<LPARAM>(&state))) {
+            if (state.error) {
+                std::rethrow_exception(state.error);
+            }
+            return std::nullopt;
+        }
+        std::vector<std::string> names;
+        names.reserve(state.applications.size());
+        for (const auto &entry : state.applications) {
+            names.push_back(utf8(entry.second));
+        }
+        std::ranges::sort(names);
+        return names;
+    }
+}

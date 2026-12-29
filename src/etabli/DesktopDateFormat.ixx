@@ -16,34 +16,55 @@ export namespace etabli {
 }
 
 namespace etabli {
+    template <
+        typename Literal,
+        typename Directive>
+    bool visitDesktopClockField(
+        std::string_view format,
+        Literal appendLiteral,
+        Directive appendDirective) {
+        if (format.find_first_not_of(" \t") == std::string_view::npos) {
+            return false;
+        }
+
+        while (!format.empty()) {
+            const auto marker = format.find('%');
+            if (marker != 0) {
+                appendLiteral(format.substr(0, marker));
+            }
+            if (marker == std::string_view::npos) {
+                break;
+            }
+            if (marker + 1 == format.size()) {
+                return false;
+            }
+            const auto directive = format[marker + 1];
+            if (directive == '%') {
+                appendLiteral("%");
+            } else if (!appendDirective(directive)) {
+                return false;
+            }
+            format.remove_prefix(marker + 2);
+        }
+        return true;
+    }
+
     template <typename Formatter>
     std::optional<std::string> formatDesktopClockField(
         std::string_view format,
         Formatter formatDirective) {
-        if (format.find_first_not_of(" \t") == std::string_view::npos) {
-            return {};
-        }
-
         std::string result;
-        for (std::size_t index = 0; index < format.size(); ++index) {
-            if (format[index] != '%') {
-                result += format[index];
-                continue;
-            }
-
-            if (++index == format.size()) {
-                return {};
-            }
-
-            if (format[index] == '%') {
-                result += '%';
-            } else if (const auto value = formatDirective(format[index])) {
-                result += *value;
-            } else {
-                return {};
-            }
-        }
-        return result;
+        const auto valid = visitDesktopClockField(
+            format,
+            [&result](std::string_view literal) { result += literal; },
+            [&](char directive) {
+                const auto value = formatDirective(directive);
+                if (value) {
+                    result += *value;
+                }
+                return value.has_value();
+            });
+        return valid ? std::optional{std::move(result)} : std::nullopt;
     }
 }
 
@@ -92,6 +113,84 @@ export namespace etabli {
                 return {};
             }
         });
+    }
+
+    std::vector<std::vector<std::string>> desktopClockFormatParts(
+        std::string_view dateFormat,
+        std::string_view timeFormat,
+        std::size_t yearWidth) {
+        std::vector<std::vector<std::string>> parts;
+        const auto literal = [&parts](std::string_view value) { parts.push_back({std::string{value}}); };
+        const auto appendParts = [&](std::string_view format, bool dateField) {
+            return visitDesktopClockField(format, literal, [&](char directive) {
+                std::tm value{};
+                int std::tm::*field{};
+                int first{};
+                int last{};
+                switch (directive) {
+                case 'A':
+                    field = &std::tm::tm_wday;
+                    last = 6;
+                    break;
+                case 'B':
+                case 'm':
+                    field = &std::tm::tm_mon;
+                    last = 11;
+                    break;
+                case 'd':
+                case 'e':
+                    field = &std::tm::tm_mday;
+                    first = 1;
+                    last = 31;
+                    break;
+                case 'y':
+                    field = &std::tm::tm_year;
+                    last = 99;
+                    break;
+                case 'H':
+                case 'I':
+                case 'p':
+                    field = &std::tm::tm_hour;
+                    last = 23;
+                    break;
+                case 'M':
+                    field = &std::tm::tm_min;
+                    last = 59;
+                    break;
+                case 'S':
+                    field = &std::tm::tm_sec;
+                    last = 60;
+                    break;
+                case 'Y': {
+                    std::vector<std::string> alternatives;
+                    for (char digit = '0'; digit <= '9'; ++digit) {
+                        alternatives.emplace_back(yearWidth, digit);
+                    }
+                    parts.push_back(std::move(alternatives));
+                    return true;
+                }
+                default:
+                    return false;
+                }
+
+                const auto token = std::string{'%', directive};
+                std::vector<std::string> alternatives;
+                for (auto number = first; number <= last; ++number) {
+                    value.*field = number;
+                    const auto text = dateField ? formatDesktopDate(token, value) : formatDesktopTime(token, value);
+                    if (!text) {
+                        return false;
+                    }
+                    alternatives.push_back(*text);
+                }
+                parts.push_back(std::move(alternatives));
+                return true;
+            });
+        };
+        appendParts(dateFormat, true);
+        literal(" ");
+        appendParts(timeFormat, false);
+        return parts;
     }
 
     std::tm desktopLocalTime(std::chrono::sys_seconds time) {

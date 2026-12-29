@@ -1,4 +1,8 @@
 {
+    "etabli_running_application": "{} running application",
+    "etabli_running_applications": "{} running applications",
+    "etabli_running_applications_empty": "No running applications",
+    "etabli_running_applications_unavailable": "Running applications unavailable",
     "etabli_date_time_settings": "Date & time",
     "etabli_desktop_settings": "Desktop",
     "etabli_desktop_time_format": "Time format",

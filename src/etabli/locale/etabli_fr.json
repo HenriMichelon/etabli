@@ -1,4 +1,8 @@
 {
+    "etabli_running_application": "{} application en cours",
+    "etabli_running_applications": "{} applications en cours",
+    "etabli_running_applications_empty": "Aucune application en cours",
+    "etabli_running_applications_unavailable": "Liste des applications indisponible",
     "etabli_date_time_settings": "Dates & heure",
     "etabli_desktop_settings": "Bureau",
     "etabli_desktop_time_format": "Format de l’heure",
