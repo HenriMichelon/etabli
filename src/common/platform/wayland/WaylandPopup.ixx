@@ -20,14 +20,46 @@ export namespace etabli {
             WindowSize size,
             const Rect &anchor,
             const xdg_popup_listener &listener,
-            void *context) {
-            const std::unique_ptr<xdg_positioner, decltype(&xdg_positioner_destroy)> positioner{
+            void *context)
+            : shell{shell},
+              anchor{anchor},
+              requestedSize{size} {
+            const auto positioner = makePositioner(size);
+            popup.reset(xdg_surface_get_popup(surface, nullptr, positioner.get()));
+            if (!popup) {
+                throw std::runtime_error("Cannot create Wayland popup");
+            }
+            xdg_popup_add_listener(popup.get(), &listener, context);
+            zwlr_layer_surface_v1_get_popup(parent, popup.get());
+            xdg_popup_grab(popup.get(), seat, serial);
+        }
+
+        void resize(WindowSize size) {
+            if ((size.width == requestedSize.width && size.height == requestedSize.height) ||
+                xdg_popup_get_version(popup.get()) < XDG_POPUP_REPOSITION_SINCE_VERSION) {
+                return;
+            }
+            const auto positioner = makePositioner(size);
+            xdg_popup_reposition(popup.get(), positioner.get(), ++repositionToken);
+            requestedSize = size;
+        }
+
+    private:
+        xdg_wm_base *shell;
+        Rect anchor;
+        WindowSize requestedSize;
+        std::uint32_t repositionToken{};
+        std::unique_ptr<xdg_popup, decltype(&xdg_popup_destroy)> popup{nullptr, xdg_popup_destroy};
+
+        auto makePositioner(WindowSize size) const -> std::unique_ptr<
+            xdg_positioner,
+            decltype(&xdg_positioner_destroy)> {
+            std::unique_ptr<xdg_positioner, decltype(&xdg_positioner_destroy)> positioner{
                 xdg_wm_base_create_positioner(shell),
                 xdg_positioner_destroy};
             if (!positioner) {
                 throw std::runtime_error("Cannot create Wayland popup positioner");
             }
-
             xdg_positioner_set_size(positioner.get(), size.width, size.height);
             xdg_positioner_set_anchor_rect(
                 positioner.get(),
@@ -41,16 +73,7 @@ export namespace etabli {
                 positioner.get(),
                 XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_SLIDE_X | XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_FLIP_Y);
 
-            popup.reset(xdg_surface_get_popup(surface, nullptr, positioner.get()));
-            if (!popup) {
-                throw std::runtime_error("Cannot create Wayland popup");
-            }
-            xdg_popup_add_listener(popup.get(), &listener, context);
-            zwlr_layer_surface_v1_get_popup(parent, popup.get());
-            xdg_popup_grab(popup.get(), seat, serial);
+            return positioner;
         }
-
-    private:
-        std::unique_ptr<xdg_popup, decltype(&xdg_popup_destroy)> popup{nullptr, xdg_popup_destroy};
     };
 }

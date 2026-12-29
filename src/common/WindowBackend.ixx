@@ -12,6 +12,15 @@ export namespace etabli {
         POPUP,
     };
 
+    struct SessionToplevel {
+        std::uint64_t id{};
+        std::string title;
+        std::string appId;
+        bool active{};
+
+        bool operator==(const SessionToplevel &) const = default;
+    };
+
     struct NativeWindowEvent {
         enum class Type {
             closeRequested,
@@ -38,6 +47,10 @@ export namespace etabli {
         virtual std::optional<NativeWindowEvent> nextEvent(bool wait) = 0;
         virtual WindowHandles handles() const = 0;
         virtual std::uint32_t getLastInputTimestamp() const { return 0; }
+        virtual std::optional<std::uint64_t> getSessionToplevelRevision() const { return std::nullopt; }
+        virtual std::vector<SessionToplevel> getSessionToplevels() const { return {}; }
+        virtual void activateSessionToplevel(std::uint64_t) {}
+        virtual void resizePopup(WindowSize) {}
         virtual bool isFrameReady() const { return true; }
         virtual void requestNextFrame() {}
         virtual void activateFrom(WindowBackend &) {}

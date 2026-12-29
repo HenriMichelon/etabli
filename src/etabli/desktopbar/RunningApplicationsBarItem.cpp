@@ -36,6 +36,13 @@ namespace etabli {
             });
         }
         subscribe(MainLoop::PROCESS, [this](const auto &) {
+            const auto &native = getNativeWindow();
+            if (native.supportsLayerPopup()) {
+                if (native.getSessionToplevelRevision() != toplevelRevision) {
+                    updateApplications();
+                }
+                return;
+            }
             const auto now = std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now());
             if (lastUpdate != now) {
                 lastUpdate = now;
@@ -51,18 +58,38 @@ namespace etabli {
         }
         applicationsPopup.reset();
         lastUpdate.reset();
+        toplevelRevision.reset();
+        toplevels.clear();
     }
 
     void RunningApplicationsBarItem::updateApplications() {
         const auto &nativeWindow = getNativeWindow();
-        auto current = getRunningApplications(nativeWindow.handles(), nativeWindow.getAppId());
-        const auto changed = applications != current;
-        applications = std::move(current);
-        const auto count = applications ? applications->size() : 0;
-        const auto label = !applications
-                               ? _T("etabli_running_applications_unavailable")
+        const auto session = nativeWindow.supportsLayerPopup();
+        bool changed;
+        bool available;
+        std::size_t count;
+        if (session) {
+            const auto revision = nativeWindow.getSessionToplevelRevision();
+            auto windows = nativeWindow.getSessionToplevels();
+            changed = toplevelRevision.has_value() != revision.has_value() || windows != toplevels;
+            toplevelRevision = revision;
+            toplevels = std::move(windows);
+            available = toplevelRevision.has_value();
+            count = toplevels.size();
+        } else {
+            auto current = getRunningApplications(nativeWindow.handles(), nativeWindow.getAppId());
+            changed = applications != current;
+            applications = std::move(current);
+            available = applications.has_value();
+            count = applications ? applications->size() : 0;
+        }
+        const auto label = !available
+                               ? _T(session ? "etabli_session_windows_unavailable"
+                                            : "etabli_running_applications_unavailable")
                                : std::vformat(
-                                     _T(count == 1 ? "etabli_running_application" : "etabli_running_applications"),
+                                     _T(session ? (count == 1 ? "etabli_session_window" : "etabli_session_windows")
+                                                : (count == 1 ? "etabli_running_application"
+                                                              : "etabli_running_applications")),
                                      std::make_format_args(count));
         if (applicationsLabel->getText() != label) {
             applicationsLabel->setText(label);
@@ -72,14 +99,15 @@ namespace etabli {
                 parent->resizeChildren();
             }
         }
-        if (const auto popup = applicationsPopup.lock(); changed && popup && popup->isAttached()) {
-            if (nativeWindow.supportsLayerPopup()) {
-                popup->close();
-                return;
-            }
+        if (const auto popup = applicationsPopup.lock();
+            changed && popup && popup->isAttached() && !popup->isClosing()) {
             auto &menu = *popup->getMenu();
             menu.removeAllItems();
             populateApplications(menu);
+            if (session) {
+                getNativeWindow().resizeLayerPopup(getPopupSize());
+                return;
+            }
             auto &panel = static_cast<ui::Popup &>(*menu.getParent());
             panel.hangFromAnchor(
                 menu.getContentWidth() + panel.getPadding() * 2,
@@ -87,15 +115,56 @@ namespace etabli {
         }
     }
 
+    std::vector<std::string> RunningApplicationsBarItem::getLabels() const {
+        std::vector<std::string> labels;
+        if (getNativeWindow().supportsLayerPopup()) {
+            if (toplevels.empty()) {
+                return {_T(toplevelRevision ? "etabli_session_windows_empty" : "etabli_session_windows_unavailable")};
+            }
+            labels.reserve(toplevels.size());
+            for (const auto &window : toplevels) {
+                auto title = window.title.empty() ? window.appId : window.title;
+                if (title.empty()) {
+                    title = _T("etabli_session_untitled_window");
+                }
+                labels.push_back(
+                    window.active ? std::vformat(_T("etabli_session_active_window"), std::make_format_args(title))
+                                  : std::move(title));
+            }
+        } else {
+            if (!applications || applications->empty()) {
+                return {
+                    _T(applications ? "etabli_running_applications_empty" : "etabli_running_applications_unavailable")};
+            }
+            labels.reserve(applications->size());
+            for (const auto &application : *applications) {
+                labels.push_back(application.name);
+            }
+        }
+        return labels;
+    }
+
     void RunningApplicationsBarItem::populateApplications(ui::MenuBox &menu) const {
-        if (!applications || applications->empty()) {
-            menu.addItem(
-                _T(applications ? "etabli_running_applications_empty" : "etabli_running_applications_unavailable"));
-            return;
+        for (const auto &label : getLabels()) {
+            menu.addItem(label);
         }
-        for (const auto &application : *applications) {
-            menu.addItem(application.name);
+    }
+
+    WindowSize RunningApplicationsBarItem::getPopupSize() const {
+        const auto font = getFont();
+        float width = 0.0f;
+        float height = 0.0f;
+        const auto padding = ui::Menu::DEFAULT_ITEM_PADDING * 2.0f;
+        for (const auto &label : getLabels()) {
+            const auto size = font->getSize(label, getFontScale());
+            width = std::max(width, size.x + padding * 2.0f);
+            height += size.y + padding + 1.0f;
         }
+        const auto inset = appearance.getLayout().statusBarPadding * 2.0f;
+        return {
+            static_cast<int>(std::clamp(std::ceil(width + inset), 1.0f, 65535.0f)),
+            static_cast<int>(std::clamp(std::ceil(height + inset), 1.0f, 65535.0f)),
+        };
     }
 
     void RunningApplicationsBarItem::openApplications() {
@@ -115,18 +184,24 @@ namespace etabli {
                 }
             },
             [self = weak_from_this()](int32 index) {
-                if (const auto owner = self.lock()) {
-                    const auto &listed = static_cast<RunningApplicationsBarItem &>(*owner).applications;
-                    if (!listed || index < 0 || static_cast<std::size_t>(index) >= listed->size()) {
+                if (const auto owner = self.lock(); owner && index >= 0) {
+                    auto &item = static_cast<RunningApplicationsBarItem &>(*owner);
+                    auto &native = item.getNativeWindow();
+                    const auto row = static_cast<std::size_t>(index);
+                    if (native.supportsLayerPopup()) {
+                        if (row < item.toplevels.size()) {
+                            native.activateSessionToplevel(item.toplevels[row].id);
+                        }
                         return;
                     }
-                    const auto id = (*listed)[index].id;
-                    const auto &nativeWindow = static_cast<RunningApplicationsBarItem &>(*owner).getNativeWindow();
-                    const auto current = getRunningApplications(nativeWindow.handles(), nativeWindow.getAppId());
-                    if (current) {
+                    if (!item.applications || row >= item.applications->size()) {
+                        return;
+                    }
+                    const auto id = (*item.applications)[row].id;
+                    if (const auto current = getRunningApplications(native.handles(), native.getAppId())) {
                         const auto target = std::ranges::find(*current, id, &RunningApplication::id);
                         if (target != current->end()) {
-                            target->activate(nativeWindow.getLastInputTimestamp());
+                            target->activate(native.getLastInputTimestamp());
                         }
                     }
                 }
@@ -139,28 +214,7 @@ namespace etabli {
             return;
         }
 
-        const auto font = getFont();
-        float width = 0.0f;
-        float height = 0.0f;
-        const auto measure = [&](const std::string &label) {
-            const auto size = font->getSize(label, getFontScale());
-            const auto padding = ui::Menu::DEFAULT_ITEM_PADDING * 2.0f;
-            width = std::max(width, size.x + padding * 2.0f);
-            height += size.y + padding + 1.0f;
-        };
-        if (applications && !applications->empty()) {
-            for (const auto &application : *applications) {
-                measure(application.name);
-            }
-        } else {
-            measure(_T(applications ? "etabli_running_applications_empty" : "etabli_running_applications_unavailable"));
-        }
-        const auto inset = appearance.getLayout().statusBarPadding * 2.0f;
-        const WindowSize size{
-            static_cast<int>(std::clamp(std::ceil(width + inset), 1.0f, 65535.0f)),
-            static_cast<int>(std::clamp(std::ceil(height + inset), 1.0f, 65535.0f)),
-        };
         popup->useNativeSurface();
-        native.showLayerPopup(popup, anchor, size);
+        native.showLayerPopup(popup, anchor, getPopupSize());
     }
 }

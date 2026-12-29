@@ -74,6 +74,22 @@ export namespace etabli {
             const Rect &anchor,
             WindowSize size);
         NativeWindow *getLayerPopup();
+        void resizeLayerPopup(WindowSize size) {
+            if (layerPopup && layerPopup->backend) {
+                layerPopup->backend->resizePopup(size);
+            }
+        }
+        std::optional<std::uint64_t> getSessionToplevelRevision() const {
+            return backend ? backend->getSessionToplevelRevision() : std::nullopt;
+        }
+        std::vector<SessionToplevel> getSessionToplevels() const {
+            return backend ? backend->getSessionToplevels() : std::vector<SessionToplevel>{};
+        }
+        void activateSessionToplevel(std::uint64_t id) {
+            if (backend) {
+                backend->activateSessionToplevel(id);
+            }
+        }
         WindowSize getClientSize() const { return clientSize; }
         void activateFrom(NativeWindow &source) {
             if (backend && source.backend) {

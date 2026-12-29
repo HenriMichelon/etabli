@@ -182,7 +182,7 @@ namespace etabli {
         auto popup = std::make_unique<NativeWindow>(NativeWindowConfiguration{
             .size = size,
             .system = WindowSystem::wayland,
-            .rendererConfiguration = {.canvasHeight = static_cast<float>(size.height)},
+            .rendererConfiguration = {.canvasUnitsPerPixel = 1.0f},
             .swapChainConfiguration = swapChainConfiguration,
             .stackUiWindows = true,
             .role = NativeWindowRole::POPUP,
@@ -195,7 +195,7 @@ namespace etabli {
         });
         popup->setUiDefaultStyle(uiState->defaultStyle);
         popup->setUiDefaultFontScale(getUiDefaultFontScale());
-        content->setMaximumSize(VECTOR_2D_SCREEN_SIZE, static_cast<float>(size.height));
+        popup->fitUiWindowToCanvas(content);
         popup->addUiWindow(content);
         popupContent = content;
         layerPopup = std::move(popup);

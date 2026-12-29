@@ -20,6 +20,7 @@ export module etabli.platform.wayland;
 import std;
 import etabli.geometry_2d;
 import etabli.platform.wayland.popup;
+import etabli.platform.wayland.toplevels;
 import etabli.resources.cursor_images;
 import etabli.window_backend;
 import etabli.window_event;
@@ -43,6 +44,8 @@ export namespace etabli {
             : display{popupParent ? popupParent->display
                                   : std::shared_ptr<wl_display>{wl_display_connect(nullptr), wl_display_disconnect}},
               useVulkan{useVulkan},
+              trackToplevels{role == NativeWindowRole::TOP_BAR},
+              isPopup{role == NativeWindowRole::POPUP},
               paceFrames{paceFrames || (popupParent && popupParent->paceFrames)},
               width(width),
               height(height),
@@ -107,6 +110,26 @@ export namespace etabli {
                 checkDispatch(wl_display_dispatch_pending(display.get()));
             } while (wait && events.empty());
             return takeEvent();
+        }
+
+        std::optional<std::uint64_t> getSessionToplevelRevision() const override {
+            return toplevels ? toplevels->getRevision() : std::nullopt;
+        }
+
+        std::vector<SessionToplevel> getSessionToplevels() const override {
+            return toplevels ? toplevels->getWindows() : std::vector<SessionToplevel>{};
+        }
+
+        void activateSessionToplevel(std::uint64_t id) override {
+            if (toplevels) {
+                toplevels->activate(id, seat.get());
+            }
+        }
+
+        void resizePopup(WindowSize size) override {
+            if (popup && !closeRequested) {
+                popup->resize(size);
+            }
         }
 
         bool isFrameReady() const override { return !frameCallback; }
@@ -344,7 +367,10 @@ export namespace etabli {
             nullptr, zwlr_layer_surface_v1_destroy};
         std::unique_ptr<wl_callback, decltype(&wl_callback_destroy)> frameCallback{nullptr, wl_callback_destroy};
         std::exception_ptr callbackError;
+        std::unique_ptr<WaylandToplevels> toplevels;
         const bool useVulkan;
+        const bool trackToplevels;
+        const bool isPopup;
         const bool paceFrames;
         int width;
         int height;
@@ -447,7 +473,9 @@ export namespace etabli {
                         self.pendingWidth = width;
                         self.pendingHeight = height;
                     },
-                .popup_done = [](void *context, xdg_popup *) { onClose(context, nullptr); }};
+                .popup_done = [](void *context, xdg_popup *) { onClose(context, nullptr); },
+                .repositioned = [](void *, xdg_popup *, std::uint32_t) {},
+            };
             xdg_surface_add_listener(shellSurface.get(), &surfaceListener, this);
             popup = std::make_unique<WaylandPopup>(
                 shell.get(),
@@ -991,6 +1019,9 @@ export namespace etabli {
             if (callbackError) {
                 std::rethrow_exception(callbackError);
             }
+            if (toplevels) {
+                toplevels->checkDispatch();
+            }
         }
 
         static void onGlobal(
@@ -1030,6 +1061,12 @@ export namespace etabli {
                 self.layerShell.reset(
                     static_cast<zwlr_layer_shell_v1 *>(
                         wl_registry_bind(registry, name, &zwlr_layer_shell_v1_interface, 4)));
+            } else if (interfaceName == "zwlr_foreign_toplevel_manager_v1" && self.trackToplevels && !self.toplevels) {
+                try {
+                    self.toplevels = std::make_unique<WaylandToplevels>(registry, name);
+                } catch (...) {
+                    self.callbackError = std::current_exception();
+                }
             } else if (interfaceName == "xdg_activation_v1" && !self.activation) {
                 self.activation.reset(
                     static_cast<xdg_activation_v1 *>(
@@ -1040,7 +1077,11 @@ export namespace etabli {
                         wl_registry_bind(registry, name, &zxdg_decoration_manager_v1_interface, 1)));
             } else if (interfaceName == "xdg_wm_base" && !self.shell) {
                 self.shell.reset(
-                    static_cast<xdg_wm_base *>(wl_registry_bind(registry, name, &xdg_wm_base_interface, 1)));
+                    static_cast<xdg_wm_base *>(wl_registry_bind(
+                        registry,
+                        name,
+                        &xdg_wm_base_interface,
+                        self.isPopup ? std::min(version, std::uint32_t{XDG_POPUP_REPOSITION_SINCE_VERSION}) : 1)));
             }
         }
 

@@ -60,17 +60,29 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
             DEPENDS "${layer_shell_xml}"
             VERBATIM
         )
+        set(foreign_toplevel_xml "${SRC_DIR}/platform/wayland/protocols/wlr-foreign-toplevel-management-unstable-v1.xml")
+        set(foreign_toplevel_code "${CMAKE_CURRENT_BINARY_DIR}/wlr-foreign-toplevel-management-protocol.c")
+        set(foreign_toplevel_header "${CMAKE_CURRENT_BINARY_DIR}/wlr-foreign-toplevel-management-client-protocol.h")
+        add_custom_command(
+            OUTPUT "${foreign_toplevel_code}" "${foreign_toplevel_header}"
+            COMMAND "${WAYLAND_SCANNER}" private-code "${foreign_toplevel_xml}" "${foreign_toplevel_code}"
+            COMMAND "${WAYLAND_SCANNER}" client-header "${foreign_toplevel_xml}" "${foreign_toplevel_header}"
+            DEPENDS "${foreign_toplevel_xml}"
+            VERBATIM
+        )
         target_sources(etabli_core PRIVATE
             "${xdg_shell_code}" "${xdg_shell_header}"
             "${xdg_decoration_code}" "${xdg_decoration_header}"
             "${xdg_activation_code}" "${xdg_activation_header}"
-            "${layer_shell_code}" "${layer_shell_header}")
+            "${layer_shell_code}" "${layer_shell_header}"
+            "${foreign_toplevel_code}" "${foreign_toplevel_header}")
         target_include_directories(etabli_core PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
         target_compile_definitions(etabli_core PRIVATE USE_WAYLAND)
         target_link_libraries(etabli_core PRIVATE PkgConfig::WAYLAND)
         list(APPEND native_window_backend
             "${SRC_DIR}/platform/wayland/WaylandWindow.ixx"
-            "${SRC_DIR}/platform/wayland/WaylandPopup.ixx")
+            "${SRC_DIR}/platform/wayland/WaylandPopup.ixx"
+            "${SRC_DIR}/platform/wayland/WaylandToplevels.ixx")
     endif()
 else()
     message(FATAL_ERROR "NativeWindow requires Linux or Windows")

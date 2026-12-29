@@ -328,7 +328,9 @@ namespace etabli::ui {
                 menu->getContentHeight() + popup->getPadding() * 2);
         }
         subscribe(UIEvent::OnSelectItem, menu->id, [this](const EventMessage<UIEventItem> &event) {
-            select(event.payload.index);
+            if (!nativeSurface || menu->getItem(event.payload.index) == event.payload.item) {
+                select(event.payload.index);
+            }
         });
     }
 
