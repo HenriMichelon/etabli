@@ -30,6 +30,16 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
             DEPENDS "${xdg_shell_xml}"
             VERBATIM
         )
+        set(xdg_decoration_xml "${WAYLAND_PROTOCOLS_DIR}/unstable/xdg-decoration/xdg-decoration-unstable-v1.xml")
+        set(xdg_decoration_code "${CMAKE_CURRENT_BINARY_DIR}/xdg-decoration-protocol.c")
+        set(xdg_decoration_header "${CMAKE_CURRENT_BINARY_DIR}/xdg-decoration-client-protocol.h")
+        add_custom_command(
+            OUTPUT "${xdg_decoration_code}" "${xdg_decoration_header}"
+            COMMAND "${WAYLAND_SCANNER}" private-code "${xdg_decoration_xml}" "${xdg_decoration_code}"
+            COMMAND "${WAYLAND_SCANNER}" client-header "${xdg_decoration_xml}" "${xdg_decoration_header}"
+            DEPENDS "${xdg_decoration_xml}"
+            VERBATIM
+        )
         set(layer_shell_xml "${SRC_DIR}/platform/wayland/protocols/wlr-layer-shell-unstable-v1.xml")
         set(layer_shell_code "${CMAKE_CURRENT_BINARY_DIR}/wlr-layer-shell-protocol.c")
         set(layer_shell_header "${CMAKE_CURRENT_BINARY_DIR}/wlr-layer-shell-client-protocol.h")
@@ -42,6 +52,7 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         )
         target_sources(etabli_core PRIVATE
             "${xdg_shell_code}" "${xdg_shell_header}"
+            "${xdg_decoration_code}" "${xdg_decoration_header}"
             "${layer_shell_code}" "${layer_shell_header}")
         target_include_directories(etabli_core PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
         target_compile_definitions(etabli_core PRIVATE USE_WAYLAND)

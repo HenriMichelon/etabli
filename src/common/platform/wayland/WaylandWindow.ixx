@@ -1,5 +1,6 @@
 module;
 #include "wlr-layer-shell-client-protocol.h"
+#include "xdg-decoration-client-protocol.h"
 #include "xdg-shell-client-protocol.h"
 #include <cerrno>
 #include <fcntl.h>
@@ -270,6 +271,10 @@ export namespace etabli {
         std::unique_ptr<wl_surface, decltype(&wl_surface_destroy)> surface{nullptr, wl_surface_destroy};
         std::unique_ptr<xdg_surface, decltype(&xdg_surface_destroy)> shellSurface{nullptr, xdg_surface_destroy};
         std::unique_ptr<xdg_toplevel, decltype(&xdg_toplevel_destroy)> toplevel{nullptr, xdg_toplevel_destroy};
+        std::unique_ptr<zxdg_decoration_manager_v1, decltype(&zxdg_decoration_manager_v1_destroy)> decorationManager{
+            nullptr, zxdg_decoration_manager_v1_destroy};
+        std::unique_ptr<zxdg_toplevel_decoration_v1, decltype(&zxdg_toplevel_decoration_v1_destroy)> decoration{
+            nullptr, zxdg_toplevel_decoration_v1_destroy};
         std::unique_ptr<zwlr_layer_shell_v1, decltype(&zwlr_layer_shell_v1_destroy)> layerShell{
             nullptr, zwlr_layer_shell_v1_destroy};
         std::unique_ptr<zwlr_layer_surface_v1, decltype(&zwlr_layer_surface_v1_destroy)> layerSurface{
@@ -332,6 +337,17 @@ export namespace etabli {
             xdg_toplevel_set_title(toplevel.get(), title.c_str());
             if (!appId.empty()) {
                 xdg_toplevel_set_app_id(toplevel.get(), appId.c_str());
+            }
+            if (decorationManager) {
+                decoration.reset(
+                    zxdg_decoration_manager_v1_get_toplevel_decoration(decorationManager.get(), toplevel.get()));
+                if (!decoration) {
+                    throw std::runtime_error("Cannot create Wayland toplevel decoration");
+                }
+                static constexpr zxdg_toplevel_decoration_v1_listener listener{
+                    .configure = [](void *, zxdg_toplevel_decoration_v1 *, std::uint32_t) {}};
+                zxdg_toplevel_decoration_v1_add_listener(decoration.get(), &listener, this);
+                zxdg_toplevel_decoration_v1_set_mode(decoration.get(), ZXDG_TOPLEVEL_DECORATION_V1_MODE_SERVER_SIDE);
             }
             if (fullscreen) {
                 xdg_toplevel_set_fullscreen(toplevel.get(), nullptr);
@@ -883,6 +899,10 @@ export namespace etabli {
                 self.layerShell.reset(
                     static_cast<zwlr_layer_shell_v1 *>(
                         wl_registry_bind(registry, name, &zwlr_layer_shell_v1_interface, 4)));
+            } else if (interfaceName == "zxdg_decoration_manager_v1" && !self.decorationManager) {
+                self.decorationManager.reset(
+                    static_cast<zxdg_decoration_manager_v1 *>(
+                        wl_registry_bind(registry, name, &zxdg_decoration_manager_v1_interface, 1)));
             } else if (interfaceName == "xdg_wm_base" && !self.shell) {
                 self.shell.reset(
                     static_cast<xdg_wm_base *>(wl_registry_bind(registry, name, &xdg_wm_base_interface, 1)));
