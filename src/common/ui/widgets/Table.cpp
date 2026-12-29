@@ -595,8 +595,9 @@ namespace etabli::ui {
         const auto row = cell ? firstRow + static_cast<int32>(cell->getRow()) : NO_ROW;
         setFocus();
         const auto modifiers = getNativeWindow().getInputModifiers();
+        const auto modifiesSelection = multiSelectionEnabled && (modifiers.ctrl || modifiers.shift);
         if (button == MouseButton::left) {
-            selectRow(row, modifiers);
+            selectRow(clearSelectionOnClick && !modifiesSelection ? NO_ROW : row, modifiers);
         } else if (!multiSelectionEnabled || !selectionState.indices.contains(row)) {
             setSelectedRow(row);
         }
@@ -605,7 +606,7 @@ namespace etabli::ui {
             ctx().events.push(UIEvent::OnMouseDown, {.button = button, .x = x, .y = y}, id);
             return true;
         }
-        if (multiSelectionEnabled && (modifiers.ctrl || modifiers.shift)) {
+        if (modifiesSelection) {
             clickedRow = NO_ROW;
             return true;
         }

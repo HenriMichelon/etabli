@@ -17,6 +17,7 @@ export namespace etabli {
             bool showHiddenFiles,
             const theme::Theme &appearance);
         void onAttach() override;
+        bool shouldFocusFirstWidgetOnRestore() const override { return false; }
 
     private:
         bool onShortcutKey(const Key &key) override;

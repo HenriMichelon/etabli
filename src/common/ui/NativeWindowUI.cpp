@@ -277,7 +277,7 @@ namespace etabli {
             if (previous != windows.end()) {
                 const auto window = *previous;
                 activateUiWindow(window);
-                if (!window->getFocusedWidget()) {
+                if (!window->getFocusedWidget() && window->shouldFocusFirstWidgetOnRestore()) {
                     window->focusNextWidget();
                 }
             }

@@ -26,6 +26,7 @@ export namespace etabli {
         std::string_view getCategoryId() const { return category.id; }
 
         void onAttach() override;
+        bool shouldFocusFirstWidgetOnRestore() const override { return false; }
         bool onShortcutKey(const Key &key) override;
 
     private:

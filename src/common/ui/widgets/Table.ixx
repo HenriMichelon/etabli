@@ -318,10 +318,12 @@ export namespace etabli::ui {
             CellFactory factory,
             int32 selection = NO_ROW);
         void setMultiSelectionEnabled(bool enabled) { multiSelectionEnabled = enabled; }
+        void setClearSelectionOnClick(bool enabled) { clearSelectionOnClick = enabled; }
         const std::set<int32> &getSelectedIndices() const { return selectionState.indices; }
         void setSelectedIndices(std::set<int32> indices);
         int32 getSelectedRow() const { return selectedRow; }
         void setSelectedRow(int32 row);
+        int32 getModelRowCount() const { return modelRowCount; }
 
         void onResize() override;
         bool onKeyDown(KeyCode key) override;
@@ -373,6 +375,7 @@ export namespace etabli::ui {
         int32 firstRow{};
         ItemSelection selectionState;
         bool multiSelectionEnabled{};
+        bool clearSelectionOnClick{};
         int32 selectedRow{NO_ROW};
         int32 clickedRow{NO_ROW};
         std::chrono::steady_clock::time_point lastClick{};

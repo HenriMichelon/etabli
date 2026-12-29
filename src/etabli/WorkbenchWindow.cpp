@@ -110,6 +110,13 @@ namespace etabli {
         applyZoom();
     }
 
+    void WorkbenchWindow::onGotFocus() {
+        FloatingWindow::onGotFocus();
+        if (iconGrid && table && !getFocusedWidget()) {
+            activeView().setFocus();
+        }
+    }
+
     void WorkbenchWindow::onDetach() {
         closeZoomPopup();
         if (const auto popup = preferencesPopup.lock()) {
@@ -166,6 +173,39 @@ namespace etabli {
 
     int32 WorkbenchWindow::getSelectedIndex() const {
         return listView ? table->getSelectedRow() : iconGrid->getSelectedIndex();
+    }
+
+    bool WorkbenchWindow::onShortcutKey(const Key &key) {
+        if (!iconGrid || !table || key.modifiers.ctrl || key.modifiers.alt || key.modifiers.super) {
+            return false;
+        }
+        auto &view = activeView();
+        const auto &focused = getFocusedWidget();
+        if (focused && focused.get() != &view) {
+            return false;
+        }
+        const auto count = listView ? table->getModelRowCount() : iconGrid->getItemCount();
+        if (count == 0) {
+            return false;
+        }
+        if (key.code != KeyCode::tab) {
+            const auto vertical = key.code == KeyCode::up || key.code == KeyCode::down;
+            const auto horizontal = key.code == KeyCode::left || key.code == KeyCode::right;
+            if (!focused && (vertical || (!listView && horizontal))) {
+                view.setFocus();
+                return view.eventKeyDown(key.code);
+            }
+            return false;
+        }
+        const auto selected = getSelectedIndex();
+        const auto next = key.modifiers.shift ? (selected <= 0 ? count - 1 : selected - 1) : (selected + 1) % count;
+        view.setFocus();
+        if (listView) {
+            table->setSelectedRow(next);
+        } else {
+            iconGrid->setSelectedIndex(next);
+        }
+        return true;
     }
 
     const std::set<int32> &WorkbenchWindow::getSelectedIndices() const {

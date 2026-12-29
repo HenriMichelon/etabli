@@ -54,6 +54,8 @@ namespace etabli {
     void CategoryWindow::onAttach() {
         WorkbenchWindow::onAttach();
         createViews();
+        iconGrid->setClearSelectionOnClick(true);
+        table->setClearSelectionOnClick(true);
         iconGrid->setHandCursorEnabled(true);
         table->setHandCursorEnabled(true);
 
@@ -70,7 +72,7 @@ namespace etabli {
         subscribe(ui::UIEvent::OnSortColumn, table->id, [this](const auto &event) {
             sortEntries(static_cast<ui::Table::SortOrder>(event.payload.order));
         });
-        showEntries(tools.empty() ? ui::IconGrid::NO_ITEM : 0);
+        showEntries(ui::IconGrid::NO_ITEM);
     }
 
     void CategoryWindow::showEntries(int32 selection) {
@@ -122,6 +124,9 @@ namespace etabli {
     }
 
     bool CategoryWindow::onShortcutKey(const Key &key) {
+        if (WorkbenchWindow::onShortcutKey(key)) {
+            return true;
+        }
         if (getFocusedWidget().get() == &activeView() &&
             Keymap::instance().match(ShortcutContext::APPLICATIONS, key) == ShortcutCommand::LAUNCH) {
             const auto selected = getSelectedIndex();

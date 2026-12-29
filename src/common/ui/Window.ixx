@@ -187,6 +187,8 @@ export namespace etabli::ui {
          */
         const auto &getFocusedWidget() const { return focusedWidget; }
 
+        virtual bool shouldFocusFirstWidgetOnRestore() const { return true; }
+
         /**
          * Moves the keyboard focus to the next focusable widget.
          * @return True if a focusable widget was found.

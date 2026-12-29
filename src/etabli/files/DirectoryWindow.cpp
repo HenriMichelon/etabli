@@ -156,6 +156,8 @@ namespace etabli {
         status = content.create<ui::Text>(ui::Alignment::BOTTOM);
         status->setVisible(false);
         createViews(true);
+        iconGrid->setClearSelectionOnClick(true);
+        table->setClearSelectionOnClick(true);
         table->setHandCursorEnabled(true);
         iconGrid->setHandCursorEnabled(true);
         const auto widths = appearance.getDirectoryColumnWidths();
@@ -677,6 +679,9 @@ namespace etabli {
     }
 
     bool DirectoryWindow::onShortcutKey(const Key &key) {
+        if (WorkbenchWindow::onShortcutKey(key)) {
+            return true;
+        }
         const auto context = getFocusedWidget().get() == &activeView() ? ShortcutContext::FILE_SELECTION
                                                                        : ShortcutContext::FILES;
         switch (Keymap::instance().match(context, key)) {

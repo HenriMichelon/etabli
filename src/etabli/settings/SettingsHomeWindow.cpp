@@ -42,6 +42,8 @@ namespace etabli {
     void SettingsHomeWindow::onAttach() {
         WorkbenchWindow::onAttach();
         createViews();
+        iconGrid->setClearSelectionOnClick(true);
+        table->setClearSelectionOnClick(true);
         iconGrid->setHandCursorEnabled(true);
         table->setHandCursorEnabled(true);
 
@@ -54,10 +56,13 @@ namespace etabli {
         };
         connect(*iconGrid);
         connect(*table);
-        showEntries(0);
+        showEntries(ui::IconGrid::NO_ITEM);
     }
 
     bool SettingsHomeWindow::onShortcutKey(const Key &key) {
+        if (WorkbenchWindow::onShortcutKey(key)) {
+            return true;
+        }
         if (getFocusedWidget().get() == &activeView() && getSelectedIndex() >= 0 &&
             Keymap::instance().match(ShortcutContext::CONTROLS, key) == ShortcutCommand::ACTIVATE_CONTROL) {
             ctx().events.push(OPEN_KEYMAP);

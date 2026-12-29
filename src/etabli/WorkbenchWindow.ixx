@@ -11,6 +11,7 @@ import etabli.ui.icon_svg;
 import etabli.ui.menu;
 import etabli.ui.ruler_popup;
 import etabli.ui.table;
+import etabli.window_event;
 
 export namespace etabli {
     class WorkbenchWindow : public ui::FloatingWindow {
@@ -39,11 +40,13 @@ export namespace etabli {
             bool showHiddenFiles = false);
 
         void createViews(bool multiSelection = false);
+        void onGotFocus() override;
         void setListView(bool enabled);
         void setZoom(float factor);
         void setShowHiddenFiles(bool enabled) { showHiddenFiles = enabled; }
         ui::Widget &activeView() const;
         int32 getSelectedIndex() const;
+        bool onShortcutKey(const Key &key) override;
         const std::set<int32> &getSelectedIndices() const;
         void setSelectedIndices(std::set<int32> indices);
 

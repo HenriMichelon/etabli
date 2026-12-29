@@ -144,6 +144,11 @@ namespace etabli::ui {
         updateSelectedItem();
     }
 
+    void IconGrid::setSelectedIndex(int32 index) {
+        clicked = NO_ITEM;
+        select(index >= 0 && index < getItemCount() ? index : NO_ITEM);
+    }
+
     void IconGrid::select(
         int32 index,
         KeyModifiers modifiers) {
@@ -230,8 +235,9 @@ namespace etabli::ui {
         const auto index = icon ? firstRow * columns + static_cast<int32>(hit - visibleIcons.begin()) : NO_ITEM;
         setFocus();
         const auto modifiers = getNativeWindow().getInputModifiers();
+        const auto modifiesSelection = multiSelectionEnabled && (modifiers.ctrl || modifiers.shift);
         if (button == MouseButton::left) {
-            select(index, modifiers);
+            select(clearSelectionOnClick && !modifiesSelection ? NO_ITEM : index, modifiers);
         } else if (!multiSelectionEnabled || !selectionState.indices.contains(index)) {
             select(index);
         }
@@ -240,7 +246,7 @@ namespace etabli::ui {
             ctx().events.push(UIEvent::OnMouseDown, {.button = button, .x = x, .y = y}, id);
             return true;
         }
-        if (multiSelectionEnabled && (modifiers.ctrl || modifiers.shift)) {
+        if (modifiesSelection) {
             clicked = NO_ITEM;
             return true;
         }

@@ -38,9 +38,12 @@ export namespace etabli::ui {
         void setZoom(float factor);
         void setHandCursorEnabled(bool enabled);
         void setMultiSelectionEnabled(bool enabled) { multiSelectionEnabled = enabled; }
+        void setClearSelectionOnClick(bool enabled) { clearSelectionOnClick = enabled; }
         const std::set<int32> &getSelectedIndices() const { return selectionState.indices; }
         void setSelectedIndices(std::set<int32> indices);
         int32 getSelectedIndex() const { return selected; }
+        int32 getItemCount() const { return static_cast<int32>(items.size()); }
+        void setSelectedIndex(int32 index);
 
         void onAttach() override;
         void onResize() override;
@@ -68,6 +71,7 @@ export namespace etabli::ui {
         int32 firstRow{};
         ItemSelection selectionState;
         bool multiSelectionEnabled{};
+        bool clearSelectionOnClick{};
         int32 selected{NO_ITEM};
         int32 clicked{NO_ITEM};
         std::chrono::steady_clock::time_point lastClick{};

@@ -70,6 +70,7 @@ namespace etabli {
         disks = getStorageDevices();
         homeDirectory = getHomeDirectory();
         createDesktopIcons();
+        window.activateUiWindow(desktop);
         subscriptions.subscribe(OPEN_CATEGORY, [this](const auto &event) { openCategory(event.payload); });
         subscriptions.subscribe(OPEN_DIRECTORY, [this](const auto &event) { openDirectory(event.payload); });
         subscriptions.subscribe(OPEN_TRASH, [this](const auto &) { openTrash(); });
@@ -156,6 +157,7 @@ namespace etabli {
                 appearance.getDesktopIconResource(),
                 ui::Alignment::NONE,
                 layout.desktopPadding / 2.0f);
+            static_cast<DesktopWindow &>(*desktop).addNavigationIcon(icon);
             icon->setSize(size.width, size.height);
             const auto placeIcon = [position, weak = std::weak_ptr{icon}] {
                 if (const auto widget = weak.lock()) {
@@ -191,9 +193,6 @@ namespace etabli {
             icon->setPadding(layout.iconPadding);
             icon->setContent(title, (iconDirectory / glyph).string(), appearance.getGlyphResource());
             icon->subscribe(ui::DesktopIcon::ACTIVATED, icon->id, [action](const auto &) { action(); });
-            if (!desktop->getFocusedWidget()) {
-                icon->setFocus();
-            }
             return icon;
         };
 
@@ -245,9 +244,6 @@ namespace etabli {
             trash->refresh();
         }
         window.activateUiWindow(trash);
-        if (!trash->getFocusedWidget()) {
-            trash->focusNextWidget();
-        }
     }
 
     void EtabliWindow::openSettings(std::optional<WindowState> restoredState) {
@@ -275,9 +271,6 @@ namespace etabli {
             settings->subscribe(SETTINGS_VIEW_CHANGED, settings->id, save);
         }
         window.activateUiWindow(settings);
-        if (!settings->getFocusedWidget()) {
-            settings->focusNextWidget();
-        }
     }
 
     void EtabliWindow::openKeymap(std::optional<WindowState> restoredState) {
@@ -402,7 +395,6 @@ namespace etabli {
             }
         });
         window.activateUiWindow(directory);
-        directory->focusNextWidget();
     }
 
     void EtabliWindow::openCategory(
@@ -411,9 +403,6 @@ namespace etabli {
         const auto open = std::ranges::find(categories, std::string_view{id}, &CategoryWindow::getCategoryId);
         if (open != categories.end()) {
             activateCategory(id);
-            if (!(*open)->getFocusedWidget()) {
-                (*open)->focusNextWidget();
-            }
             return;
         }
 
@@ -459,7 +448,6 @@ namespace etabli {
         category->subscribe(CATEGORY_VIEW_CHANGED, category->id, save);
         categories.push_back(category);
         window.activateUiWindow(category);
-        category->focusNextWidget();
     }
 
     void EtabliWindow::activateCategory(std::string_view id) {
