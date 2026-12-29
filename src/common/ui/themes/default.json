@@ -98,10 +98,10 @@
             "categoryTitlePadding": 2,
             "categoryCloseButtonSize": [16, 16],
             "categoryCloseIconSize": [9, 9],
-            "categoryScrollWidth": 18,
+            "categoryScrollWidth": 14,
             "categoryRowHeight": 96,
             "categoryGripHeight": 18,
-            "categoryGripIconSize": [10, 10],
+            "categoryGripIconSize": [8, 10],
             "categoryResizeEdge": 6
         },
         "chrome": {
