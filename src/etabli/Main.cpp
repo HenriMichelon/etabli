@@ -19,23 +19,33 @@ int etabliMain(
     etabli::Locale::load("etabli");
     const auto backend = etabli::parseGraphicsBackend(argc, argv, vireo::Backend::VULKAN);
     const etabli::ContextConfiguration contextConfiguration{.backendConfiguration = {.backend = backend}};
-    const etabli::theme::Theme theme{etabli::theme::loadPreferredTheme()};
-    etabli::UiRendererConfiguration rendererConfiguration;
-    if (const auto &color = theme.getDesktopBackground()) {
-        rendererConfiguration.clearColor = {color->r, color->g, color->b, color->a};
-    }
-    const etabli::NativeWindowConfiguration configuration{
+    auto theme = std::make_unique<etabli::theme::Theme>(etabli::theme::loadPreferredTheme());
+    etabli::NativeWindowConfiguration configuration{
         .title = etabli::_T("etabli_title"),
         .mode = etabli::NativeWindowMode::FULLSCREEN,
-        .rendererConfiguration = rendererConfiguration,
         .swapChainConfiguration = {.format = etabli::getSwapChainFormat(backend)},
         .iconPath = etabli::getResourceDirectory() / "icons" / "etabli.png",
         .appId = "etabli",
         .stackUiWindows = true,
     };
     etabli::Context context{contextConfiguration};
-    etabli::Etabli etabli{configuration, theme};
-    return etabli.run(etabli::isInterrupted);
+    while (true) {
+        configuration.rendererConfiguration = {};
+        if (const auto &color = theme->getDesktopBackground()) {
+            configuration.rendererConfiguration.clearColor = {color->r, color->g, color->b, color->a};
+        }
+
+        std::unique_ptr<etabli::theme::Theme> nextTheme;
+        {
+            etabli::Etabli application{configuration, *theme};
+            const auto result = application.run(etabli::isInterrupted);
+            nextTheme = application.takeNextTheme();
+            if (result != 0 || !nextTheme || etabli::isInterrupted()) {
+                return result;
+            }
+        }
+        theme = std::move(nextTheme);
+    }
 } catch (const std::exception &error) {
     std::cerr << error.what() << '\n';
     return 1;

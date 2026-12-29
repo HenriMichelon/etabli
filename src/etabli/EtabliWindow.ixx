@@ -4,8 +4,7 @@ import std;
 import etabli.app.applications;
 import etabli.app.settings_home_window;
 import etabli.app.desktop_settings_home_window;
-import etabli.app.etabli_settings_home_window;
-import etabli.app.theme_settings_window;
+import etabli.app.etabli_settings_window;
 import etabli.app.desktop_bar_settings_window;
 import etabli.app.desktop_settings_window;
 import etabli.app.logout_dialog;
@@ -33,6 +32,7 @@ export namespace etabli {
             const theme::Theme &appearance);
 
         NativeWindow &getNativeWindow() { return window; }
+        bool saveWindowSession() const;
 
     private:
         WindowStateStore windowStates;
@@ -48,8 +48,7 @@ export namespace etabli {
         std::shared_ptr<TrashWindow> trash;
         std::shared_ptr<KeymapWindow> keymapSettings;
         std::shared_ptr<DesktopSettingsHomeWindow> desktopSettingsHome;
-        std::shared_ptr<EtabliSettingsHomeWindow> etabliSettingsHome;
-        std::shared_ptr<ThemeSettingsWindow> themeSettings;
+        std::shared_ptr<EtabliSettingsWindow> etabliSettings;
         std::shared_ptr<DesktopSettingsWindow> dateTimeSettings;
         std::shared_ptr<DesktopBarSettingsWindow> desktopBarSettings;
         std::shared_ptr<SessionActionsSettingsWindow> sessionActionsSettings;
@@ -76,9 +75,7 @@ export namespace etabli {
         void openDateTimeSettings(std::optional<WindowState> restoredState = {});
         WindowState getDesktopSettingsHomeState() const;
         void openEtabliSettings(std::optional<WindowState> restoredState = {});
-        WindowState getEtabliSettingsHomeState() const;
-        void openThemeSettings(std::optional<WindowState> restoredState = {});
-        WindowState getThemeSettingsWindowState() const;
+        WindowState getEtabliSettingsWindowState() const;
         WindowState getDateTimeSettingsWindowState() const;
         WindowState getSettingsWindowState() const;
         WindowState getKeymapWindowState() const;
@@ -89,6 +86,5 @@ export namespace etabli {
             const DirectoryRequest &request,
             std::optional<WindowState> restoredState = {});
         void restoreWindowSession();
-        bool saveWindowSession() const;
     };
 }

@@ -21,7 +21,8 @@ export namespace etabli {
     inline constexpr Event<> OPEN_KEYMAP{};
     inline constexpr Event<> OPEN_DESKTOP_SETTINGS{};
     inline constexpr Event<> OPEN_ETABLI_SETTINGS{};
-    inline constexpr Event<> OPEN_THEME_SETTINGS{};
+    inline constexpr Event<std::string> REQUEST_THEME_CHANGE{};
+    inline constexpr Event<> THEME_CHANGE_FAILED{};
     inline constexpr Event<> OPEN_DATE_TIME_SETTINGS{};
     inline constexpr Event<> OPEN_DESKTOP_BAR_SETTINGS{};
     inline constexpr Event<> OPEN_SESSION_ACTIONS_SETTINGS{};
