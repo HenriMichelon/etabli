@@ -111,12 +111,17 @@ namespace etabli {
         std::erase(frameSessions, id);
     }
 
-    void Vector2DRenderer::resize(const vireo::Extent &size) {
+    void Vector2DRenderer::resize(
+        const vireo::Extent &size,
+        const float canvasHeight) {
+        if (canvasHeight > 0.0f) {
+            this->canvasHeight = canvasHeight;
+        }
         extent = size;
         pixelSize = {};
         aspectRatio = 1;
         if (size.width && size.height) {
-            pixelSize = {VECTOR_2D_SCREEN_SIZE / size.width, canvasHeight / size.height};
+            pixelSize = {VECTOR_2D_SCREEN_SIZE / size.width, this->canvasHeight / size.height};
             aspectRatio = pixelSize.y / pixelSize.x;
         }
     }
