@@ -114,8 +114,21 @@ target_sources(etabli
 #######################################################
 set(EDIT_SRC_DIR "${CMAKE_CURRENT_SOURCE_DIR}/src/edit")
 set(WORKBENCH_SRC_DIR "${CMAKE_CURRENT_SOURCE_DIR}/src/workbench")
+function(etabli_copy_resource source destination)
+    get_filename_component(directory "${destination}" DIRECTORY)
+    add_custom_command(
+            OUTPUT "${destination}"
+            COMMAND "${CMAKE_COMMAND}" -E make_directory "${directory}"
+            COMMAND "${CMAKE_COMMAND}" -E copy "${source}" "${destination}"
+            DEPENDS "${source}"
+            VERBATIM)
+    list(APPEND ETABLI_RESOURCE_FILES "${destination}")
+    set(ETABLI_RESOURCE_FILES "${ETABLI_RESOURCE_FILES}" PARENT_SCOPE)
+endfunction()
+
+set(ETABLI_RESOURCE_FILES)
 set(WORKBENCH_RESOURCE_DIR "${CMAKE_CURRENT_BINARY_DIR}/workbench")
-configure_file("${WORKBENCH_SRC_DIR}/catalog.json" "${WORKBENCH_RESOURCE_DIR}/catalog.json" COPYONLY)
+etabli_copy_resource("${WORKBENCH_SRC_DIR}/catalog.json" "${WORKBENCH_RESOURCE_DIR}/catalog.json")
 set(EDIT_ICON_DIR "${CMAKE_CURRENT_BINARY_DIR}/icons")
 file(GLOB EDIT_ICONS
         RELATIVE "${EDIT_SRC_DIR}/icons"
@@ -123,23 +136,22 @@ file(GLOB EDIT_ICONS
         "${EDIT_SRC_DIR}/icons/*.svg"
         "${EDIT_SRC_DIR}/icons/edit.png")
 foreach(EDIT_ICON IN LISTS EDIT_ICONS)
-    configure_file("${EDIT_SRC_DIR}/icons/${EDIT_ICON}" "${EDIT_ICON_DIR}/${EDIT_ICON}" COPYONLY)
+    etabli_copy_resource("${EDIT_SRC_DIR}/icons/${EDIT_ICON}" "${EDIT_ICON_DIR}/${EDIT_ICON}")
 endforeach()
 file(GLOB WORKBENCH_ICONS
         RELATIVE "${WORKBENCH_SRC_DIR}/icons"
         CONFIGURE_DEPENDS
         "${WORKBENCH_SRC_DIR}/icons/*.svg")
 foreach(WORKBENCH_ICON IN LISTS WORKBENCH_ICONS)
-    configure_file("${WORKBENCH_SRC_DIR}/icons/${WORKBENCH_ICON}" "${EDIT_ICON_DIR}/${WORKBENCH_ICON}" COPYONLY)
+    etabli_copy_resource("${WORKBENCH_SRC_DIR}/icons/${WORKBENCH_ICON}" "${EDIT_ICON_DIR}/${WORKBENCH_ICON}")
 endforeach()
 set(ETABLI_THEME_DIR "${CMAKE_CURRENT_BINARY_DIR}/themes")
-file(MAKE_DIRECTORY "${ETABLI_THEME_DIR}")
 file(GLOB ETABLI_THEMES
         RELATIVE "${UI_SRC_DIR}/themes"
         CONFIGURE_DEPENDS
         "${UI_SRC_DIR}/themes/*.json")
 foreach(ETABLI_THEME IN LISTS ETABLI_THEMES)
-    configure_file("${UI_SRC_DIR}/themes/${ETABLI_THEME}" "${ETABLI_THEME_DIR}/${ETABLI_THEME}" COPYONLY)
+    etabli_copy_resource("${UI_SRC_DIR}/themes/${ETABLI_THEME}" "${ETABLI_THEME_DIR}/${ETABLI_THEME}")
 endforeach()
 set(ETABLI_LOCALE_DIR "${CMAKE_CURRENT_BINARY_DIR}/locale")
 file(GLOB ETABLI_LOCALE_FILES CONFIGURE_DEPENDS
@@ -148,8 +160,10 @@ file(GLOB ETABLI_LOCALE_FILES CONFIGURE_DEPENDS
         "${WORKBENCH_SRC_DIR}/locale/*.json")
 foreach(catalog IN LISTS ETABLI_LOCALE_FILES)
     get_filename_component(catalogName "${catalog}" NAME)
-    configure_file("${catalog}" "${ETABLI_LOCALE_DIR}/${catalogName}" COPYONLY)
+    etabli_copy_resource("${catalog}" "${ETABLI_LOCALE_DIR}/${catalogName}")
 endforeach()
+
+add_custom_target(etabli_resource_files DEPENDS ${ETABLI_RESOURCE_FILES})
 
 function(etabli_add_application target source_dir)
     file(GLOB_RECURSE sources CONFIGURE_DEPENDS "${source_dir}/*.cpp")
@@ -230,12 +244,14 @@ if(CMAKE_CONFIGURATION_TYPES)
             COMMAND "${CMAKE_COMMAND}" -E copy_directory "${EDIT_ICON_DIR}" "${ETABLI_BUILD_ROOT}/icons"
             COMMAND "${CMAKE_COMMAND}" -E copy_directory "${WORKBENCH_RESOURCE_DIR}" "${ETABLI_BUILD_ROOT}/workbench"
             VERBATIM)
-    add_dependencies(etabli_resources etabli_shaders)
-    add_dependencies(edit etabli_resources)
-    add_dependencies(workbench etabli_resources)
+    add_dependencies(etabli_resources etabli_resource_files etabli_shaders)
 else()
     set(ETABLI_BUILD_ROOT "${CMAKE_CURRENT_BINARY_DIR}")
+    add_custom_target(etabli_resources)
+    add_dependencies(etabli_resources etabli_resource_files)
 endif()
+add_dependencies(edit etabli_resources)
+add_dependencies(workbench etabli_resources)
 set_target_properties(edit workbench PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${ETABLI_BUILD_ROOT}/bin")
 
 install(TARGETS edit workbench RUNTIME DESTINATION bin CONFIGURATIONS Release)
