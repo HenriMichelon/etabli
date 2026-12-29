@@ -77,10 +77,10 @@ list(FILTER ETABLI_MODULES EXCLUDE REGEX "/ui/")
 file(GLOB_RECURSE ETABLI_SHADERS CONFIGURE_DEPENDS "${SHADERS_SRC_DIR}/*.slang")
 add_shaders(etabli_shaders "${SHADERS_BUILD_DIR}" "${SHADERS_SRC_DIR}" ${ETABLI_SHADERS})
 
-add_library(etabli STATIC ${ETABLI_SOURCES})
-target_sources(etabli PUBLIC FILE_SET CXX_MODULES FILES ${ETABLI_MODULES})
-vireo_compile_options(etabli PUBLIC)
-target_compile_features(etabli PUBLIC cxx_std_23)
+add_library(etabli_core STATIC ${ETABLI_SOURCES})
+target_sources(etabli_core PUBLIC FILE_SET CXX_MODULES FILES ${ETABLI_MODULES})
+vireo_compile_options(etabli_core PUBLIC)
+target_compile_features(etabli_core PUBLIC cxx_std_23)
 include(cmake/libraries.cmake)
 if(WIN32)
     check_libpng()
@@ -89,12 +89,12 @@ else()
     find_package(PNG REQUIRED)
     find_package(JPEG REQUIRED)
 endif()
-target_link_libraries(etabli
+target_link_libraries(etabli_core
         PUBLIC vireo_rhi std-cxx-modules
         PRIVATE harfbuzz ICU::uc PNG::PNG JPEG::JPEG nlohmann_json::nlohmann_json)
-target_include_directories(etabli SYSTEM PRIVATE
+target_include_directories(etabli_core SYSTEM PRIVATE
         "$<TARGET_PROPERTY:nlohmann_json::nlohmann_json,INTERFACE_INCLUDE_DIRECTORIES>")
-add_dependencies(etabli etabli_shaders)
+add_dependencies(etabli_core etabli_shaders)
 
 include(cmake/native_window.cmake)
 
@@ -102,18 +102,18 @@ set(UI_SRC_DIR "${SRC_DIR}/ui")
 file(GLOB_RECURSE ETABLI_UI_SOURCES CONFIGURE_DEPENDS "${UI_SRC_DIR}/*.cpp")
 file(GLOB_RECURSE ETABLI_UI_MODULES CONFIGURE_DEPENDS "${UI_SRC_DIR}/*.ixx")
 if(WIN32)
-    target_link_libraries(etabli PRIVATE ole32 uuid advapi32 gdi32)
+    target_link_libraries(etabli_core PRIVATE ole32 uuid advapi32 gdi32)
 else()
     list(FILTER ETABLI_UI_SOURCES EXCLUDE REGEX "/platform/win32/")
 endif()
-target_sources(etabli
+target_sources(etabli_core
         PRIVATE ${ETABLI_UI_SOURCES}
         PUBLIC FILE_SET ui_modules TYPE CXX_MODULES
         BASE_DIRS "${UI_SRC_DIR}" FILES ${ETABLI_UI_MODULES})
 
 #######################################################
 set(EDIT_SRC_DIR "${CMAKE_CURRENT_SOURCE_DIR}/src/edit")
-set(WORKBENCH_SRC_DIR "${CMAKE_CURRENT_SOURCE_DIR}/src/workbench")
+set(ETABLI_SRC_DIR "${CMAKE_CURRENT_SOURCE_DIR}/src/etabli")
 function(etabli_copy_resource source destination)
     get_filename_component(directory "${destination}" DIRECTORY)
     add_custom_command(
@@ -127,8 +127,8 @@ function(etabli_copy_resource source destination)
 endfunction()
 
 set(ETABLI_RESOURCE_FILES)
-set(WORKBENCH_RESOURCE_DIR "${CMAKE_CURRENT_BINARY_DIR}/workbench")
-etabli_copy_resource("${WORKBENCH_SRC_DIR}/catalog.json" "${WORKBENCH_RESOURCE_DIR}/catalog.json")
+set(ETABLI_RESOURCE_DIR "${CMAKE_CURRENT_BINARY_DIR}/etabli")
+etabli_copy_resource("${ETABLI_SRC_DIR}/catalog.json" "${ETABLI_RESOURCE_DIR}/catalog.json")
 set(ETABLI_ICON_SRC_DIR "${CMAKE_CURRENT_SOURCE_DIR}/src/icons")
 set(ETABLI_ICON_DIR "${CMAKE_CURRENT_BINARY_DIR}/icons")
 file(GLOB ETABLI_ICONS
@@ -136,7 +136,7 @@ file(GLOB ETABLI_ICONS
         CONFIGURE_DEPENDS
         "${ETABLI_ICON_SRC_DIR}/*.svg"
         "${ETABLI_ICON_SRC_DIR}/edit.png"
-        "${ETABLI_ICON_SRC_DIR}/workbench.png")
+        "${ETABLI_ICON_SRC_DIR}/etabli.png")
 foreach(ETABLI_ICON IN LISTS ETABLI_ICONS)
     etabli_copy_resource("${ETABLI_ICON_SRC_DIR}/${ETABLI_ICON}" "${ETABLI_ICON_DIR}/${ETABLI_ICON}")
 endforeach()
@@ -152,7 +152,7 @@ set(ETABLI_LOCALE_DIR "${CMAKE_CURRENT_BINARY_DIR}/locale")
 file(GLOB ETABLI_LOCALE_FILES CONFIGURE_DEPENDS
         "${SRC_DIR}/locale/*.json"
         "${EDIT_SRC_DIR}/locale/*.json"
-        "${WORKBENCH_SRC_DIR}/locale/*.json")
+        "${ETABLI_SRC_DIR}/locale/*.json")
 foreach(catalog IN LISTS ETABLI_LOCALE_FILES)
     get_filename_component(catalogName "${catalog}" NAME)
     etabli_copy_resource("${catalog}" "${ETABLI_LOCALE_DIR}/${catalogName}")
@@ -178,7 +178,7 @@ function(etabli_add_application target source_dir resource_file)
     endif()
     target_sources(${target} PRIVATE FILE_SET CXX_MODULES FILES ${modules})
     vireo_compile_options(${target} PRIVATE)
-    target_link_libraries(${target} PRIVATE etabli)
+    target_link_libraries(${target} PRIVATE etabli_core)
 endfunction()
 
 etabli_add_application(edit "${EDIT_SRC_DIR}" Edit.rc)
@@ -227,7 +227,7 @@ target_sources(edit PRIVATE
         BASE_DIRS "${CMAKE_CURRENT_BINARY_DIR}" FILES "${EDIT_VERSION_MODULE}")
 target_link_libraries(edit PRIVATE CURL::libcurl MbedTLS::mbedcrypto miniz)
 
-etabli_add_application(workbench "${WORKBENCH_SRC_DIR}" Workbench.rc)
+etabli_add_application(etabli "${ETABLI_SRC_DIR}" Etabli.rc)
 
 if(CMAKE_CONFIGURATION_TYPES)
     set(ETABLI_BUILD_ROOT "${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG>")
@@ -236,7 +236,7 @@ if(CMAKE_CONFIGURATION_TYPES)
             COMMAND "${CMAKE_COMMAND}" -E copy_directory "${SHADERS_BUILD_DIR}" "${ETABLI_BUILD_ROOT}/shaders"
             COMMAND "${CMAKE_COMMAND}" -E copy_directory "${ETABLI_THEME_DIR}" "${ETABLI_BUILD_ROOT}/themes"
             COMMAND "${CMAKE_COMMAND}" -E copy_directory "${ETABLI_ICON_DIR}" "${ETABLI_BUILD_ROOT}/icons"
-            COMMAND "${CMAKE_COMMAND}" -E copy_directory "${WORKBENCH_RESOURCE_DIR}" "${ETABLI_BUILD_ROOT}/workbench"
+            COMMAND "${CMAKE_COMMAND}" -E copy_directory "${ETABLI_RESOURCE_DIR}" "${ETABLI_BUILD_ROOT}/etabli"
             VERBATIM)
     add_dependencies(etabli_resources etabli_resource_files etabli_shaders)
 else()
@@ -245,11 +245,11 @@ else()
     add_dependencies(etabli_resources etabli_resource_files)
 endif()
 add_dependencies(edit etabli_resources)
-add_dependencies(workbench etabli_resources)
-set_target_properties(edit workbench PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${ETABLI_BUILD_ROOT}/bin")
+add_dependencies(etabli etabli_resources)
+set_target_properties(edit etabli PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${ETABLI_BUILD_ROOT}/bin")
 
-install(TARGETS edit workbench RUNTIME DESTINATION bin CONFIGURATIONS Release)
-install(FILES "${WORKBENCH_RESOURCE_DIR}/catalog.json" DESTINATION workbench CONFIGURATIONS Release)
+install(TARGETS edit etabli RUNTIME DESTINATION bin CONFIGURATIONS Release)
+install(FILES "${ETABLI_RESOURCE_DIR}/catalog.json" DESTINATION etabli CONFIGURATIONS Release)
 install(DIRECTORY "${ETABLI_LOCALE_DIR}" "${SHADERS_BUILD_DIR}" "${ETABLI_THEME_DIR}" "${ETABLI_ICON_DIR}"
         DESTINATION . CONFIGURATIONS Release)
 
@@ -264,8 +264,8 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
             DESTINATION "${CMAKE_INSTALL_DATADIR}/applications" CONFIGURATIONS Release RENAME etabli-edit.desktop)
     install(FILES "${ETABLI_ICON_SRC_DIR}/edit.png"
             DESTINATION "${ETABLI_ICON_INSTALL_DIR}" CONFIGURATIONS Release RENAME etabli-edit.png)
-    install(FILES "${WORKBENCH_SRC_DIR}/etabli-workbench.desktop"
+    install(FILES "${ETABLI_SRC_DIR}/etabli.desktop"
             DESTINATION "${CMAKE_INSTALL_DATADIR}/applications" CONFIGURATIONS Release)
-    install(FILES "${ETABLI_ICON_SRC_DIR}/workbench.png"
-            DESTINATION "${ETABLI_ICON_INSTALL_DIR}" CONFIGURATIONS Release RENAME etabli-workbench.png)
+    install(FILES "${ETABLI_ICON_SRC_DIR}/etabli.png"
+            DESTINATION "${ETABLI_ICON_INSTALL_DIR}" CONFIGURATIONS Release)
 endif()

@@ -1,19 +1,19 @@
-export module etabli.workbench.window;
+export module etabli.app.window;
 
 import std;
 import etabli.event_subscriptions;
 import etabli.geometry_2d;
 import etabli.native_window;
 import etabli.ui.core;
-import etabli.workbench.category_window;
+import etabli.app.category_window;
 import etabli.ui.desktop_icon;
-import etabli.workbench.theme;
-import etabli.workbench.tool_catalog;
+import etabli.app.theme;
+import etabli.app.tool_catalog;
 
-export namespace etabli::workbench {
-    class WorkbenchWindow {
+export namespace etabli {
+    class EtabliWindow {
     public:
-        WorkbenchWindow(
+        EtabliWindow(
             const NativeWindowConfiguration &configuration,
             const ToolCatalog &catalog,
             const theme::Theme &appearance);

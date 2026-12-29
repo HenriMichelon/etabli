@@ -1,4 +1,4 @@
-export module etabli.workbench;
+export module etabli.app;
 
 import std;
 import etabli.context;
@@ -8,18 +8,18 @@ import etabli.main_loop;
 import etabli.native_window;
 import etabli.tool_launcher;
 import etabli.utils;
-import etabli.workbench.events;
-import etabli.workbench.theme;
-import etabli.workbench.tool_catalog;
-import etabli.workbench.window;
+import etabli.app.events;
+import etabli.app.theme;
+import etabli.app.tool_catalog;
+import etabli.app.window;
 
-export namespace etabli::workbench {
-    class Workbench {
+export namespace etabli {
+    class Etabli {
     public:
-        Workbench(
+        Etabli(
             const NativeWindowConfiguration &configuration,
             const theme::Theme &appearance)
-            : catalog{getResourceDirectory() / "workbench" / "catalog.json"},
+            : catalog{getResourceDirectory() / "etabli" / "catalog.json"},
               window{
                   configuration,
                   catalog,
@@ -35,7 +35,7 @@ export namespace etabli::workbench {
     private:
         const ToolCatalog catalog;
         MainLoop mainLoop;
-        WorkbenchWindow window;
+        EtabliWindow window;
         EventSubscriptions subscriptions;
 
         void launch(const std::string &id) {

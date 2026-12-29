@@ -1,14 +1,14 @@
-export module etabli.workbench.category_window;
+export module etabli.app.category_window;
 
 import std;
 import etabli.geometry_2d;
 import etabli.ui.floating_window;
 import etabli.ui.scroll_bar;
 import etabli.window_event;
-import etabli.workbench.theme;
-import etabli.workbench.tool_catalog;
+import etabli.app.theme;
+import etabli.app.tool_catalog;
 
-export namespace etabli::workbench {
+export namespace etabli {
     class CategoryWindow final : public ui::FloatingWindow {
     public:
         CategoryWindow(

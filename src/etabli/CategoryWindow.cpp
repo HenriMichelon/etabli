@@ -1,4 +1,4 @@
-module etabli.workbench.category_window;
+module etabli.app.category_window;
 
 import std;
 import etabli.context;
@@ -16,11 +16,11 @@ import etabli.ui.scroll_bar;
 import etabli.ui.value_select;
 import etabli.utils;
 import etabli.window_event;
-import etabli.workbench.events;
-import etabli.workbench.theme;
-import etabli.workbench.tool_catalog;
+import etabli.app.events;
+import etabli.app.theme;
+import etabli.app.tool_catalog;
 
-namespace etabli::workbench {
+namespace etabli {
     CategoryWindow::CategoryWindow(
         DesktopEntry category,
         std::span<const DesktopEntry> entries,

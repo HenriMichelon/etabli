@@ -1,4 +1,4 @@
-export module etabli.workbench.theme;
+export module etabli.app.theme;
 
 import std;
 import etabli.geometry_2d;
@@ -6,7 +6,7 @@ import etabli.ui.core;
 import etabli.ui.floating_window;
 import etabli.ui.theme_document;
 
-export namespace etabli::workbench::theme {
+export namespace etabli::theme {
     struct Size {
         float width;
         float height;

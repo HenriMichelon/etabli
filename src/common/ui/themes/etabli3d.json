@@ -1,5 +1,5 @@
 {
-    "name": "Workbench 3D",
+    "name": "Établi 3D",
     "style": "3D",
     "colors": {
         "text": [0.982207082, 0.982207082, 0.959346589, 1.0],
@@ -25,7 +25,7 @@
     },
     "icons": {
         "close": "x.svg",
-        "quit": "workbench-quit.svg"
+        "quit": "etabli-quit.svg"
     },
     "edit": {
         "fonts": {
@@ -80,7 +80,7 @@
             "undo": "undo.svg"
         }
     },
-    "workbench": {
+    "etabli": {
         "layout": {
             "desktopPadding": 12,
             "quitButtonSize": [20, 20],
@@ -110,7 +110,7 @@
             "categoryGrip": "RAISED"
         },
         "icons": {
-            "categoryGripIcon": "workbench-resize.svg"
+            "categoryGripIcon": "etabli-resize.svg"
         },
         "colors": {
             "categoryFrameBackground": [0.260067, 0.395881, 0.516881, 1.0],

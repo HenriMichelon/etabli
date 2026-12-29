@@ -1,4 +1,4 @@
-module etabli.workbench.theme;
+module etabli.app.theme;
 
 import std;
 import etabli.geometry_2d;
@@ -8,7 +8,7 @@ import etabli.ui.floating_window;
 import etabli.ui.icon_svg;
 import etabli.ui.theme_document;
 
-namespace etabli::workbench::theme {
+namespace etabli::theme {
     namespace {
         float readNumber(
             const JsonValue &value,
@@ -114,9 +114,9 @@ namespace etabli::workbench::theme {
                 .categoryScrollTrack = readRelief(chrome, "categoryScrollTrack"),
                 .categoryScrollThumb = readRelief(chrome, "categoryScrollThumb"),
                 .categoryGrip = readRelief(chrome, "categoryGrip"),
-                .quitIcon = document.icon("workbench", "quit"),
-                .categoryCloseIcon = document.icon("workbench", "close"),
-                .categoryGripIcon = document.icon("workbench", "categoryGripIcon"),
+                .quitIcon = document.icon("etabli", "quit"),
+                .categoryCloseIcon = document.icon("etabli", "close"),
+                .categoryGripIcon = document.icon("etabli", "categoryGripIcon"),
             };
         }
 
@@ -134,11 +134,11 @@ namespace etabli::workbench::theme {
 
     Theme::Theme(std::string_view id) : document{ui::ThemeDocument::load(id)} {
         const auto root = document.getRoot();
-        const auto workbench = root["workbench"];
-        layout = readLayout(workbench["layout"], document);
-        chrome = readChrome(workbench["chrome"], document);
+        const auto etabli = root["etabli"];
+        layout = readLayout(etabli["layout"], document);
+        chrome = readChrome(etabli["chrome"], document);
         const auto colors = root["colors"];
-        const auto desktopColors = workbench["colors"];
+        const auto desktopColors = etabli["colors"];
         desktopBackground = ui::ThemeDocument::readColor(colors["background"]);
         statusBarBackground = ui::ThemeDocument::readColor(colors["foreground"]);
         categoryTitleBackground = statusBarBackground;

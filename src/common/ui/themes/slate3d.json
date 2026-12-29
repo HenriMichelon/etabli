@@ -30,7 +30,7 @@
     },
     "icons": {
         "close": "x.svg",
-        "quit": "workbench-quit.svg"
+        "quit": "etabli-quit.svg"
     },
     "edit": {
         "sourceEditor": {
@@ -116,7 +116,7 @@
             "undo": "undo.svg"
         }
     },
-    "workbench": {
+    "etabli": {
         "layout": {
             "desktopPadding": 12,
             "quitButtonSize": [20, 20],
@@ -146,7 +146,7 @@
             "categoryGrip": "RAISED"
         },
         "icons": {
-            "categoryGripIcon": "workbench-resize.svg"
+            "categoryGripIcon": "etabli-resize.svg"
         },
         "colors": {}
     }

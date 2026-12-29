@@ -1,8 +1,8 @@
-export module etabli.workbench.tool_catalog;
+export module etabli.app.tool_catalog;
 
 import std;
 
-export namespace etabli::workbench {
+export namespace etabli {
     enum class DesktopEntryKind { TOOL, CATEGORY };
 
     struct DesktopEntry {

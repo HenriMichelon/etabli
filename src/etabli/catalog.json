@@ -2,15 +2,15 @@
     {
         "type": "tool",
         "id": "edit",
-        "label": "workbench_edit",
-        "icon": "workbench-edit.svg",
+        "label": "etabli_edit",
+        "icon": "etabli-edit.svg",
         "executable": "edit",
         "category": "development"
     },
     {
         "type": "category",
         "id": "development",
-        "label": "workbench_development",
-        "icon": "workbench-development.svg"
+        "label": "etabli_development",
+        "icon": "etabli-development.svg"
     }
 ]

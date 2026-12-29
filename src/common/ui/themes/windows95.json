@@ -4,7 +4,7 @@
     "dialogCloseButtonVisible": true,
     "icons": {
         "close": "x.svg",
-        "quit": "workbench-quit.svg"
+        "quit": "etabli-quit.svg"
     },
     "colors": {
         "background": [0.7529411764705882, 0.7529411764705882, 0.7529411764705882, 1.0],
@@ -129,7 +129,7 @@
             "undo": "undo.svg"
         }
     },
-    "workbench": {
+    "etabli": {
         "layout": {
             "desktopPadding": 12,
             "quitButtonSize": [20, 20],
@@ -159,7 +159,7 @@
             "categoryGrip": "RAISED"
         },
         "icons": {
-            "categoryGripIcon": "workbench-resize.svg"
+            "categoryGripIcon": "etabli-resize.svg"
         },
         "colors": {}
     }

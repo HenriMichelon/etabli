@@ -1,9 +1,9 @@
-export module etabli.workbench.events;
+export module etabli.app.events;
 
 import std;
 import etabli.event_manager;
 
-export namespace etabli::workbench {
+export namespace etabli {
     struct LaunchFailure {
         std::string label;
         std::string reason;

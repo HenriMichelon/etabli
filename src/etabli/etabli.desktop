@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Établi
+Exec=etabli
+Icon=etabli
+StartupWMClass=etabli
+Terminal=false

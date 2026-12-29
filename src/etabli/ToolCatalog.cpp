@@ -1,9 +1,9 @@
-module etabli.workbench.tool_catalog;
+module etabli.app.tool_catalog;
 
 import std;
 import etabli.json;
 
-namespace etabli::workbench {
+namespace etabli {
     namespace {
         std::string readField(
             const JsonValue &entry,
@@ -82,7 +82,7 @@ namespace etabli::workbench {
                 }
             }
         } catch (const std::runtime_error &error) {
-            throw std::runtime_error(std::format("Workbench catalog '{}': {}", path.string(), error.what()));
+            throw std::runtime_error(std::format("Établi catalog '{}': {}", path.string(), error.what()));
         }
     }
 

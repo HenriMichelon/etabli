@@ -7,18 +7,18 @@ import etabli.graphics_backend;
 import etabli.locale;
 import etabli.native_window;
 import etabli.utils;
-import etabli.workbench;
-import etabli.workbench.theme;
+import etabli.app;
+import etabli.app.theme;
 
 int etabliMain(
     int argc,
     char **argv) try {
     etabli::installInterruptHandler();
 
-    etabli::Locale::load("workbench");
+    etabli::Locale::load("etabli");
     const auto backend = etabli::parseGraphicsBackend(argc, argv, vireo::Backend::VULKAN);
     const etabli::ContextConfiguration contextConfiguration{.backendConfiguration = {.backend = backend}};
-    std::string_view themeId{"workbench3d"};
+    std::string_view themeId{"etabli3d"};
     for (int index = 1; index < argc; ++index) {
         const std::string_view argument{argv[index]};
         constexpr std::string_view option{"--theme="};
@@ -26,23 +26,23 @@ int etabliMain(
             themeId = argument.substr(option.size());
         }
     }
-    const etabli::workbench::theme::Theme theme{themeId};
+    const etabli::theme::Theme theme{themeId};
     etabli::UiRendererConfiguration rendererConfiguration;
     if (const auto &color = theme.getDesktopBackground()) {
         rendererConfiguration.clearColor = {color->r, color->g, color->b, color->a};
     }
     const etabli::NativeWindowConfiguration configuration{
-        .title = etabli::_T("workbench_title"),
+        .title = etabli::_T("etabli_title"),
         .mode = etabli::NativeWindowMode::FULLSCREEN,
         .rendererConfiguration = rendererConfiguration,
         .swapChainConfiguration = {.format = etabli::getSwapChainFormat(backend)},
-        .iconPath = etabli::getResourceDirectory() / "icons" / "workbench.png",
-        .appId = "etabli-workbench",
+        .iconPath = etabli::getResourceDirectory() / "icons" / "etabli.png",
+        .appId = "etabli",
         .stackUiWindows = true,
     };
     etabli::Context context{contextConfiguration};
-    etabli::workbench::Workbench workbench{configuration, theme};
-    return workbench.run(etabli::isInterrupted);
+    etabli::Etabli etabli{configuration, theme};
+    return etabli.run(etabli::isInterrupted);
 } catch (const std::exception &error) {
     std::cerr << error.what() << '\n';
     return 1;

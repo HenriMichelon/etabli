@@ -1,4 +1,4 @@
-module etabli.workbench.window;
+module etabli.app.window;
 
 import std;
 import etabli.context;
@@ -19,14 +19,14 @@ import etabli.ui.panel;
 import etabli.ui.text;
 import etabli.utils;
 import etabli.window_event;
-import etabli.workbench.category_window;
+import etabli.app.category_window;
 import etabli.ui.desktop_icon;
-import etabli.workbench.events;
-import etabli.workbench.theme;
-import etabli.workbench.tool_catalog;
+import etabli.app.events;
+import etabli.app.theme;
+import etabli.app.tool_catalog;
 
-namespace etabli::workbench {
-    WorkbenchWindow::WorkbenchWindow(
+namespace etabli {
+    EtabliWindow::EtabliWindow(
         const NativeWindowConfiguration &configuration,
         const ToolCatalog &catalog,
         const theme::Theme &appearance)
@@ -52,7 +52,7 @@ namespace etabli::workbench {
             (iconDirectory / appearance.getQuitIcon()).string(),
             appearance.getIconStrokeWidth());
         quitIcon->setScale(appearance.getIconScale());
-        bar->create<ui::Text>(ui::Alignment::LEFTCENTER, _T("workbench_title"));
+        bar->create<ui::Text>(ui::Alignment::LEFTCENTER, _T("etabli_title"));
         desktop->subscribe(ui::UIEvent::OnClick, quit->id, [](const auto &) { ctx().events.push(QUIT); });
         desktop->subscribe(ui::UIEvent::OnKeyDown, quit->id, [](const auto &event) {
             if (event.payload.key == KeyCode::enter) {
@@ -68,7 +68,7 @@ namespace etabli::workbench {
         const auto status = bar->create<ui::Text>(ui::Alignment::LEFTCENTER);
         desktop->subscribe(TOOL_LAUNCH_FAILED, [status](const auto &event) {
             const auto &failure = event.payload;
-            auto message = std::format("{} {}", _T("workbench_launch_failed"), _T(failure.label));
+            auto message = std::format("{} {}", _T("etabli_launch_failed"), _T(failure.label));
             if (!failure.reason.empty()) {
                 message += " — " + failure.reason;
             }
@@ -99,7 +99,7 @@ namespace etabli::workbench {
         subscriptions.subscribe(OPEN_CATEGORY, [this](const auto &event) { openCategory(event.payload); });
     }
 
-    void WorkbenchWindow::openCategory(const std::string &id) {
+    void EtabliWindow::openCategory(const std::string &id) {
         const auto open = std::ranges::find(categories, std::string_view{id}, &CategoryWindow::getCategoryId);
         if (open != categories.end()) {
             activateCategory(id);
@@ -139,7 +139,7 @@ namespace etabli::workbench {
         category->focusNextWidget();
     }
 
-    void WorkbenchWindow::activateCategory(std::string_view id) {
+    void EtabliWindow::activateCategory(std::string_view id) {
         const auto category = std::ranges::find(categories, std::string_view{id}, &CategoryWindow::getCategoryId);
         if (category != categories.end()) {
             window.activateUiWindow(*category);
@@ -147,7 +147,7 @@ namespace etabli::workbench {
         }
     }
 
-    void WorkbenchWindow::closeCategory(const std::string &id) {
+    void EtabliWindow::closeCategory(const std::string &id) {
         const auto found = std::ranges::find(categories, std::string_view{id}, &CategoryWindow::getCategoryId);
         if (found == categories.end()) {
             return;
