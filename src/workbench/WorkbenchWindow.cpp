@@ -24,7 +24,11 @@ import etabli.workbench.theme;
 import etabli.workbench.tool_catalog;
 
 namespace etabli::workbench {
-    WorkbenchWindow::WorkbenchWindow(const NativeWindowConfiguration &configuration) : window{configuration} {
+    WorkbenchWindow::WorkbenchWindow(
+        const NativeWindowConfiguration &configuration,
+        const ToolCatalog &catalog)
+        : catalog{catalog},
+          window{configuration} {
         window.setUiDefaultStyle(theme::createStyle());
         desktop = window.createUiWindow(RECT_FULLSCREEN);
         const auto iconDirectory = getResourceDirectory() / "icons";
@@ -66,14 +70,14 @@ namespace etabli::workbench {
         const auto grid = desktop->create<ui::Panel>(ui::Alignment::FILL);
         grid->setDrawBackground(false);
         grid->setPadding(theme::DESKTOP_PADDING);
-        for (const auto &entry : DESKTOP_ENTRIES) {
+        for (const auto &entry : catalog.getEntries()) {
             const auto icon = grid->create<DesktopIcon>(
                 std::string{theme::DESKTOP_ICON_RESOURCE},
                 ui::Alignment::LEFTTOP);
             icon->setContent(_T(entry.label), (iconDirectory / entry.icon).string());
-            desktop->subscribe(DESKTOP_ICON_ACTIVATED, icon->id, [entry](const auto &) {
-                const auto &request = entry.kind == DesktopEntryKind::TOOL ? LAUNCH_TOOL : OPEN_CATEGORY;
-                ctx().events.push(request, std::string{entry.id});
+            desktop->subscribe(DESKTOP_ICON_ACTIVATED, icon->id, [kind = entry.kind, id = entry.id](const auto &) {
+                const auto &request = kind == DesktopEntryKind::TOOL ? LAUNCH_TOOL : OPEN_CATEGORY;
+                ctx().events.push(request, id);
             });
             if (entry.kind == DesktopEntryKind::CATEGORY) {
                 categoryIcons.emplace(entry.id, icon);
@@ -97,10 +101,8 @@ namespace etabli::workbench {
             return;
         }
 
-        const auto entry = std::ranges::find_if(DESKTOP_ENTRIES, [&id](const DesktopEntry &item) {
-            return item.kind == DesktopEntryKind::CATEGORY && item.id == id;
-        });
-        if (entry == DESKTOP_ENTRIES.end()) {
+        const auto *entry = catalog.find(DesktopEntryKind::CATEGORY, id);
+        if (!entry) {
             return;
         }
 
@@ -121,7 +123,7 @@ namespace etabli::workbench {
         rect.x = std::clamp(rect.x, workspace.x, workspace.x + workspace.width - rect.width);
         rect.y = std::clamp(rect.y, workspace.y, workspace.y + workspace.height - rect.height);
 
-        const auto category = std::make_shared<CategoryWindow>(*entry, workspace, rect);
+        const auto category = std::make_shared<CategoryWindow>(*entry, catalog.getEntries(), workspace, rect);
         window.addUiWindow(category);
         categories.push_back(category);
         window.activateUiWindow(category);

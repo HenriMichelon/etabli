@@ -15,8 +15,12 @@ import etabli.workbench.window;
 export namespace etabli::workbench {
     class Workbench {
     public:
-        Workbench(const NativeWindowConfiguration &configuration) : window{configuration} {
-            subscriptions.subscribe(LAUNCH_TOOL, [](const auto &event) { launch(event.payload); });
+        Workbench(const NativeWindowConfiguration &configuration)
+            : catalog{getResourceDirectory() / "workbench" / "catalog.json"},
+              window{
+                  configuration,
+                  catalog} {
+            subscriptions.subscribe(LAUNCH_TOOL, [this](const auto &event) { launch(event.payload); });
             subscriptions.subscribe(QUIT, [this](const auto &) { mainLoop.requestQuit(); });
         }
 
@@ -25,15 +29,14 @@ export namespace etabli::workbench {
         }
 
     private:
+        const ToolCatalog catalog;
         MainLoop mainLoop;
         WorkbenchWindow window;
         EventSubscriptions subscriptions;
 
-        static void launch(const std::string &id) {
-            const auto entry = std::ranges::find_if(DESKTOP_ENTRIES, [&id](const DesktopEntry &item) {
-                return item.kind == DesktopEntryKind::TOOL && item.id == id;
-            });
-            if (entry == DESKTOP_ENTRIES.end()) {
+        void launch(const std::string &id) {
+            const auto *entry = catalog.find(DesktopEntryKind::TOOL, id);
+            if (!entry) {
                 ctx().events.push(TOOL_LAUNCH_FAILED, {id, {}});
                 return;
             }

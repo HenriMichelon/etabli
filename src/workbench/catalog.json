@@ -1,0 +1,16 @@
+[
+    {
+        "type": "tool",
+        "id": "edit",
+        "label": "workbench_edit",
+        "icon": "workbench-edit.svg",
+        "executable": "edit",
+        "category": "development"
+    },
+    {
+        "type": "category",
+        "id": "development",
+        "label": "workbench_development",
+        "icon": "workbench-development.svg"
+    }
+]

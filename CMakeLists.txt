@@ -114,6 +114,8 @@ target_sources(etabli
 #######################################################
 set(EDIT_SRC_DIR "${CMAKE_CURRENT_SOURCE_DIR}/src/edit")
 set(WORKBENCH_SRC_DIR "${CMAKE_CURRENT_SOURCE_DIR}/src/workbench")
+set(WORKBENCH_RESOURCE_DIR "${CMAKE_CURRENT_BINARY_DIR}/workbench")
+configure_file("${WORKBENCH_SRC_DIR}/catalog.json" "${WORKBENCH_RESOURCE_DIR}/catalog.json" COPYONLY)
 set(EDIT_ICON_DIR "${CMAKE_CURRENT_BINARY_DIR}/icons")
 file(GLOB EDIT_ICONS
         RELATIVE "${EDIT_SRC_DIR}/icons"
@@ -226,6 +228,7 @@ if(CMAKE_CONFIGURATION_TYPES)
             COMMAND "${CMAKE_COMMAND}" -E copy_directory "${SHADERS_BUILD_DIR}" "${ETABLI_BUILD_ROOT}/shaders"
             COMMAND "${CMAKE_COMMAND}" -E copy_directory "${EDIT_THEME_DIR}" "${ETABLI_BUILD_ROOT}/themes"
             COMMAND "${CMAKE_COMMAND}" -E copy_directory "${EDIT_ICON_DIR}" "${ETABLI_BUILD_ROOT}/icons"
+            COMMAND "${CMAKE_COMMAND}" -E copy_directory "${WORKBENCH_RESOURCE_DIR}" "${ETABLI_BUILD_ROOT}/workbench"
             VERBATIM)
     add_dependencies(etabli_resources etabli_shaders)
     add_dependencies(edit etabli_resources)
@@ -236,6 +239,7 @@ endif()
 set_target_properties(edit workbench PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${ETABLI_BUILD_ROOT}/bin")
 
 install(TARGETS edit workbench RUNTIME DESTINATION bin CONFIGURATIONS Release)
+install(FILES "${WORKBENCH_RESOURCE_DIR}/catalog.json" DESTINATION workbench CONFIGURATIONS Release)
 install(DIRECTORY "${ETABLI_LOCALE_DIR}" "${SHADERS_BUILD_DIR}" "${EDIT_THEME_DIR}" "${EDIT_ICON_DIR}"
         DESTINATION . CONFIGURATIONS Release)
 

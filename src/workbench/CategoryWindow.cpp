@@ -28,6 +28,7 @@ import etabli.workbench.tool_catalog;
 namespace etabli::workbench {
     CategoryWindow::CategoryWindow(
         DesktopEntry category,
+        std::span<const DesktopEntry> entries,
         Rect workspace,
         Rect initialRect)
         : Window{initialRect},
@@ -35,7 +36,7 @@ namespace etabli::workbench {
           workspace{workspace} {
         setMinimumSize(theme::CATEGORY_MIN_WIDTH, theme::CATEGORY_MIN_HEIGHT);
         setMaximumSize(workspace.width, workspace.height);
-        for (const auto &entry : DESKTOP_ENTRIES) {
+        for (const auto &entry : entries) {
             if (entry.kind == DesktopEntryKind::TOOL && entry.category == category.id) {
                 tools.push_back(entry);
             }

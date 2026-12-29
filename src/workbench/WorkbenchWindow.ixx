@@ -7,15 +7,19 @@ import etabli.native_window;
 import etabli.ui.core;
 import etabli.workbench.category_window;
 import etabli.workbench.desktop_icon;
+import etabli.workbench.tool_catalog;
 
 export namespace etabli::workbench {
     class WorkbenchWindow {
     public:
-        WorkbenchWindow(const NativeWindowConfiguration &configuration);
+        WorkbenchWindow(
+            const NativeWindowConfiguration &configuration,
+            const ToolCatalog &catalog);
 
         NativeWindow &getNativeWindow() { return window; }
 
     private:
+        const ToolCatalog &catalog;
         NativeWindow window;
         std::shared_ptr<ui::Window> desktop;
         std::list<std::shared_ptr<CategoryWindow>> categories;

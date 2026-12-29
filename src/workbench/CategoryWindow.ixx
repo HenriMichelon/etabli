@@ -21,6 +21,7 @@ export namespace etabli::workbench {
     public:
         CategoryWindow(
             DesktopEntry category,
+            std::span<const DesktopEntry> entries,
             Rect workspace,
             Rect initialRect);
 

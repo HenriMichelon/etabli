@@ -7,15 +7,24 @@ export namespace etabli::workbench {
 
     struct DesktopEntry {
         DesktopEntryKind kind;
-        std::string_view id;
-        const char *label;
-        const char *icon;
-        const char *executable{};
-        std::string_view category{};
+        std::string id;
+        std::string label;
+        std::string icon;
+        std::string executable;
+        std::string category;
     };
 
-    inline constexpr std::array DESKTOP_ENTRIES{
-        DesktopEntry{DesktopEntryKind::TOOL, "edit", "workbench_edit", "workbench-edit.svg", "edit", "development"},
-        DesktopEntry{DesktopEntryKind::CATEGORY, "development", "workbench_development", "workbench-development.svg"},
+    class ToolCatalog {
+    public:
+        ToolCatalog(const std::filesystem::path &path);
+
+        std::span<const DesktopEntry> getEntries() const { return entries; }
+
+        const DesktopEntry *find(
+            DesktopEntryKind kind,
+            std::string_view id) const;
+
+    private:
+        std::vector<DesktopEntry> entries;
     };
 }
