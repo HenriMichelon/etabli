@@ -21,8 +21,10 @@ export namespace etabli {
             std::span<const DesktopEntry> entries,
             Rect workspace,
             Rect initialRect,
+            bool listView,
             const theme::Theme &appearance);
 
+        bool isListView() const { return listView; }
         std::string_view getCategoryId() const { return category.id; }
 
         void onAttach() override;

@@ -33,6 +33,7 @@ namespace etabli {
         std::span<const DesktopEntry> entries,
         Rect workspace,
         Rect initialRect,
+        bool listView,
         const theme::Theme &appearance)
         : FloatingWindow{
               ui::FloatingWindowConfiguration{
@@ -44,7 +45,8 @@ namespace etabli {
               },
               appearance.createWorkbenchWindowStyle(getResourceDirectory() / "icons")},
           appearance{appearance},
-          category{std::move(category)} {
+          category{std::move(category)},
+          listView{listView} {
         for (const auto &entry : entries) {
             if (entry.category == this->category.id) {
                 tools.push_back(entry);
@@ -57,11 +59,11 @@ namespace etabli {
         const auto iconDirectory = getResourceDirectory() / "icons";
         viewButton = std::make_shared<ui::Button>();
         addTitleAction(viewButton, appearance.getTitleActionButtonResource());
-        viewButton->setName(_T("etabli_show_list"));
+        viewButton->setName(_T(listView ? "etabli_show_icons" : "etabli_show_list"));
         viewGlyph = viewButton->create<ui::IconSVG>(
             appearance.getTitleActionIconResource(),
             ui::Alignment::CENTER,
-            (iconDirectory / "view-list.svg").string(),
+            (iconDirectory / (listView ? "view-icons.svg" : "view-list.svg")).string(),
             appearance.getIconStrokeWidth());
         viewGlyph->setScale(appearance.getIconScale());
         subscribe(ui::UIEvent::OnClick, viewButton->id, [this](const auto &) { toggleView(); });
@@ -84,7 +86,8 @@ namespace etabli {
         table->getGrid()->setDrawBackground(false);
         table->setDefaultRowHeight(appearance.getLayout().statusBarHeight);
         table->addColumn(_T("etabli_column_name"));
-        table->setVisible(false);
+        table->setVisible(listView);
+        iconGrid->setVisible(!listView);
 
         const auto connect = [this](const ui::Widget &view) {
             subscribe(ui::UIEvent::OnDoubleClickItem, view.id, [this](const auto &event) {
@@ -157,6 +160,7 @@ namespace etabli {
         activeView().setVisible(true);
         showEntries(selection);
         activeView().setFocus();
+        ctx().events.push(CATEGORY_VIEW_CHANGED, id);
     }
 
     void CategoryWindow::sortEntries(ui::Table::SortOrder order) {

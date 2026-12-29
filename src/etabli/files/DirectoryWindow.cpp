@@ -3,6 +3,7 @@ module etabli.app.directory_window;
 import std;
 import etabli.app.file_operations;
 import etabli.app.theme;
+import etabli.app.window_state_store;
 import etabli.directory_watcher;
 import etabli.event_subscriptions;
 import etabli.geometry_2d;
@@ -38,7 +39,9 @@ namespace etabli {
         Rect workspace,
         Rect initialRect,
         const theme::Theme &appearance,
-        FileClipboard &clipboard)
+        FileClipboard &clipboard,
+        const WindowStateStore &windowStates,
+        WindowStateKey locationKey)
         : FloatingWindow{
               ui::FloatingWindowConfiguration{
                   .title = std::move(title),
@@ -50,6 +53,8 @@ namespace etabli {
               appearance.createWorkbenchWindowStyle(getResourceDirectory() / "icons")},
           appearance{appearance},
           clipboard{clipboard},
+          windowStates{windowStates},
+          locationKey{std::move(locationKey)},
           roots{std::move(roots)} {}
 
     void DirectoryWindow::onAttach() {
@@ -153,11 +158,13 @@ namespace etabli {
             }
         });
 
+        subscribe(ui::FloatingWindow::OnGeometryCommitted, id, [this](const auto &) { saveState(); });
+
         if (roots.size() == 1) {
             navigate(roots.front());
         } else {
             history.emplace_back();
-            refresh();
+            showCurrentLocation();
         }
     }
 
@@ -188,6 +195,40 @@ namespace etabli {
         }
     }
 
+    WindowStateKey DirectoryWindow::currentStateKey() const {
+        if (isVolumeList()) {
+            return locationKey;
+        }
+        return WindowStateStore::directoryKey(history[historyIndex]);
+    }
+
+    void DirectoryWindow::saveState() {
+        if (history.empty()) {
+            return;
+        }
+        const auto rect = getRect();
+        const auto listView = view == View::LIST;
+        const auto geometryChanged = rect != lastSavedWindowRect;
+        if (savedState && !geometryChanged && savedState->listView == listView) {
+            return;
+        }
+        const WindowState state{savedState && !geometryChanged ? savedState->rect : rect, listView};
+        if (windowStates.save(currentStateKey(), state)) {
+            savedState = state;
+            lastSavedWindowRect = rect;
+        }
+    }
+
+    void DirectoryWindow::showCurrentLocation() {
+        location->setText(isVolumeList() ? std::string{} : fileDisplayName(history[historyIndex]));
+        clearView();
+        lastSavedWindowRect = getRect();
+        savedState = windowStates.load(currentStateKey());
+        setView(savedState && savedState->listView ? View::LIST : View::ICONS);
+        watchDirectory();
+        refresh();
+    }
+
     void DirectoryWindow::navigate(const std::filesystem::path &path) {
         if (path.empty()) {
             return;
@@ -202,13 +243,11 @@ namespace etabli {
             refresh();
             return;
         }
+        saveState();
         history.resize(history.empty() ? 0 : historyIndex + 1);
         history.push_back(std::move(target));
         historyIndex = history.size() - 1;
-        location->setText(fileDisplayName(history[historyIndex]));
-        clearView();
-        watchDirectory();
-        refresh();
+        showCurrentLocation();
     }
 
     void DirectoryWindow::stepHistory(int direction) {
@@ -216,11 +255,9 @@ namespace etabli {
             (direction > 0 && historyIndex + 1 == history.size())) {
             return;
         }
+        saveState();
         historyIndex = direction < 0 ? historyIndex - 1 : historyIndex + 1;
-        location->setText(fileDisplayName(history[historyIndex]));
-        clearView();
-        watchDirectory();
-        refresh();
+        showCurrentLocation();
     }
 
     void DirectoryWindow::activate(const std::filesystem::path &path) {
@@ -340,8 +377,19 @@ namespace etabli {
 
     void DirectoryWindow::toggleView() {
         const auto selection = selectedPath();
+        setView(view == View::LIST ? View::ICONS : View::LIST);
+        showEntries(selection);
+        activeView().setFocus();
+        saveState();
+    }
+
+    void DirectoryWindow::setView(View newView) {
+        if (newView == view) {
+            return;
+        }
+        const auto hadFocus = getFocusedWidget().get() == &activeView();
         activeView().setVisible(false);
-        view = view == View::LIST ? View::ICONS : View::LIST;
+        view = newView;
         const auto showIcons = view == View::LIST;
         viewGlyph->setSVG(
             (getResourceDirectory() / "icons" / (showIcons ? "view-icons.svg" : "view-list.svg")).string(),
@@ -349,8 +397,9 @@ namespace etabli {
         viewButton->setName(_T(showIcons ? "etabli_show_icons" : "etabli_show_list"));
         getScrollBar()->setValue(0);
         activeView().setVisible(true);
-        showEntries(selection);
-        activeView().setFocus();
+        if (hadFocus) {
+            activeView().setFocus();
+        }
     }
 
     std::shared_ptr<ui::Widget> DirectoryWindow::createCell(

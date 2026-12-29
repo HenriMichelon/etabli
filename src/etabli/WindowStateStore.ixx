@@ -1,0 +1,33 @@
+export module etabli.app.window_state_store;
+
+import std;
+import etabli.geometry_2d;
+
+export namespace etabli {
+    struct WindowStateKey {
+        std::string kind;
+        std::string key;
+    };
+
+    struct WindowState {
+        Rect rect;
+        bool listView{};
+    };
+
+    class WindowStateStore {
+    public:
+        WindowStateStore();
+        ~WindowStateStore();
+
+        std::optional<WindowState> load(const WindowStateKey &key) const;
+        bool save(
+            const WindowStateKey &key,
+            const WindowState &state) const;
+
+        static WindowStateKey directoryKey(const std::filesystem::path &path);
+
+    private:
+        struct Database;
+        std::unique_ptr<Database> database;
+    };
+}

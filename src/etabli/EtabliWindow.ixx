@@ -4,6 +4,7 @@ import std;
 import etabli.app.directory_window;
 import etabli.app.events;
 import etabli.app.storage_devices;
+import etabli.app.window_state_store;
 import etabli.ui.panel;
 import etabli.event_subscriptions;
 import etabli.geometry_2d;
@@ -25,12 +26,12 @@ export namespace etabli {
         NativeWindow &getNativeWindow() { return window; }
 
     private:
+        WindowStateStore windowStates;
         const ToolCatalog &catalog;
         const theme::Theme &appearance;
         NativeWindow window;
         std::shared_ptr<ui::Window> desktop;
         std::list<std::shared_ptr<CategoryWindow>> categories;
-        std::map<std::string, Rect, std::less<>> savedRects;
         std::weak_ptr<ui::DesktopIcon> applicationsIcon;
         std::shared_ptr<ui::Panel> grid;
         std::vector<StorageDevice> disks;
@@ -46,5 +47,7 @@ export namespace etabli {
         void openCategory(const std::string &id);
         void activateCategory(std::string_view id);
         void closeCategory(const std::string &id);
+        void saveCategoryState(const CategoryWindow &category) const;
+        void saveWindowStates() const;
     };
 }

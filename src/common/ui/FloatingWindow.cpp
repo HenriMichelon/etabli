@@ -41,6 +41,8 @@ namespace etabli::ui {
         }
     }
 
+    constinit const Event<> FloatingWindow::OnGeometryCommitted{};
+
     FloatingWindow::FloatingWindow(
         FloatingWindowConfiguration configuration,
         FloatingWindowStyle style)
@@ -136,7 +138,7 @@ namespace etabli::ui {
         subscribe(UIEvent::OnMouseUp, windowId, [this](const auto &event) {
             if (drag) {
                 updateDrag(event.payload.x, event.payload.y);
-                drag.reset();
+                finishDrag();
                 const auto &rect = getRect();
                 showResizeCursor(resizeGrip->getRect().contains(event.payload.x - rect.x, event.payload.y - rect.y));
             }
@@ -162,7 +164,7 @@ namespace etabli::ui {
 
     void FloatingWindow::onLostFocus() {
         hasFocus = false;
-        drag.reset();
+        finishDrag();
         showResizeCursor(false);
         updateTitleColor();
     }
@@ -197,6 +199,13 @@ namespace etabli::ui {
             const auto &color = hasFocus ? style.activeTitleColor : style.inactiveTitleColor;
             caption->setTextColor(color.value_or(getStyle().getTextColor()));
         }
+    }
+
+    void FloatingWindow::finishDrag() {
+        if (drag && drag->initialRect != getRect()) {
+            ctx().events.push(OnGeometryCommitted, id);
+        }
+        drag.reset();
     }
 
     void FloatingWindow::requestClose() const { ctx().events.push(UIEvent::OnClose, id); }

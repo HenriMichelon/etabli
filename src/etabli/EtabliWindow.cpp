@@ -3,6 +3,9 @@ module etabli.app.window;
 import std;
 import etabli.app.directory_window;
 import etabli.app.storage_devices;
+import etabli.app.window_state_store;
+import etabli.main_loop;
+import etabli.signal_manager;
 import etabli.event_subscriptions;
 import etabli.context;
 import etabli.event_manager;
@@ -88,6 +91,7 @@ namespace etabli {
         desktop->subscribe(ui::UIEvent::OnResize, desktop->id, [this](const auto &) { layoutDesktop(); });
         subscriptions.subscribe(OPEN_CATEGORY, [this](const auto &event) { openCategory(event.payload); });
         subscriptions.subscribe(OPEN_DIRECTORY, [this](const auto &event) { openDirectory(event.payload); });
+        subscriptions.subscribe(MainLoop::QUIT, [this](const auto &) { saveWindowStates(); });
     }
 
     void EtabliWindow::layoutDesktop() {
@@ -155,13 +159,21 @@ namespace etabli {
         const auto offset = static_cast<float>(categories.size() + directories.size()) * layout.categoryCascadeOffset;
         rect.x += offset;
         rect.y -= offset;
+        const WindowStateKey locationKey{"location", request.id};
+        const auto stateKey = request.roots.size() == 1 ? WindowStateStore::directoryKey(request.roots.front())
+                                                        : locationKey;
+        if (const auto saved = windowStates.load(stateKey)) {
+            rect = saved->rect;
+        }
         const auto directory = std::make_shared<DirectoryWindow>(
             request.title,
             request.roots,
             getWorkspace(),
             rect,
             appearance,
-            clipboard);
+            clipboard,
+            windowStates,
+            locationKey);
         directories.emplace(request.id, directory);
         window.addUiWindow(directory);
         directory->subscribe(
@@ -176,6 +188,7 @@ namespace etabli {
             const auto found = directories.find(id);
             if (found != directories.end()) {
                 const auto closing = found->second;
+                closing->saveState();
                 directories.erase(found);
                 closing->close();
             }
@@ -205,19 +218,32 @@ namespace etabli {
 
         const auto &layout = appearance.getLayout();
         auto rect = layout.categoryInitialRect;
-        if (const auto saved = savedRects.find(id); saved != savedRects.end()) {
-            rect = saved->second;
+        const auto saved = windowStates.load({"category", id});
+        if (saved) {
+            rect = saved->rect;
         } else {
             const auto offset = static_cast<float>(categories.size() + directories.size()) *
                                 layout.categoryCascadeOffset;
             rect.x += offset;
             rect.y -= offset;
         }
-        const auto
-            category = std::make_shared<CategoryWindow>(*entry, catalog.getEntries(), getWorkspace(), rect, appearance);
+        const auto category = std::make_shared<CategoryWindow>(
+            *entry,
+            catalog.getEntries(),
+            getWorkspace(),
+            rect,
+            saved && saved->listView,
+            appearance);
         window.addUiWindow(category);
         category->subscribe(ui::UIEvent::OnGotFocus, category->id, [this, id](const auto &) { activateCategory(id); });
         category->subscribe(ui::UIEvent::OnClose, category->id, [this, id](const auto &) { closeCategory(id); });
+        const auto save = [this, weak = std::weak_ptr{category}](const auto &) {
+            if (const auto changed = weak.lock()) {
+                saveCategoryState(*changed);
+            }
+        };
+        category->subscribe(ui::FloatingWindow::OnGeometryCommitted, category->id, save);
+        category->subscribe(CATEGORY_VIEW_CHANGED, category->id, save);
         categories.push_back(category);
         window.activateUiWindow(category);
         category->focusNextWidget();
@@ -238,7 +264,7 @@ namespace etabli {
         }
 
         const auto category = *found;
-        savedRects.insert_or_assign(id, category->getRect());
+        saveCategoryState(*category);
         categories.erase(found);
 
         if (!categories.empty()) {
@@ -251,5 +277,20 @@ namespace etabli {
             }
         }
         category->close();
+    }
+
+    void EtabliWindow::saveCategoryState(const CategoryWindow &category) const {
+        windowStates.save(
+            {"category", std::string{category.getCategoryId()}},
+            {category.getRect(), category.isListView()});
+    }
+
+    void EtabliWindow::saveWindowStates() const {
+        for (const auto &category : categories) {
+            saveCategoryState(*category);
+        }
+        for (const auto &entry : directories) {
+            entry.second->saveState();
+        }
     }
 }

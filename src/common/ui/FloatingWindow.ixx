@@ -1,6 +1,7 @@
 export module etabli.ui.floating_window;
 
 import std;
+import etabli.event_manager;
 import etabli.geometry_2d;
 import etabli.resources.svg;
 import etabli.types;
@@ -52,6 +53,8 @@ export namespace etabli::ui {
 
     class FloatingWindow : public Window {
     public:
+        static const Event<> OnGeometryCommitted;
+
         FloatingWindow(
             FloatingWindowConfiguration configuration,
             FloatingWindowStyle style);
@@ -89,6 +92,7 @@ export namespace etabli::ui {
         bool showingResizeCursor{false};
         bool hasFocus{false};
 
+        void finishDrag();
         void updateTitleColor();
         void requestClose() const;
         void showResizeCursor(bool show);

@@ -2,6 +2,7 @@ export module etabli.app.directory_window;
 
 import std;
 import etabli.app.theme;
+import etabli.app.window_state_store;
 import etabli.directory_watcher;
 import etabli.event_subscriptions;
 import etabli.geometry_2d;
@@ -37,7 +38,11 @@ export namespace etabli {
             Rect workspace,
             Rect initialRect,
             const theme::Theme &appearance,
-            FileClipboard &clipboard);
+            FileClipboard &clipboard,
+            const WindowStateStore &windowStates,
+            WindowStateKey locationKey);
+
+        void saveState();
 
         void onAttach() override;
         void onDetach() override;
@@ -51,9 +56,13 @@ export namespace etabli {
 
         const theme::Theme &appearance;
         FileClipboard &clipboard;
+        const WindowStateStore &windowStates;
+        WindowStateKey locationKey;
         std::vector<std::filesystem::path> roots;
         std::vector<std::filesystem::path> history;
         std::size_t historyIndex{};
+        Rect lastSavedWindowRect;
+        std::optional<WindowState> savedState;
         Sort sort{Sort::NAME};
         bool descending{};
         View view{View::ICONS};
@@ -69,6 +78,9 @@ export namespace etabli {
         std::vector<DirectoryEntry> entries;
         std::optional<std::filesystem::path> renameSource;
 
+        WindowStateKey currentStateKey() const;
+        void showCurrentLocation();
+        void setView(View newView);
         void navigate(const std::filesystem::path &path);
         void stepHistory(int direction);
         void activate(const std::filesystem::path &path);
