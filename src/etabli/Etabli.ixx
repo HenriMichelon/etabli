@@ -6,8 +6,6 @@ import etabli.event_manager;
 import etabli.event_subscriptions;
 import etabli.main_loop;
 import etabli.native_window;
-import etabli.tool_launcher;
-import etabli.utils;
 import etabli.app.events;
 import etabli.app.theme;
 import etabli.app.tool_catalog;
@@ -19,8 +17,7 @@ export namespace etabli {
         Etabli(
             const NativeWindowConfiguration &configuration,
             const theme::Theme &appearance)
-            : catalog{getResourceDirectory() / "etabli" / "catalog.json"},
-              window{
+            : window{
                   configuration,
                   catalog,
                   appearance} {
@@ -46,11 +43,7 @@ export namespace etabli {
             }
 
             try {
-                auto executable = getResourceDirectory() / "bin" / entry->executable;
-#ifdef _WIN32
-                executable += ".exe";
-#endif
-                launchTool(executable);
+                catalog.launch(*entry);
             } catch (const std::exception &error) {
                 ctx().events.push(TOOL_LAUNCH_FAILED, {entry->label, error.what()});
                 return;

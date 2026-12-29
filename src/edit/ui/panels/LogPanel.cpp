@@ -77,7 +77,8 @@ namespace etabli::edit {
     bool LogPanel::onShortcutKey(
         const Key &key,
         const Widget &focusedWidget) {
-        if (&focusedWidget == this && Keymap::match(ShortcutContext::LOG, key) == ShortcutCommand::COPY) {
+        if (output && (&focusedWidget == this || &focusedWidget == output.get()) &&
+            Keymap::match(ShortcutContext::LOG, key) == ShortcutCommand::COPY) {
             copyOutput();
             return true;
         }
@@ -166,24 +167,54 @@ namespace etabli::edit {
                                : message.level == LogLevel::WARNING ? theme.WARNING_TEXT_COLOR
                                                                     : theme.SECONDARY_TEXT_COLOR;
             text += "[color=" + to_string(color) + "]";
-            const auto linked = location.has_value() && static_cast<bool>(onSourceLink);
-            if (linked) {
+            const auto appendText = [&](const std::string_view value) {
+                for (const char character : value) {
+                    if (character == '\r') {
+                        continue;
+                    }
+                    text += character;
+                    if (character == '[') {
+                        text += "\xE2\x80\x8B";
+                    } else if (character == '\n') {
+                        lineIds.push_back(id);
+                    }
+                }
+            };
+            const auto appendLink = [&](const std::string_view reference) {
                 text += "[url=" + std::to_string(id) + "]";
-            }
-            lineIds.push_back(id);
-            for (const char character : message.line) {
-                if (character == '\r') {
-                    continue;
-                }
-                text += character;
-                if (character == '[') {
-                    text += "\xE2\x80\x8B";
-                } else if (character == '\n') {
-                    lineIds.push_back(id);
-                }
-            }
-            if (linked) {
+                appendText(reference);
                 text += "[/url]";
+            };
+
+            lineIds.push_back(id);
+            const std::string_view line{message.line};
+            if (location && onSourceLink) {
+                const auto filenameUtf8 = location->path.filename().u8string();
+                const std::string filename{filenameUtf8.begin(), filenameUtf8.end()};
+                const auto row = std::to_string(location->line + 1);
+                const auto colonReference = filename + ':' + row;
+                const auto parenthesizedReference = filename + '(' + row;
+                const auto colonPosition = line.find(colonReference);
+                const auto parenthesisPosition = line.find(parenthesizedReference);
+
+                if (colonPosition != std::string_view::npos) {
+                    appendText(line.substr(0, colonPosition));
+                    appendLink(line.substr(colonPosition, colonReference.size()));
+                    appendText(line.substr(colonPosition + colonReference.size()));
+                } else if (parenthesisPosition != std::string_view::npos) {
+                    const auto end = line.find(')', parenthesisPosition + parenthesizedReference.size());
+                    const auto length = end == std::string_view::npos ? parenthesizedReference.size()
+                                                                      : end - parenthesisPosition + 1;
+                    appendText(line.substr(0, parenthesisPosition));
+                    appendLink(line.substr(parenthesisPosition, length));
+                    appendText(line.substr(parenthesisPosition + length));
+                } else {
+                    appendText(line);
+                    text += " ";
+                    appendLink(colonReference);
+                }
+            } else {
+                appendText(line);
             }
             text += "[/color]";
             ++id;

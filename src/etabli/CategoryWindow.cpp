@@ -7,6 +7,8 @@ import etabli.context;
 import etabli.event_manager;
 import etabli.geometry_2d;
 import etabli.locale;
+import etabli.native_window;
+import etabli.ui.menu;
 import etabli.resources.unique;
 import etabli.types;
 import etabli.ui.core;
@@ -24,7 +26,8 @@ import etabli.app.tool_catalog;
 namespace etabli {
     CategoryWindow::CategoryWindow(
         DesktopEntry category,
-        std::span<const DesktopEntry> entries,
+        const ToolCatalog &catalog,
+        std::span<const std::string> favorites,
         Rect workspace,
         Rect initialRect,
         bool listView,
@@ -43,12 +46,63 @@ namespace etabli {
               listView,
               zoom,
               showHiddenFiles},
-          category{std::move(category)} {
-        for (const auto &entry : entries) {
+          category{std::move(category)},
+          catalog{catalog} {
+        for (const auto &entry : catalog.getEntries()) {
             if (entry.category == this->category.id) {
                 tools.push_back(entry);
             }
         }
+        setFavorites(favorites);
+    }
+
+    void CategoryWindow::setFavorites(std::span<const std::string> favorites) {
+        favoriteIds.assign(favorites.begin(), favorites.end());
+        if (!category.id.empty()) {
+            return;
+        }
+
+        const auto selection = iconGrid ? getSelectedIndex() : ui::IconGrid::NO_ITEM;
+        const auto selected = selection >= 0 ? std::optional{tools[selection]} : std::nullopt;
+        const auto scroll = iconGrid ? getScrollPosition() : 0.0f;
+        tools.erase(tools.begin(), tools.begin() + pinnedCount);
+        std::vector<DesktopEntry> pins;
+        for (const auto &id : favorites) {
+            if (const auto *entry = catalog.find(DesktopEntryKind::TOOL, id)) {
+                pins.push_back(*entry);
+            }
+        }
+        pinnedCount = std::ssize(pins);
+        tools.insert_range(tools.begin(), std::move(pins));
+
+        if (iconGrid) {
+            const auto match = std::ranges::find_if(tools, [&selected](const auto &entry) {
+                return selected && selected->id == entry.id && selected->kind == entry.kind;
+            });
+            showEntries(match == tools.end() ? ui::IconGrid::NO_ITEM : static_cast<int32>(match - tools.begin()));
+            setScrollPosition(scroll);
+        }
+    }
+
+    void CategoryWindow::showFavoriteMenu(
+        float x,
+        float y) {
+        const auto selection = getSelectedIndex();
+        if (selection < 0 || tools[selection].kind != DesktopEntryKind::TOOL) {
+            return;
+        }
+        const auto &entry = tools[selection];
+        const bool favorite = std::ranges::contains(favoriteIds, entry.id);
+        const auto origin = getRect();
+        getNativeWindow().addUiWindow(
+            std::make_shared<ui::PopupMenu>(
+                Rect{origin.x + x, origin.y + y, 0, 0},
+                [favorite](ui::MenuBox &menu) {
+                    menu.addItem(_T(favorite ? "etabli_remove_favorite" : "etabli_add_favorite"));
+                },
+                [request = ApplicationFavoriteRequest{entry.id, !favorite}](int) {
+                    ctx().events.push(SET_APPLICATION_FAVORITE, request);
+                }));
     }
 
     void CategoryWindow::onAttach() {
@@ -63,6 +117,11 @@ namespace etabli {
             subscribe(ui::UIEvent::OnClickItem, view.id, [this](const auto &event) {
                 if (event.payload.item) {
                     activate(event.payload.item->template getUserData<DesktopEntry>());
+                }
+            });
+            subscribe(ui::UIEvent::OnMouseDown, view.id, [this](const auto &event) {
+                if (event.payload.button == MouseButton::right) {
+                    showFavoriteMenu(event.payload.x, event.payload.y);
                 }
             });
         };
@@ -93,7 +152,10 @@ namespace etabli {
         std::vector<ui::IconGridItem> items;
         items.reserve(tools.size());
         for (const auto &entry : tools) {
-            items.push_back({_T(entry.label), (iconDirectory / entry.icon).string(), entry});
+            const auto fallback = entry.kind == DesktopEntryKind::CATEGORY ? "etabli-folder.svg"
+                                                                           : "etabli-applications.svg";
+            const auto path = entry.icon.empty() ? iconDirectory / fallback : std::filesystem::path{entry.icon};
+            items.push_back({_T(entry.label), path.string(), entry});
         }
         iconGrid->setItems(std::move(items), selection);
     }
@@ -114,7 +176,7 @@ namespace etabli {
         }
         const auto selection = getSelectedIndex();
         const auto selectedId = selection >= 0 ? tools[selection].id : std::string{};
-        std::ranges::stable_sort(tools, [order](const auto &left, const auto &right) {
+        std::stable_sort(tools.begin() + pinnedCount, tools.end(), [order](const auto &left, const auto &right) {
             const auto leftName = _T(left.label);
             const auto rightName = _T(right.label);
             return order == ui::Table::SortOrder::ASCENDING ? leftName < rightName : rightName < leftName;

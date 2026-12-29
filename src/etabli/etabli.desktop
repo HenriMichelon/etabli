@@ -5,3 +5,4 @@ Exec=etabli
 Icon=etabli
 StartupWMClass=etabli
 Terminal=false
+Categories=Utility;

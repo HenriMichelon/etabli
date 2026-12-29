@@ -21,6 +21,8 @@ import etabli.context;
 import etabli.event_manager;
 import etabli.geometry_2d;
 import etabli.locale;
+import etabli.json;
+import etabli.preferences_store;
 import etabli.native_window;
 import etabli.resources.unique;
 import etabli.ui.alignment;
@@ -65,6 +67,10 @@ namespace etabli {
         homeDirectory = getHomeDirectory();
         createDesktopIcons();
         window.activateUiWindow(desktop);
+        loadApplicationFavorites();
+        subscriptions.subscribe(SET_APPLICATION_FAVORITE, [this](const auto &event) {
+            setApplicationFavorite(event.payload);
+        });
         subscriptions.subscribe(OPEN_CATEGORY, [this](const auto &event) { openCategory(event.payload); });
         subscriptions.subscribe(OPEN_DIRECTORY, [this](const auto &event) { openDirectory(event.payload); });
         subscriptions.subscribe(OPEN_TRASH, [this](const auto &) { openTrash(); });
@@ -130,6 +136,60 @@ namespace etabli {
             }
         });
         restoreWindowSession();
+    }
+
+    void EtabliWindow::loadApplicationFavorites() {
+        try {
+            const auto document = favoritePreferences.load();
+            const auto favorites = document.getRoot()["favorites"];
+            if (!favorites.isArray()) {
+                return;
+            }
+            for (std::size_t index = 0; index < favorites.getSize(); ++index) {
+                auto id = favorites[index].getString();
+                if (!id.empty() && !std::ranges::contains(applicationFavorites, id)) {
+                    applicationFavorites.push_back(std::move(id));
+                }
+            }
+        } catch (const std::exception &error) {
+            std::clog << error.what() << '\n';
+        }
+    }
+
+    void EtabliWindow::setApplicationFavorite(const ApplicationFavoriteRequest &request) {
+        if (!catalog.find(DesktopEntryKind::TOOL, request.id)) {
+            return;
+        }
+        auto updated = applicationFavorites;
+        const auto existing = std::ranges::find(updated, request.id);
+        if (request.favorite) {
+            if (existing != updated.end()) {
+                return;
+            }
+            updated.push_back(request.id);
+        } else {
+            if (existing == updated.end()) {
+                return;
+            }
+            updated.erase(existing);
+        }
+
+        try {
+            const JsonDocument document;
+            const auto favorites = document.getRoot().setArray("favorites");
+            for (const auto &id : updated) {
+                favorites.add(id);
+            }
+            favoritePreferences.save(document);
+        } catch (const std::exception &error) {
+            ctx().events.push(APPLICATION_FAVORITES_SAVE_FAILED, std::string{error.what()});
+            return;
+        }
+        applicationFavorites = std::move(updated);
+        for (const auto &category : categories) {
+            category->setFavorites(applicationFavorites);
+        }
+        ctx().events.push(APPLICATION_FAVORITES_SAVED);
     }
 
     void EtabliWindow::createDesktopIcons() {
@@ -492,7 +552,8 @@ namespace etabli {
         const auto saved = restoredState ? restoredState : windowStates.load({"category", id});
         const auto category = std::make_shared<CategoryWindow>(
             *entry,
-            catalog.getEntries(),
+            catalog,
+            applicationFavorites,
             getWorkspace(),
             getInitialWindowRect(saved),
             saved && saved->listView,

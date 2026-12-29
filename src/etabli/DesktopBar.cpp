@@ -53,6 +53,10 @@ namespace etabli {
             }
             status->setText(message);
         });
+        subscribe(APPLICATION_FAVORITES_SAVE_FAILED, [status](const auto &event) {
+            status->setText(std::format("{} — {}", _T("etabli_favorites_save_failed"), event.payload));
+        });
+        subscribe(APPLICATION_FAVORITES_SAVED, [status](const auto &) { status->setText({}); });
         subscribe(TOOL_LAUNCHED, [status](const auto &) { status->setText({}); });
         subscribe(DESKTOP_DATE_FORMAT_CHANGED, [this](const auto &event) {
             dateFormat = event.payload;

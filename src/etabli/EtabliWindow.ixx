@@ -15,6 +15,7 @@ import etabli.app.window_state_store;
 import etabli.event_subscriptions;
 import etabli.geometry_2d;
 import etabli.native_window;
+import etabli.preferences_store;
 import etabli.ui.core;
 import etabli.app.category_window;
 import etabli.app.theme;
@@ -32,6 +33,8 @@ export namespace etabli {
 
     private:
         WindowStateStore windowStates;
+        const PreferencesStore favoritePreferences{"etabli", "application-favorites.json"};
+        std::vector<std::string> applicationFavorites;
         const ToolCatalog &catalog;
         const theme::Theme &appearance;
         NativeWindow window;
@@ -49,6 +52,8 @@ export namespace etabli {
         std::unordered_set<KeyCode> capturedKeys;
         EventSubscriptions subscriptions;
 
+        void loadApplicationFavorites();
+        void setApplicationFavorite(const ApplicationFavoriteRequest &request);
         void openTrash(std::optional<WindowState> restoredState = {});
         void openSettings(std::optional<WindowState> restoredState = {});
         void openKeymap(std::optional<WindowState> restoredState = {});

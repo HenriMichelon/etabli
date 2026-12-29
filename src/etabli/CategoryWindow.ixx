@@ -15,7 +15,8 @@ export namespace etabli {
     public:
         CategoryWindow(
             DesktopEntry category,
-            std::span<const DesktopEntry> entries,
+            const ToolCatalog &catalog,
+            std::span<const std::string> favorites,
             Rect workspace,
             Rect initialRect,
             bool listView,
@@ -25,13 +26,21 @@ export namespace etabli {
 
         std::string_view getCategoryId() const { return category.id; }
 
+        void setFavorites(std::span<const std::string> favorites);
         void onAttach() override;
         bool shouldFocusFirstWidgetOnRestore() const override { return false; }
         bool onShortcutKey(const Key &key) override;
 
     private:
         DesktopEntry category;
+        const ToolCatalog &catalog;
         std::vector<DesktopEntry> tools;
+        std::vector<std::string> favoriteIds;
+        std::ptrdiff_t pinnedCount{};
+
+        void showFavoriteMenu(
+            float x,
+            float y);
 
         void showEntries(int32 selection);
         void toggleView() override;

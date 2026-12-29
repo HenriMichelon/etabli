@@ -10,13 +10,15 @@ export namespace etabli {
         std::string id;
         std::string label;
         std::string icon;
-        std::string executable;
+        std::filesystem::path target;
         std::string category;
     };
 
     class ToolCatalog {
     public:
-        ToolCatalog(const std::filesystem::path &path);
+        ToolCatalog();
+
+        void launch(const DesktopEntry &entry) const;
 
         std::span<const DesktopEntry> getEntries() const { return entries; }
 

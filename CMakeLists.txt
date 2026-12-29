@@ -143,7 +143,6 @@ endfunction()
 
 set(ETABLI_RESOURCE_FILES)
 set(ETABLI_RESOURCE_DIR "${CMAKE_CURRENT_BINARY_DIR}/etabli")
-etabli_copy_resource("${ETABLI_SRC_DIR}/catalog.json" "${ETABLI_RESOURCE_DIR}/catalog.json")
 set(ETABLI_ICON_SRC_DIR "${CMAKE_CURRENT_SOURCE_DIR}/src/icons")
 set(ETABLI_ICON_DIR "${CMAKE_CURRENT_BINARY_DIR}/icons")
 file(GLOB ETABLI_ICONS
@@ -184,9 +183,10 @@ function(etabli_add_application target source_dir resource_file)
     file(GLOB_RECURSE sources CONFIGURE_DEPENDS "${source_dir}/*.cpp")
     file(GLOB_RECURSE modules CONFIGURE_DEPENDS "${source_dir}/*.ixx")
     if(WIN32)
-        list(FILTER sources EXCLUDE REGEX "/files/platform/linux/")
+        list(FILTER sources EXCLUDE REGEX "/(files/)?platform/linux/")
+        list(FILTER modules EXCLUDE REGEX "/platform/linux/")
     else()
-        list(FILTER sources EXCLUDE REGEX "/files/platform/win32/")
+        list(FILTER sources EXCLUDE REGEX "/(files/)?platform/win32/")
     endif()
     if(WIN32)
         set_source_files_properties("${source_dir}/${resource_file}" PROPERTIES
@@ -272,18 +272,43 @@ add_dependencies(etabli etabli_resources)
 set_target_properties(edit etabli PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${ETABLI_BUILD_ROOT}/bin")
 
 install(TARGETS edit etabli RUNTIME DESTINATION bin CONFIGURATIONS Release)
-install(FILES "${ETABLI_RESOURCE_DIR}/catalog.json" DESTINATION etabli CONFIGURATIONS Release)
 install(DIRECTORY "${ETABLI_LOCALE_DIR}" "${SHADERS_BUILD_DIR}" "${ETABLI_THEME_DIR}" "${ETABLI_ICON_DIR}"
         DESTINATION . CONFIGURATIONS Release)
 
 if(WIN32)
-    target_link_libraries(etabli PRIVATE shell32 ole32 uuid)
+    target_link_libraries(etabli PRIVATE shell32 ole32 uuid propsys)
     target_link_libraries(edit PRIVATE shell32 ws2_32)
     install(FILES $<TARGET_RUNTIME_DLLS:edit> DESTINATION bin CONFIGURATIONS Release)
+    install(CODE [=[
+        if(CMAKE_INSTALL_CONFIG_NAME MATCHES "^[Rr]elease$" AND "$ENV{DESTDIR}" STREQUAL "")
+            set(ENV{ETABLI_INSTALL_BIN} "${CMAKE_INSTALL_PREFIX}/bin")
+            execute_process(
+                COMMAND powershell.exe -NoProfile -NonInteractive -Command [==[
+                    $ErrorActionPreference = 'Stop'
+                    $programs = [Environment]::GetFolderPath('Programs')
+                    if (!$programs) { throw 'Programs folder unavailable' }
+                    $folder = Join-Path $programs 'Etabli'
+                    $shell = New-Object -ComObject WScript.Shell
+                    New-Item -ItemType Directory -Force -Path $folder | Out-Null
+                    $binPath = [IO.Path]::GetFullPath($env:ETABLI_INSTALL_BIN)
+                    foreach ($application in @(@{Name='Etabli'; Executable='etabli.exe'}, @{Name='Edit'; Executable='edit.exe'})) {
+                        $target = Join-Path $binPath $application.Executable
+                        $shortcut = $shell.CreateShortcut((Join-Path $folder ($application.Name + '.lnk')))
+                        $shortcut.TargetPath = $target
+                        $shortcut.WorkingDirectory = $binPath
+                        $shortcut.Save()
+                    }
+                ]==]
+                COMMAND_ERROR_IS_FATAL ANY)
+            unset(ENV{ETABLI_INSTALL_BIN})
+        endif()
+    ]=])
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     include(GNUInstallDirs)
     set(ETABLI_ICON_INSTALL_DIR "${CMAKE_INSTALL_DATADIR}/icons/hicolor/256x256/apps")
     target_link_libraries(edit PRIVATE liblzma)
+    pkg_check_modules(ETABLI_APPLICATION_MENU REQUIRED IMPORTED_TARGET gio-unix-2.0 gtk+-3.0)
+    target_link_libraries(etabli PRIVATE PkgConfig::ETABLI_APPLICATION_MENU)
     install(FILES "${EDIT_SRC_DIR}/edit.desktop"
             DESTINATION "${CMAKE_INSTALL_DATADIR}/applications" CONFIGURATIONS Release RENAME etabli-edit.desktop)
     install(FILES "${ETABLI_ICON_SRC_DIR}/edit.png"
