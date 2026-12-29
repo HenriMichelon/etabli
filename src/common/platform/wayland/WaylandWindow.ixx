@@ -168,6 +168,10 @@ export namespace etabli {
                 name = "ns-resize";
                 fallback = "sb_v_double_arrow";
                 break;
+            case MouseCursor::hand:
+                name = "pointer";
+                fallback = "hand2";
+                break;
             case MouseCursor::resizeDiagonalNWSE:
                 name = "nwse-resize";
                 fallback = "bottom_right_corner";

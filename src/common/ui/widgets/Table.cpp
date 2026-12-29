@@ -412,6 +412,23 @@ namespace etabli::ui {
         refresh();
     }
 
+    MouseCursor Table::getHoverCursor(
+        float x,
+        float y) const {
+        if (getGripAt(x, y) != NO_COLUMN) {
+            return MouseCursor::resizeHorizontal;
+        }
+        if ((handCursorEnabled || rowOpensOnClick) && rowScroll && grid->getRect().contains(x, y)) {
+            if (const auto cell = grid->getCellAt(x, y)) {
+                const auto row = firstRow + static_cast<int32>(cell->getRow());
+                if (row < modelRowCount && (handCursorEnabled || rowOpensOnClick(row))) {
+                    return MouseCursor::hand;
+                }
+            }
+        }
+        return MouseCursor::arrow;
+    }
+
     void Table::setCursor(const MouseCursor cursor) {
         if ((this->cursor == cursor) || !isAttached()) {
             return;
@@ -684,7 +701,7 @@ namespace etabli::ui {
             return true;
         }
         if (isEnabled() && isVisible()) {
-            setCursor(getGripAt(x, y) == NO_COLUMN ? MouseCursor::arrow : MouseCursor::resizeHorizontal);
+            setCursor(getHoverCursor(x, y));
         }
         return Widget::eventMouseMove(buttonsState, x, y);
     }
@@ -702,7 +719,7 @@ namespace etabli::ui {
             resizedColumn = NO_COLUMN;
             mouseMoveOnFocus = false;
             setPushed(false);
-            setCursor(getGripAt(x, y) == NO_COLUMN ? MouseCursor::arrow : MouseCursor::resizeHorizontal);
+            setCursor(getHoverCursor(x, y));
             ctx().events.push(UIEvent::OnResizeColumn, {.column = index, .width = grid->getColumnRealWidth(index)}, id);
             return true;
         }

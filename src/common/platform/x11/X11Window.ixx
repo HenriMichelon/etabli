@@ -282,6 +282,9 @@ export namespace etabli {
             case MouseCursor::resizeVertical:
                 glyph = 116;
                 break;
+            case MouseCursor::hand:
+                glyph = 60;
+                break;
             case MouseCursor::resizeDiagonalNWSE:
                 glyph = 14;
                 break;

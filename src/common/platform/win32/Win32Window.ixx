@@ -204,6 +204,9 @@ export namespace etabli {
             case MouseCursor::resizeVertical:
                 resource = 32645;
                 break;
+            case MouseCursor::hand:
+                resource = 32649;
+                break;
             case MouseCursor::resizeDiagonalNWSE:
                 resource = 32642;
                 break;

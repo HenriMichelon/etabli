@@ -129,6 +129,7 @@ namespace etabli {
         status = content.create<ui::Text>(ui::Alignment::BOTTOM);
         status->setVisible(false);
         createViews();
+        table->setRowOpensOnClick([this](int32 row) { return entries[row].folder; });
         const auto widths = appearance.getDirectoryColumnWidths();
         table->addColumn(_T("etabli_column_type"), widths.type);
         table->addColumn(_T("etabli_column_size"), widths.size);
@@ -405,6 +406,7 @@ namespace etabli {
                 fileDisplayName(isVolumeList() ? entry.path : entry.path.filename()),
                 (icons / glyph).string(),
                 entry.path,
+                entry.folder,
             });
         }
         iconGrid->setItems(std::move(items), index);

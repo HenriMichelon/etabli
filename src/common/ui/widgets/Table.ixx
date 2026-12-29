@@ -142,6 +142,10 @@ export namespace etabli::ui {
          */
         int32 getColumnAt(float x) const;
 
+        void setHandCursorEnabled(bool enabled) { handCursorEnabled = enabled; }
+
+        void setRowOpensOnClick(std::function<bool(int32)> predicate) { rowOpensOnClick = std::move(predicate); }
+
         /**
          * Sets the width of a column or Grid::AUTO_SIZE to share the remaining space.
          */
@@ -350,6 +354,8 @@ export namespace etabli::ui {
         float resizeStartX{0.0f};
         float resizeStartWidth{0.0f};
         MouseCursor cursor{MouseCursor::arrow};
+        bool handCursorEnabled{};
+        std::function<bool(int32)> rowOpensOnClick;
         std::string headerResource;
         std::string arrowResource;
         std::shared_ptr<Widget> header;
@@ -383,6 +389,10 @@ export namespace etabli::ui {
         float getAutoHeaderHeight() const;
 
         int32 getGripAt(
+            float x,
+            float y) const;
+
+        MouseCursor getHoverCursor(
             float x,
             float y) const;
 

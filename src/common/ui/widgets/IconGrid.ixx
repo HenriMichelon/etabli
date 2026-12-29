@@ -12,6 +12,7 @@ export namespace etabli::ui {
         std::string label;
         std::string iconPath;
         std::any userData;
+        bool opensOnClick{};
     };
 
     struct IconGridStyle {
@@ -34,6 +35,7 @@ export namespace etabli::ui {
             std::vector<IconGridItem> items,
             int32 selection = NO_ITEM);
         void setZoom(float factor);
+        void setHandCursorEnabled(bool enabled);
         int32 getSelectedIndex() const { return selected; }
 
         void onAttach() override;
@@ -52,6 +54,7 @@ export namespace etabli::ui {
 
     private:
         IconGridStyle style;
+        bool handCursorEnabled{};
         float zoom{1.0f};
         std::shared_ptr<VScrollBar> scrollBar;
         std::vector<IconGridItem> items;

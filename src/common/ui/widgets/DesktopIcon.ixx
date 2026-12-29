@@ -4,6 +4,8 @@ import std;
 import etabli.context;
 import etabli.event_manager;
 import etabli.geometry_2d;
+import etabli.native_window;
+import etabli.types;
 import etabli.resources.unique;
 import etabli.ui.alignment;
 import etabli.ui.box;
@@ -21,7 +23,15 @@ export namespace etabli::ui {
         DesktopIcon() {
             allowFocus = true;
             consumeMouseEvent = true;
+            redrawOnMouseMove = true;
             setDrawBackground(false);
+        }
+
+        void setHandCursorEnabled(bool enabled) {
+            handCursorEnabled = enabled;
+            if (!enabled) {
+                resetHoverCursor();
+            }
         }
 
         void setContent(
@@ -29,12 +39,38 @@ export namespace etabli::ui {
             const std::string &iconPath,
             const std::string &iconResource = {}) {
             if (iconPath.ends_with(".png")) {
-                create<IconImage>(iconResource, Alignment::TOPCENTER, iconPath);
+                glyph = create<IconImage>(iconResource, Alignment::TOPCENTER, iconPath);
             } else {
-                create<IconSVG>(iconResource, Alignment::TOPCENTER, iconPath, 0.0f);
+                glyph = create<IconSVG>(iconResource, Alignment::TOPCENTER, iconPath, 0.0f);
             }
             create<Text>(Alignment::TOPCENTER, label);
         }
+
+        bool eventMouseMove(
+            uint32 buttonsState,
+            float x,
+            float y) override {
+            const auto consumed = Box::eventMouseMove(buttonsState, x, y);
+            const auto icon = glyph.lock();
+            if (handCursorEnabled && isAttached() && isEnabled() && isVisible() && icon &&
+                icon->getRect().contains(x, y)) {
+                if (!handCursorActive) {
+                    getNativeWindow().setMouseCursor(MouseCursor::hand);
+                    handCursorActive = true;
+                }
+            } else {
+                resetHoverCursor();
+            }
+            return consumed;
+        }
+
+        void onMouseLeave() override { resetHoverCursor(); }
+
+        void onHide() override { resetHoverCursor(); }
+
+        void onDetach() override { resetHoverCursor(); }
+
+        void onDisable() override { resetHoverCursor(); }
 
         bool eventMouseDown(
             MouseButton button,
@@ -57,16 +93,9 @@ export namespace etabli::ui {
             Box::eventMouseUp(button, x, y);
             setPushed(false);
             if (!inside) {
-                lastClick.reset();
                 return false;
             }
-            const auto now = std::chrono::steady_clock::now();
-            if (lastClick && now - *lastClick <= DOUBLE_CLICK_INTERVAL) {
-                lastClick.reset();
-                activate();
-            } else {
-                lastClick = now;
-            }
+            activate();
             return true;
         }
 
@@ -74,21 +103,27 @@ export namespace etabli::ui {
             if (key != KeyCode::enter) {
                 return false;
             }
-            lastClick.reset();
             activate();
             return true;
         }
 
         void onGotFocus() override { setDrawBackground(true); }
 
-        void onLostFocus() override {
-            lastClick.reset();
-            setDrawBackground(false);
-        }
+        void onLostFocus() override { setDrawBackground(false); }
 
     private:
-        static constexpr auto DOUBLE_CLICK_INTERVAL = std::chrono::milliseconds{400};
-        std::optional<std::chrono::steady_clock::time_point> lastClick;
+        std::weak_ptr<Widget> glyph;
+        bool handCursorEnabled{true};
+        bool handCursorActive{};
+
+        void resetHoverCursor() {
+            if (handCursorActive) {
+                if (isAttached()) {
+                    getNativeWindow().setMouseCursor(MouseCursor::arrow);
+                }
+                handCursorActive = false;
+            }
+        }
 
         void activate() const { ctx().events.push(ACTIVATED, id); }
     };

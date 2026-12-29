@@ -53,9 +53,11 @@ namespace etabli {
     void CategoryWindow::onAttach() {
         WorkbenchWindow::onAttach();
         createViews();
+        iconGrid->setHandCursorEnabled(true);
+        table->setHandCursorEnabled(true);
 
         const auto connect = [this](const ui::Widget &view) {
-            subscribe(ui::UIEvent::OnDoubleClickItem, view.id, [this](const auto &event) {
+            subscribe(ui::UIEvent::OnClickItem, view.id, [this](const auto &event) {
                 if (event.payload.item) {
                     activate(event.payload.item->template getUserData<DesktopEntry>());
                 }

@@ -97,12 +97,22 @@ namespace etabli::ui {
             icon->setSize(style.itemWidth * zoom, style.itemHeight * zoom);
             icon->setPadding(style.itemPadding * zoom);
             icon->setTabStop(false);
+            icon->setHandCursorEnabled(handCursorEnabled || item.opensOnClick);
             icon->setFontScale(getFontScale() * zoom);
             icon->setContent(item.label, item.iconPath, glyphResource);
             icon->setUserData(item.userData);
             visibleIcons.push_back(icon);
         }
         updateSelection();
+    }
+
+    void IconGrid::setHandCursorEnabled(bool enabled) {
+        handCursorEnabled = enabled;
+        auto index = firstRow * columns;
+        for (const auto &icon : visibleIcons) {
+            icon->setHandCursorEnabled(enabled || items[index].opensOnClick);
+            ++index;
+        }
     }
 
     void IconGrid::updateSelection() {
