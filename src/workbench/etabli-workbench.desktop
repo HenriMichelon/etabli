@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Etabli Workbench
+Exec=workbench
+Icon=etabli-workbench
+StartupWMClass=etabli-workbench
+Terminal=false

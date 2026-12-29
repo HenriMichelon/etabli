@@ -347,6 +347,8 @@
     "search_menu_directory": "Find in this folder…",
     "toolbar_cmake_configure": "Configure CMake project",
     "toolbar_cmake_build": "Build selected target",
+    "toolbar_cmake_clean": "Clean",
+    "cmake_confirm_clean": "Remove the build outputs for the {} configuration?",
     "toolbar_cmake_run": "Run selected target",
     "toolbar_cmake_build_type": "Select CMake build type",
     "toolbar_cmake_debugger": "Select CMake debugger",

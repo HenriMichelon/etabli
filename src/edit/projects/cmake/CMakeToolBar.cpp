@@ -61,6 +61,7 @@ namespace etabli::edit {
         debug = button("bug.svg", "toolbar_cmake_debug", CMAKE_DEBUG, false, &DEBUG_PROJECT);
         run = button("play.svg", "toolbar_cmake_run", CMAKE_RUN, true, &RUN_PROJECT);
         build = button("hammer.svg", "toolbar_cmake_build", CMAKE_BUILD, true, &BUILD_PROJECT);
+        clean = button("broom.svg", "toolbar_cmake_clean", CMAKE_CLEAN, false);
         configure = button("cog.svg", "toolbar_cmake_configure", CMAKE_CONFIGURE, true);
         targets = widgets.addToolbarSelector(*this, right);
         targets->setPlaceHolder(_T("toolbar_cmake_target"));
@@ -99,6 +100,7 @@ namespace etabli::edit {
         buildTypes.reset();
         configure.reset();
         build.reset();
+        clean.reset();
         run.reset();
         debug.reset();
         stop.reset();
@@ -108,11 +110,12 @@ namespace etabli::edit {
         const auto aspect = getAspectRatio();
         const auto width = Theme::MAIN_TOOLBAR_ICON_SIZE / aspect;
         const auto selectorWidth = Theme::TOOLBAR_SELECTOR_WIDTH / aspect;
-        setSize(selectorWidth * 3 + width * 5, Theme::MAIN_TOOLBAR_ICON_SIZE);
+        const auto buttons = {configure, clean, build, run, debug, stop};
+        setSize(selectorWidth * 3 + width * static_cast<float>(buttons.size()), Theme::MAIN_TOOLBAR_ICON_SIZE);
         for (const auto &selector : {targets, debuggers, buildTypes}) {
             selector->setSize(selectorWidth, Theme::MAIN_TOOLBAR_ICON_SIZE);
         }
-        for (const auto &button : {configure, build, run, debug, stop}) {
+        for (const auto &button : buttons) {
             button->setSize(width, Theme::MAIN_TOOLBAR_ICON_SIZE);
         }
     }
@@ -130,6 +133,7 @@ namespace etabli::edit {
         buildTypes->setEnabled(state.idle);
         configure->setEnabled(state.idle);
         build->setEnabled(state.idle && targetAvailable);
+        clean->setEnabled(state.canClean);
         run->setEnabled(state.canRun);
         debug->setEnabled(state.canDebug);
         stop->setEnabled(state.canStop);

@@ -47,7 +47,7 @@ export namespace etabli::edit {
             const Theme &theme);
 
     private:
-        enum class Operation { IDLE, CONFIGURE, BUILD, RUN };
+        enum class Operation { IDLE, CONFIGURE, BUILD, CLEAN, RUN };
 
         UniqueResource eventTarget;
         std::shared_ptr<LaunchProfiles> launchProfiles;
@@ -64,6 +64,7 @@ export namespace etabli::edit {
         bool pendingDebug{};
         Operation operation{Operation::IDLE};
         bool stopRequested{};
+        bool cleanConfirmationPending{};
         unique_id windowId{};
         EventSubscriptions subscriptions;
         std::shared_ptr<CMakeToolBar> toolbar;
@@ -78,6 +79,9 @@ export namespace etabli::edit {
         void configure();
         void setToolchain(const CMakeToolchain &toolchain);
         void build();
+        bool canClean() const;
+        void confirmClean();
+        void clean(const std::string &buildType);
         void run();
         void debug();
         void launchSelected(bool debug);

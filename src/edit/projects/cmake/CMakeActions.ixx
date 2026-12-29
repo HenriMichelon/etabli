@@ -14,6 +14,7 @@ export namespace etabli::edit {
         std::string debugger;
         std::string buildType;
         bool idle{};
+        bool canClean{};
         bool canRun{};
         bool canDebug{};
         bool canStop{};
@@ -35,6 +36,7 @@ export namespace etabli::edit {
 
     inline constexpr Event<> CMAKE_CONFIGURE;
     inline constexpr Event<> CMAKE_BUILD;
+    inline constexpr Event<> CMAKE_CLEAN;
     inline constexpr Event<> CMAKE_RUN;
     inline constexpr Event<> CMAKE_DEBUG;
     inline constexpr Event<> CMAKE_STOP;

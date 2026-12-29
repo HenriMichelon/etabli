@@ -129,21 +129,16 @@ endfunction()
 set(ETABLI_RESOURCE_FILES)
 set(WORKBENCH_RESOURCE_DIR "${CMAKE_CURRENT_BINARY_DIR}/workbench")
 etabli_copy_resource("${WORKBENCH_SRC_DIR}/catalog.json" "${WORKBENCH_RESOURCE_DIR}/catalog.json")
-set(EDIT_ICON_DIR "${CMAKE_CURRENT_BINARY_DIR}/icons")
-file(GLOB EDIT_ICONS
-        RELATIVE "${EDIT_SRC_DIR}/icons"
+set(ETABLI_ICON_SRC_DIR "${CMAKE_CURRENT_SOURCE_DIR}/src/icons")
+set(ETABLI_ICON_DIR "${CMAKE_CURRENT_BINARY_DIR}/icons")
+file(GLOB ETABLI_ICONS
+        RELATIVE "${ETABLI_ICON_SRC_DIR}"
         CONFIGURE_DEPENDS
-        "${EDIT_SRC_DIR}/icons/*.svg"
-        "${EDIT_SRC_DIR}/icons/edit.png")
-foreach(EDIT_ICON IN LISTS EDIT_ICONS)
-    etabli_copy_resource("${EDIT_SRC_DIR}/icons/${EDIT_ICON}" "${EDIT_ICON_DIR}/${EDIT_ICON}")
-endforeach()
-file(GLOB WORKBENCH_ICONS
-        RELATIVE "${WORKBENCH_SRC_DIR}/icons"
-        CONFIGURE_DEPENDS
-        "${WORKBENCH_SRC_DIR}/icons/*.svg")
-foreach(WORKBENCH_ICON IN LISTS WORKBENCH_ICONS)
-    etabli_copy_resource("${WORKBENCH_SRC_DIR}/icons/${WORKBENCH_ICON}" "${EDIT_ICON_DIR}/${WORKBENCH_ICON}")
+        "${ETABLI_ICON_SRC_DIR}/*.svg"
+        "${ETABLI_ICON_SRC_DIR}/edit.png"
+        "${ETABLI_ICON_SRC_DIR}/workbench.png")
+foreach(ETABLI_ICON IN LISTS ETABLI_ICONS)
+    etabli_copy_resource("${ETABLI_ICON_SRC_DIR}/${ETABLI_ICON}" "${ETABLI_ICON_DIR}/${ETABLI_ICON}")
 endforeach()
 set(ETABLI_THEME_DIR "${CMAKE_CURRENT_BINARY_DIR}/themes")
 file(GLOB ETABLI_THEMES
@@ -165,11 +160,19 @@ endforeach()
 
 add_custom_target(etabli_resource_files DEPENDS ${ETABLI_RESOURCE_FILES})
 
-function(etabli_add_application target source_dir)
+if(WIN32)
+    enable_language(RC)
+endif()
+
+function(etabli_add_application target source_dir resource_file)
     file(GLOB_RECURSE sources CONFIGURE_DEPENDS "${source_dir}/*.cpp")
     file(GLOB_RECURSE modules CONFIGURE_DEPENDS "${source_dir}/*.ixx")
     if(WIN32)
-        add_executable(${target} WIN32 ${sources} "${SRC_DIR}/platform/win32/Main.cpp")
+        set_source_files_properties("${source_dir}/${resource_file}" PROPERTIES
+                INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/src"
+                OBJECT_DEPENDS "${ETABLI_ICON_SRC_DIR}/${target}.ico")
+        add_executable(${target} WIN32 ${sources} "${SRC_DIR}/platform/win32/Main.cpp"
+                "${source_dir}/${resource_file}")
     else()
         add_executable(${target} ${sources} "${SRC_DIR}/platform/posix/Main.cpp")
     endif()
@@ -178,16 +181,7 @@ function(etabli_add_application target source_dir)
     target_link_libraries(${target} PRIVATE etabli)
 endfunction()
 
-if(WIN32)
-    enable_language(RC)
-    set_source_files_properties("${EDIT_SRC_DIR}/Edit.rc" PROPERTIES
-            INCLUDE_DIRECTORIES "${EDIT_SRC_DIR}"
-            OBJECT_DEPENDS "${EDIT_SRC_DIR}/icons/edit.ico")
-endif()
-etabli_add_application(edit "${EDIT_SRC_DIR}")
-if(WIN32)
-    target_sources(edit PRIVATE "${EDIT_SRC_DIR}/Edit.rc")
-endif()
+etabli_add_application(edit "${EDIT_SRC_DIR}" Edit.rc)
 find_package(Git QUIET)
 set(editGitVersion "")
 if(GIT_FOUND AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/.git")
@@ -233,7 +227,7 @@ target_sources(edit PRIVATE
         BASE_DIRS "${CMAKE_CURRENT_BINARY_DIR}" FILES "${EDIT_VERSION_MODULE}")
 target_link_libraries(edit PRIVATE CURL::libcurl MbedTLS::mbedcrypto miniz)
 
-etabli_add_application(workbench "${WORKBENCH_SRC_DIR}")
+etabli_add_application(workbench "${WORKBENCH_SRC_DIR}" Workbench.rc)
 
 if(CMAKE_CONFIGURATION_TYPES)
     set(ETABLI_BUILD_ROOT "${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG>")
@@ -241,7 +235,7 @@ if(CMAKE_CONFIGURATION_TYPES)
             COMMAND "${CMAKE_COMMAND}" -E copy_directory "${ETABLI_LOCALE_DIR}" "${ETABLI_BUILD_ROOT}/locale"
             COMMAND "${CMAKE_COMMAND}" -E copy_directory "${SHADERS_BUILD_DIR}" "${ETABLI_BUILD_ROOT}/shaders"
             COMMAND "${CMAKE_COMMAND}" -E copy_directory "${ETABLI_THEME_DIR}" "${ETABLI_BUILD_ROOT}/themes"
-            COMMAND "${CMAKE_COMMAND}" -E copy_directory "${EDIT_ICON_DIR}" "${ETABLI_BUILD_ROOT}/icons"
+            COMMAND "${CMAKE_COMMAND}" -E copy_directory "${ETABLI_ICON_DIR}" "${ETABLI_BUILD_ROOT}/icons"
             COMMAND "${CMAKE_COMMAND}" -E copy_directory "${WORKBENCH_RESOURCE_DIR}" "${ETABLI_BUILD_ROOT}/workbench"
             VERBATIM)
     add_dependencies(etabli_resources etabli_resource_files etabli_shaders)
@@ -256,7 +250,7 @@ set_target_properties(edit workbench PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${ETAB
 
 install(TARGETS edit workbench RUNTIME DESTINATION bin CONFIGURATIONS Release)
 install(FILES "${WORKBENCH_RESOURCE_DIR}/catalog.json" DESTINATION workbench CONFIGURATIONS Release)
-install(DIRECTORY "${ETABLI_LOCALE_DIR}" "${SHADERS_BUILD_DIR}" "${ETABLI_THEME_DIR}" "${EDIT_ICON_DIR}"
+install(DIRECTORY "${ETABLI_LOCALE_DIR}" "${SHADERS_BUILD_DIR}" "${ETABLI_THEME_DIR}" "${ETABLI_ICON_DIR}"
         DESTINATION . CONFIGURATIONS Release)
 
 if(WIN32)
@@ -264,10 +258,14 @@ if(WIN32)
     install(FILES $<TARGET_RUNTIME_DLLS:edit> DESTINATION bin CONFIGURATIONS Release)
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     include(GNUInstallDirs)
-    set(EDIT_ICON_INSTALL_DIR "${CMAKE_INSTALL_DATADIR}/icons/hicolor/256x256/apps")
+    set(ETABLI_ICON_INSTALL_DIR "${CMAKE_INSTALL_DATADIR}/icons/hicolor/256x256/apps")
     target_link_libraries(edit PRIVATE liblzma)
     install(FILES "${EDIT_SRC_DIR}/edit.desktop"
             DESTINATION "${CMAKE_INSTALL_DATADIR}/applications" CONFIGURATIONS Release RENAME etabli-edit.desktop)
-    install(FILES "${EDIT_SRC_DIR}/icons/edit.png"
-            DESTINATION "${EDIT_ICON_INSTALL_DIR}" CONFIGURATIONS Release RENAME etabli-edit.png)
+    install(FILES "${ETABLI_ICON_SRC_DIR}/edit.png"
+            DESTINATION "${ETABLI_ICON_INSTALL_DIR}" CONFIGURATIONS Release RENAME etabli-edit.png)
+    install(FILES "${WORKBENCH_SRC_DIR}/etabli-workbench.desktop"
+            DESTINATION "${CMAKE_INSTALL_DATADIR}/applications" CONFIGURATIONS Release)
+    install(FILES "${ETABLI_ICON_SRC_DIR}/workbench.png"
+            DESTINATION "${ETABLI_ICON_INSTALL_DIR}" CONFIGURATIONS Release RENAME etabli-workbench.png)
 endif()

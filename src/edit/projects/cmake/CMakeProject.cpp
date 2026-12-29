@@ -31,7 +31,9 @@ import etabli.process_runner;
 import etabli.resources.unique;
 import etabli.signal_manager;
 import etabli.types;
+import etabli.ui.confirm_dialog;
 import etabli.ui.core;
+import etabli.ui.modal_dialog;
 
 namespace etabli::edit {
     std::shared_ptr<CMakeProject> CMakeProject::detect(
@@ -99,6 +101,7 @@ namespace etabli::edit {
         };
         action(CMAKE_CONFIGURE, &CMakeProject::configure);
         action(CMAKE_BUILD, &CMakeProject::build);
+        action(CMAKE_CLEAN, &CMakeProject::confirmClean);
         action(CMAKE_RUN, &CMakeProject::run);
         action(CMAKE_DEBUG, &CMakeProject::debug);
         action(CMAKE_STOP, &CMakeProject::stop);
@@ -212,6 +215,51 @@ namespace etabli::edit {
     void CMakeProject::build() {
         const auto profile = launchProfiles ? launchProfiles->getSelected() : nullptr;
         buildTarget(profile ? profile->target : target);
+    }
+
+    bool CMakeProject::canClean() const {
+        std::error_code error;
+        return operation == Operation::IDLE && !cleanConfirmationPending &&
+               std::filesystem::is_regular_file(directory / cmake.getBuildDirectory() / "CMakeCache.txt", error);
+    }
+
+    void CMakeProject::confirmClean() {
+        if (!canClean() || !toolbar || !toolbar->isAttached()) {
+            return;
+        }
+        auto buildType = cmake.getBuildType();
+        const auto message = std::vformat(_T("cmake_confirm_clean"), std::make_format_args(buildType));
+        const auto dialog = std::make_shared<ui::ConfirmDialog>(
+            _T("toolbar_cmake_clean"),
+            message,
+            std::vector<std::string>{_T("toolbar_cmake_clean"), _T("dialog_cancel")},
+            [owner = weak_from_this(), buildType](const int32 button) {
+                if (const auto project = owner.lock()) {
+                    project->cleanConfirmationPending = false;
+                    if (button == ui::ConfirmDialog::BUTTON_CONFIRM) {
+                        project->clean(buildType);
+                    }
+                    project->publishState();
+                }
+            });
+        dialog->add(*toolbar);
+        cleanConfirmationPending = true;
+        publishState();
+        dialog->show();
+    }
+
+    void CMakeProject::clean(const std::string &buildType) {
+        if (!canClean() || buildType != cmake.getBuildType()) {
+            return;
+        }
+        operation = Operation::CLEAN;
+        ctx().events.push(SHOW_CMAKE_OUTPUT, eventTarget.id);
+        try {
+            cmake.setBuildLineCallback(diagnosticOutput(false));
+            cmake.build("clean", completion());
+        } catch (const std::exception &error) {
+            fail(error);
+        }
     }
 
     void CMakeProject::buildTarget(const std::string &name) {
@@ -338,6 +386,7 @@ namespace etabli::edit {
             cmake.terminateConfigure();
             break;
         case Operation::BUILD:
+        case Operation::CLEAN:
             cmake.terminateBuild();
             break;
         case Operation::RUN:
@@ -407,6 +456,7 @@ namespace etabli::edit {
              getDebuggerName(),
              cmake.getBuildType(),
              idle,
+             canClean(),
              canRun,
              canRun && cmake.getBuildType() == BuildConfig::BUILD_TYPE_DEBUG,
              !idle && !stopRequested,

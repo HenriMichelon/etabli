@@ -36,6 +36,7 @@ int etabliMain(
         .mode = etabli::NativeWindowMode::FULLSCREEN,
         .rendererConfiguration = rendererConfiguration,
         .swapChainConfiguration = {.format = etabli::getSwapChainFormat(backend)},
+        .iconPath = etabli::getResourceDirectory() / "icons" / "workbench.png",
         .appId = "etabli-workbench",
         .stackUiWindows = true,
     };
