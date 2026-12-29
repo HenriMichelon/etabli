@@ -1,4 +1,5 @@
 module;
+#include <xcb/render.h>
 #include <xcb/xcb.h>
 #include <xkbcommon/xkbcommon-keysyms.h>
 #include <xkbcommon/xkbcommon.h>
@@ -6,6 +7,7 @@ module;
 export module etabli.platform.x11;
 
 import std;
+import etabli.resources.cursor_images;
 import etabli.window_backend;
 import etabli.window_event;
 import etabli.window_handles;
@@ -126,6 +128,7 @@ export namespace etabli {
                     static_cast<std::uint32_t>(states.size()),
                     states.data()));
             }
+            setMouseCursor(MouseCursor::arrow);
             check(xcb_map_window_checked(connection.get(), window));
             updateModifierMasks();
             this->width = width;
@@ -270,6 +273,19 @@ export namespace etabli {
         }
 
         void setMouseCursor(MouseCursor cursor) override {
+            const auto size = getLinuxCursorSize();
+            auto [entry, inserted] = cursors.try_emplace({cursor, size}, XCB_NONE);
+            if (inserted) {
+                if (const auto image = getCursorImage(cursor, size)) {
+                    entry->second = createColorCursor(*image);
+                }
+            }
+            if (entry->second != XCB_NONE &&
+                requestSucceeded(
+                    xcb_change_window_attributes_checked(connection.get(), window, XCB_CW_CURSOR, &entry->second))) {
+                return;
+            }
+
             const auto source = xcb_generate_id(connection.get());
             constexpr char font[] = "cursor";
             check(xcb_open_font_checked(connection.get(), source, sizeof(font) - 1, font));
@@ -339,6 +355,7 @@ export namespace etabli {
         std::shared_ptr<const std::string> clipboardText;
         std::map<std::pair<xcb_window_t, xcb_atom_t>, ClipboardTransfer> clipboardTransfers;
         std::unique_ptr<xcb_connection_t, decltype(&xcb_disconnect)> connection{nullptr, xcb_disconnect};
+        std::map<std::pair<MouseCursor, int>, xcb_cursor_t> cursors;
         std::uint32_t window = 0;
         std::uint32_t protocols = 0;
         std::uint32_t deleteWindow = 0;
@@ -352,6 +369,101 @@ export namespace etabli {
         unsigned int levelThreeMask = 0;
 
         using Type = NativeWindowEvent::Type;
+
+        bool requestSucceeded(xcb_void_cookie_t cookie) {
+            const std::unique_ptr<xcb_generic_error_t, decltype(&std::free)> error{
+                xcb_request_check(connection.get(), cookie),
+                std::free};
+            return !error && !xcb_connection_has_error(connection.get());
+        }
+
+        xcb_cursor_t createColorCursor(const CursorImage &image) {
+            auto *conn = connection.get();
+            const auto *extension = xcb_get_extension_data(conn, &xcb_render_id);
+            if (!extension || !extension->present) {
+                return XCB_NONE;
+            }
+            const auto request = xcb_render_query_pict_formats(conn);
+            const std::unique_ptr<xcb_render_query_pict_formats_reply_t, decltype(&std::free)> formats{
+                xcb_render_query_pict_formats_reply(conn, request, nullptr),
+                std::free};
+            if (!formats) {
+                return XCB_NONE;
+            }
+            xcb_render_pictformat_t format = XCB_NONE;
+            for (auto it = xcb_render_query_pict_formats_formats_iterator(formats.get()); it.rem;
+                 xcb_render_pictforminfo_next(&it)) {
+                const auto &info = *it.data;
+                const auto &direct = info.direct;
+                if (info.type == XCB_RENDER_PICT_TYPE_DIRECT && info.depth == 32 && direct.alpha_shift == 24 &&
+                    direct.red_shift == 16 && direct.green_shift == 8 && direct.blue_shift == 0 &&
+                    direct.alpha_mask == 255 && direct.red_mask == 255 && direct.green_mask == 255 &&
+                    direct.blue_mask == 255) {
+                    format = info.id;
+                    break;
+                }
+            }
+            if (format == XCB_NONE) {
+                return XCB_NONE;
+            }
+
+            const auto serverLittleEndian = xcb_get_setup(conn)->image_byte_order == XCB_IMAGE_ORDER_LSB_FIRST;
+            const auto hostLittleEndian = std::endian::native == std::endian::little;
+            auto pixels = image.pixels;
+            if (serverLittleEndian != hostLittleEndian) {
+                for (auto &pixel : pixels) {
+                    pixel = std::byteswap(pixel);
+                }
+            }
+
+            const auto pixmap = xcb_generate_id(conn);
+            if (!requestSucceeded(xcb_create_pixmap_checked(conn, 32, pixmap, window, image.size, image.size))) {
+                return XCB_NONE;
+            }
+            const auto gc = xcb_generate_id(conn);
+            if (!requestSucceeded(xcb_create_gc_checked(conn, gc, pixmap, 0, nullptr))) {
+                xcb_free_pixmap(conn, pixmap);
+                return XCB_NONE;
+            }
+
+            bool uploaded = true;
+            constexpr int rowsPerRequest = 32;
+            for (int y = 0; y < image.size && uploaded; y += rowsPerRequest) {
+                const int rows = std::min(rowsPerRequest, image.size - y);
+                const auto *data = reinterpret_cast<const std::uint8_t *>(pixels.data() + y * image.size);
+                uploaded = requestSucceeded(xcb_put_image_checked(
+                    conn,
+                    XCB_IMAGE_FORMAT_Z_PIXMAP,
+                    pixmap,
+                    gc,
+                    image.size,
+                    rows,
+                    0,
+                    y,
+                    0,
+                    32,
+                    rows * image.size * sizeof(std::uint32_t),
+                    data));
+            }
+            xcb_free_gc(conn, gc);
+            if (!uploaded) {
+                xcb_free_pixmap(conn, pixmap);
+                return XCB_NONE;
+            }
+
+            const auto picture = xcb_generate_id(conn);
+            const auto created = requestSucceeded(
+                xcb_render_create_picture_checked(conn, picture, pixmap, format, 0, nullptr));
+            xcb_free_pixmap(conn, pixmap);
+            if (!created) {
+                return XCB_NONE;
+            }
+            const auto id = xcb_generate_id(conn);
+            const auto cursorCreated = requestSucceeded(
+                xcb_render_create_cursor_checked(conn, id, picture, image.hotX, image.hotY));
+            xcb_render_free_picture(conn, picture);
+            return cursorCreated ? id : XCB_NONE;
+        }
 
         void updateModifierMasks() {
             const auto *setup = xcb_get_setup(connection.get());

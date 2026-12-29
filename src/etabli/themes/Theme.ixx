@@ -66,6 +66,12 @@ export namespace etabli::theme {
 
         Theme(std::string_view id);
 
+        const char *getSettingsIcon() const { return "etabli-settings.svg"; }
+        const char *getKeymapIcon() const { return "etabli-keyboard.svg"; }
+        float getSettingsFieldHeight() const { return layout.categoryTitleHeight; }
+
+        float getKeymapMinimumHeight() const { return layout.categoryTitleHeight + 10 * getSettingsFieldHeight(); }
+
         const ThemeLayout &getLayout() const { return layout; }
         const std::optional<Color> &getDesktopBackground() const { return desktopBackground; }
         const std::string &getQuitIcon() const { return chrome.quitIcon; }

@@ -23,6 +23,8 @@ export namespace etabli {
     inline constexpr Event<DirectoryRequest> OPEN_DIRECTORY{};
     inline constexpr Event<LaunchFailure> TOOL_LAUNCH_FAILED{};
     inline constexpr Event<> TOOL_LAUNCHED{};
+    inline constexpr Event<> OPEN_SETTINGS{};
+    inline constexpr Event<> OPEN_KEYMAP{};
     inline constexpr Event<> QUIT{};
     inline constexpr Event<> CATEGORY_VIEW_CHANGED{};
 }

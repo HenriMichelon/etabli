@@ -10,6 +10,7 @@ module;
 module etabli.app.directory_window;
 
 import std;
+import etabli.app.keymap;
 import etabli.app.workbench_window;
 import etabli.ui.icon;
 import etabli.app.events;
@@ -587,20 +588,43 @@ namespace etabli {
     }
 
     bool DirectoryWindow::onShortcutKey(const Key &key) {
-        if (!key.modifiers.alt) {
-            return false;
-        }
-        switch (key.code) {
-        case KeyCode::left:
+        const auto context = getFocusedWidget().get() == &activeView() ? ShortcutContext::FILE_SELECTION
+                                                                       : ShortcutContext::FILES;
+        switch (Keymap::instance().match(context, key)) {
+        case ShortcutCommand::BACK:
             stepHistory(-1);
             return true;
-        case KeyCode::right:
+        case ShortcutCommand::FORWARD:
             stepHistory(1);
             return true;
-        case KeyCode::up:
+        case ShortcutCommand::PARENT:
             if (!isVolumeList()) {
                 navigate(history[historyIndex].parent_path());
             }
+            return true;
+        case ShortcutCommand::REFRESH:
+            refresh();
+            return true;
+        case ShortcutCommand::OPEN:
+            runAction(Action::OPEN);
+            return true;
+        case ShortcutCommand::COPY:
+            runAction(Action::COPY);
+            return true;
+        case ShortcutCommand::CUT:
+            runAction(Action::CUT);
+            return true;
+        case ShortcutCommand::PASTE:
+            runAction(Action::PASTE);
+            return true;
+        case ShortcutCommand::NEW_FOLDER:
+            runAction(Action::NEW_FOLDER);
+            return true;
+        case ShortcutCommand::RENAME:
+            runAction(Action::RENAME);
+            return true;
+        case ShortcutCommand::TRASH:
+            runAction(Action::TRASH);
             return true;
         default:
             return false;
@@ -627,44 +651,6 @@ namespace etabli {
             navigate(base / std::filesystem::path{std::u8string{text.begin(), text.end()}});
             activeView().setFocus();
             return true;
-        }
-        if (key == KeyCode::f5) {
-            refresh();
-            return true;
-        }
-        if (focus.get() == &activeView()) {
-            const auto modifiers = getNativeWindow().getInputModifiers();
-            if (modifiers.ctrl) {
-                switch (key) {
-                case KeyCode::c:
-                    runAction(Action::COPY);
-                    return true;
-                case KeyCode::x:
-                    runAction(Action::CUT);
-                    return true;
-                case KeyCode::v:
-                    runAction(Action::PASTE);
-                    return true;
-                default:
-                    break;
-                }
-            }
-            if (enter) {
-                runAction(Action::OPEN);
-                return true;
-            }
-            if (key == KeyCode::insert) {
-                runAction(Action::NEW_FOLDER);
-                return true;
-            }
-            if (key == KeyCode::f2) {
-                runAction(Action::RENAME);
-                return true;
-            }
-            if (key == KeyCode::deleteKey) {
-                runAction(Action::TRASH);
-                return true;
-            }
         }
         return WorkbenchWindow::onKeyDown(key);
     }

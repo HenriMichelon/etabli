@@ -1,6 +1,7 @@
 export module etabli.edit.keymap;
 
 import std;
+import etabli.ui.key_chord;
 import etabli.event_subscriptions;
 import etabli.native_window;
 import etabli.types;
@@ -65,15 +66,6 @@ export namespace etabli::edit {
         SEARCH_TEXT,
         SEARCH_SYMBOLS,
         SEARCH_FILES,
-    };
-
-    struct KeyChord {
-        std::variant<KeyCode, char32_t> key;
-        KeyModifiers modifiers{};
-
-        static std::optional<KeyChord> fromInput(const Key &input);
-        bool matches(const Key &input) const;
-        std::string shortcut() const;
     };
 
     struct ShortcutEntry {

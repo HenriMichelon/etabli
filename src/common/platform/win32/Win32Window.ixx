@@ -8,6 +8,7 @@ module;
 export module etabli.platform.win32;
 
 import std;
+import etabli.resources.cursor_images;
 import etabli.window_backend;
 import etabli.window_event;
 import etabli.window_handles;
@@ -71,6 +72,14 @@ export namespace etabli {
             }
             if (icon) {
                 DestroyIcon(icon);
+            }
+            for (const auto &entry : cursors) {
+                if (entry.second) {
+                    if (GetCursor() == entry.second) {
+                        SetCursor(LoadCursorW(nullptr, MAKEINTRESOURCEW(32512)));
+                    }
+                    DestroyCursor(entry.second);
+                }
             }
         }
 
@@ -196,6 +205,19 @@ export namespace etabli {
 
         void setMouseCursor(MouseCursor cursor) override {
             mouseCursor = cursor;
+            const auto dpi = GetDpiForWindow(window);
+            const auto width = dpi ? GetSystemMetricsForDpi(SM_CXCURSOR, dpi) : GetSystemMetrics(SM_CXCURSOR);
+            const auto size = std::clamp(width > 0 ? width : DEFAULT_CURSOR_SIZE, 1, MAX_CURSOR_SIZE);
+            auto [entry, inserted] = cursors.try_emplace({cursor, size}, nullptr);
+            if (inserted) {
+                if (const auto image = getCursorImage(cursor, size)) {
+                    entry->second = createIcon({image->size, image->size}, image->pixels, image.get());
+                }
+            }
+            if (entry->second) {
+                SetCursor(entry->second);
+                return;
+            }
             unsigned int resource = 32512;
             switch (cursor) {
             case MouseCursor::resizeHorizontal:
@@ -225,6 +247,7 @@ export namespace etabli {
     private:
         HWND window = nullptr;
         HICON icon = nullptr;
+        std::map<std::pair<MouseCursor, int>, HCURSOR> cursors;
         MouseCursor mouseCursor = MouseCursor::arrow;
         wchar_t highSurrogate = 0;
         std::exception_ptr callbackError;
@@ -235,7 +258,8 @@ export namespace etabli {
 
         static HICON createIcon(
             WindowSize size,
-            std::span<const std::uint32_t> pixels) {
+            std::span<const std::uint32_t> pixels,
+            const CursorImage *cursor = nullptr) {
             const auto [width, height] = size;
             BITMAPINFO bitmap{};
             bitmap.bmiHeader.biSize = sizeof(bitmap.bmiHeader);
@@ -259,7 +283,11 @@ export namespace etabli {
             }
 
             ICONINFO info{};
-            info.fIcon = TRUE;
+            info.fIcon = cursor == nullptr;
+            if (cursor) {
+                info.xHotspot = cursor->hotX;
+                info.yHotspot = cursor->hotY;
+            }
             info.hbmMask = mask;
             info.hbmColor = color;
             const auto result = CreateIconIndirect(&info);

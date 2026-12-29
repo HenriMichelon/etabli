@@ -1,6 +1,7 @@
 module etabli.app.category_window;
 
 import std;
+import etabli.app.keymap;
 import etabli.app.workbench_window;
 import etabli.context;
 import etabli.event_manager;
@@ -120,15 +121,16 @@ namespace etabli {
         showEntries(selected == tools.end() ? ui::Table::NO_ROW : static_cast<int32>(selected - tools.begin()));
     }
 
-    bool CategoryWindow::onKeyDown(KeyCode key) {
-        if (getFocusedWidget().get() == &activeView() && (key == KeyCode::enter || key == KeyCode::keypadEnter)) {
+    bool CategoryWindow::onShortcutKey(const Key &key) {
+        if (getFocusedWidget().get() == &activeView() &&
+            Keymap::instance().match(ShortcutContext::APPLICATIONS, key) == ShortcutCommand::LAUNCH) {
             const auto selected = getSelectedIndex();
             if (selected >= 0) {
                 activate(tools[selected]);
                 return true;
             }
         }
-        return WorkbenchWindow::onKeyDown(key);
+        return false;
     }
 
     void CategoryWindow::activate(const DesktopEntry &entry) {

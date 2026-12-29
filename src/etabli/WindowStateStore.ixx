@@ -14,6 +14,7 @@ export namespace etabli {
         bool listView{};
         float zoom{1.0f};
         bool showHiddenFiles{};
+        std::string selection{};
     };
 
     struct SessionWindow {

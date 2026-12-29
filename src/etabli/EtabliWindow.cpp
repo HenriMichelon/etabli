@@ -1,6 +1,9 @@
 module etabli.app.window;
 
 import std;
+import etabli.app.desktop_window;
+import etabli.app.settings_window;
+import etabli.app.keymap_window;
 import etabli.app.directory_window;
 import etabli.app.file_operations;
 import etabli.app.storage_devices;
@@ -46,7 +49,7 @@ namespace etabli {
             window.setUiDefaultFontSdfThreshold(*threshold);
         }
         window.setUiDefaultFontSdfEdgeWidth(appearance.getFontSdfEdgeWidth());
-        desktop = window.createUiWindow(RECT_FULLSCREEN);
+        desktop = window.addUiWindow(std::make_shared<DesktopWindow>(RECT_FULLSCREEN));
         const auto iconDirectory = getResourceDirectory() / "icons";
         const auto &layout = appearance.getLayout();
 
@@ -66,12 +69,6 @@ namespace etabli {
                 ctx().events.push(QUIT);
             }
         });
-        desktop->subscribe(ui::UIEvent::OnKeyDown, desktop->id, [](const auto &event) {
-            if (event.payload.key == KeyCode::escape) {
-                ctx().events.push(QUIT);
-            }
-        });
-
         const auto status = bar->create<ui::Text>(ui::Alignment::LEFTCENTER);
         desktop->subscribe(TOOL_LAUNCH_FAILED, [status](const auto &event) {
             const auto &failure = event.payload;
@@ -92,6 +89,23 @@ namespace etabli {
         desktop->subscribe(ui::UIEvent::OnResize, desktop->id, [this](const auto &) { layoutDesktop(); });
         subscriptions.subscribe(OPEN_CATEGORY, [this](const auto &event) { openCategory(event.payload); });
         subscriptions.subscribe(OPEN_DIRECTORY, [this](const auto &event) { openDirectory(event.payload); });
+        subscriptions.subscribe(OPEN_SETTINGS, [this](const auto &) { openSettings(); });
+        subscriptions.subscribe(OPEN_KEYMAP, [this](const auto &) { openKeymap(); });
+        subscriptions.subscribe(KeyEvent::GLOBAL_SHORTCUT, [this](const auto &signal) {
+            const auto &input = signal.payload;
+            if (input.windowId != window.id || input.handled) {
+                return;
+            }
+            if (capturedKeys.contains(input.key.code) || (keymapSettings && keymapSettings->capture(input.key))) {
+                capturedKeys.insert(input.key.code);
+                input.handled = true;
+            }
+        });
+        subscriptions.subscribe(KeyEvent::KEY_RELEASED, [this](const auto &event) {
+            if (event.windowId == window.id) {
+                capturedKeys.erase(event.payload.code);
+            }
+        });
         subscriptions.subscribe(MainLoop::QUIT, [this](const auto &) { saveWindowSession(); });
         restoreWindowSession();
     }
@@ -143,6 +157,58 @@ namespace etabli {
         applicationsIcon = addIcon(_T("etabli_applications"), "etabli-applications.svg", [] {
             ctx().events.push(OPEN_CATEGORY, std::string{});
         });
+        addIcon(_T("etabli_settings"), appearance.getSettingsIcon(), [] { ctx().events.push(OPEN_SETTINGS); });
+    }
+
+    void EtabliWindow::openSettings(std::optional<WindowState> restoredState) {
+        if (!settings) {
+            const auto saved = restoredState ? restoredState : windowStates.load({"settings", ""});
+            const auto rect = saved ? saved->rect : appearance.getLayout().categoryInitialRect;
+            settings = std::make_shared<SettingsWindow>(getWorkspace(), rect, appearance);
+            window.addUiWindow(settings);
+            settings->subscribe(ui::UIEvent::OnClose, settings->id, [this](const auto &) {
+                const auto closing = std::exchange(settings, {});
+                windowStates.save({"settings", ""}, {closing->getRect()});
+                closing->close();
+            });
+            settings->subscribe(ui::FloatingWindow::OnGeometryCommitted, settings->id, [this](const auto &) {
+                windowStates.save({"settings", ""}, {settings->getRect()});
+            });
+        }
+        window.activateUiWindow(settings);
+        if (!settings->getFocusedWidget()) {
+            settings->focusNextWidget();
+        }
+    }
+
+    void EtabliWindow::openKeymap(std::optional<WindowState> restoredState) {
+        if (!keymapSettings) {
+            const auto saved = restoredState ? restoredState : windowStates.load({"keymap", ""});
+            const auto rect = saved ? saved->rect : appearance.getLayout().categoryInitialRect;
+            keymapSettings = std::make_shared<KeymapWindow>(
+                getWorkspace(),
+                rect,
+                saved ? saved->selection : std::string{},
+                appearance);
+            window.addUiWindow(keymapSettings);
+            keymapSettings->subscribe(ui::UIEvent::OnClose, keymapSettings->id, [this](const auto &) {
+                windowStates.save({"keymap", ""}, getKeymapWindowState());
+                const auto closing = std::exchange(keymapSettings, {});
+                closing->close();
+            });
+            keymapSettings->subscribe(
+                ui::FloatingWindow::OnGeometryCommitted,
+                keymapSettings->id,
+                [this](const auto &) { windowStates.save({"keymap", ""}, getKeymapWindowState()); });
+        }
+        window.activateUiWindow(keymapSettings);
+        if (!keymapSettings->getFocusedWidget()) {
+            keymapSettings->focusNextWidget();
+        }
+    }
+
+    WindowState EtabliWindow::getKeymapWindowState() const {
+        return {.rect = keymapSettings->getRect(), .selection = keymapSettings->getSelection()};
     }
 
     Rect EtabliWindow::getWorkspace() const {
@@ -311,7 +377,11 @@ namespace etabli {
     void EtabliWindow::restoreWindowSession() {
         for (const auto &entry : windowStates.loadSession()) {
             const auto &id = entry.identity.key;
-            if (entry.identity.kind == "category") {
+            if (entry.identity.kind == "settings") {
+                openSettings(entry.state);
+            } else if (entry.identity.kind == "keymap") {
+                openKeymap(entry.state);
+            } else if (entry.identity.kind == "category") {
                 openCategory(id, entry.state);
             } else if (entry.identity.kind == "location") {
                 std::filesystem::path directory;
@@ -368,6 +438,16 @@ namespace etabli {
                 {},
                 {category->getRect(), category->isListView(), category->getZoom(), category->showsHiddenFiles()},
             });
+        }
+        if (settings) {
+            const WindowState state{settings->getRect()};
+            windowStates.save({"settings", ""}, state);
+            session.push_back({{"settings", ""}, {}, state});
+        }
+        if (keymapSettings) {
+            const auto state = getKeymapWindowState();
+            windowStates.save({"keymap", ""}, state);
+            session.push_back({{"keymap", ""}, {}, state});
         }
         windowStates.saveSession(session);
     }

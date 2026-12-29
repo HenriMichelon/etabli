@@ -1,6 +1,9 @@
 export module etabli.app.window;
 
 import std;
+import etabli.app.settings_window;
+import etabli.app.keymap_window;
+import etabli.window_event;
 import etabli.app.directory_window;
 import etabli.app.events;
 import etabli.app.storage_devices;
@@ -39,8 +42,14 @@ export namespace etabli {
         std::size_t desktopColumns{};
         FileClipboard clipboard;
         std::map<std::string, std::shared_ptr<DirectoryWindow>, std::less<>> directories;
+        std::shared_ptr<SettingsWindow> settings;
+        std::shared_ptr<KeymapWindow> keymapSettings;
+        std::unordered_set<KeyCode> capturedKeys;
         EventSubscriptions subscriptions;
 
+        void openSettings(std::optional<WindowState> restoredState = {});
+        void openKeymap(std::optional<WindowState> restoredState = {});
+        WindowState getKeymapWindowState() const;
         void layoutDesktop();
         Rect getWorkspace() const;
         void openDirectory(

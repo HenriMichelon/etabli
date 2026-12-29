@@ -24,6 +24,14 @@ namespace etabli {
                    std::isfinite(rect.height) && rect.width > 0 && rect.height > 0;
         }
 
+        std::string readText(
+            sqlite3_stmt *statement,
+            int column) {
+            const auto *text = reinterpret_cast<const char *>(sqlite3_column_text(statement, column));
+            return text ? std::string{text, static_cast<std::size_t>(sqlite3_column_bytes(statement, column))}
+                        : std::string{};
+        }
+
         WindowState readState(
             sqlite3_stmt *statement,
             int column) {
@@ -40,6 +48,7 @@ namespace etabli {
                 view && std::string_view{reinterpret_cast<const char *>(view)} == "list",
                 std::isfinite(zoom) && zoom > 0.0f ? zoom : 1.0f,
                 sqlite3_column_int(statement, column + 6) != 0,
+                readText(statement, column + 7),
             };
         }
 
@@ -55,16 +64,16 @@ namespace etabli {
                    sqlite3_bind_text(statement, column + 4, state.listView ? "list" : "icons", -1, SQLITE_STATIC) ==
                        SQLITE_OK &&
                    sqlite3_bind_double(statement, column + 5, state.zoom) == SQLITE_OK &&
-                   sqlite3_bind_int(statement, column + 6, state.showHiddenFiles) == SQLITE_OK;
+                   sqlite3_bind_int(statement, column + 6, state.showHiddenFiles) == SQLITE_OK &&
+                   sqlite3_bind_text64(
+                       statement,
+                       column + 7,
+                       state.selection.data(),
+                       state.selection.size(),
+                       SQLITE_TRANSIENT,
+                       SQLITE_UTF8) == SQLITE_OK;
         }
 
-        std::string readText(
-            sqlite3_stmt *statement,
-            int column) {
-            const auto *text = reinterpret_cast<const char *>(sqlite3_column_text(statement, column));
-            return text ? std::string{text, static_cast<std::size_t>(sqlite3_column_bytes(statement, column))}
-                        : std::string{};
-        }
     }
 
     struct WindowStateStore::Database {
@@ -160,7 +169,8 @@ namespace etabli {
         };
         for (const auto *table : {"window_state", "session_window"}) {
             if (!addColumn(table, "zoom", "REAL NOT NULL DEFAULT 1.0") ||
-                !addColumn(table, "show_hidden_files", "INTEGER NOT NULL DEFAULT 0")) {
+                !addColumn(table, "show_hidden_files", "INTEGER NOT NULL DEFAULT 0") ||
+                !addColumn(table, "selection", "TEXT NOT NULL DEFAULT ''")) {
                 return;
             }
         }
@@ -168,23 +178,24 @@ namespace etabli {
             return;
         }
 
-        constexpr auto select = "SELECT x, y, width, height, view, zoom, show_hidden_files FROM window_state WHERE "
-                                "kind = ?1 AND key = ?2";
+        constexpr auto
+            select = "SELECT x, y, width, height, view, zoom, show_hidden_files, selection FROM window_state WHERE "
+                     "kind = ?1 AND key = ?2";
         if (sqlite3_prepare_v2(connection, select, -1, &statement, nullptr) != SQLITE_OK) {
             return;
         }
         storage->read.reset(statement);
 
         constexpr auto upsert = R"sql(
-            INSERT INTO window_state (kind, key, x, y, width, height, view, zoom, show_hidden_files)
-            VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+            INSERT INTO window_state (kind, key, x, y, width, height, view, zoom, show_hidden_files, selection)
+            VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
             ON CONFLICT (kind, key) DO UPDATE SET
                 x = excluded.x, y = excluded.y, width = excluded.width,
                 height = excluded.height, view = excluded.view, zoom = excluded.zoom,
-                show_hidden_files = excluded.show_hidden_files
+                show_hidden_files = excluded.show_hidden_files, selection = excluded.selection
             WHERE x <> excluded.x OR y <> excluded.y OR width <> excluded.width
                 OR height <> excluded.height OR view <> excluded.view OR zoom <> excluded.zoom
-                OR show_hidden_files <> excluded.show_hidden_files
+                OR show_hidden_files <> excluded.show_hidden_files OR selection <> excluded.selection
         )sql";
         if (sqlite3_prepare_v2(connection, upsert, -1, &statement, nullptr) == SQLITE_OK) {
             storage->write.reset(statement);
@@ -244,9 +255,10 @@ namespace etabli {
             return windows;
         }
         sqlite3_stmt *statement{};
-        constexpr auto select = "SELECT kind, key, directory, x, y, width, height, view, zoom, show_hidden_files FROM "
-                                "session_window "
-                                "ORDER BY position";
+        constexpr auto
+            select = "SELECT kind, key, directory, x, y, width, height, view, zoom, show_hidden_files, selection FROM "
+                     "session_window "
+                     "ORDER BY position";
         if (sqlite3_prepare_v2(database->connection.get(), select, -1, &statement, nullptr) != SQLITE_OK) {
             return windows;
         }
@@ -276,8 +288,8 @@ namespace etabli {
         auto *connection = database->connection.get();
         sqlite3_stmt *statement{};
         constexpr auto insert = "INSERT INTO session_window (kind, key, directory, x, y, width, height, view, zoom, "
-                                "show_hidden_files, position)"
-                                " VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)";
+                                "show_hidden_files, selection, position)"
+                                " VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)";
         if (sqlite3_prepare_v2(connection, insert, -1, &statement, nullptr) != SQLITE_OK) {
             return;
         }
@@ -298,7 +310,7 @@ namespace etabli {
                         SQLITE_TRANSIENT,
                         SQLITE_UTF8) == SQLITE_OK &&
                     bindState(query.get(), 4, entry.state) &&
-                    sqlite3_bind_int64(query.get(), 11, static_cast<sqlite3_int64>(index)) == SQLITE_OK &&
+                    sqlite3_bind_int64(query.get(), 12, static_cast<sqlite3_int64>(index)) == SQLITE_OK &&
                     sqlite3_step(query.get()) == SQLITE_DONE;
             sqlite3_reset(query.get());
             sqlite3_clear_bindings(query.get());

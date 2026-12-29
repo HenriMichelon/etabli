@@ -15,6 +15,7 @@ module;
 export module etabli.platform.wayland;
 
 import std;
+import etabli.resources.cursor_images;
 import etabli.window_backend;
 import etabli.window_event;
 import etabli.window_handles;
@@ -55,6 +56,19 @@ export namespace etabli {
             if (!surface) {
                 throw std::runtime_error("Cannot create Wayland surface");
             }
+#ifdef WL_SURFACE_PREFERRED_BUFFER_SCALE_SINCE_VERSION
+            static constexpr wl_surface_listener surfaceScaleListener{
+                .enter = [](void *, wl_surface *, wl_output *){},
+                .leave = [](void *, wl_surface *, wl_output *){},
+                .preferred_buffer_scale =
+                    [](void *context, wl_surface *, int32_t scale) {
+                        auto &self = *static_cast<WaylandWindow *>(context);
+                        self.cursorScale = std::clamp(scale, 1, MAX_CURSOR_SIZE);
+                        self.setMouseCursor(self.mouseCursor);
+                    },
+                .preferred_buffer_transform = [](void *, wl_surface *, uint32_t) {}};
+            wl_surface_add_listener(surface.get(), &surfaceScaleListener, this);
+#endif
             shellSurface.reset(xdg_wm_base_get_xdg_surface(shell.get(), surface.get()));
             if (!shellSurface) {
                 throw std::runtime_error("Cannot create xdg_surface");
@@ -154,9 +168,43 @@ export namespace etabli {
 
         void setMouseCursor(MouseCursor cursor) override {
             mouseCursor = cursor;
-            if (!pointerSerial || !pointer) return;
-            if (!cursorTheme) cursorTheme.reset(wl_cursor_theme_load(nullptr, 24, shm.get()));
-            if (!cursorTheme) return;
+            if (!pointerSerial || !pointer) {
+                return;
+            }
+            if (!cursorSurface) {
+                cursorSurface.reset(wl_compositor_create_surface(compositor.get()));
+#ifdef WL_SURFACE_PREFERRED_BUFFER_SCALE_SINCE_VERSION
+                if (cursorSurface) {
+                    static constexpr wl_surface_listener cursorListener{
+                        .enter = [](void *, wl_surface *, wl_output *){},
+                        .leave = [](void *, wl_surface *, wl_output *){},
+                        .preferred_buffer_scale = [](void *, wl_surface *, int32_t){},
+                        .preferred_buffer_transform = [](void *, wl_surface *, uint32_t) {}};
+                    wl_surface_add_listener(cursorSurface.get(), &cursorListener, nullptr);
+                }
+#endif
+            }
+            if (!cursorSurface) {
+                return;
+            }
+            const auto logicalSize = getLinuxCursorSize();
+            const auto scale = std::min(cursorScale, MAX_CURSOR_SIZE / logicalSize);
+            const auto size = logicalSize * scale;
+            const auto image = getCursorImage(cursor, size);
+            auto [entry, inserted] = cursorBuffers.try_emplace({cursor, size}, nullptr, wl_buffer_destroy);
+            if (inserted && image) {
+                entry->second.reset(createCursorBuffer(*image));
+            }
+            if (entry->second && image) {
+                applyCursor(entry->second.get(), size, image->hotX / scale, image->hotY / scale, scale);
+                return;
+            }
+            if (!cursorTheme) {
+                cursorTheme.reset(wl_cursor_theme_load(nullptr, logicalSize, shm.get()));
+            }
+            if (!cursorTheme) {
+                return;
+            }
             const char *name = "left_ptr";
             const char *fallback = nullptr;
             switch (cursor) {
@@ -191,21 +239,18 @@ export namespace etabli {
             if (!imageCursor && fallback) {
                 imageCursor = wl_cursor_theme_get_cursor(cursorTheme.get(), fallback);
             }
-            if (!imageCursor || !imageCursor->image_count) return;
-            auto *image = imageCursor->images[0];
-            auto *buffer = wl_cursor_image_get_buffer(image);
-            if (!buffer) return;
-            if (!cursorSurface) cursorSurface.reset(wl_compositor_create_surface(compositor.get()));
-            if (!cursorSurface) return;
-            wl_pointer_set_cursor(
-                pointer.get(),
-                *pointerSerial,
-                cursorSurface.get(),
-                image->hotspot_x,
-                image->hotspot_y);
-            wl_surface_attach(cursorSurface.get(), buffer, 0, 0);
-            wl_surface_damage(cursorSurface.get(), 0, 0, image->width, image->height);
-            wl_surface_commit(cursorSurface.get());
+            if (!imageCursor || !imageCursor->image_count) {
+                return;
+            }
+            auto *themeImage = imageCursor->images[0];
+            if (auto *buffer = wl_cursor_image_get_buffer(themeImage)) {
+                applyCursor(
+                    buffer,
+                    std::max(themeImage->width, themeImage->height),
+                    themeImage->hotspot_x,
+                    themeImage->hotspot_y,
+                    1);
+            }
         }
 
     private:
@@ -260,6 +305,8 @@ export namespace etabli {
         std::unique_ptr<wl_cursor_theme, decltype(&wl_cursor_theme_destroy)> cursorTheme{
             nullptr, wl_cursor_theme_destroy};
         std::unique_ptr<wl_surface, decltype(&wl_surface_destroy)> cursorSurface{nullptr, wl_surface_destroy};
+        std::map<std::pair<MouseCursor, int>, std::unique_ptr<wl_buffer, decltype(&wl_buffer_destroy)>> cursorBuffers;
+        int cursorScale = 1;
         std::optional<uint32_t> pointerSerial;
         MouseCursor mouseCursor = MouseCursor::arrow;
         std::unique_ptr<xkb_context, decltype(&xkb_context_unref)> keyContext{
@@ -270,6 +317,54 @@ export namespace etabli {
         uint32_t seatName = 0;
 
         using Type = NativeWindowEvent::Type;
+
+        wl_buffer *createCursorBuffer(const CursorImage &image) {
+            const auto length = static_cast<int32_t>(image.pixels.size() * sizeof(std::uint32_t));
+            const int fd = memfd_create("etabli-cursor", MFD_CLOEXEC);
+            if (fd < 0) {
+                return nullptr;
+            }
+            if (ftruncate(fd, length) != 0) {
+                close(fd);
+                return nullptr;
+            }
+            auto *mapping = mmap(nullptr, length, PROT_WRITE, MAP_SHARED, fd, 0);
+            if (mapping == MAP_FAILED) {
+                close(fd);
+                return nullptr;
+            }
+            std::ranges::copy(image.pixels, static_cast<std::uint32_t *>(mapping));
+            munmap(mapping, length);
+            auto *pool = wl_shm_create_pool(shm.get(), fd, length);
+            close(fd);
+            if (!pool) {
+                return nullptr;
+            }
+            auto *buffer = wl_shm_pool_create_buffer(
+                pool,
+                0,
+                image.size,
+                image.size,
+                image.size * sizeof(std::uint32_t),
+                WL_SHM_FORMAT_ARGB8888);
+            wl_shm_pool_destroy(pool);
+            return buffer;
+        }
+
+        void applyCursor(
+            wl_buffer *buffer,
+            int size,
+            int hotX,
+            int hotY,
+            int scale) {
+            if (wl_surface_get_version(cursorSurface.get()) >= WL_SURFACE_SET_BUFFER_SCALE_SINCE_VERSION) {
+                wl_surface_set_buffer_scale(cursorSurface.get(), scale);
+            }
+            wl_pointer_set_cursor(pointer.get(), *pointerSerial, cursorSurface.get(), hotX, hotY);
+            wl_surface_attach(cursorSurface.get(), buffer, 0, 0);
+            wl_surface_damage(cursorSurface.get(), 0, 0, size / scale, size / scale);
+            wl_surface_commit(cursorSurface.get());
+        }
 
         void bindDataDevice() {
             if (!seat || !dataDeviceManager || dataDevice) {
@@ -687,13 +782,19 @@ export namespace etabli {
             wl_registry *registry,
             uint32_t name,
             const char *type,
-            uint32_t) {
+            uint32_t version) {
             auto &self = *static_cast<WaylandWindow *>(context);
             const std::string_view interfaceName(type);
-            // Bind version 1 so only version 1 events are delivered.
             if (interfaceName == "wl_compositor" && !self.compositor) {
+                uint32_t compositorVersion = 1;
+#ifdef WL_SURFACE_PREFERRED_BUFFER_SCALE_SINCE_VERSION
+                compositorVersion = std::min(version, uint32_t{WL_SURFACE_PREFERRED_BUFFER_SCALE_SINCE_VERSION});
+#else
+                static_cast<void>(version);
+#endif
                 self.compositor.reset(
-                    static_cast<wl_compositor *>(wl_registry_bind(registry, name, &wl_compositor_interface, 1)));
+                    static_cast<wl_compositor *>(
+                        wl_registry_bind(registry, name, &wl_compositor_interface, compositorVersion)));
             } else if (interfaceName == "wl_shm" && !self.shm) {
                 self.shm.reset(static_cast<wl_shm *>(wl_registry_bind(registry, name, &wl_shm_interface, 1)));
             } else if (interfaceName == "wl_seat" && !self.seat) {

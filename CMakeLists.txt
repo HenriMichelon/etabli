@@ -135,6 +135,7 @@ file(GLOB ETABLI_ICONS
         RELATIVE "${ETABLI_ICON_SRC_DIR}"
         CONFIGURE_DEPENDS
         "${ETABLI_ICON_SRC_DIR}/*.svg"
+        "${ETABLI_ICON_SRC_DIR}/cursors/*.svg"
         "${ETABLI_ICON_SRC_DIR}/edit.png"
         "${ETABLI_ICON_SRC_DIR}/etabli.png")
 foreach(ETABLI_ICON IN LISTS ETABLI_ICONS)

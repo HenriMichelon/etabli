@@ -1,6 +1,7 @@
 module etabli.edit.ui.settings.keymap;
 
 import std;
+import etabli.ui.key_chord;
 import etabli.edit.keymap;
 import etabli.edit.ui.theme;
 import etabli.locale;

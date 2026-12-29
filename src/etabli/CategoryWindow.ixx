@@ -26,7 +26,7 @@ export namespace etabli {
         std::string_view getCategoryId() const { return category.id; }
 
         void onAttach() override;
-        bool onKeyDown(KeyCode key) override;
+        bool onShortcutKey(const Key &key) override;
 
     private:
         DesktopEntry category;
