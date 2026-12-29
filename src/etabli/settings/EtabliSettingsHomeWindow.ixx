@@ -1,0 +1,42 @@
+export module etabli.app.etabli_settings_home_window;
+
+import std;
+import etabli.app.theme;
+import etabli.app.workbench_window;
+import etabli.event_manager;
+import etabli.geometry_2d;
+import etabli.types;
+import etabli.window_event;
+
+export namespace etabli {
+    class EtabliSettingsHomeWindow : public WorkbenchWindow {
+    public:
+        EtabliSettingsHomeWindow(
+            Rect workspace,
+            Rect rect,
+            bool listView,
+            float zoom,
+            bool showHiddenFiles,
+            const theme::Theme &appearance);
+
+        void onAttach() override;
+        bool shouldFocusFirstWidgetOnRestore() const override { return false; }
+
+    private:
+        struct Entry {
+            std::string label;
+            const char *icon;
+            const Event<> *open;
+        };
+
+        std::vector<Entry> entries;
+
+        bool onShortcutKey(const Key &key) override;
+        void toggleView() override;
+        void onZoomChanged() override;
+        void showEntries(int32 selection);
+        void openEntry(int32 index) const;
+
+        void onNameFilterChanged() override;
+    };
+}

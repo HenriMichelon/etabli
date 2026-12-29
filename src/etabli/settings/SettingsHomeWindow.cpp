@@ -1,7 +1,6 @@
 module etabli.app.settings_home_window;
 
 import std;
-import std;
 import etabli.app.events;
 import etabli.app.keymap;
 import etabli.app.theme;
@@ -27,6 +26,8 @@ namespace etabli {
                 ctx().events.push(OPEN_KEYMAP);
             } else if (index == 1) {
                 ctx().events.push(OPEN_DESKTOP_SETTINGS);
+            } else if (index == 2) {
+                ctx().events.push(OPEN_ETABLI_SETTINGS);
             }
         }
     }
@@ -95,8 +96,11 @@ namespace etabli {
     void SettingsHomeWindow::onNameFilterChanged() { showEntries(ui::IconGrid::NO_ITEM); }
 
     void SettingsHomeWindow::showEntries(int32 selection) {
-        const std::array names{_T("etabli_keymap"), _T("etabli_desktop_settings")};
-        const std::array glyphs{appearance.getKeymapIcon(), appearance.getDesktopSettingsIcon()};
+        const std::array names{_T("etabli_keymap"), _T("etabli_desktop_settings"), _T("etabli_application_settings")};
+        const std::array glyphs{
+            appearance.getKeymapIcon(),
+            appearance.getDesktopSettingsIcon(),
+            appearance.getSettingsIcon()};
         const auto directory = getResourceDirectory() / "icons";
         visibleEntries.clear();
         std::vector<ui::IconGridItem> items;

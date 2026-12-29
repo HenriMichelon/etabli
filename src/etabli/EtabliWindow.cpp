@@ -9,6 +9,8 @@ import etabli.app.desktop_bar_item;
 import etabli.app.desktop_bar_settings_window;
 import etabli.app.desktop_date_format;
 import etabli.app.desktop_settings_home_window;
+import etabli.app.etabli_settings_home_window;
+import etabli.app.theme_settings_window;
 import etabli.app.desktop_settings_window;
 import etabli.app.logout_dialog;
 import etabli.app.session_actions;
@@ -96,6 +98,8 @@ namespace etabli {
         subscriptions.subscribe(OPEN_SETTINGS, [this](const auto &) { openSettings(); });
         subscriptions.subscribe(OPEN_KEYMAP, [this](const auto &) { openKeymap(); });
         subscriptions.subscribe(OPEN_DESKTOP_SETTINGS, [this](const auto &) { openDesktopSettings(); });
+        subscriptions.subscribe(OPEN_ETABLI_SETTINGS, [this](const auto &) { openEtabliSettings(); });
+        subscriptions.subscribe(OPEN_THEME_SETTINGS, [this](const auto &) { openThemeSettings(); });
         subscriptions.subscribe(OPEN_DESKTOP_BAR_SETTINGS, [this](const auto &) { openDesktopBarSettings(); });
         subscriptions.subscribe(OPEN_SESSION_ACTIONS_SETTINGS, [this](const auto &) { openSessionActionsSettings(); });
         subscriptions.subscribe(OPEN_DATE_TIME_SETTINGS, [this](const auto &) { openDateTimeSettings(); });
@@ -459,6 +463,70 @@ namespace etabli {
         };
     }
 
+    void EtabliWindow::openEtabliSettings(std::optional<WindowState> restoredState) {
+        if (!etabliSettingsHome) {
+            const WindowStateKey key{"etabli_settings_home", ""};
+            const auto saved = restoredState ? restoredState : windowStates.load(key);
+            etabliSettingsHome = std::make_shared<EtabliSettingsHomeWindow>(
+                getWorkspace(),
+                getInitialWindowRect(saved),
+                saved && saved->listView,
+                saved ? saved->zoom : 1.0f,
+                saved && saved->showHiddenFiles,
+                appearance);
+            etabliSettingsHome->setDefaultKeyboardCloseEnabled(false);
+            window.addUiWindow(etabliSettingsHome);
+            if (saved) {
+                etabliSettingsHome->setScrollPosition(saved->scrollPosition);
+            }
+
+            const auto save = [this, key](const auto &) { windowStates.save(key, getEtabliSettingsHomeState()); };
+            etabliSettingsHome->subscribe(ui::FloatingWindow::OnGeometryCommitted, etabliSettingsHome->id, save);
+            etabliSettingsHome->subscribe(SETTINGS_VIEW_CHANGED, etabliSettingsHome->id, save);
+            etabliSettingsHome->subscribe(
+                ui::UIEvent::OnClose,
+                etabliSettingsHome->id,
+                [this, save](const auto &event) {
+                    save(event);
+                    const auto closing = std::exchange(etabliSettingsHome, {});
+                    closing->close();
+                });
+        }
+        window.activateUiWindow(etabliSettingsHome);
+    }
+
+    WindowState EtabliWindow::getEtabliSettingsHomeState() const {
+        return {
+            .rect = etabliSettingsHome->getRect(),
+            .listView = etabliSettingsHome->isListView(),
+            .zoom = etabliSettingsHome->getZoom(),
+            .showHiddenFiles = etabliSettingsHome->showsHiddenFiles(),
+            .scrollPosition = etabliSettingsHome->getScrollPosition(),
+        };
+    }
+
+    void EtabliWindow::openThemeSettings(std::optional<WindowState> restoredState) {
+        if (!themeSettings) {
+            const WindowStateKey key{"theme_settings", ""};
+            const auto saved = restoredState ? restoredState : windowStates.load(key);
+            themeSettings = std::make_shared<ThemeSettingsWindow>(
+                getWorkspace(),
+                getInitialWindowRect(saved),
+                appearance);
+            window.addUiWindow(themeSettings);
+            const auto save = [this, key](const auto &) { windowStates.save(key, getThemeSettingsWindowState()); };
+            themeSettings->subscribe(ui::FloatingWindow::OnGeometryCommitted, themeSettings->id, save);
+            themeSettings->subscribe(ui::UIEvent::OnClose, themeSettings->id, [this, save](const auto &event) {
+                save(event);
+                const auto closing = std::exchange(themeSettings, {});
+                closing->close();
+            });
+        }
+        window.activateUiWindow(themeSettings);
+    }
+
+    WindowState EtabliWindow::getThemeSettingsWindowState() const { return {.rect = themeSettings->getRect()}; }
+
     void EtabliWindow::openDesktopBarSettings(std::optional<WindowState> restoredState) {
         if (!desktopBarSettings) {
             const WindowStateKey key{"desktop_bar_settings", ""};
@@ -598,6 +666,8 @@ namespace etabli {
                                  static_cast<std::size_t>(settings != nullptr) +
                                  static_cast<std::size_t>(keymapSettings != nullptr) +
                                  static_cast<std::size_t>(desktopSettingsHome != nullptr) +
+                                 static_cast<std::size_t>(etabliSettingsHome != nullptr) +
+                                 static_cast<std::size_t>(themeSettings != nullptr) +
                                  static_cast<std::size_t>(dateTimeSettings != nullptr) +
                                  static_cast<std::size_t>(desktopBarSettings != nullptr) +
                                  static_cast<std::size_t>(sessionActionsSettings != nullptr);
@@ -691,6 +761,16 @@ namespace etabli {
                 openKeymap(entry.state);
                 if (entry.focused) {
                     focused = keymapSettings;
+                }
+            } else if (entry.identity.kind == "etabli_settings_home") {
+                openEtabliSettings(entry.state);
+                if (entry.focused) {
+                    focused = etabliSettingsHome;
+                }
+            } else if (entry.identity.kind == "theme_settings") {
+                openThemeSettings(entry.state);
+                if (entry.focused) {
+                    focused = themeSettings;
                 }
             } else if (entry.identity.kind == "desktop_settings_home") {
                 openDesktopSettings(entry.state);
@@ -790,6 +870,16 @@ namespace etabli {
             const auto state = getKeymapWindowState();
             windowStates.save({"keymap", ""}, state);
             session.push_back({{"keymap", ""}, {}, state, keymapSettings == focused});
+        }
+        if (etabliSettingsHome) {
+            const auto state = getEtabliSettingsHomeState();
+            windowStates.save({"etabli_settings_home", ""}, state);
+            session.push_back({{"etabli_settings_home", ""}, {}, state, etabliSettingsHome == focused});
+        }
+        if (themeSettings) {
+            const auto state = getThemeSettingsWindowState();
+            windowStates.save({"theme_settings", ""}, state);
+            session.push_back({{"theme_settings", ""}, {}, state, themeSettings == focused});
         }
         if (desktopSettingsHome) {
             const auto state = getDesktopSettingsHomeState();
