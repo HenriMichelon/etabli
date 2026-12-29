@@ -1,6 +1,10 @@
 export module etabli.app.window;
 
 import std;
+import etabli.app.directory_window;
+import etabli.app.events;
+import etabli.app.storage_devices;
+import etabli.ui.panel;
 import etabli.event_subscriptions;
 import etabli.geometry_2d;
 import etabli.native_window;
@@ -27,9 +31,18 @@ export namespace etabli {
         std::shared_ptr<ui::Window> desktop;
         std::list<std::shared_ptr<CategoryWindow>> categories;
         std::map<std::string, Rect, std::less<>> savedRects;
-        std::map<std::string, std::weak_ptr<ui::DesktopIcon>, std::less<>> categoryIcons;
+        std::weak_ptr<ui::DesktopIcon> applicationsIcon;
+        std::shared_ptr<ui::Panel> grid;
+        std::vector<StorageDevice> disks;
+        std::filesystem::path homeDirectory;
+        std::size_t desktopColumns{};
+        FileClipboard clipboard;
+        std::map<std::string, std::shared_ptr<DirectoryWindow>, std::less<>> directories;
         EventSubscriptions subscriptions;
 
+        void layoutDesktop();
+        Rect getWorkspace() const;
+        void openDirectory(const DirectoryRequest &request);
         void openCategory(const std::string &id);
         void activateCategory(std::string_view id);
         void closeCategory(const std::string &id);

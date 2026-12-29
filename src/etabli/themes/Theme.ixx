@@ -68,6 +68,9 @@ export namespace etabli::theme {
         std::string getQuitIconResource() const;
         std::string getDesktopIconResource() const;
         std::string getGlyphResource() const;
+        std::string getDirectoryToolbarResource() const;
+        std::string getDirectoryButtonResource() const;
+        std::string getDirectoryInputResource() const;
         std::string getCategoryScrollTrackResource() const;
         std::string getCategoryScrollThumbResource() const;
         ui::FloatingWindowStyle createCategoryWindowStyle(const std::filesystem::path &iconDirectory) const;

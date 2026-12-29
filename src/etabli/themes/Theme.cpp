@@ -177,6 +177,14 @@ namespace etabli::theme {
 
     std::string Theme::getGlyphResource() const { return sizeResource(layout.glyphSize); }
 
+    std::string Theme::getDirectoryToolbarResource() const { return std::format("height={}", layout.statusBarHeight); }
+
+    std::string Theme::getDirectoryButtonResource() const {
+        return sizeResource({layout.statusBarHeight, layout.statusBarHeight});
+    }
+
+    std::string Theme::getDirectoryInputResource() const { return std::format("height={}", layout.statusBarHeight); }
+
     std::string Theme::getCategoryScrollTrackResource() const { return "style=" + chrome.categoryScrollTrack; }
 
     std::string Theme::getCategoryScrollThumbResource() const { return "style=" + chrome.categoryScrollThumb; }

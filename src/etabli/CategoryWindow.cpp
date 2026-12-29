@@ -40,7 +40,7 @@ namespace etabli {
           category{std::move(category)},
           iconResource{appearance.getDesktopIconResource()} {
         for (const auto &entry : entries) {
-            if (entry.kind == DesktopEntryKind::TOOL && entry.category == this->category.id) {
+            if (entry.category == this->category.id) {
                 tools.push_back(entry);
             }
         }
@@ -125,8 +125,9 @@ namespace etabli {
                 const auto icon = row->create<ui::DesktopIcon>(iconResource, ui::Alignment::LEFTTOP);
                 icon->setPadding(layout.iconPadding);
                 icon->setContent(_T(entry.label), (iconDirectory / entry.icon).string(), glyphResource);
-                icon->subscribe(ui::DesktopIcon::ACTIVATED, icon->id, [toolId = entry.id](const auto &) {
-                    ctx().events.push(LAUNCH_TOOL, std::string{toolId});
+                icon->subscribe(ui::DesktopIcon::ACTIVATED, icon->id, [kind = entry.kind, id = entry.id](const auto &) {
+                    const auto &request = kind == DesktopEntryKind::TOOL ? LAUNCH_TOOL : OPEN_CATEGORY;
+                    ctx().events.push(request, id);
                 });
             }
         }

@@ -168,6 +168,11 @@ function(etabli_add_application target source_dir resource_file)
     file(GLOB_RECURSE sources CONFIGURE_DEPENDS "${source_dir}/*.cpp")
     file(GLOB_RECURSE modules CONFIGURE_DEPENDS "${source_dir}/*.ixx")
     if(WIN32)
+        list(FILTER sources EXCLUDE REGEX "/files/platform/linux/")
+    else()
+        list(FILTER sources EXCLUDE REGEX "/files/platform/win32/")
+    endif()
+    if(WIN32)
         set_source_files_properties("${source_dir}/${resource_file}" PROPERTIES
                 INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/src"
                 OBJECT_DEPENDS "${ETABLI_ICON_SRC_DIR}/${target}.ico")
@@ -254,6 +259,7 @@ install(DIRECTORY "${ETABLI_LOCALE_DIR}" "${SHADERS_BUILD_DIR}" "${ETABLI_THEME_
         DESTINATION . CONFIGURATIONS Release)
 
 if(WIN32)
+    target_link_libraries(etabli PRIVATE shell32 ole32 uuid)
     target_link_libraries(edit PRIVATE shell32 ws2_32)
     install(FILES $<TARGET_RUNTIME_DLLS:edit> DESTINATION bin CONFIGURATIONS Release)
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")

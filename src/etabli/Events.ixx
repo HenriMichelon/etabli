@@ -4,6 +4,12 @@ import std;
 import etabli.event_manager;
 
 export namespace etabli {
+    struct DirectoryRequest {
+        std::string id;
+        std::string title;
+        std::vector<std::filesystem::path> roots;
+    };
+
     struct LaunchFailure {
         std::string label;
         std::string reason;
@@ -11,6 +17,7 @@ export namespace etabli {
 
     inline constexpr Event<std::string> LAUNCH_TOOL{};
     inline constexpr Event<std::string> OPEN_CATEGORY{};
+    inline constexpr Event<DirectoryRequest> OPEN_DIRECTORY{};
     inline constexpr Event<LaunchFailure> TOOL_LAUNCH_FAILED{};
     inline constexpr Event<> TOOL_LAUNCHED{};
     inline constexpr Event<> QUIT{};

@@ -1,6 +1,9 @@
 module etabli.app.window;
 
 import std;
+import etabli.app.directory_window;
+import etabli.app.storage_devices;
+import etabli.event_subscriptions;
 import etabli.context;
 import etabli.event_manager;
 import etabli.geometry_2d;
@@ -76,27 +79,109 @@ namespace etabli {
         });
         desktop->subscribe(TOOL_LAUNCHED, [status](const auto &) { status->setText({}); });
 
-        const auto grid = desktop->create<ui::Panel>(ui::Alignment::FILL);
+        grid = desktop->create<ui::Panel>(ui::Alignment::FILL);
         grid->setDrawBackground(false);
         grid->setPadding(layout.desktopPadding);
-        const auto iconResource = appearance.getDesktopIconResource();
-        const auto glyphResource = appearance.getGlyphResource();
-        for (const auto &entry : catalog.getEntries()) {
-            const auto icon = grid->create<ui::DesktopIcon>(iconResource, ui::Alignment::LEFTTOP);
-            icon->setPadding(layout.iconPadding);
-            icon->setContent(_T(entry.label), (iconDirectory / entry.icon).string(), glyphResource);
-            desktop->subscribe(ui::DesktopIcon::ACTIVATED, icon->id, [kind = entry.kind, id = entry.id](const auto &) {
-                const auto &request = kind == DesktopEntryKind::TOOL ? LAUNCH_TOOL : OPEN_CATEGORY;
-                ctx().events.push(request, id);
-            });
-            if (entry.kind == DesktopEntryKind::CATEGORY) {
-                categoryIcons.emplace(entry.id, icon);
+        disks = getStorageDevices();
+        homeDirectory = getHomeDirectory();
+        layoutDesktop();
+        desktop->subscribe(ui::UIEvent::OnResize, desktop->id, [this](const auto &) { layoutDesktop(); });
+        subscriptions.subscribe(OPEN_CATEGORY, [this](const auto &event) { openCategory(event.payload); });
+        subscriptions.subscribe(OPEN_DIRECTORY, [this](const auto &event) { openDirectory(event.payload); });
+    }
+
+    void EtabliWindow::layoutDesktop() {
+        const auto &layout = appearance.getLayout();
+        const auto columns = static_cast<std::size_t>(std::max(
+            1.0f,
+            std::floor(desktop->getWidth() / (layout.desktopIconSize.width + 2 * layout.desktopPadding))));
+        if (columns == desktopColumns) {
+            return;
+        }
+        desktopColumns = columns;
+        grid->removeAll();
+        const auto iconDirectory = getResourceDirectory() / "icons";
+        std::shared_ptr<ui::Panel> row;
+        std::size_t index{};
+        const auto addIcon = [&](const std::string &title, const char *glyph, auto action) {
+            if (index % columns == 0) {
+                row = grid->create<ui::Panel>(ui::Alignment::TOP);
+                row->setDrawBackground(false);
+                row->setHeight(layout.desktopIconSize.height);
             }
+            ++index;
+            const auto icon = row->create<ui::DesktopIcon>(appearance.getDesktopIconResource(), ui::Alignment::LEFTTOP);
+            icon->setPadding(layout.iconPadding);
+            icon->setContent(title, (iconDirectory / glyph).string(), appearance.getGlyphResource());
+            icon->subscribe(ui::DesktopIcon::ACTIVATED, icon->id, [action](const auto &) { action(); });
             if (!desktop->getFocusedWidget()) {
                 icon->setFocus();
             }
+            return icon;
+        };
+
+        for (const auto &disk : disks) {
+            const auto title = std::format("{} {}", _T("etabli_disk"), disk.name);
+            addIcon(title, "etabli-disk.svg", [request = DirectoryRequest{"disk/" + disk.name, title, disk.volumes}] {
+                ctx().events.push(OPEN_DIRECTORY, request);
+            });
         }
-        subscriptions.subscribe(OPEN_CATEGORY, [this](const auto &event) { openCategory(event.payload); });
+        const auto homeTitle = _T("etabli_home");
+        const auto home = addIcon(
+            homeTitle,
+            "folder.svg",
+            [request = DirectoryRequest{"home", homeTitle, {homeDirectory}}] {
+                ctx().events.push(OPEN_DIRECTORY, request);
+            });
+        home->setEnabled(!homeDirectory.empty());
+        applicationsIcon = addIcon(_T("etabli_applications"), "etabli-applications.svg", [] {
+            ctx().events.push(OPEN_CATEGORY, std::string{});
+        });
+    }
+
+    Rect EtabliWindow::getWorkspace() const {
+        return {0.0f, 0.0f, desktop->getWidth(), desktop->getHeight() - appearance.getLayout().statusBarHeight};
+    }
+
+    void EtabliWindow::openDirectory(const DirectoryRequest &request) {
+        const auto existing = directories.find(request.id);
+        if (existing != directories.end()) {
+            window.activateUiWindow(existing->second);
+            return;
+        }
+
+        const auto &layout = appearance.getLayout();
+        auto rect = layout.categoryInitialRect;
+        const auto offset = static_cast<float>(categories.size() + directories.size()) * layout.categoryCascadeOffset;
+        rect.x += offset;
+        rect.y -= offset;
+        const auto directory = std::make_shared<DirectoryWindow>(
+            request.title,
+            request.roots,
+            getWorkspace(),
+            rect,
+            appearance,
+            clipboard);
+        directories.emplace(request.id, directory);
+        window.addUiWindow(directory);
+        directory->subscribe(
+            ui::UIEvent::OnGotFocus,
+            directory->id,
+            [this, weak = std::weak_ptr{directory}](const auto &) {
+                if (const auto focused = weak.lock()) {
+                    window.activateUiWindow(focused);
+                }
+            });
+        directory->subscribe(ui::UIEvent::OnClose, directory->id, [this, id = request.id](const auto &) {
+            const auto found = directories.find(id);
+            if (found != directories.end()) {
+                const auto closing = found->second;
+                directories.erase(found);
+                closing->close();
+            }
+        });
+        window.activateUiWindow(directory);
+        directory->focusNextWidget();
     }
 
     void EtabliWindow::openCategory(const std::string &id) {
@@ -109,28 +194,27 @@ namespace etabli {
             return;
         }
 
-        const auto *entry = catalog.find(DesktopEntryKind::CATEGORY, id);
+        const DesktopEntry applications{
+            .kind = DesktopEntryKind::CATEGORY,
+            .label = "etabli_applications",
+        };
+        const auto *entry = id.empty() ? &applications : catalog.find(DesktopEntryKind::CATEGORY, id);
         if (!entry) {
             return;
         }
 
         const auto &layout = appearance.getLayout();
-        const Rect workspace{
-            0.0f,
-            0.0f,
-            desktop->getWidth(),
-            desktop->getHeight() - layout.statusBarHeight,
-        };
         auto rect = layout.categoryInitialRect;
         if (const auto saved = savedRects.find(id); saved != savedRects.end()) {
             rect = saved->second;
         } else {
-            const auto offset = static_cast<float>(categories.size()) * layout.categoryCascadeOffset;
+            const auto offset = static_cast<float>(categories.size() + directories.size()) *
+                                layout.categoryCascadeOffset;
             rect.x += offset;
             rect.y -= offset;
         }
         const auto
-            category = std::make_shared<CategoryWindow>(*entry, catalog.getEntries(), workspace, rect, appearance);
+            category = std::make_shared<CategoryWindow>(*entry, catalog.getEntries(), getWorkspace(), rect, appearance);
         window.addUiWindow(category);
         category->subscribe(ui::UIEvent::OnGotFocus, category->id, [this, id](const auto &) { activateCategory(id); });
         category->subscribe(ui::UIEvent::OnClose, category->id, [this, id](const auto &) { closeCategory(id); });
@@ -162,11 +246,8 @@ namespace etabli {
             window.activateUiWindow(next);
             next->focusNextWidget();
         } else {
-            const auto shortcut = categoryIcons.find(id);
-            if (shortcut != categoryIcons.end()) {
-                if (const auto icon = shortcut->second.lock()) {
-                    icon->setFocus();
-                }
+            if (const auto icon = applicationsIcon.lock()) {
+                icon->setFocus();
             }
         }
         category->close();
