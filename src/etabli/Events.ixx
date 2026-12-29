@@ -1,6 +1,7 @@
 export module etabli.app.events;
 
 import std;
+import etabli.app.window_state_store;
 import etabli.event_manager;
 
 export namespace etabli {
@@ -9,6 +10,7 @@ export namespace etabli {
         std::string title;
         std::vector<std::filesystem::path> roots;
         std::optional<std::filesystem::path> initialDirectory{};
+        std::optional<WindowState> parentState{};
     };
 
     struct LaunchFailure {
