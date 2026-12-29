@@ -35,14 +35,15 @@ namespace etabli::workbench {
         window.setUiDefaultStyle(appearance.createStyle());
         desktop = window.createUiWindow(RECT_FULLSCREEN);
         const auto iconDirectory = getResourceDirectory() / "icons";
+        const auto &layout = appearance.getLayout();
 
         const auto bar = desktop->create<ui::Box>(appearance.getStatusBarResource(), ui::Alignment::TOP);
-        bar->setPadding(theme::STATUS_BAR_PADDING);
-        const auto quit = bar->create<ui::Button>(std::string{theme::QUIT_BUTTON_RESOURCE}, ui::Alignment::RIGHTCENTER);
+        bar->setPadding(layout.statusBarPadding);
+        const auto quit = bar->create<ui::Button>(appearance.getQuitButtonResource(), ui::Alignment::RIGHTCENTER);
         quit->create<ui::IconSVG>(
-            std::string{theme::QUIT_ICON_RESOURCE},
+            appearance.getQuitIconResource(),
             ui::Alignment::CENTER,
-            (iconDirectory / "workbench-quit.svg").string());
+            (iconDirectory / appearance.getQuitIcon()).string());
         bar->create<ui::Text>(ui::Alignment::LEFTCENTER, _T("workbench_title"));
         desktop->subscribe(ui::UIEvent::OnClick, quit->id, [](const auto &) { ctx().events.push(QUIT); });
         desktop->subscribe(ui::UIEvent::OnKeyDown, quit->id, [](const auto &event) {
@@ -69,15 +70,13 @@ namespace etabli::workbench {
 
         const auto grid = desktop->create<ui::Panel>(ui::Alignment::FILL);
         grid->setDrawBackground(false);
-        grid->setPadding(theme::DESKTOP_PADDING);
+        grid->setPadding(layout.desktopPadding);
         const auto iconResource = appearance.getDesktopIconResource();
+        const auto glyphResource = appearance.getGlyphResource();
         for (const auto &entry : catalog.getEntries()) {
             const auto icon = grid->create<ui::DesktopIcon>(iconResource, ui::Alignment::LEFTTOP);
-            icon->setPadding(theme::ICON_PADDING);
-            icon->setContent(
-                _T(entry.label),
-                (iconDirectory / entry.icon).string(),
-                std::string{theme::GLYPH_RESOURCE});
+            icon->setPadding(layout.iconPadding);
+            icon->setContent(_T(entry.label), (iconDirectory / entry.icon).string(), glyphResource);
             desktop->subscribe(ui::DesktopIcon::ACTIVATED, icon->id, [kind = entry.kind, id = entry.id](const auto &) {
                 const auto &request = kind == DesktopEntryKind::TOOL ? LAUNCH_TOOL : OPEN_CATEGORY;
                 ctx().events.push(request, id);
@@ -107,17 +106,18 @@ namespace etabli::workbench {
             return;
         }
 
+        const auto &layout = appearance.getLayout();
         const Rect workspace{
             0.0f,
             0.0f,
             desktop->getWidth(),
-            desktop->getHeight() - theme::STATUS_BAR_HEIGHT,
+            desktop->getHeight() - layout.statusBarHeight,
         };
-        auto rect = theme::CATEGORY_INITIAL_RECT;
+        auto rect = layout.categoryInitialRect;
         if (const auto saved = savedRects.find(id); saved != savedRects.end()) {
             rect = saved->second;
         } else {
-            const auto offset = static_cast<float>(categories.size()) * theme::CATEGORY_CASCADE_OFFSET;
+            const auto offset = static_cast<float>(categories.size()) * layout.categoryCascadeOffset;
             rect.x += offset;
             rect.y -= offset;
         }

@@ -32,10 +32,11 @@ namespace etabli::workbench {
                   .title = _T(category.label),
                   .initialRect = initialRect,
                   .workspace = workspace,
-                  .minimumWidth = theme::CATEGORY_MIN_WIDTH,
-                  .minimumHeight = theme::CATEGORY_MIN_HEIGHT,
+                  .minimumWidth = appearance.getLayout().categoryMinimumSize.width,
+                  .minimumHeight = appearance.getLayout().categoryMinimumSize.height,
               },
               appearance.createCategoryWindowStyle(getResourceDirectory() / "icons")},
+          appearance{appearance},
           category{std::move(category)},
           iconResource{appearance.getDesktopIconResource()} {
         for (const auto &entry : entries) {
@@ -50,8 +51,8 @@ namespace etabli::workbench {
         scrollBar = getSideRail().create<ui::VScrollBar>(ui::Alignment::FILL);
         scrollBar->setTabStop(false);
         scrollBar->setResources(
-            std::string{theme::CATEGORY_SCROLL_TRACK_RESOURCE},
-            std::string{theme::CATEGORY_SCROLL_THUMB_RESOURCE});
+            appearance.getCategoryScrollTrackResource(),
+            appearance.getCategoryScrollThumbResource());
         subscribe(ui::UIEvent::OnValueChange, scrollBar->id, [this](const auto &) { layoutIcons(); });
         layoutIcons();
     }
@@ -93,10 +94,12 @@ namespace etabli::workbench {
             return;
         }
         auto &iconGrid = getContent();
+        const auto &layout = appearance.getLayout();
+        const auto rowHeight = std::max(layout.categoryRowHeight, layout.desktopIconSize.height);
         const auto newColumns = static_cast<std::size_t>(
-            std::max(1.0f, std::floor(iconGrid.getWidth() / (theme::ICON_WIDTH + 1))));
+            std::max(1.0f, std::floor(iconGrid.getWidth() / (layout.desktopIconSize.width + 1))));
         const auto newVisibleRows = static_cast<std::size_t>(
-            std::max(1.0f, std::floor(iconGrid.getHeight() / (theme::CATEGORY_ROW_HEIGHT + 1))));
+            std::max(1.0f, std::floor(iconGrid.getHeight() / (rowHeight + 1))));
         const auto rowCount = (tools.size() + newColumns - 1) / newColumns;
         const auto maxFirstRow = rowCount - std::min(rowCount, newVisibleRows);
         scrollBar->setMax(static_cast<float>(maxFirstRow));
@@ -111,19 +114,17 @@ namespace etabli::workbench {
         const auto hadIconFocus = std::dynamic_pointer_cast<ui::DesktopIcon>(getFocusedWidget()) != nullptr;
         iconGrid.removeAll();
         const auto iconDirectory = getResourceDirectory() / "icons";
+        const auto glyphResource = appearance.getGlyphResource();
         for (auto rowIndex = firstRow; rowIndex < std::min(rowCount, firstRow + visibleRows); ++rowIndex) {
             const auto row = iconGrid.create<ui::Panel>(ui::Alignment::TOP);
             row->setDrawBackground(false);
-            row->setHeight(theme::CATEGORY_ROW_HEIGHT);
+            row->setHeight(rowHeight);
             const auto start = rowIndex * columns;
             for (auto index = start; index < std::min(tools.size(), start + columns); ++index) {
                 const auto &entry = tools[index];
                 const auto icon = row->create<ui::DesktopIcon>(iconResource, ui::Alignment::LEFTTOP);
-                icon->setPadding(theme::ICON_PADDING);
-                icon->setContent(
-                    _T(entry.label),
-                    (iconDirectory / entry.icon).string(),
-                    std::string{theme::GLYPH_RESOURCE});
+                icon->setPadding(layout.iconPadding);
+                icon->setContent(_T(entry.label), (iconDirectory / entry.icon).string(), glyphResource);
                 icon->subscribe(ui::DesktopIcon::ACTIVATED, icon->id, [toolId = entry.id](const auto &) {
                     ctx().events.push(LAUNCH_TOOL, std::string{toolId});
                 });

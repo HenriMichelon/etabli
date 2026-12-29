@@ -33,6 +33,7 @@ export namespace etabli::workbench {
             float y) override;
 
     private:
+        const theme::Theme &appearance;
         DesktopEntry category;
         std::string iconResource;
         std::vector<DesktopEntry> tools;
