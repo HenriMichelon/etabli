@@ -5,9 +5,12 @@ import etabli.geometry_2d;
 import etabli.resources.svg;
 import etabli.types;
 import etabli.utils;
+import etabli.ui.core;
+import etabli.ui.floating_window;
 import etabli.ui.image;
 import etabli.ui.list_box;
 import etabli.ui.menu;
+import etabli.ui.style_material;
 import etabli.ui.tab_container;
 import etabli.ui.tooltip;
 import etabli.ui.style_resource;
@@ -101,11 +104,16 @@ namespace etabli::ui {
             case Widget::TOGGLEBUTTON:
                 color = button;
                 break;
-            case Widget::PANEL:
-                if (!getOption("color_panel").empty()) {
+            case Widget::PANEL: {
+                const auto materialFloatingWindowBackground = widget.getParent() == nullptr && widget.isAttached() &&
+                                                              dynamic_cast<const FloatingWindow *>(
+                                                                  &widget.getWindow()) != nullptr &&
+                                                              dynamic_cast<const StyleMaterial *>(this) != nullptr;
+                if (!materialFloatingWindowBackground && !getOption("color_panel").empty()) {
                     color = extractColor("color_panel", fgDown);
                 }
                 break;
+            }
             case Widget::RICHTEXTAREA:
                 if (!getOption("color_rich_text_background").empty()) {
                     color = extractColor("color_rich_text_background", fgDown);

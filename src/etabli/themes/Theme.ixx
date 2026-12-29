@@ -127,6 +127,7 @@ export namespace etabli::theme {
         std::optional<Color> desktopBackground;
         std::optional<Color> statusBarBackground;
         std::optional<Color> categoryFrameBackground;
+        std::optional<Color> floatingWindowBackground;
         std::optional<Color> categoryTitleBackground;
         std::optional<Color> iconSelection;
         std::optional<Color> inactiveTitleText;

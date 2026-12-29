@@ -3,6 +3,7 @@ module etabli.ui.style_material;
 import etabli.types;
 import etabli.utils;
 import etabli.ui.check_widget;
+import etabli.ui.floating_window;
 import etabli.ui.tooltip;
 
 namespace etabli::ui {
@@ -148,7 +149,10 @@ namespace etabli::ui {
         if (!widget.isDrawBackground()) {
             return;
         }
-        auto c = resources.customColor ? resources.color : surface;
+        const auto isFloatingWindowBackground = widget.getParent() == nullptr && widget.isAttached() &&
+                                                dynamic_cast<const FloatingWindow *>(&widget.getWindow()) != nullptr;
+        const auto &background = isFloatingWindowBackground ? fgUp : surface;
+        auto c = resources.customColor ? resources.color : background;
         c.a = widget.getTransparency();
         renderer.setPenColor(c);
         renderer.drawRect(widget.getRect());
@@ -161,6 +165,14 @@ namespace etabli::ui {
         const bool pushable) const {
         const auto &rect = widget.getRect();
         if ((rect.width < 4) || (rect.height < 4)) {
+            return;
+        }
+        const auto *floatingWindow = widget.getType() == Widget::BOX && widget.isAttached()
+                                         ? dynamic_cast<const FloatingWindow *>(&widget.getWindow())
+                                         : nullptr;
+        if (floatingWindow && floatingWindow->isFrameOutline(widget)) {
+            renderer.setPenColor(fade(widget.isEnabled() ? outline : outlineVariant, widget));
+            renderer.drawRoundedRect(rect, 0.0f, OUTLINE_WIDTH);
             return;
         }
         const auto fill = resources.style == StyleResource::LOWERED ? surfaceContainer : fgUp;
@@ -178,6 +190,10 @@ namespace etabli::ui {
             return;
         }
         drawContainer(widget, rect, resources, renderer, fill, cornerRadius);
+        if (floatingWindow && floatingWindow->isTitleBar(widget)) {
+            renderer.setPenColor(fade(outlineVariant, widget));
+            renderer.drawLine({rect.x, rect.y}, {rect.x + rect.width, rect.y}, OUTLINE_WIDTH);
+        }
         if (pushable) {
             drawStateLayer(widget, rect, cornerRadius, renderer);
         }

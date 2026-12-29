@@ -60,6 +60,8 @@ export namespace etabli::ui {
             FloatingWindowStyle style);
 
         bool hasWindowFocus() const { return hasFocus; }
+        bool isFrameOutline(const Widget &widget) const;
+        bool isTitleBar(const Widget &widget) const { return titleBar.get() == &widget; }
         void setDefaultKeyboardCloseEnabled(bool enabled) { defaultKeyboardCloseEnabled = enabled; }
         void requestClose() const;
 
@@ -91,6 +93,7 @@ export namespace etabli::ui {
         FloatingWindowConfiguration configuration;
         FloatingWindowStyle style;
         std::shared_ptr<Box> titleBar;
+        std::shared_ptr<Box> frameOutline;
         std::shared_ptr<ResizeGrip> resizeGrip;
         std::shared_ptr<Text> caption;
         std::shared_ptr<Panel> content;

@@ -72,6 +72,8 @@ namespace etabli::ui {
         titleBar->addAfter(action, nullptr, Alignment::RIGHTCENTER, resource);
     }
 
+    bool FloatingWindow::isFrameOutline(const Widget &widget) const { return frameOutline.get() == &widget; }
+
     void FloatingWindow::onAttach() {
         setWidget(std::make_shared<Panel>(), style.frameResource);
 
@@ -117,8 +119,9 @@ namespace etabli::ui {
         content = body->create<Panel>(Alignment::FILL);
         content->setDrawBackground(false);
 
-        const auto outline = add(std::make_shared<Box>(), Alignment::FILL, style.frameResource, true);
-        outline->setDrawBackground(false);
+        frameOutline = std::make_shared<Box>();
+        frameOutline->setDrawBackground(false);
+        add(frameOutline, Alignment::FILL, style.frameResource, true);
 
         const auto windowId = getNativeWindow().id;
         subscribe(UIEvent::OnMouseMove, windowId, [this](const auto &event) {
@@ -139,6 +142,7 @@ namespace etabli::ui {
     void FloatingWindow::onDetach() {
         onLostFocus();
         titleBar.reset();
+        frameOutline.reset();
         caption.reset();
         resizeGrip.reset();
         content.reset();

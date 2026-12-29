@@ -149,6 +149,8 @@
         "icons": {
             "categoryGripIcon": "etabli-resize.svg"
         },
-        "colors": {}
+        "colors": {
+            "floatingWindowBackground": [0.2745, 0.3216, 0.3804, 1.0]
+        }
     }
 }

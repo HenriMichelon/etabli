@@ -148,6 +148,7 @@ namespace etabli::theme {
         categoryTitleBackground = statusBarBackground;
         iconSelection = ui::ThemeDocument::readColor(colors["selection"]);
         categoryFrameBackground = ui::ThemeDocument::readColor(desktopColors["categoryFrameBackground"]);
+        floatingWindowBackground = ui::ThemeDocument::readColor(desktopColors["floatingWindowBackground"]);
         inactiveTitleText = ui::ThemeDocument::readColor(desktopColors["inactiveTitleText"]);
     }
 
@@ -241,7 +242,9 @@ namespace etabli::theme {
 
     ui::FloatingWindowStyle Theme::createWorkbenchWindowStyle(const std::filesystem::path &iconDirectory) const {
         return {
-            .frameResource = withColor("style=" + chrome.categoryFrame, categoryFrameBackground),
+            .frameResource = withColor(
+                "style=" + chrome.categoryFrame,
+                floatingWindowBackground ? floatingWindowBackground : categoryFrameBackground),
             .titleResource = withColor(
                 std::format("height={};style={}", layout.categoryTitleHeight, chrome.categoryTitle),
                 categoryTitleBackground),
