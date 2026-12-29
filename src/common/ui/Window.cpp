@@ -289,7 +289,8 @@ namespace etabli::ui {
         return consumed;
     }
 
-    void Window::clearMouseHover() const {
+    void Window::clearMouseHover() {
+        onPointerLeave();
         if (rootWidget) {
             rootWidget->clearMouseHover();
         }
@@ -302,6 +303,7 @@ namespace etabli::ui {
         if (!visible) {
             return false;
         }
+        onPointerMove(X, Y);
         bool consumed = false;
         if ((focusedWidget != nullptr) && (focusedWidget->isMouseMoveOnFocus())) {
             consumed = focusedWidget->eventMouseMove(B, X, Y);

@@ -40,9 +40,13 @@ export namespace etabli {
             const theme::Theme &appearance,
             FileClipboard &clipboard,
             const WindowStateStore &windowStates,
-            WindowStateKey locationKey);
+            WindowStateKey locationKey,
+            std::optional<std::filesystem::path> initialDirectory,
+            std::optional<bool> initialListView);
 
         void saveState();
+        std::optional<std::filesystem::path> getCurrentDirectory() const;
+        bool isListView() const { return view == View::LIST; }
 
         void onAttach() override;
         void onDetach() override;
@@ -58,6 +62,8 @@ export namespace etabli {
         FileClipboard &clipboard;
         const WindowStateStore &windowStates;
         WindowStateKey locationKey;
+        std::optional<std::filesystem::path> initialDirectory;
+        std::optional<bool> initialListView;
         std::vector<std::filesystem::path> roots;
         std::vector<std::filesystem::path> history;
         std::size_t historyIndex{};

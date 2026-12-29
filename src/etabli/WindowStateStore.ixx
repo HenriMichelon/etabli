@@ -14,6 +14,12 @@ export namespace etabli {
         bool listView{};
     };
 
+    struct SessionWindow {
+        WindowStateKey identity;
+        std::u8string directory;
+        WindowState state;
+    };
+
     class WindowStateStore {
     public:
         WindowStateStore();
@@ -23,6 +29,9 @@ export namespace etabli {
         bool save(
             const WindowStateKey &key,
             const WindowState &state) const;
+
+        std::vector<SessionWindow> loadSession() const;
+        void saveSession(std::span<const SessionWindow> windows) const;
 
         static WindowStateKey directoryKey(const std::filesystem::path &path);
 

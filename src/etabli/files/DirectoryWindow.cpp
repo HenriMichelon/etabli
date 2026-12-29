@@ -41,7 +41,9 @@ namespace etabli {
         const theme::Theme &appearance,
         FileClipboard &clipboard,
         const WindowStateStore &windowStates,
-        WindowStateKey locationKey)
+        WindowStateKey locationKey,
+        std::optional<std::filesystem::path> initialDirectory,
+        std::optional<bool> initialListView)
         : FloatingWindow{
               ui::FloatingWindowConfiguration{
                   .title = std::move(title),
@@ -55,6 +57,8 @@ namespace etabli {
           clipboard{clipboard},
           windowStates{windowStates},
           locationKey{std::move(locationKey)},
+          initialDirectory{std::move(initialDirectory)},
+          initialListView{initialListView},
           roots{std::move(roots)} {}
 
     void DirectoryWindow::onAttach() {
@@ -160,8 +164,9 @@ namespace etabli {
 
         subscribe(ui::FloatingWindow::OnGeometryCommitted, id, [this](const auto &) { saveState(); });
 
-        if (roots.size() == 1) {
-            navigate(roots.front());
+        const auto start = initialDirectory.value_or(roots.size() == 1 ? roots.front() : std::filesystem::path{});
+        if (!start.empty()) {
+            navigate(start);
         } else {
             history.emplace_back();
             showCurrentLocation();
@@ -195,6 +200,13 @@ namespace etabli {
         }
     }
 
+    std::optional<std::filesystem::path> DirectoryWindow::getCurrentDirectory() const {
+        if (history.empty()) {
+            return {};
+        }
+        return history[historyIndex];
+    }
+
     WindowStateKey DirectoryWindow::currentStateKey() const {
         if (isVolumeList()) {
             return locationKey;
@@ -224,7 +236,9 @@ namespace etabli {
         clearView();
         lastSavedWindowRect = getRect();
         savedState = windowStates.load(currentStateKey());
-        setView(savedState && savedState->listView ? View::LIST : View::ICONS);
+        const auto listView = initialListView.value_or(savedState && savedState->listView);
+        initialListView.reset();
+        setView(listView ? View::LIST : View::ICONS);
         watchDirectory();
         refresh();
     }

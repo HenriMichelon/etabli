@@ -91,7 +91,8 @@ namespace etabli {
         desktop->subscribe(ui::UIEvent::OnResize, desktop->id, [this](const auto &) { layoutDesktop(); });
         subscriptions.subscribe(OPEN_CATEGORY, [this](const auto &event) { openCategory(event.payload); });
         subscriptions.subscribe(OPEN_DIRECTORY, [this](const auto &event) { openDirectory(event.payload); });
-        subscriptions.subscribe(MainLoop::QUIT, [this](const auto &) { saveWindowStates(); });
+        subscriptions.subscribe(MainLoop::QUIT, [this](const auto &) { saveWindowSession(); });
+        restoreWindowSession();
     }
 
     void EtabliWindow::layoutDesktop() {
@@ -147,7 +148,9 @@ namespace etabli {
         return {0.0f, 0.0f, desktop->getWidth(), desktop->getHeight() - appearance.getLayout().statusBarHeight};
     }
 
-    void EtabliWindow::openDirectory(const DirectoryRequest &request) {
+    void EtabliWindow::openDirectory(
+        const DirectoryRequest &request,
+        std::optional<WindowState> restoredState) {
         const auto existing = directories.find(request.id);
         if (existing != directories.end()) {
             window.activateUiWindow(existing->second);
@@ -162,7 +165,8 @@ namespace etabli {
         const WindowStateKey locationKey{"location", request.id};
         const auto stateKey = request.roots.size() == 1 ? WindowStateStore::directoryKey(request.roots.front())
                                                         : locationKey;
-        if (const auto saved = windowStates.load(stateKey)) {
+        const auto saved = restoredState ? restoredState : windowStates.load(stateKey);
+        if (saved) {
             rect = saved->rect;
         }
         const auto directory = std::make_shared<DirectoryWindow>(
@@ -173,14 +177,16 @@ namespace etabli {
             appearance,
             clipboard,
             windowStates,
-            locationKey);
+            locationKey,
+            request.initialDirectory,
+            restoredState ? std::optional{restoredState->listView} : std::nullopt);
         directories.emplace(request.id, directory);
         window.addUiWindow(directory);
         directory->subscribe(
             ui::UIEvent::OnGotFocus,
             directory->id,
             [this, weak = std::weak_ptr{directory}](const auto &) {
-                if (const auto focused = weak.lock()) {
+                if (const auto focused = weak.lock(); focused && focused->hasWindowFocus()) {
                     window.activateUiWindow(focused);
                 }
             });
@@ -197,7 +203,9 @@ namespace etabli {
         directory->focusNextWidget();
     }
 
-    void EtabliWindow::openCategory(const std::string &id) {
+    void EtabliWindow::openCategory(
+        const std::string &id,
+        std::optional<WindowState> restoredState) {
         const auto open = std::ranges::find(categories, std::string_view{id}, &CategoryWindow::getCategoryId);
         if (open != categories.end()) {
             activateCategory(id);
@@ -218,7 +226,7 @@ namespace etabli {
 
         const auto &layout = appearance.getLayout();
         auto rect = layout.categoryInitialRect;
-        const auto saved = windowStates.load({"category", id});
+        const auto saved = restoredState ? restoredState : windowStates.load({"category", id});
         if (saved) {
             rect = saved->rect;
         } else {
@@ -235,7 +243,14 @@ namespace etabli {
             saved && saved->listView,
             appearance);
         window.addUiWindow(category);
-        category->subscribe(ui::UIEvent::OnGotFocus, category->id, [this, id](const auto &) { activateCategory(id); });
+        category->subscribe(
+            ui::UIEvent::OnGotFocus,
+            category->id,
+            [this, weak = std::weak_ptr{category}](const auto &) {
+                if (const auto focused = weak.lock(); focused && focused->hasWindowFocus()) {
+                    activateCategory(focused->getCategoryId());
+                }
+            });
         category->subscribe(ui::UIEvent::OnClose, category->id, [this, id](const auto &) { closeCategory(id); });
         const auto save = [this, weak = std::weak_ptr{category}](const auto &) {
             if (const auto changed = weak.lock()) {
@@ -285,12 +300,57 @@ namespace etabli {
             {category.getRect(), category.isListView()});
     }
 
-    void EtabliWindow::saveWindowStates() const {
+    void EtabliWindow::restoreWindowSession() {
+        for (const auto &entry : windowStates.loadSession()) {
+            const auto &id = entry.identity.key;
+            if (entry.identity.kind == "category") {
+                openCategory(id, entry.state);
+            } else if (entry.identity.kind == "location") {
+                std::filesystem::path directory;
+                try {
+                    directory = std::filesystem::path{entry.directory};
+                } catch (const std::filesystem::filesystem_error &) {
+                    continue;
+                }
+                std::error_code error;
+                if (!directory.empty() &&
+                    (!directory.is_absolute() || !std::filesystem::is_directory(directory, error))) {
+                    continue;
+                }
+                if (id == "home" && !homeDirectory.empty() && !directory.empty()) {
+                    openDirectory({id, _T("etabli_home"), {homeDirectory}, std::move(directory)}, entry.state);
+                } else if (id.starts_with("disk/")) {
+                    const auto disk = std::ranges::find(disks, std::string_view{id}.substr(5), &StorageDevice::name);
+                    if (disk != disks.end()) {
+                        const auto title = std::format("{} {}", _T("etabli_disk"), disk->name);
+                        openDirectory({id, title, disk->volumes, std::move(directory)}, entry.state);
+                    }
+                }
+            }
+        }
+    }
+
+    void EtabliWindow::saveWindowSession() const {
+        std::vector<SessionWindow> session;
+        session.reserve(categories.size() + directories.size());
+        for (const auto &[id, directory] : directories) {
+            directory->saveState();
+            if (const auto path = directory->getCurrentDirectory()) {
+                session.push_back({
+                    {"location", id},
+                    path->generic_u8string(),
+                    {directory->getRect(), directory->isListView()},
+                });
+            }
+        }
         for (const auto &category : categories) {
             saveCategoryState(*category);
+            session.push_back({
+                {"category", std::string{category->getCategoryId()}},
+                {},
+                {category->getRect(), category->isListView()},
+            });
         }
-        for (const auto &entry : directories) {
-            entry.second->saveState();
-        }
+        windowStates.saveSession(session);
     }
 }

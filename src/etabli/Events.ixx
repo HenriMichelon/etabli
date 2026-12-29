@@ -8,6 +8,7 @@ export namespace etabli {
         std::string id;
         std::string title;
         std::vector<std::filesystem::path> roots;
+        std::optional<std::filesystem::path> initialDirectory{};
     };
 
     struct LaunchFailure {

@@ -43,11 +43,16 @@ export namespace etabli {
 
         void layoutDesktop();
         Rect getWorkspace() const;
-        void openDirectory(const DirectoryRequest &request);
-        void openCategory(const std::string &id);
+        void openDirectory(
+            const DirectoryRequest &request,
+            std::optional<WindowState> restoredState = {});
+        void openCategory(
+            const std::string &id,
+            std::optional<WindowState> restoredState = {});
         void activateCategory(std::string_view id);
         void closeCategory(const std::string &id);
         void saveCategoryState(const CategoryWindow &category) const;
-        void saveWindowStates() const;
+        void restoreWindowSession();
+        void saveWindowSession() const;
     };
 }

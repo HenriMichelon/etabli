@@ -86,7 +86,7 @@
             "quitButtonSize": [20, 20],
             "desktopIconSize": [138, 92],
             "glyphSize": [54, 54],
-            "categoryInitialRect": [76, 260, 410, 360],
+            "categoryInitialRect": [76, 260, 440, 360],
             "categoryMinimumSize": [185, 176],
             "categoryCascadeOffset": 26,
             "categoryFramePadding": 0,

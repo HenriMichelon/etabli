@@ -391,6 +391,11 @@ export namespace etabli::ui {
             return false;
         }
 
+        virtual void onPointerMove(
+            float x,
+            float y) {}
+        virtual void onPointerLeave() {}
+
         /**
          * Event called when the Window got the keyboard focus.
          */
@@ -542,7 +547,7 @@ export namespace etabli::ui {
 
         uint32 draw(uint32 layer);
 
-        void clearMouseHover() const;
+        void clearMouseHover();
 
         bool cycleFocus(bool forward) const;
 

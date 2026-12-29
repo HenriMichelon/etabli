@@ -59,6 +59,8 @@ export namespace etabli::ui {
             FloatingWindowConfiguration configuration,
             FloatingWindowStyle style);
 
+        bool hasWindowFocus() const { return hasFocus; }
+
         Panel &getContent() const;
         Panel &getSideRail() const;
         const std::shared_ptr<VScrollBar> &getScrollBar() const { return scrollBar; }
@@ -75,6 +77,10 @@ export namespace etabli::ui {
             float y) override;
 
     protected:
+        void onPointerMove(
+            float x,
+            float y) override;
+        void onPointerLeave() override;
         void addTitleAction(
             const std::shared_ptr<Widget> &action,
             const std::string &resource);
@@ -89,13 +95,16 @@ export namespace etabli::ui {
         std::shared_ptr<Panel> sideRail;
         std::shared_ptr<VScrollBar> scrollBar;
         std::optional<FloatingWindowDrag> drag;
-        bool showingResizeCursor{false};
+        MouseCursor resizeCursor{MouseCursor::arrow};
         bool hasFocus{false};
 
         void finishDrag();
         void updateTitleColor();
         void requestClose() const;
-        void showResizeCursor(bool show);
+        void setResizeCursor(MouseCursor cursor);
+        MouseCursor getResizeCursor(
+            float x,
+            float y) const;
         uint32 getResizeEdges(
             float x,
             float y) const;

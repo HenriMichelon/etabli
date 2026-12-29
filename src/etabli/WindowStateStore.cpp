@@ -23,6 +23,40 @@ namespace etabli {
             return std::isfinite(rect.x) && std::isfinite(rect.y) && std::isfinite(rect.width) &&
                    std::isfinite(rect.height) && rect.width > 0 && rect.height > 0;
         }
+
+        WindowState readState(
+            sqlite3_stmt *statement,
+            int column) {
+            const Rect rect{
+                static_cast<float>(sqlite3_column_double(statement, column)),
+                static_cast<float>(sqlite3_column_double(statement, column + 1)),
+                static_cast<float>(sqlite3_column_double(statement, column + 2)),
+                static_cast<float>(sqlite3_column_double(statement, column + 3)),
+            };
+            const auto view = sqlite3_column_text(statement, column + 4);
+            return {rect, view && std::string_view{reinterpret_cast<const char *>(view)} == "list"};
+        }
+
+        bool bindState(
+            sqlite3_stmt *statement,
+            int column,
+            const WindowState &state) {
+            const auto &rect = state.rect;
+            return sqlite3_bind_double(statement, column, rect.x) == SQLITE_OK &&
+                   sqlite3_bind_double(statement, column + 1, rect.y) == SQLITE_OK &&
+                   sqlite3_bind_double(statement, column + 2, rect.width) == SQLITE_OK &&
+                   sqlite3_bind_double(statement, column + 3, rect.height) == SQLITE_OK &&
+                   sqlite3_bind_text(statement, column + 4, state.listView ? "list" : "icons", -1, SQLITE_STATIC) ==
+                       SQLITE_OK;
+        }
+
+        std::string readText(
+            sqlite3_stmt *statement,
+            int column) {
+            const auto *text = reinterpret_cast<const char *>(sqlite3_column_text(statement, column));
+            return text ? std::string{text, static_cast<std::size_t>(sqlite3_column_bytes(statement, column))}
+                        : std::string{};
+        }
     }
 
     struct WindowStateStore::Database {
@@ -87,6 +121,17 @@ namespace etabli {
                     view TEXT NOT NULL,
                     PRIMARY KEY (kind, key)
                 ) WITHOUT ROWID;
+                CREATE TABLE session_window (
+                    position INTEGER PRIMARY KEY,
+                    kind TEXT NOT NULL,
+                    key TEXT NOT NULL,
+                    directory TEXT NOT NULL,
+                    x REAL NOT NULL,
+                    y REAL NOT NULL,
+                    width REAL NOT NULL,
+                    height REAL NOT NULL,
+                    view TEXT NOT NULL
+                );
                 PRAGMA user_version = 1;
             )sql";
             if ((version == 0 && sqlite3_exec(connection, schema, nullptr, nullptr, nullptr) != SQLITE_OK) ||
@@ -139,15 +184,9 @@ namespace etabli {
         auto *statement = database->read.get();
         std::optional<WindowState> state;
         if (bindKey(statement, key) && sqlite3_step(statement) == SQLITE_ROW) {
-            const Rect rect{
-                static_cast<float>(sqlite3_column_double(statement, 0)),
-                static_cast<float>(sqlite3_column_double(statement, 1)),
-                static_cast<float>(sqlite3_column_double(statement, 2)),
-                static_cast<float>(sqlite3_column_double(statement, 3)),
-            };
-            const auto view = sqlite3_column_text(statement, 4);
-            if (isUsable(rect)) {
-                state = WindowState{rect, view && std::string_view{reinterpret_cast<const char *>(view)} == "list"};
+            const auto candidate = readState(statement, 0);
+            if (isUsable(candidate.rect)) {
+                state = candidate;
             }
         }
         sqlite3_reset(statement);
@@ -162,16 +201,78 @@ namespace etabli {
             return false;
         }
         auto *statement = database->write.get();
-        const auto &rect = state.rect;
-        const auto saved = bindKey(statement, key) && sqlite3_bind_double(statement, 3, rect.x) == SQLITE_OK &&
-                           sqlite3_bind_double(statement, 4, rect.y) == SQLITE_OK &&
-                           sqlite3_bind_double(statement, 5, rect.width) == SQLITE_OK &&
-                           sqlite3_bind_double(statement, 6, rect.height) == SQLITE_OK &&
-                           sqlite3_bind_text(statement, 7, state.listView ? "list" : "icons", -1, SQLITE_STATIC) ==
-                               SQLITE_OK &&
+        const auto saved = bindKey(statement, key) && bindState(statement, 3, state) &&
                            sqlite3_step(statement) == SQLITE_DONE;
         sqlite3_reset(statement);
         sqlite3_clear_bindings(statement);
         return saved;
+    }
+
+    std::vector<SessionWindow> WindowStateStore::loadSession() const {
+        std::vector<SessionWindow> windows;
+        if (!database) {
+            return windows;
+        }
+        sqlite3_stmt *statement{};
+        constexpr auto
+            select = "SELECT kind, key, directory, x, y, width, height, view FROM session_window ORDER BY position";
+        if (sqlite3_prepare_v2(database->connection.get(), select, -1, &statement, nullptr) != SQLITE_OK) {
+            return windows;
+        }
+        const std::unique_ptr<sqlite3_stmt, decltype(&sqlite3_finalize)> query{statement, sqlite3_finalize};
+        int result{};
+        while ((result = sqlite3_step(query.get())) == SQLITE_ROW) {
+            const auto state = readState(query.get(), 3);
+            if (isUsable(state.rect)) {
+                const auto directory = readText(query.get(), 2);
+                windows.push_back({
+                    {readText(query.get(), 0), readText(query.get(), 1)},
+                    std::u8string{directory.begin(), directory.end()},
+                    state,
+                });
+            }
+        }
+        if (result != SQLITE_DONE) {
+            windows.clear();
+        }
+        return windows;
+    }
+
+    void WindowStateStore::saveSession(std::span<const SessionWindow> windows) const {
+        if (!database) {
+            return;
+        }
+        auto *connection = database->connection.get();
+        sqlite3_stmt *statement{};
+        constexpr auto insert = "INSERT INTO session_window (kind, key, directory, x, y, width, height, view, position)"
+                                " VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)";
+        if (sqlite3_prepare_v2(connection, insert, -1, &statement, nullptr) != SQLITE_OK) {
+            return;
+        }
+        const std::unique_ptr<sqlite3_stmt, decltype(&sqlite3_finalize)> query{statement, sqlite3_finalize};
+        if (sqlite3_exec(connection, "BEGIN IMMEDIATE", nullptr, nullptr, nullptr) != SQLITE_OK) {
+            return;
+        }
+        auto saved = sqlite3_exec(connection, "DELETE FROM session_window", nullptr, nullptr, nullptr) == SQLITE_OK;
+        for (std::size_t index = 0; saved && index < windows.size(); ++index) {
+            const auto &entry = windows[index];
+            const auto &directory = entry.directory;
+            saved = bindKey(query.get(), entry.identity) &&
+                    sqlite3_bind_text64(
+                        query.get(),
+                        3,
+                        reinterpret_cast<const char *>(directory.data()),
+                        directory.size(),
+                        SQLITE_TRANSIENT,
+                        SQLITE_UTF8) == SQLITE_OK &&
+                    bindState(query.get(), 4, entry.state) &&
+                    sqlite3_bind_int64(query.get(), 9, static_cast<sqlite3_int64>(index)) == SQLITE_OK &&
+                    sqlite3_step(query.get()) == SQLITE_DONE;
+            sqlite3_reset(query.get());
+            sqlite3_clear_bindings(query.get());
+        }
+        if (!saved || sqlite3_exec(connection, "COMMIT", nullptr, nullptr, nullptr) != SQLITE_OK) {
+            sqlite3_exec(connection, "ROLLBACK", nullptr, nullptr, nullptr);
+        }
     }
 }

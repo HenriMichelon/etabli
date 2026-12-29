@@ -106,16 +106,6 @@ namespace etabli::ui {
         sideRail->setDrawBackground(false);
         resizeGrip = sideRail->create<ResizeGrip>(style.gripResource, Alignment::BOTTOM);
         resizeGrip->create<IconSVG>(style.gripIconResource, Alignment::CENTER, style.gripIcon);
-        subscribe(UIEvent::OnMouseMove, resizeGrip->id, [this](const auto &) {
-            if (!drag) {
-                showResizeCursor(true);
-            }
-        });
-        subscribe(UIEvent::OnMouseLeave, resizeGrip->id, [this](const auto &) {
-            if (!drag) {
-                showResizeCursor(false);
-            }
-        });
         if (style.scrollStyle) {
             scrollBar = sideRail->create<VScrollBar>(Alignment::FILL);
             scrollBar->setTabStop(false);
@@ -140,7 +130,7 @@ namespace etabli::ui {
                 updateDrag(event.payload.x, event.payload.y);
                 finishDrag();
                 const auto &rect = getRect();
-                showResizeCursor(resizeGrip->getRect().contains(event.payload.x - rect.x, event.payload.y - rect.y));
+                onPointerMove(event.payload.x - rect.x, event.payload.y - rect.y);
             }
         });
     }
@@ -165,7 +155,7 @@ namespace etabli::ui {
     void FloatingWindow::onLostFocus() {
         hasFocus = false;
         finishDrag();
-        showResizeCursor(false);
+        setResizeCursor(MouseCursor::arrow);
         updateTitleColor();
     }
 
@@ -190,7 +180,7 @@ namespace etabli::ui {
         }
         const auto rect = getRect();
         drag = FloatingWindowDrag{rect, {rect.x + x, rect.y + y}, edges};
-        showResizeCursor(resizeGrip->getRect().contains(x, y));
+        setResizeCursor(getResizeCursor(x, y));
         return true;
     }
 
@@ -210,12 +200,40 @@ namespace etabli::ui {
 
     void FloatingWindow::requestClose() const { ctx().events.push(UIEvent::OnClose, id); }
 
-    void FloatingWindow::showResizeCursor(bool show) {
-        if (show == showingResizeCursor) {
-            return;
+    void FloatingWindow::onPointerMove(
+        float x,
+        float y) {
+        if (!drag) {
+            setResizeCursor(getResizeCursor(x, y));
         }
-        getNativeWindow().setMouseCursor(show ? MouseCursor::resizeDiagonalNWSE : MouseCursor::arrow);
-        showingResizeCursor = show;
+    }
+
+    void FloatingWindow::onPointerLeave() {
+        if (!drag) {
+            setResizeCursor(MouseCursor::arrow);
+        }
+    }
+
+    void FloatingWindow::setResizeCursor(MouseCursor cursor) {
+        if (cursor != resizeCursor) {
+            getNativeWindow().setMouseCursor(cursor);
+            resizeCursor = cursor;
+        }
+    }
+
+    MouseCursor FloatingWindow::getResizeCursor(
+        float x,
+        float y) const {
+        if (!Rect{0.0f, 0.0f, getWidth(), getHeight()}.contains(x, y)) {
+            return MouseCursor::arrow;
+        }
+        if (resizeGrip->getRect().contains(x, y)) {
+            return MouseCursor::resizeDiagonalNWSE;
+        }
+        if (getResizeEdges(x, y) & RESIZEABLE_TOP) {
+            return MouseCursor::resizeVertical;
+        }
+        return MouseCursor::arrow;
     }
 
     uint32 FloatingWindow::getResizeEdges(
