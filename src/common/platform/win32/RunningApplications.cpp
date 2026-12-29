@@ -11,12 +11,19 @@ module;
 module etabli.running_applications;
 
 import std;
+import etabli.window_handles;
 
 namespace etabli {
     namespace {
+        struct ApplicationWindow {
+            std::wstring name;
+            HWND window;
+        };
+
         struct ApplicationEnumeration {
-            std::map<std::wstring, std::wstring> applications;
+            std::map<std::wstring, ApplicationWindow> applications;
             std::exception_ptr error;
+            HWND excluded;
         };
 
         std::wstring applicationId(HWND window) {
@@ -60,7 +67,7 @@ namespace etabli {
             try {
                 const auto styles = GetWindowLongPtrW(window, GWL_EXSTYLE);
                 const auto forced = (styles & WS_EX_APPWINDOW) != 0;
-                if (!IsWindowVisible(window) || window == GetShellWindow() ||
+                if (window == state.excluded || !IsWindowVisible(window) || window == GetShellWindow() ||
                     (!forced && ((styles & WS_EX_TOOLWINDOW) != 0 || GetWindow(window, GW_OWNER)))) {
                     return TRUE;
                 }
@@ -87,13 +94,17 @@ namespace etabli {
                     } else if (!executable.empty()) {
                         name = std::filesystem::path{executable}.stem().native();
                     }
-                    state.applications.try_emplace(L"app:" + appId, std::move(name));
+                    state.applications.try_emplace(L"app:" + appId, ApplicationWindow{std::move(name), window});
                 } else if (!executable.empty()) {
                     auto key = executable;
                     CharLowerBuffW(key.data(), static_cast<DWORD>(key.size()));
-                    state.applications.try_emplace(L"exe:" + key, std::filesystem::path{executable}.stem().native());
+                    state.applications.try_emplace(
+                        L"exe:" + key,
+                        ApplicationWindow{std::filesystem::path{executable}.stem().native(), window});
                 } else if (!title.empty()) {
-                    state.applications.try_emplace(L"pid:" + std::to_wstring(processId), std::move(title));
+                    state.applications.try_emplace(
+                        L"pid:" + std::to_wstring(processId),
+                        ApplicationWindow{std::move(title), window});
                 }
                 return TRUE;
             } catch (...) {
@@ -113,14 +124,16 @@ namespace etabli {
         }
     }
 
-    std::optional<std::vector<std::string>> getRunningApplications() {
+    std::optional<std::vector<RunningApplication>> getRunningApplications(
+        WindowHandles source,
+        std::string_view) {
         const auto initialized = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
         const auto uninitialize = [initialized](void *) {
             if (SUCCEEDED(initialized)) {
                 CoUninitialize();
             }
         };
-        ApplicationEnumeration state;
+        ApplicationEnumeration state{.excluded = static_cast<HWND>(source.window)};
         const std::unique_ptr<void, decltype(uninitialize)> apartment{&state, uninitialize};
         if (!EnumWindows(collectApplication, reinterpret_cast<LPARAM>(&state))) {
             if (state.error) {
@@ -128,12 +141,18 @@ namespace etabli {
             }
             return std::nullopt;
         }
-        std::vector<std::string> names;
-        names.reserve(state.applications.size());
-        for (const auto &entry : state.applications) {
-            names.push_back(utf8(entry.second));
+        std::vector<RunningApplication> applications;
+        applications.reserve(state.applications.size());
+        for (const auto &[id, target] : state.applications) {
+            applications.push_back({utf8(id), utf8(target.name), [window = target.window](std::uint32_t) {
+                                        if (IsIconic(window)) {
+                                            ShowWindowAsync(window, SW_RESTORE);
+                                        }
+                                        const auto popup = GetLastActivePopup(window);
+                                        SetForegroundWindow(popup && IsWindowVisible(popup) ? popup : window);
+                                    }});
         }
-        std::ranges::sort(names);
-        return names;
+        std::ranges::stable_sort(applications, {}, &RunningApplication::name);
+        return applications;
     }
 }

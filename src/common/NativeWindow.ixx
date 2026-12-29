@@ -60,6 +60,8 @@ export namespace etabli {
         WindowHandles handles() const;
         bool isOpen() const { return static_cast<bool>(backend); }
         void close();
+        std::uint32_t getLastInputTimestamp() const;
+        const std::string &getAppId() const { return appId; }
         void requestClipboardText(std::function<void(std::string)> receive);
         void setClipboardText(std::string text);
         void setMouseCursor(MouseCursor cursor);
@@ -87,6 +89,7 @@ export namespace etabli {
         std::unique_ptr<WindowBackend> backend;
         std::shared_ptr<UiState> uiState;
         WindowSize clientSize{};
+        std::string appId;
         bool closing = false;
         KeyModifiers inputModifiers{};
 

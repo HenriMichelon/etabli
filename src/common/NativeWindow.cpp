@@ -66,7 +66,7 @@ namespace etabli {
     }
 #endif
 
-    NativeWindow::NativeWindow(const NativeWindowConfiguration &configuration) {
+    NativeWindow::NativeWindow(const NativeWindowConfiguration &configuration) : appId{configuration.appId} {
         const auto [width, height] = configuration.size;
         if (width <= 0 || height <= 0 || width > 65535 || height > 65535 ||
             configuration.title.find('\0') != std::string::npos) {
@@ -186,6 +186,8 @@ namespace etabli {
     NativeWindowEvent NativeWindow::waitEvent() {
         return backend ? backend->nextEvent(true).value() : NativeWindowEvent{NativeWindowEvent::Type::closeRequested};
     }
+
+    std::uint32_t NativeWindow::getLastInputTimestamp() const { return backend ? backend->getLastInputTimestamp() : 0; }
 
     WindowHandles NativeWindow::handles() const {
         return backend ? backend->handles() : WindowHandles{WindowSystem::automatic};

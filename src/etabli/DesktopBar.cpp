@@ -8,9 +8,11 @@ import etabli.event_manager;
 import etabli.geometry_2d;
 import etabli.locale;
 import etabli.main_loop;
+import etabli.native_window;
 import etabli.resources.font;
 import etabli.running_applications;
 import etabli.signal_manager;
+import etabli.types;
 import etabli.ui.alignment;
 import etabli.ui.box;
 import etabli.ui.button;
@@ -135,7 +137,8 @@ namespace etabli {
     }
 
     void DesktopBar::updateApplications() {
-        auto current = getRunningApplications();
+        const auto &nativeWindow = getNativeWindow();
+        auto current = getRunningApplications(nativeWindow.handles(), nativeWindow.getAppId());
         const auto changed = applications != current;
         applications = std::move(current);
         const auto count = applications ? applications->size() : 0;
@@ -169,8 +172,8 @@ namespace etabli {
                 _T(applications ? "etabli_running_applications_empty" : "etabli_running_applications_unavailable"));
             return;
         }
-        for (const auto &name : *applications) {
-            menu.addItem(name);
+        for (const auto &application : *applications) {
+            menu.addItem(application.name);
         }
     }
 
@@ -187,6 +190,23 @@ namespace etabli {
             [self = weak_from_this()](ui::MenuBox &menu) {
                 if (const auto owner = self.lock()) {
                     static_cast<DesktopBar &>(*owner).populateApplications(menu);
+                }
+            },
+            [self = weak_from_this()](int32 index) {
+                if (const auto owner = self.lock()) {
+                    const auto &listed = static_cast<DesktopBar &>(*owner).applications;
+                    if (!listed || index < 0 || static_cast<std::size_t>(index) >= listed->size()) {
+                        return;
+                    }
+                    const auto id = (*listed)[index].id;
+                    const auto &nativeWindow = static_cast<DesktopBar &>(*owner).getNativeWindow();
+                    const auto current = getRunningApplications(nativeWindow.handles(), nativeWindow.getAppId());
+                    if (current) {
+                        const auto target = std::ranges::find(*current, id, &RunningApplication::id);
+                        if (target != current->end()) {
+                            target->activate(nativeWindow.getLastInputTimestamp());
+                        }
+                    }
                 }
             });
         popup->inheritStyle(window);

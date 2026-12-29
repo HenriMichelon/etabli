@@ -10,10 +10,11 @@ module;
 module etabli.running_applications;
 
 import std;
+import etabli.window_handles;
 
 namespace etabli {
     namespace {
-        using Applications = std::map<std::string, std::string>;
+        using Applications = std::map<std::string, RunningApplication>;
         using Property = std::unique_ptr<xcb_get_property_reply_t, decltype(&std::free)>;
 
         xcb_atom_t atom(
@@ -42,7 +43,7 @@ namespace etabli {
             return {static_cast<const Value *>(xcb_get_property_value(reply.get())), reply->value_len};
         }
 
-        std::optional<Applications> x11Applications() {
+        std::optional<Applications> x11Applications(WindowHandles source) {
             int screenIndex{};
             const std::unique_ptr<xcb_connection_t, decltype(&xcb_disconnect)> connection{
                 xcb_connect(nullptr, &screenIndex),
@@ -59,7 +60,10 @@ namespace etabli {
                 return std::nullopt;
             }
 
-            const auto clients = atom(display, "_NET_CLIENT_LIST");
+            const auto root = screen.data->root;
+            auto *activationConnection = static_cast<xcb_connection_t *>(source.connection);
+            const auto sourceWindow = source.x11Window;
+            const auto activeWindow = atom(display, "_NET_ACTIVE_WINDOW");
             const auto state = atom(display, "_NET_WM_STATE");
             const auto skipTaskbar = atom(display, "_NET_WM_STATE_SKIP_TASKBAR");
             const auto type = atom(display, "_NET_WM_WINDOW_TYPE");
@@ -69,21 +73,51 @@ namespace etabli {
                 atom(display, "_NET_WM_WINDOW_TYPE_SPLASH")};
             const auto title = atom(display, "_NET_WM_NAME");
             const auto utf8 = atom(display, "UTF8_STRING");
-            const auto windows = property(
-                display,
-                xcb_get_property(
+            const auto readWindows = [&](std::string_view propertyName) {
+                return property(
                     display,
-                    false,
-                    screen.data->root,
-                    clients,
-                    XCB_ATOM_WINDOW,
-                    0,
-                    std::numeric_limits<std::uint32_t>::max()));
+                    xcb_get_property(
+                        display,
+                        false,
+                        root,
+                        atom(display, propertyName),
+                        XCB_ATOM_WINDOW,
+                        0,
+                        std::numeric_limits<std::uint32_t>::max()));
+            };
+            auto windows = readWindows("_NET_CLIENT_LIST_STACKING");
+            const auto stacked = windows && windows->type == XCB_ATOM_WINDOW && windows->format == 32;
+            if (!stacked) {
+                windows = readWindows("_NET_CLIENT_LIST");
+            }
             if (!windows || windows->type != XCB_ATOM_WINDOW || windows->format != 32) {
                 return std::nullopt;
             }
             Applications applications;
-            for (const auto window : values<xcb_window_t>(windows, XCB_ATOM_WINDOW)) {
+            const auto clients = values<xcb_window_t>(windows, XCB_ATOM_WINDOW);
+            for (std::size_t index = 0; index < clients.size(); ++index) {
+                const auto window = clients[stacked ? clients.size() - index - 1 : index];
+                if (window == sourceWindow) {
+                    continue;
+                }
+                const auto activate =
+                    [activationConnection, root, activeWindow, window, sourceWindow](std::uint32_t timestamp) {
+                        xcb_client_message_event_t event{};
+                        event.response_type = XCB_CLIENT_MESSAGE;
+                        event.format = 32;
+                        event.window = window;
+                        event.type = activeWindow;
+                        event.data.data32[0] = 2;
+                        event.data.data32[1] = timestamp;
+                        event.data.data32[2] = sourceWindow;
+                        xcb_send_event(
+                            activationConnection,
+                            false,
+                            root,
+                            XCB_EVENT_MASK_SUBSTRUCTURE_REDIRECT | XCB_EVENT_MASK_SUBSTRUCTURE_NOTIFY,
+                            reinterpret_cast<const char *>(&event));
+                        xcb_flush(activationConnection);
+                    };
                 const auto windowState = property(
                     display,
                     xcb_get_property(display, false, window, state, XCB_ATOM_ATOM, 0, 64));
@@ -113,7 +147,8 @@ namespace etabli {
                     }
                 }
                 if (!name.empty()) {
-                    applications.try_emplace("class:" + std::string{name}, name);
+                    const auto id = "class:" + std::string{name};
+                    applications.try_emplace(id, RunningApplication{id, std::string{name}, activate});
                     continue;
                 }
                 const auto windowTitle = property(
@@ -121,14 +156,28 @@ namespace etabli {
                     xcb_get_property(display, false, window, title, utf8, 0, 256));
                 const auto nameBytes = values<char>(windowTitle, utf8);
                 if (!nameBytes.empty()) {
-                    applications.try_emplace("window:" + std::to_string(window), nameBytes.begin(), nameBytes.end());
+                    const auto id = "window:" + std::to_string(window);
+                    applications.try_emplace(
+                        id,
+                        RunningApplication{id, std::string{nameBytes.begin(), nameBytes.end()}, activate});
                 }
             }
             return xcb_connection_has_error(display) ? std::nullopt : std::optional{std::move(applications)};
         }
 
 #ifdef ETABLI_XFW
-        std::optional<Applications> waylandApplications() {
+        template <typename Activate>
+        bool activateWaylandWindow(
+            Activate activate,
+            XfwWindow *window) {
+            if constexpr (std::is_invocable_v<Activate, XfwWindow *, std::nullptr_t, guint64, GError **>) {
+                return activate(window, nullptr, 0, nullptr);
+            } else {
+                return activate(window, 0, nullptr);
+            }
+        }
+
+        std::optional<Applications> waylandApplications(std::string_view excludedAppId) {
             static const auto screen = []() -> std::unique_ptr<XfwScreen, decltype(&g_object_unref)> {
                 if (!gtk_init_check(nullptr, nullptr)) {
                     return {nullptr, g_object_unref};
@@ -167,9 +216,23 @@ namespace etabli {
                     continue;
                 }
                 if (auto *application = xfw_window_get_application(window)) {
-                    applications.try_emplace(
-                        xfw_application_get_class_id(application),
-                        xfw_application_get_name(application));
+                    const std::string id = xfw_application_get_class_id(application);
+                    if (!excludedAppId.empty() && id == excludedAppId) {
+                        continue;
+                    }
+                    const auto active = window == xfw_screen_get_active_window(screen.get());
+                    if (active || !applications.contains(id)) {
+                        const std::shared_ptr<XfwWindow> target{
+                            static_cast<XfwWindow *>(g_object_ref(window)),
+                            g_object_unref};
+                        applications.insert_or_assign(
+                            id,
+                            RunningApplication{id, xfw_application_get_name(application), [target](std::uint32_t) {
+                                                   if (activateWaylandWindow(xfw_window_activate, target.get())) {
+                                                       gdk_display_flush(gdk_display_get_default());
+                                                   }
+                                               }});
+                    }
                 }
             }
             return applications;
@@ -177,28 +240,26 @@ namespace etabli {
 #endif
     }
 
-    std::optional<std::vector<std::string>> getRunningApplications() {
-        const auto *sessionType = std::getenv("XDG_SESSION_TYPE");
-        const auto *waylandDisplay = std::getenv("WAYLAND_DISPLAY");
-        const bool wayland = (sessionType && std::string_view{sessionType} == "wayland") ||
-                             (waylandDisplay && *waylandDisplay);
+    std::optional<std::vector<RunningApplication>> getRunningApplications(
+        WindowHandles source,
+        [[maybe_unused]] std::string_view sourceAppId) {
         std::optional<Applications> applications;
-        if (wayland) {
+        if (source.system == WindowSystem::wayland) {
 #ifdef ETABLI_XFW
-            applications = waylandApplications();
+            applications = waylandApplications(sourceAppId);
 #endif
-        } else {
-            applications = x11Applications();
+        } else if (source.system == WindowSystem::x11) {
+            applications = x11Applications(source);
         }
         if (!applications) {
             return std::nullopt;
         }
-        std::vector<std::string> names;
-        names.reserve(applications->size());
+        std::vector<RunningApplication> entries;
+        entries.reserve(applications->size());
         for (auto &entry : *applications) {
-            names.push_back(std::move(entry.second));
+            entries.push_back(std::move(entry.second));
         }
-        std::ranges::sort(names);
-        return names;
+        std::ranges::stable_sort(entries, {}, &RunningApplication::name);
+        return entries;
     }
 }

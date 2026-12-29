@@ -3,6 +3,7 @@ export module etabli.app.desktop_bar;
 import std;
 import etabli.app.theme;
 import etabli.resources.font;
+import etabli.running_applications;
 import etabli.ui.box;
 import etabli.ui.button;
 import etabli.ui.menu;
@@ -33,7 +34,7 @@ export namespace etabli {
         std::shared_ptr<ui::Button> applicationsButton;
         std::shared_ptr<ui::Text> applicationsLabel;
         std::weak_ptr<ui::PopupMenu> applicationsPopup;
-        std::optional<std::vector<std::string>> applications;
+        std::optional<std::vector<RunningApplication>> applications;
         std::optional<std::chrono::sys_seconds> displayedSecond;
 
         void updateClock();

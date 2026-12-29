@@ -165,6 +165,7 @@ export namespace etabli {
                 case XCB_KEY_RELEASE: {
                     xcb_key_press_event_t key;
                     std::memcpy(&key, event.get(), sizeof key);
+                    lastInputTimestamp = key.time;
                     const Key input{
                         static_cast<KeyCode>(key.detail >= 8 ? key.detail - 8 : 0),
                         modifiers(key.state),
@@ -189,6 +190,7 @@ export namespace etabli {
                 case XCB_BUTTON_RELEASE: {
                     xcb_button_press_event_t button;
                     std::memcpy(&button, event.get(), sizeof button);
+                    lastInputTimestamp = button.time;
                     if (auto input = buttonEvent(button, type == XCB_BUTTON_PRESS)) {
                         return input;
                     }
@@ -258,6 +260,8 @@ export namespace etabli {
         }
 
         WindowHandles handles() const override { return {WindowSystem::x11, connection.get(), nullptr, window}; }
+
+        std::uint32_t getLastInputTimestamp() const override { return lastInputTimestamp; }
 
         void requestClipboardText(std::function<void(std::string)> receive) override {
             clipboardReads.push(std::move(receive));
@@ -341,6 +345,7 @@ export namespace etabli {
         };
 
         static constexpr std::size_t CLIPBOARD_CHUNK_SIZE = 64 * 1024;
+        xcb_timestamp_t lastInputTimestamp{};
         xcb_atom_t clipboard{};
         xcb_atom_t targets{};
         xcb_atom_t utf8String{};
