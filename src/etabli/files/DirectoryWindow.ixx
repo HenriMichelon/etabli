@@ -45,7 +45,7 @@ export namespace etabli {
 
         void onAttach() override;
         void onDetach() override;
-        bool onKeyDown(KeyCode key) override;
+        bool handleInputShortcut(const Key &key);
         bool onShortcutKey(const Key &key) override;
 
     private:

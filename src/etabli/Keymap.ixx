@@ -5,10 +5,9 @@ import etabli.ui.key_chord;
 import etabli.window_event;
 
 export namespace etabli {
-    enum class ShortcutContext { DESKTOP, APPLICATIONS, FILES, FILE_SELECTION };
+    enum class ShortcutContext { APPLICATIONS, FILES, FILE_SELECTION, WINDOWS, CONTROLS, NAME_INPUT, LOCATION_INPUT };
     enum class ShortcutCommand {
         NONE,
-        QUIT,
         LAUNCH,
         REFRESH,
         BACK,
@@ -20,7 +19,12 @@ export namespace etabli {
         PASTE,
         NEW_FOLDER,
         RENAME,
-        TRASH
+        TRASH,
+        CLOSE_WINDOW,
+        ACTIVATE_CONTROL,
+        CONFIRM_NAME,
+        CANCEL_NAME,
+        CONFIRM_LOCATION
     };
     enum class ShortcutUpdate { SAVED, CONFLICT, SAVE_FAILED };
 

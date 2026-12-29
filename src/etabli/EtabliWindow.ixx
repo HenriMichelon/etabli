@@ -14,7 +14,6 @@ import etabli.geometry_2d;
 import etabli.native_window;
 import etabli.ui.core;
 import etabli.app.category_window;
-import etabli.ui.desktop_icon;
 import etabli.app.theme;
 import etabli.app.tool_catalog;
 
@@ -35,7 +34,6 @@ export namespace etabli {
         NativeWindow window;
         std::shared_ptr<ui::Window> desktop;
         std::list<std::shared_ptr<CategoryWindow>> categories;
-        std::weak_ptr<ui::DesktopIcon> applicationsIcon;
         std::shared_ptr<ui::Panel> grid;
         std::vector<StorageDevice> disks;
         std::filesystem::path homeDirectory;

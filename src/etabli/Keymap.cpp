@@ -9,7 +9,6 @@ import etabli.window_event;
 namespace etabli {
     namespace {
         constexpr ShortcutEntry defaults[]{
-            {ShortcutContext::DESKTOP, ShortcutCommand::QUIT, "quit", "etabli_quit", {KeyCode::escape}},
             {ShortcutContext::APPLICATIONS, ShortcutCommand::LAUNCH, "launch", "etabli_open", {KeyCode::enter}},
             {ShortcutContext::FILES, ShortcutCommand::REFRESH, "refresh", "etabli_refresh", {KeyCode::f5}},
             {ShortcutContext::FILES, ShortcutCommand::BACK, "back", "etabli_back", {KeyCode::left, {.alt = true}}},
@@ -30,12 +29,56 @@ namespace etabli {
              {KeyCode::insert}},
             {ShortcutContext::FILE_SELECTION, ShortcutCommand::RENAME, "rename", "etabli_rename", {KeyCode::f2}},
             {ShortcutContext::FILE_SELECTION, ShortcutCommand::TRASH, "trash", "etabli_trash", {KeyCode::deleteKey}},
+            {ShortcutContext::WINDOWS,
+             ShortcutCommand::CLOSE_WINDOW,
+             "close_window",
+             "etabli_close_window",
+             {U'W', {.ctrl = true}}},
+            {ShortcutContext::CONTROLS,
+             ShortcutCommand::ACTIVATE_CONTROL,
+             "activate_control",
+             "etabli_activate_control",
+             {KeyCode::enter}},
+            {ShortcutContext::NAME_INPUT,
+             ShortcutCommand::CONFIRM_NAME,
+             "confirm_name",
+             "etabli_confirm_name",
+             {KeyCode::enter}},
+            {ShortcutContext::NAME_INPUT,
+             ShortcutCommand::CANCEL_NAME,
+             "cancel_name",
+             "etabli_cancel_name",
+             {KeyCode::escape}},
+            {ShortcutContext::LOCATION_INPUT,
+             ShortcutCommand::CONFIRM_LOCATION,
+             "confirm_location",
+             "etabli_confirm_location",
+             {KeyCode::enter}},
         };
 
         bool applies(
             ShortcutContext entry,
             ShortcutContext active) {
             return entry == active || (entry == ShortcutContext::FILES && active == ShortcutContext::FILE_SELECTION);
+        }
+
+        bool overlaps(
+            ShortcutContext left,
+            ShortcutContext right) {
+            if (applies(left, right) || applies(right, left)) {
+                return true;
+            }
+            if (left == ShortcutContext::WINDOWS || right == ShortcutContext::WINDOWS) {
+                return true;
+            }
+            if (left == ShortcutContext::CONTROLS || right == ShortcutContext::CONTROLS) {
+                const auto other = left == ShortcutContext::CONTROLS ? right : left;
+                return other == ShortcutContext::FILES;
+            }
+            return (left == ShortcutContext::FILES &&
+                    (right == ShortcutContext::NAME_INPUT || right == ShortcutContext::LOCATION_INPUT)) ||
+                   (right == ShortcutContext::FILES &&
+                    (left == ShortcutContext::NAME_INPUT || left == ShortcutContext::LOCATION_INPUT));
         }
     }
 
@@ -87,8 +130,7 @@ namespace etabli {
         const auto &selected = entries.at(index);
         if (chord) {
             for (const auto &entry : entries) {
-                if (&entry != &selected && entry.chord &&
-                    (applies(entry.context, selected.context) || applies(selected.context, entry.context)) &&
+                if (&entry != &selected && entry.chord && overlaps(entry.context, selected.context) &&
                     encodeChord(entry.chord) == encodeChord(chord)) {
                     return ShortcutUpdate::CONFLICT;
                 }

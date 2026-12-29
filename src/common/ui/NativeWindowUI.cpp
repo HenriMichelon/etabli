@@ -32,6 +32,7 @@ namespace etabli {
         std::shared_ptr<ui::Style> defaultStyle;
         std::recursive_mutex windowsMutex;
         std::list<std::shared_ptr<ui::Window>> windows;
+        std::list<std::shared_ptr<ui::Window>> windowsInOpeningOrder;
         std::list<std::shared_ptr<ui::Window>> mouseMoveWindows;
         std::set<std::shared_ptr<ui::Window>> removedWindows;
         std::shared_ptr<ui::Window> focusedWindow;
@@ -225,6 +226,7 @@ namespace etabli {
         uiState->renderer.beginDraw();
         // Keep removals queued while lifecycle callbacks run.
         auto removed = uiState->removedWindows;
+        bool restoreFocus = false;
         for (const auto &window : removed) {
             if (window->isVisible()) {
                 window->_eventHide();
@@ -235,9 +237,11 @@ namespace etabli {
             window->clearFocusedWidget();
             window->_eventDetach();
             uiState->windows.remove(window);
+            uiState->windowsInOpeningOrder.remove(window);
             uiState->removedWindows.erase(window);
             if (uiState->focusedWindow == window) {
                 uiState->focusedWindow = nullptr;
+                restoreFocus = true;
             }
         }
         if (uiState->modalWindow && removed.contains(uiState->modalWindow)) {
@@ -262,6 +266,19 @@ namespace etabli {
                     if (uiState->modalWindow == window) {
                         updateUiModalWindow();
                     }
+                }
+            }
+        }
+        if (restoreFocus && uiState->stackWindows && !uiState->focusedWindow) {
+            const auto windows = uiState->windowsInOpeningOrder | std::views::reverse;
+            const auto previous = std::ranges::find_if(windows, [&](const auto &window) {
+                return window->isVisible() && !uiState->removedWindows.contains(window);
+            });
+            if (previous != windows.end()) {
+                const auto window = *previous;
+                activateUiWindow(window);
+                if (!window->getFocusedWidget()) {
+                    window->focusNextWidget();
                 }
             }
         }
@@ -293,6 +310,9 @@ namespace etabli {
         {
             auto lock = std::lock_guard(uiState->windowsMutex);
             uiState->windows.push_back(window);
+            if (uiState->stackWindows) {
+                uiState->windowsInOpeningOrder.push_back(window);
+            }
             window->defaultFont = uiState->defaultFont;
             window->attach(this);
         }
@@ -306,6 +326,18 @@ namespace etabli {
             window->_eventShow();
         }
         return window;
+    }
+
+    std::shared_ptr<ui::Window> NativeWindow::getUiFocusedWindow() const {
+        if (!uiState) {
+            return {};
+        }
+        auto lock = std::lock_guard(uiState->windowsMutex);
+        const auto &focused = uiState->focusedWindow;
+        if (!focused || !focused->isVisible() || uiState->removedWindows.contains(focused)) {
+            return {};
+        }
+        return focused;
     }
 
     void NativeWindow::activateUiWindow(const std::shared_ptr<ui::Window> &window) {

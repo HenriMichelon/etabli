@@ -20,10 +20,13 @@ import etabli.window_event;
 namespace etabli {
     namespace {
         constexpr std::array groups{
-            std::pair{ShortcutContext::DESKTOP, "etabli_keymap_desktop"},
             std::pair{ShortcutContext::APPLICATIONS, "etabli_applications"},
             std::pair{ShortcutContext::FILES, "etabli_keymap_files"},
             std::pair{ShortcutContext::FILE_SELECTION, "etabli_keymap_selection"},
+            std::pair{ShortcutContext::WINDOWS, "etabli_keymap_windows"},
+            std::pair{ShortcutContext::CONTROLS, "etabli_keymap_controls"},
+            std::pair{ShortcutContext::NAME_INPUT, "etabli_keymap_name_input"},
+            std::pair{ShortcutContext::LOCATION_INPUT, "etabli_keymap_location_input"},
         };
     }
 
@@ -85,11 +88,6 @@ namespace etabli {
         subscribe(ui::UIEvent::OnSelectItem, bindings->id, [this](const auto &) { showCurrent(); });
         const auto connect = [this](const ui::Button &button, auto action) {
             subscribe(ui::UIEvent::OnClick, button.id, [action](const auto &) { action(); });
-            subscribe(ui::UIEvent::OnKeyDown, button.id, [action](const auto &event) {
-                if (event.payload.key == KeyCode::enter || event.payload.key == KeyCode::keypadEnter) {
-                    action();
-                }
-            });
         };
         connect(*record, [this] {
             if (captureIndex) {

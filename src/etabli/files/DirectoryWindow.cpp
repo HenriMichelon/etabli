@@ -102,11 +102,6 @@ namespace etabli {
                 appearance.getIconStrokeWidth());
             icon->setScale(appearance.getIconScale());
             subscribe(ui::UIEvent::OnClick, button->id, [action](const auto &) { action(); });
-            subscribe(ui::UIEvent::OnKeyDown, button->id, [action](const auto &event) {
-                if (event.payload.key == KeyCode::enter || event.payload.key == KeyCode::keypadEnter) {
-                    action();
-                }
-            });
             return icon;
         };
         const auto addButton = [this, &bar, &configureButton](const char *glyph, auto action) {
@@ -631,27 +626,28 @@ namespace etabli {
         }
     }
 
-    bool DirectoryWindow::onKeyDown(KeyCode key) {
+    bool DirectoryWindow::handleInputShortcut(const Key &key) {
         const auto focus = getFocusedWidget();
-        const auto enter = key == KeyCode::enter || key == KeyCode::keypadEnter;
-        if (focus == nameInput) {
-            if (enter) {
+        if (focus && focus == nameInput) {
+            const auto command = Keymap::instance().match(ShortcutContext::NAME_INPUT, key);
+            if (command == ShortcutCommand::CONFIRM_NAME) {
                 submitName();
                 return true;
             }
-            if (key == KeyCode::escape) {
+            if (command == ShortcutCommand::CANCEL_NAME) {
                 nameInput->setVisible(false);
                 activeView().setFocus();
                 return true;
             }
         }
-        if (focus == location && enter) {
+        if (focus && focus == location &&
+            Keymap::instance().match(ShortcutContext::LOCATION_INPUT, key) == ShortcutCommand::CONFIRM_LOCATION) {
             const auto text = location->getText();
             const auto base = history.empty() ? std::filesystem::path{} : history[historyIndex];
             navigate(base / std::filesystem::path{std::u8string{text.begin(), text.end()}});
             activeView().setFocus();
             return true;
         }
-        return WorkbenchWindow::onKeyDown(key);
+        return false;
     }
 }

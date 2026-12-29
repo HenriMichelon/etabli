@@ -95,7 +95,7 @@ namespace etabli::ui {
         updateTitleColor();
         subscribe(UIEvent::OnClick, closeButton->id, [this](const auto &) { requestClose(); });
         subscribe(UIEvent::OnKeyDown, closeButton->id, [this](const auto &event) {
-            if (event.payload.key == KeyCode::enter) {
+            if (defaultKeyboardCloseEnabled && event.payload.key == KeyCode::enter) {
                 requestClose();
             }
         });
@@ -161,7 +161,7 @@ namespace etabli::ui {
     }
 
     bool FloatingWindow::onKeyDown(KeyCode key) {
-        if (key != KeyCode::escape) {
+        if (!defaultKeyboardCloseEnabled || key != KeyCode::escape) {
             return false;
         }
         requestClose();

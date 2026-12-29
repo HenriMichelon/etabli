@@ -84,11 +84,6 @@ namespace etabli {
 
         const auto connect = [this](const ui::Button &button, auto action) {
             subscribe(ui::UIEvent::OnClick, button.id, [this, action](const auto &) { (this->*action)(); });
-            subscribe(ui::UIEvent::OnKeyDown, button.id, [this, action](const auto &event) {
-                if (event.payload.key == KeyCode::enter || event.payload.key == KeyCode::keypadEnter) {
-                    (this->*action)();
-                }
-            });
         };
         connect(*viewButton, &WorkbenchWindow::toggleView);
         connect(*zoomButton, &WorkbenchWindow::toggleZoomPopup);

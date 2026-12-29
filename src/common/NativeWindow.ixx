@@ -69,6 +69,7 @@ export namespace etabli {
         KeyModifiers getInputModifiers() const { return inputModifiers; }
         std::shared_ptr<ui::Window> addUiWindow(const std::shared_ptr<ui::Window> &window);
         std::shared_ptr<ui::Window> createUiWindow(const Rect &rect);
+        std::shared_ptr<ui::Window> getUiFocusedWindow() const;
         void activateUiWindow(const std::shared_ptr<ui::Window> &window);
         void removeUiWindow(const std::shared_ptr<ui::Window> &window);
         std::shared_ptr<ui::Window> findUiWindow(const std::string &name) const;

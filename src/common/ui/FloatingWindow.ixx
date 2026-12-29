@@ -60,6 +60,8 @@ export namespace etabli::ui {
             FloatingWindowStyle style);
 
         bool hasWindowFocus() const { return hasFocus; }
+        void setDefaultKeyboardCloseEnabled(bool enabled) { defaultKeyboardCloseEnabled = enabled; }
+        void requestClose() const;
 
         Panel &getContent() const;
         Panel &getSideRail() const;
@@ -97,10 +99,10 @@ export namespace etabli::ui {
         std::optional<FloatingWindowDrag> drag;
         MouseCursor resizeCursor{MouseCursor::arrow};
         bool hasFocus{false};
+        bool defaultKeyboardCloseEnabled{true};
 
         void finishDrag();
         void updateTitleColor();
-        void requestClose() const;
         void setResizeCursor(MouseCursor cursor);
         MouseCursor getResizeCursor(
             float x,

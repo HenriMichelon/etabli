@@ -4,6 +4,7 @@ import std;
 import etabli.app.desktop_window;
 import etabli.app.settings_window;
 import etabli.app.keymap_window;
+import etabli.app.keymap;
 import etabli.app.directory_window;
 import etabli.app.file_operations;
 import etabli.app.storage_devices;
@@ -23,7 +24,6 @@ import etabli.ui.button;
 import etabli.ui.core;
 import etabli.ui.event;
 import etabli.ui.floating_window;
-import etabli.ui.icon_svg;
 import etabli.ui.icon;
 import etabli.ui.panel;
 import etabli.ui.text;
@@ -50,25 +50,11 @@ namespace etabli {
         }
         window.setUiDefaultFontSdfEdgeWidth(appearance.getFontSdfEdgeWidth());
         desktop = window.addUiWindow(std::make_shared<DesktopWindow>(RECT_FULLSCREEN));
-        const auto iconDirectory = getResourceDirectory() / "icons";
         const auto &layout = appearance.getLayout();
 
         const auto bar = desktop->create<ui::Box>(appearance.getStatusBarResource(), ui::Alignment::TOP);
         bar->setPadding(layout.statusBarPadding);
-        const auto quit = bar->create<ui::Button>(appearance.getQuitButtonResource(), ui::Alignment::RIGHTCENTER);
-        const auto quitIcon = quit->create<ui::IconSVG>(
-            appearance.getQuitIconResource(),
-            ui::Alignment::CENTER,
-            (iconDirectory / appearance.getQuitIcon()).string(),
-            appearance.getIconStrokeWidth());
-        quitIcon->setScale(appearance.getIconScale());
         bar->create<ui::Text>(ui::Alignment::LEFTCENTER, _T("etabli_title"));
-        desktop->subscribe(ui::UIEvent::OnClick, quit->id, [](const auto &) { ctx().events.push(QUIT); });
-        desktop->subscribe(ui::UIEvent::OnKeyDown, quit->id, [](const auto &event) {
-            if (event.payload.key == KeyCode::enter) {
-                ctx().events.push(QUIT);
-            }
-        });
         const auto status = bar->create<ui::Text>(ui::Alignment::LEFTCENTER);
         desktop->subscribe(TOOL_LAUNCH_FAILED, [status](const auto &event) {
             const auto &failure = event.payload;
@@ -98,6 +84,38 @@ namespace etabli {
             }
             if (capturedKeys.contains(input.key.code) || (keymapSettings && keymapSettings->capture(input.key))) {
                 capturedKeys.insert(input.key.code);
+                input.handled = true;
+                return;
+            }
+
+            const auto focused = window.getUiFocusedWindow();
+            if (!focused) {
+                return;
+            }
+            if (const auto directory = std::dynamic_pointer_cast<DirectoryWindow>(focused);
+                directory && directory->handleInputShortcut(input.key)) {
+                input.handled = true;
+                return;
+            }
+            const auto &keymap = Keymap::instance();
+            if (const auto floating = std::dynamic_pointer_cast<ui::FloatingWindow>(focused);
+                floating && keymap.match(ShortcutContext::WINDOWS, input.key) == ShortcutCommand::CLOSE_WINDOW) {
+                capturedKeys.insert(input.key.code);
+                floating->requestClose();
+                input.handled = true;
+                return;
+            }
+
+            const auto &control = focused->getFocusedWidget();
+            if (!control || !control->isEnabled() || !control->isVisible() ||
+                keymap.match(ShortcutContext::CONTROLS, input.key) != ShortcutCommand::ACTIVATE_CONTROL) {
+                return;
+            }
+            if (const auto button = std::dynamic_pointer_cast<ui::Button>(control)) {
+                ctx().events.push(ui::UIEvent::OnClick, ui::UIEventClick{}, button->id);
+                input.handled = true;
+            } else if (const auto icon = std::dynamic_pointer_cast<ui::DesktopIcon>(control)) {
+                ctx().events.push(ui::DesktopIcon::ACTIVATED, icon->id);
                 input.handled = true;
             }
         });
@@ -131,6 +149,7 @@ namespace etabli {
             }
             ++index;
             const auto icon = row->create<ui::DesktopIcon>(appearance.getDesktopIconResource(), ui::Alignment::LEFTTOP);
+            icon->setDefaultKeyboardActivationEnabled(false);
             icon->setPadding(layout.iconPadding);
             icon->setContent(title, (iconDirectory / glyph).string(), appearance.getGlyphResource());
             icon->subscribe(ui::DesktopIcon::ACTIVATED, icon->id, [action](const auto &) { action(); });
@@ -154,7 +173,7 @@ namespace etabli {
                 ctx().events.push(OPEN_DIRECTORY, request);
             });
         home->setEnabled(!homeDirectory.empty());
-        applicationsIcon = addIcon(_T("etabli_applications"), "etabli-applications.svg", [] {
+        addIcon(_T("etabli_applications"), "etabli-applications.svg", [] {
             ctx().events.push(OPEN_CATEGORY, std::string{});
         });
         addIcon(_T("etabli_settings"), appearance.getSettingsIcon(), [] { ctx().events.push(OPEN_SETTINGS); });
@@ -165,6 +184,7 @@ namespace etabli {
             const auto saved = restoredState ? restoredState : windowStates.load({"settings", ""});
             const auto rect = saved ? saved->rect : appearance.getLayout().categoryInitialRect;
             settings = std::make_shared<SettingsWindow>(getWorkspace(), rect, appearance);
+            settings->setDefaultKeyboardCloseEnabled(false);
             window.addUiWindow(settings);
             settings->subscribe(ui::UIEvent::OnClose, settings->id, [this](const auto &) {
                 const auto closing = std::exchange(settings, {});
@@ -190,6 +210,7 @@ namespace etabli {
                 rect,
                 saved ? saved->selection : std::string{},
                 appearance);
+            keymapSettings->setDefaultKeyboardCloseEnabled(false);
             window.addUiWindow(keymapSettings);
             keymapSettings->subscribe(ui::UIEvent::OnClose, keymapSettings->id, [this](const auto &) {
                 windowStates.save({"keymap", ""}, getKeymapWindowState());
@@ -253,6 +274,7 @@ namespace etabli {
             request.initialDirectory,
             initialState);
         directories.emplace(request.id, directory);
+        directory->setDefaultKeyboardCloseEnabled(false);
         window.addUiWindow(directory);
         directory->subscribe(
             ui::UIEvent::OnGotFocus,
@@ -316,6 +338,7 @@ namespace etabli {
             saved ? saved->zoom : 1.0f,
             saved && saved->showHiddenFiles,
             appearance);
+        category->setDefaultKeyboardCloseEnabled(false);
         window.addUiWindow(category);
         category->subscribe(
             ui::UIEvent::OnGotFocus,
@@ -356,15 +379,6 @@ namespace etabli {
         saveCategoryState(*category);
         categories.erase(found);
 
-        if (!categories.empty()) {
-            const auto &next = categories.back();
-            window.activateUiWindow(next);
-            next->focusNextWidget();
-        } else {
-            if (const auto icon = applicationsIcon.lock()) {
-                icon->setFocus();
-            }
-        }
         category->close();
     }
 

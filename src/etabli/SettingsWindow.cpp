@@ -33,6 +33,7 @@ namespace etabli {
         const auto icon = getContent().create<ui::DesktopIcon>(
             appearance.getDesktopIconResource(),
             ui::Alignment::LEFTTOP);
+        icon->setDefaultKeyboardActivationEnabled(false);
         icon->setPadding(appearance.getLayout().iconPadding);
         icon->setContent(
             _T("etabli_keymap"),

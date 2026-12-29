@@ -27,6 +27,8 @@ export namespace etabli::ui {
             setDrawBackground(false);
         }
 
+        void setDefaultKeyboardActivationEnabled(bool enabled) { defaultKeyboardActivationEnabled = enabled; }
+
         void setHandCursorEnabled(bool enabled) {
             handCursorEnabled = enabled;
             if (!enabled) {
@@ -100,7 +102,7 @@ export namespace etabli::ui {
         }
 
         bool onKeyDown(KeyCode key) override {
-            if (key != KeyCode::enter) {
+            if (!defaultKeyboardActivationEnabled || key != KeyCode::enter) {
                 return false;
             }
             activate();
@@ -113,6 +115,7 @@ export namespace etabli::ui {
 
     private:
         std::weak_ptr<Widget> glyph;
+        bool defaultKeyboardActivationEnabled{true};
         bool handCursorEnabled{true};
         bool handCursorActive{};
 
