@@ -43,6 +43,8 @@
     "etabli_name_exists": "Un élément porte déjà ce nom",
     "etabli_transfer_failed": "Impossible de transférer l’élément",
     "etabli_recursive_copy": "Impossible de transférer un dossier dans lui-même",
+    "etabli_trash_window": "Corbeille",
+    "etabli_trash_read_failed": "Impossible de lire la corbeille système",
     "etabli_trash_failed": "Impossible de mettre l’élément à la corbeille",
     "etabli_bytes": "o",
     "etabli_open": "Ouvrir",

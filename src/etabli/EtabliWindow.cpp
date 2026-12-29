@@ -6,6 +6,7 @@ import etabli.app.settings_home_window;
 import etabli.app.keymap_window;
 import etabli.app.keymap;
 import etabli.app.directory_window;
+import etabli.app.trash_window;
 import etabli.app.file_operations;
 import etabli.app.storage_devices;
 import etabli.app.window_state_store;
@@ -71,6 +72,7 @@ namespace etabli {
         createDesktopIcons();
         subscriptions.subscribe(OPEN_CATEGORY, [this](const auto &event) { openCategory(event.payload); });
         subscriptions.subscribe(OPEN_DIRECTORY, [this](const auto &event) { openDirectory(event.payload); });
+        subscriptions.subscribe(OPEN_TRASH, [this](const auto &) { openTrash(); });
         subscriptions.subscribe(OPEN_SETTINGS, [this](const auto &) { openSettings(); });
         subscriptions.subscribe(OPEN_KEYMAP, [this](const auto &) { openKeymap(); });
         subscriptions.subscribe(KeyEvent::GLOBAL_SHORTCUT, [this](const auto &signal) {
@@ -205,9 +207,35 @@ namespace etabli {
         addIcon("applications", _T("etabli_applications"), "etabli-applications.svg", [] {
             ctx().events.push(OPEN_CATEGORY, std::string{});
         });
+        addIcon("trash", _T("etabli_trash_window"), "etabli-trash.svg", [] { ctx().events.push(OPEN_TRASH); });
         addIcon("settings", _T("etabli_settings"), appearance.getSettingsIcon(), [] {
             ctx().events.push(OPEN_SETTINGS);
         });
+    }
+
+    void EtabliWindow::openTrash(std::optional<WindowState> restoredState) {
+        if (!trash) {
+            const auto saved = restoredState ? restoredState : windowStates.load({"trash", ""});
+            trash = std::make_shared<TrashWindow>(
+                getWorkspace(),
+                getInitialWindowRect(saved),
+                appearance,
+                windowStates,
+                saved);
+            trash->setDefaultKeyboardCloseEnabled(false);
+            window.addUiWindow(trash);
+            trash->subscribe(ui::UIEvent::OnClose, trash->id, [this](const auto &) {
+                trash->saveState();
+                const auto closing = std::exchange(trash, {});
+                closing->close();
+            });
+        } else {
+            trash->refresh();
+        }
+        window.activateUiWindow(trash);
+        if (!trash->getFocusedWidget()) {
+            trash->focusNextWidget();
+        }
     }
 
     void EtabliWindow::openSettings(std::optional<WindowState> restoredState) {
@@ -431,6 +459,8 @@ namespace etabli {
             const auto &id = entry.identity.key;
             if (entry.identity.kind == "settings") {
                 openSettings(entry.state);
+            } else if (entry.identity.kind == "trash") {
+                openTrash(entry.state);
             } else if (entry.identity.kind == "keymap") {
                 openKeymap(entry.state);
             } else if (entry.identity.kind == "category") {
@@ -500,6 +530,10 @@ namespace etabli {
             const auto state = getKeymapWindowState();
             windowStates.save({"keymap", ""}, state);
             session.push_back({{"keymap", ""}, {}, state});
+        }
+        if (trash) {
+            trash->saveState();
+            session.push_back({{"trash", ""}, {}, trash->getState()});
         }
         windowStates.saveSession(session);
     }

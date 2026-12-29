@@ -11,6 +11,7 @@ namespace etabli {
 export namespace etabli {
     std::string fileDisplayName(const std::filesystem::path &path);
     void openFile(const std::filesystem::path &path);
+    std::vector<std::string> listTrash(bool showHiddenFiles);
     void trashFile(const std::filesystem::path &path);
     void createFolder(
         const std::filesystem::path &directory,

@@ -32,6 +32,71 @@ namespace etabli {
         }
     }
 
+    std::vector<std::string> listTrash(bool showHiddenFiles) {
+        const auto check = [](HRESULT result) {
+            if (FAILED(result)) {
+                throw std::runtime_error{_T("etabli_trash_read_failed")};
+            }
+        };
+        const auto initialized = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+        if (initialized != RPC_E_CHANGED_MODE) {
+            check(initialized);
+        }
+        const auto uninitialize = [initialized](const HRESULT *) {
+            if (SUCCEEDED(initialized)) {
+                CoUninitialize();
+            }
+        };
+        const std::unique_ptr<const HRESULT, decltype(uninitialize)> apartment{&initialized, uninitialize};
+
+        const auto release = [](auto *object) { object->Release(); };
+        const auto freeMemory = [](void *memory) { CoTaskMemFree(memory); };
+        PIDLIST_ABSOLUTE rawTrash{};
+        check(SHGetFolderLocation(nullptr, CSIDL_BITBUCKET, nullptr, 0, &rawTrash));
+        const std::unique_ptr<std::remove_pointer_t<PIDLIST_ABSOLUTE>, decltype(freeMemory)> trash{
+            rawTrash,
+            freeMemory};
+
+        IShellFolder *rawDesktop{};
+        check(SHGetDesktopFolder(&rawDesktop));
+        const std::unique_ptr<IShellFolder, decltype(release)> desktop{rawDesktop, release};
+        IShellFolder *rawFolder{};
+        check(desktop->BindToObject(trash.get(), nullptr, IID_PPV_ARGS(&rawFolder)));
+        const std::unique_ptr<IShellFolder, decltype(release)> folder{rawFolder, release};
+
+        DWORD flags = SHCONTF_FOLDERS | SHCONTF_NONFOLDERS;
+        if (showHiddenFiles) {
+            flags |= SHCONTF_INCLUDEHIDDEN | SHCONTF_INCLUDESUPERHIDDEN;
+        }
+        IEnumIDList *rawItems{};
+        check(folder->EnumObjects(nullptr, flags, &rawItems));
+        const std::unique_ptr<IEnumIDList, decltype(release)> items{rawItems, release};
+        std::vector<std::string> entries;
+        if (!items) {
+            return entries;
+        }
+        while (true) {
+            PITEMID_CHILD rawChild{};
+            const auto result = items->Next(1, &rawChild, nullptr);
+            check(result);
+            if (result == S_FALSE) {
+                break;
+            }
+            const std::unique_ptr<std::remove_pointer_t<PITEMID_CHILD>, decltype(freeMemory)> child{
+                rawChild,
+                freeMemory};
+            IShellItem *rawItem{};
+            check(SHCreateItemWithParent(trash.get(), folder.get(), child.get(), IID_PPV_ARGS(&rawItem)));
+            const std::unique_ptr<IShellItem, decltype(release)> item{rawItem, release};
+            PWSTR rawName{};
+            check(item->GetDisplayName(SIGDN_NORMALDISPLAY, &rawName));
+            const std::unique_ptr<wchar_t, decltype(freeMemory)> name{rawName, freeMemory};
+            const auto utf8 = std::filesystem::path{name.get()}.u8string();
+            entries.emplace_back(utf8.begin(), utf8.end());
+        }
+        return entries;
+    }
+
     void trashFile(const std::filesystem::path &path) {
         const auto initialized = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
         if (FAILED(initialized)) {

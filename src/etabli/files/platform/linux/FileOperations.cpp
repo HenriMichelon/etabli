@@ -13,6 +13,7 @@ module etabli.app.file_operations;
 
 import std;
 import etabli.locale;
+import etabli.process_runner;
 
 namespace etabli {
     namespace {
@@ -55,6 +56,50 @@ namespace etabli {
     }
 
     void openFile(const std::filesystem::path &path) { runFileCommand({"xdg-open", path.string()}, true); }
+
+    std::vector<std::string> listTrash(bool showHiddenFiles) {
+        std::vector<std::string> arguments{"gio", "list", "--print-uris"};
+        if (showHiddenFiles) {
+            arguments.push_back("--hidden");
+        }
+        arguments.push_back("trash:///");
+
+        std::vector<std::string> entries;
+        std::promise<int> exitCode;
+        const ProcessRunner process{
+            arguments,
+            "/",
+            [&entries](ProcessStreamType stream, const std::string &line) {
+                if (stream != ProcessStreamType::STDOUT || !line.starts_with("trash:///")) {
+                    return;
+                }
+                const auto encoded = std::string_view{line}.substr(line.rfind('/') + 1);
+                std::string name;
+                name.reserve(encoded.size());
+                for (std::size_t index = 0; index < encoded.size(); ++index) {
+                    if (encoded[index] == '%' && encoded.size() - index >= 3) {
+                        unsigned char decoded{};
+                        const auto first = encoded.data() + index + 1;
+                        const auto last = first + 2;
+                        if (std::from_chars(first, last, decoded, 16).ptr == last) {
+                            name.push_back(static_cast<char>(decoded));
+                            index += 2;
+                            continue;
+                        }
+                    }
+                    name.push_back(encoded[index]);
+                }
+                if (!name.empty()) {
+                    entries.push_back(std::move(name));
+                }
+            },
+            [&exitCode](int code) { exitCode.set_value(code); },
+        };
+        if (exitCode.get_future().get() != 0) {
+            throw std::runtime_error{_T("etabli_trash_read_failed")};
+        }
+        return entries;
+    }
 
     void trashFile(const std::filesystem::path &path) { runFileCommand({"gio", "trash", "--", path.string()}, false); }
 }

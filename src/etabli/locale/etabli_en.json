@@ -43,6 +43,8 @@
     "etabli_name_exists": "An item with that name already exists",
     "etabli_transfer_failed": "Unable to transfer the item",
     "etabli_recursive_copy": "A folder cannot be transferred into itself",
+    "etabli_trash_window": "Trash",
+    "etabli_trash_read_failed": "Unable to read the system trash",
     "etabli_trash_failed": "Unable to move the item to the trash",
     "etabli_bytes": "B",
     "etabli_open": "Open",
