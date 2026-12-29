@@ -65,6 +65,7 @@ export namespace etabli::edit {
             const std::filesystem::path &directory,
             std::filesystem::path cmakeListsPath,
             std::shared_ptr<ProjectPreferences> preferences);
+        ProcessRunner::LineCallback diagnosticOutput(bool configuring) const;
         void configure();
         void setToolchain(const CMakeToolchain &toolchain);
         void build();

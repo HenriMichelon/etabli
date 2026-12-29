@@ -2,6 +2,7 @@ export module etabli.edit.projects.cmake.actions;
 
 import std;
 import etabli.edit.events;
+import etabli.edit.sources.lsp_types;
 import etabli.event_manager;
 
 export namespace etabli::edit {
@@ -24,6 +25,11 @@ export namespace etabli::edit {
         std::string debuggerExecutable;
     };
 
+    struct CMakeOutputLine {
+        LogMessage message;
+        std::optional<SymbolLocation> location{};
+    };
+
     inline constexpr Event<> CMAKE_CONFIGURE;
     inline constexpr Event<> CMAKE_BUILD;
     inline constexpr Event<> CMAKE_RUN;
@@ -36,5 +42,5 @@ export namespace etabli::edit {
     inline constexpr Event<std::string> CMAKE_SELECT_BUILD_TYPE;
     inline constexpr Event<CMakeToolbarState> CMAKE_STATE_CHANGED;
     inline constexpr Event<CMakeDebugTarget> CMAKE_DEBUG_TARGET;
-    inline constexpr Event<LogMessage> CMAKE_OUTPUT;
+    inline constexpr Event<CMakeOutputLine> CMAKE_OUTPUT;
 }

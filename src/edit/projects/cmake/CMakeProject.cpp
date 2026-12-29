@@ -12,8 +12,10 @@ import etabli.edit.projects.cmake.debug.debugger;
 import etabli.edit.projects.cmake.debug.debugger_defaults;
 import etabli.edit.projects.cmake.debug.debuggers;
 import etabli.edit.projects.cmake.helper;
+import etabli.edit.projects.cmake.diagnostics;
 import etabli.edit.projects.cmake.toolbar;
 import etabli.edit.project_preferences;
+import etabli.edit.sources.lsp_types;
 import etabli.edit.ui.panel.bottom;
 import etabli.edit.ui.theme;
 import etabli.event_manager;
@@ -90,12 +92,6 @@ namespace etabli::edit {
             eventTarget.id,
             label);
 
-        const auto output = [id = eventTarget.id](const ProcessStreamType stream, const std::string &line) {
-            const auto level = stream == ProcessStreamType::STDERR ? LogLevel::WARNING : LogLevel::INFO;
-            ctx().events.push(CMAKE_OUTPUT, {level, line}, id);
-        };
-        cmake.setConfigureLineCallback(output);
-        cmake.setBuildLineCallback(output);
         const auto action = [this](const auto &event, auto callback) {
             subscriptions.subscribe(event, eventTarget.id, [this, callback](const auto &) { (this->*callback)(); });
         };
@@ -154,6 +150,21 @@ namespace etabli::edit {
         return true;
     }
 
+    ProcessRunner::LineCallback CMakeProject::diagnosticOutput(const bool configuring) const {
+        return [id = eventTarget.id, source = directory, build = directory / cmake.getBuildDirectory(), configuring](
+                   const ProcessStreamType stream,
+                   const std::string &line) {
+            const auto diagnostic = parseCMakeDiagnostic(line, source, build, configuring);
+            const auto level = diagnostic                            ? diagnostic->level
+                               : stream == ProcessStreamType::STDERR ? LogLevel::WARNING
+                                                                     : LogLevel::INFO;
+            ctx().events.push(
+                CMAKE_OUTPUT,
+                {{level, line}, diagnostic ? std::optional<SymbolLocation>{diagnostic->location} : std::nullopt},
+                id);
+        };
+    }
+
     void CMakeProject::configure() {
         if (operation != Operation::IDLE) {
             return;
@@ -168,6 +179,7 @@ namespace etabli::edit {
         target.clear();
         publishState();
         try {
+            cmake.setConfigureLineCallback(diagnosticOutput(true));
             cmake.configureFileApi(completion());
         } catch (const std::exception &error) {
             fail(error);
@@ -187,6 +199,7 @@ namespace etabli::edit {
         targetExecutables.insert_or_assign(target, std::nullopt);
         publishState();
         try {
+            cmake.setBuildLineCallback(diagnosticOutput(false));
             cmake.build(target, completion());
         } catch (const std::exception &error) {
             fail(error);
@@ -237,7 +250,7 @@ namespace etabli::edit {
             const auto output = [id = eventTarget.id](const ProcessStreamType stream, const std::string &line) {
                 ctx().events.push(
                     CMAKE_OUTPUT,
-                    {stream == ProcessStreamType::STDERR ? LogLevel::WARNING : LogLevel::INFO, line},
+                    {{stream == ProcessStreamType::STDERR ? LogLevel::WARNING : LogLevel::INFO, line}},
                     id);
             };
             runProcess = std::make_unique<ProcessRunner>(
@@ -381,10 +394,10 @@ namespace etabli::edit {
         }
         ctx().events.push(
             CMAKE_OUTPUT,
-            {success || cancelled ? LogLevel::INFO : LogLevel::ERROR,
-             _T(cancelled ? "cmake_operation_cancelled"
-                : success ? "cmake_operation_succeeded"
-                          : "cmake_operation_failed")},
+            {{success || cancelled ? LogLevel::INFO : LogLevel::ERROR,
+              _T(cancelled ? "cmake_operation_cancelled"
+                 : success ? "cmake_operation_succeeded"
+                           : "cmake_operation_failed")}},
             eventTarget.id);
         if (pendingToolchain) {
             configure();
@@ -394,7 +407,7 @@ namespace etabli::edit {
     }
 
     void CMakeProject::fail(const std::exception &error) {
-        ctx().events.push(CMAKE_OUTPUT, {LogLevel::ERROR, error.what()}, eventTarget.id);
+        ctx().events.push(CMAKE_OUTPUT, {{LogLevel::ERROR, error.what()}}, eventTarget.id);
         complete(false);
     }
 }

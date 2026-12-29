@@ -6,6 +6,9 @@ import etabli.edit.project_preferences;
 import etabli.event_handler_manager;
 import etabli.event_manager;
 import etabli.edit.context;
+import etabli.edit.events;
+import etabli.edit.sources.lsp_types;
+import etabli.native_window;
 import etabli.edit.projects.cmake.actions;
 import etabli.edit.projects.cmake.debug.debugger;
 import etabli.edit.projects.cmake.debug.debugger_defaults;
@@ -44,7 +47,12 @@ namespace etabli::edit {
         panel.addProjectTab(output, "hammer.svg", _T("tab_cmake") + " — " + label);
         panel.addProjectTab(debugger, "bug.svg", _T("tab_debug") + " — " + label);
 
-        subscriptions.subscribe(CMAKE_OUTPUT, projectId, [this](const auto &event) { output->append(event.payload); });
+        output->setOnSourceLink([windowId = context.window.id](const SymbolLocation &location) {
+            ctx().events.pushFrom(windowId, NAVIGATE_SOURCE, location);
+        });
+        subscriptions.subscribe(CMAKE_OUTPUT, projectId, [this](const auto &event) {
+            output->append(event.payload.message, event.payload.location);
+        });
         subscriptions.subscribe(SHOW_CMAKE_OUTPUT, projectId, [this, &panel](const auto &) {
             panel.showProjectTab(output);
         });

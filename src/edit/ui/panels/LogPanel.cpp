@@ -2,6 +2,9 @@ module etabli.edit.ui.panel.log;
 
 import std;
 import etabli.edit.events;
+import etabli.edit.sources.lsp_types;
+import etabli.ui.rich_text_area;
+import etabli.window_event;
 import etabli.event_manager;
 import etabli.edit.ui.theme;
 import etabli.ui.tooltip;
@@ -30,6 +33,10 @@ namespace etabli::edit {
 
     void LogPanel::setOnHiddenLine(std::function<void()> callback) { onHiddenLine = std::move(callback); }
 
+    void LogPanel::setOnSourceLink(std::function<void(const SymbolLocation &)> callback) {
+        onSourceLink = std::move(callback);
+    }
+
     void LogPanel::onAttach() {
         allowFocus = true;
         setTabStop(false);
@@ -48,6 +55,9 @@ namespace etabli::edit {
 
         output = create<ui::RichTextArea>(theme.INSET_CONTAINER, ui::Alignment::FILL);
         output->setResources("");
+        subscribe(ui::UIEvent::OnLink, output->id, [this](const auto &event) {
+            activateSourceLink(event.payload.target);
+        });
         if (listenToApplicationLog) {
             subscribe(LOG_MESSAGE, [this](const auto &event) { append(event.payload); });
         }
@@ -74,8 +84,10 @@ namespace etabli::edit {
         return false;
     }
 
-    void LogPanel::append(const LogMessage &message) {
-        messages.push_back(message);
+    void LogPanel::append(
+        const LogMessage &message,
+        std::optional<SymbolLocation> location) {
+        messages.push_back({message, std::move(location)});
         if (messages.size() > HISTORY_LIMIT) {
             messages.pop_front();
             ++firstLineId;
@@ -120,10 +132,25 @@ namespace etabli::edit {
             if (!text.empty()) {
                 text += '\n';
             }
-            text += messages[index].line;
+            text += messages[index].message.line;
         }
         if (!text.empty()) {
             getNativeWindow().setClipboardText(std::move(text));
+        }
+    }
+
+    void LogPanel::activateSourceLink(const std::string_view target) const {
+        if (!onSourceLink || target.empty()) {
+            return;
+        }
+        auto id = std::size_t{};
+        const auto end = target.data() + target.size();
+        const auto result = std::from_chars(target.data(), end, id);
+        if (result.ec != std::errc{} || result.ptr != end || id < firstLineId || id - firstLineId >= messages.size()) {
+            return;
+        }
+        if (const auto &location = messages[id - firstLineId].location) {
+            onSourceLink(*location);
         }
     }
 
@@ -131,7 +158,7 @@ namespace etabli::edit {
         std::string text;
         std::vector<std::size_t> lineIds;
         auto id = firstLineId;
-        for (const auto &message : messages) {
+        for (const auto &[message, location] : messages) {
             if (!lineIds.empty()) {
                 text += '\n';
             }
@@ -139,6 +166,10 @@ namespace etabli::edit {
                                : message.level == LogLevel::WARNING ? theme.WARNING_TEXT_COLOR
                                                                     : theme.SECONDARY_TEXT_COLOR;
             text += "[color=" + to_string(color) + "]";
+            const auto linked = location.has_value() && static_cast<bool>(onSourceLink);
+            if (linked) {
+                text += "[url=" + std::to_string(id) + "]";
+            }
             lineIds.push_back(id);
             for (const char character : message.line) {
                 if (character == '\r') {
@@ -150,6 +181,9 @@ namespace etabli::edit {
                 } else if (character == '\n') {
                     lineIds.push_back(id);
                 }
+            }
+            if (linked) {
+                text += "[/url]";
             }
             text += "[/color]";
             ++id;
