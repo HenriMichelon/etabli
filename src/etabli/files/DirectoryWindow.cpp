@@ -17,25 +17,21 @@ import etabli.ui.button;
 import etabli.ui.core;
 import etabli.ui.event;
 import etabli.ui.floating_window;
+import etabli.ui.grid;
+import etabli.ui.icon_grid;
 import etabli.ui.icon_svg;
 import etabli.ui.menu;
 import etabli.ui.panel;
+import etabli.ui.scroll_bar;
+import etabli.ui.value_select;
 import etabli.ui.text;
 import etabli.ui.text_edit;
-import etabli.ui.tree_view;
+import etabli.ui.table;
+import etabli.types;
 import etabli.utils;
 import etabli.window_event;
 
 namespace etabli {
-    namespace {
-        struct DirectoryEntry {
-            std::filesystem::path path;
-            bool folder{};
-            std::uintmax_t size{};
-            std::optional<std::filesystem::file_time_type> modified;
-        };
-    }
-
     DirectoryWindow::DirectoryWindow(
         std::string title,
         std::vector<std::filesystem::path> roots,
@@ -48,10 +44,10 @@ namespace etabli {
                   .title = std::move(title),
                   .initialRect = initialRect,
                   .workspace = workspace,
-                  .minimumWidth = appearance.getLayout().categoryMinimumSize.width,
+                  .minimumWidth = appearance.getDirectoryMinimumWidth(),
                   .minimumHeight = appearance.getLayout().categoryMinimumSize.height,
               },
-              appearance.createCategoryWindowStyle(getResourceDirectory() / "icons")},
+              appearance.createWorkbenchWindowStyle(getResourceDirectory() / "icons")},
           appearance{appearance},
           clipboard{clipboard},
           roots{std::move(roots)} {}
@@ -61,6 +57,7 @@ namespace etabli {
         auto &content = getContent();
         content.skipInvisibleChildren(true);
         const auto bar = content.create<ui::Box>(appearance.getDirectoryToolbarResource(), ui::Alignment::TOP);
+        bar->setDrawBackground(false);
         const auto addButton = [this, &bar](const char *glyph, auto action) {
             const auto button = bar->create<ui::Button>(
                 appearance.getDirectoryButtonResource(),
@@ -77,6 +74,7 @@ namespace etabli {
                     action();
                 }
             });
+            return std::pair{button, icon};
         };
         addButton("arrow-left.svg", [this] { stepHistory(-1); });
         addButton("arrow-right.svg", [this] { stepHistory(1); });
@@ -87,21 +85,59 @@ namespace etabli {
         });
         addButton("refresh.svg", [this] { refresh(); });
         addButton("plus.svg", [this] { runAction(Action::NEW_FOLDER); });
+        auto [toggle, glyph] = addButton("view-list.svg", [this] { toggleView(); });
+        viewButton = std::move(toggle);
+        viewGlyph = std::move(glyph);
+        viewButton->setName(_T("etabli_show_list"));
         location = bar->create<ui::TextEdit>(ui::Alignment::FILL);
         nameInput = content.create<ui::TextEdit>(appearance.getDirectoryInputResource(), ui::Alignment::TOP);
         nameInput->setVisible(false);
         status = content.create<ui::Text>(ui::Alignment::BOTTOM);
-        tree = content.create<ui::TreeView>(ui::Alignment::FILL);
-        subscribe(ui::UIEvent::OnDoubleClickItem, tree->id, [this](const auto &event) {
-            if (event.payload.item) {
-                activate(event.payload.item->template getUserData<std::filesystem::path>());
+        status->setVisible(false);
+        table = content.create<ui::Table>(
+            ui::Alignment::FILL,
+            appearance.getDirectorySelectionResource(),
+            getScrollBar());
+        table->getGrid()->setDrawBackground(false);
+        table->setDefaultRowHeight(appearance.getLayout().statusBarHeight);
+        table->addColumn(_T("etabli_column_name"));
+        const auto widths = appearance.getDirectoryColumnWidths();
+        table->addColumn(_T("etabli_column_type"), widths.type);
+        table->addColumn(_T("etabli_column_size"), widths.size);
+        table->addColumn(_T("etabli_column_date"), widths.date);
+        table->sort(static_cast<int32>(sort), ui::Table::SortOrder::ASCENDING);
+
+        subscribe(ui::UIEvent::OnSortColumn, table->id, [this](const auto &event) {
+            const auto column = event.payload.column;
+            if (column != ui::Table::NO_COLUMN) {
+                const auto order = event.payload.order == static_cast<int32>(ui::Table::SortOrder::DESCENDING);
+                if (sort != static_cast<Sort>(column) || descending != order) {
+                    sort = static_cast<Sort>(column);
+                    descending = order;
+                    presentEntries(selectedPath());
+                }
             }
         });
-        subscribe(ui::UIEvent::OnMouseDown, tree->id, [this](const auto &event) {
-            if (event.payload.button == MouseButton::right) {
-                showMenu(event.payload.x, event.payload.y);
-            }
-        });
+        iconGrid = content.create<ui::IconGrid>(
+            ui::Alignment::FILL,
+            appearance.createDirectoryIconGridStyle(),
+            getScrollBar());
+        table->setVisible(false);
+
+        const auto connectView = [this](const ui::Widget &widget) {
+            subscribe(ui::UIEvent::OnDoubleClickItem, widget.id, [this](const auto &event) {
+                if (event.payload.item) {
+                    activate(event.payload.item->template getUserData<std::filesystem::path>());
+                }
+            });
+            subscribe(ui::UIEvent::OnMouseDown, widget.id, [this](const auto &event) {
+                if (event.payload.button == MouseButton::right) {
+                    showMenu(event.payload.x, event.payload.y);
+                }
+            });
+        };
+        connectView(*table);
+        connectView(*iconGrid);
         subscriptions.subscribe(MainLoop::PROCESS, [this](const auto &) {
             if (watcher && watcher->takeChanges()) {
                 refresh();
@@ -119,7 +155,10 @@ namespace etabli {
     void DirectoryWindow::onDetach() {
         subscriptions.clear();
         watcher.reset();
-        tree.reset();
+        viewButton.reset();
+        viewGlyph.reset();
+        iconGrid.reset();
+        table.reset();
         status.reset();
         nameInput.reset();
         location.reset();
@@ -147,7 +186,7 @@ namespace etabli {
         std::error_code error;
         auto target = std::filesystem::absolute(path, error).lexically_normal();
         if (error || !std::filesystem::is_directory(target, error)) {
-            status->setText(_T("etabli_directory_failed"));
+            showStatus(_T("etabli_directory_failed"));
             return;
         }
         if (!history.empty() && target == history[historyIndex]) {
@@ -158,6 +197,7 @@ namespace etabli {
         history.push_back(std::move(target));
         historyIndex = history.size() - 1;
         location->setText(fileDisplayName(history[historyIndex]));
+        clearView();
         watchDirectory();
         refresh();
     }
@@ -169,6 +209,7 @@ namespace etabli {
         }
         historyIndex = direction < 0 ? historyIndex - 1 : historyIndex + 1;
         location->setText(fileDisplayName(history[historyIndex]));
+        clearView();
         watchDirectory();
         refresh();
     }
@@ -184,13 +225,13 @@ namespace etabli {
                 openFile(path);
             }
         } catch (const std::exception &error) {
-            status->setText(error.what());
+            showStatus(error.what());
         }
     }
 
     void DirectoryWindow::refresh() {
         auto selected = selectedPath();
-        std::vector<DirectoryEntry> entries;
+        entries.clear();
         std::error_code error;
         if (isVolumeList()) {
             for (const auto &root : roots) {
@@ -216,6 +257,16 @@ namespace etabli {
             }
         }
 
+        presentEntries(selected);
+        showStatus(error ? error.message() : isVolumeList() && entries.empty() ? _T("etabli_no_volumes") : "");
+    }
+
+    void DirectoryWindow::showStatus(const std::string &message) {
+        status->setText(message);
+        status->setVisible(!message.empty());
+    }
+
+    void DirectoryWindow::presentEntries(const std::filesystem::path &selected) {
         std::ranges::sort(entries, [this](const auto &left, const auto &right) {
             if (left.folder != right.folder) {
                 return left.folder;
@@ -232,47 +283,110 @@ namespace etabli {
             }
             return compare(left.path, right.path);
         });
-        tree->updateItems([&] {
-            tree->removeAllItems();
-            for (const auto &entry : entries) {
-                auto label = fileDisplayName(isVolumeList() ? entry.path : entry.path.filename());
-                if (entry.folder && !isVolumeList()) {
-                    label += '/';
-                }
-                if (!entry.folder) {
-                    label += std::format("   {} {}", entry.size, _T("etabli_bytes"));
-                }
-                if (entry.modified) {
-                    const auto elapsed = *entry.modified - std::chrono::file_clock::now();
-                    const auto date = std::chrono::floor<std::chrono::minutes>(
-                        std::chrono::system_clock::now() +
-                        std::chrono::duration_cast<std::chrono::system_clock::duration>(elapsed));
-                    label += std::format("   {:%F %R}", date);
-                }
-                const auto item = tree->addItem(std::make_shared<ui::Text>(label));
-                item->setUserData(entry.path);
-                if (entry.path == selected) {
-                    tree->select(item);
-                }
+        showEntries(selected);
+    }
+
+    void DirectoryWindow::showEntries(const std::filesystem::path &selected) {
+        const auto match = std::ranges::find(entries, selected, &DirectoryEntry::path);
+        const auto index = match == entries.end() ? -1 : static_cast<int32>(match - entries.begin());
+        if (view == View::LIST) {
+            table->setRowModel(
+                static_cast<int32>(entries.size()),
+                [this](int32 row, int32 column) { return createCell(row, column); },
+                index);
+            return;
+        }
+
+        const auto icons = getResourceDirectory() / "icons";
+        std::vector<ui::IconGridItem> items;
+        items.reserve(entries.size());
+        for (const auto &entry : entries) {
+            const auto glyph = isVolumeList() ? "etabli-disk.svg" : entry.folder ? "folder.svg" : "file.svg";
+            items.push_back({
+                fileDisplayName(isVolumeList() ? entry.path : entry.path.filename()),
+                (icons / glyph).string(),
+                entry.path,
+            });
+        }
+        iconGrid->setItems(std::move(items), index);
+    }
+
+    void DirectoryWindow::clearView() {
+        getScrollBar()->setValue(0);
+        if (view == View::LIST) {
+            table->setRowModel(0, {});
+        } else {
+            iconGrid->setItems({});
+        }
+    }
+
+    ui::Widget &DirectoryWindow::activeView() const {
+        if (view == View::LIST) {
+            return *table;
+        }
+        return *iconGrid;
+    }
+
+    void DirectoryWindow::toggleView() {
+        const auto selection = selectedPath();
+        activeView().setVisible(false);
+        view = view == View::LIST ? View::ICONS : View::LIST;
+        const auto showIcons = view == View::LIST;
+        viewGlyph->setSVG(
+            (getResourceDirectory() / "icons" / (showIcons ? "view-icons.svg" : "view-list.svg")).string(),
+            appearance.getIconStrokeWidth());
+        viewButton->setName(_T(showIcons ? "etabli_show_icons" : "etabli_show_list"));
+        getScrollBar()->setValue(0);
+        activeView().setVisible(true);
+        showEntries(selection);
+        activeView().setFocus();
+    }
+
+    std::shared_ptr<ui::Widget> DirectoryWindow::createCell(
+        int32 row,
+        int32 column) const {
+        const auto &entry = entries[row];
+        switch (static_cast<Sort>(column)) {
+        case Sort::NAME: {
+            const auto name = std::make_shared<ui::Text>(
+                fileDisplayName(isVolumeList() ? entry.path : entry.path.filename()));
+            name->setUserData(entry.path);
+            return name;
+        }
+        case Sort::TYPE: {
+            const auto extension = entry.path.extension();
+            return std::make_shared<ui::Text>(
+                entry.folder        ? _T(isVolumeList() ? "etabli_volume" : "etabli_folder")
+                : extension.empty() ? _T("etabli_file")
+                                    : fileDisplayName(extension));
+        }
+        case Sort::SIZE:
+            if (entry.size) {
+                return std::make_shared<ui::Text>(std::format("{} {}", *entry.size, _T("etabli_bytes")));
             }
-        });
-        status->setText(error ? error.message() : isVolumeList() && entries.empty() ? _T("etabli_no_volumes") : "");
+            break;
+        case Sort::DATE:
+            if (entry.modified) {
+                const auto elapsed = *entry.modified - std::chrono::file_clock::now();
+                const auto date = std::chrono::floor<std::chrono::minutes>(
+                    std::chrono::system_clock::now() +
+                    std::chrono::duration_cast<std::chrono::system_clock::duration>(elapsed));
+                return std::make_shared<ui::Text>(std::format("{:%F %R}", date));
+            }
+            break;
+        }
+        return {};
     }
 
     std::filesystem::path DirectoryWindow::selectedPath() const {
-        if (const auto item = tree->getSelectedItem()) {
-            return item->getUserData<std::filesystem::path>();
+        const auto row = view == View::LIST ? table->getSelectedRow() : iconGrid->getSelectedIndex();
+        if (row >= 0 && static_cast<std::size_t>(row) < entries.size()) {
+            return entries[row].path;
         }
         return {};
     }
 
     bool DirectoryWindow::isVolumeList() const { return history.empty() || history[historyIndex].empty(); }
-
-    void DirectoryWindow::changeSort(Sort order) {
-        descending = sort == order && !descending;
-        sort = order;
-        refresh();
-    }
 
     void DirectoryWindow::startNameInput(std::optional<std::filesystem::path> source) {
         renameSource = std::move(source);
@@ -290,10 +404,10 @@ namespace etabli {
                 createFolder(history[historyIndex], nameInput->getText());
             }
             nameInput->setVisible(false);
-            tree->setFocus();
+            activeView().setFocus();
             refresh();
         } catch (const std::exception &error) {
-            status->setText(error.what());
+            showStatus(error.what());
         }
     }
 
@@ -301,10 +415,6 @@ namespace etabli {
         const auto path = selectedPath();
         if (action == Action::OPEN) {
             activate(path);
-            return;
-        }
-        if (action >= Action::NAME) {
-            changeSort(static_cast<Sort>(static_cast<int>(action) - static_cast<int>(Action::NAME)));
             return;
         }
         if (isVolumeList() || (path.empty() && action != Action::NEW_FOLDER && action != Action::PASTE)) {
@@ -339,7 +449,7 @@ namespace etabli {
                 break;
             }
         } catch (const std::exception &error) {
-            status->setText(error.what());
+            showStatus(error.what());
         }
     }
 
@@ -362,10 +472,6 @@ namespace etabli {
             if (!clipboard.source.empty()) {
                 actions.emplace_back(Action::PASTE, _T("etabli_paste"));
             }
-            actions.emplace_back(Action::NAME, _T("etabli_sort_name"));
-            actions.emplace_back(Action::TYPE, _T("etabli_sort_type"));
-            actions.emplace_back(Action::SIZE, _T("etabli_sort_size"));
-            actions.emplace_back(Action::DATE, _T("etabli_sort_date"));
         }
         if (actions.empty()) {
             return;
@@ -417,7 +523,7 @@ namespace etabli {
             }
             if (key == KeyCode::escape) {
                 nameInput->setVisible(false);
-                tree->setFocus();
+                activeView().setFocus();
                 return true;
             }
         }
@@ -425,14 +531,14 @@ namespace etabli {
             const auto text = location->getText();
             const auto base = history.empty() ? std::filesystem::path{} : history[historyIndex];
             navigate(base / std::filesystem::path{std::u8string{text.begin(), text.end()}});
-            tree->setFocus();
+            activeView().setFocus();
             return true;
         }
         if (key == KeyCode::f5) {
             refresh();
             return true;
         }
-        if (focus == tree) {
+        if (focus.get() == &activeView()) {
             const auto modifiers = getNativeWindow().getInputModifiers();
             if (modifiers.ctrl) {
                 switch (key) {

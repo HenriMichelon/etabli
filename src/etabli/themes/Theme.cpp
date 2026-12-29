@@ -1,6 +1,7 @@
 module etabli.app.theme;
 
 import std;
+import etabli.ui.icon_grid;
 import etabli.geometry_2d;
 import etabli.json;
 import etabli.ui.core;
@@ -185,11 +186,32 @@ namespace etabli::theme {
 
     std::string Theme::getDirectoryInputResource() const { return std::format("height={}", layout.statusBarHeight); }
 
-    std::string Theme::getCategoryScrollTrackResource() const { return "style=" + chrome.categoryScrollTrack; }
+    std::string Theme::getDirectorySelectionResource() const { return withColor("style=FLAT", iconSelection); }
 
-    std::string Theme::getCategoryScrollThumbResource() const { return "style=" + chrome.categoryScrollThumb; }
+    ui::IconGridStyle Theme::createDirectoryIconGridStyle() const {
+        return {
+            .itemWidth = layout.desktopIconSize.width,
+            .itemHeight = layout.desktopIconSize.height,
+            .itemPadding = layout.iconPadding,
+            .itemResource = getDesktopIconResource(),
+            .glyphResource = getGlyphResource(),
+        };
+    }
 
-    ui::FloatingWindowStyle Theme::createCategoryWindowStyle(const std::filesystem::path &iconDirectory) const {
+    DirectoryColumnWidths Theme::getDirectoryColumnWidths() const {
+        return {
+            .type = layout.statusBarHeight * 2.5f,
+            .size = layout.statusBarHeight * 2.5f,
+            .date = layout.statusBarHeight * 4.0f,
+        };
+    }
+
+    float Theme::getDirectoryMinimumWidth() const {
+        const auto widths = getDirectoryColumnWidths();
+        return widths.type + widths.size + widths.date + layout.statusBarHeight * 3.0f + layout.categoryScrollWidth;
+    }
+
+    ui::FloatingWindowStyle Theme::createWorkbenchWindowStyle(const std::filesystem::path &iconDirectory) const {
         return {
             .frameResource = withColor("style=" + chrome.categoryFrame, categoryFrameBackground),
             .titleResource = withColor(
@@ -206,6 +228,11 @@ namespace etabli::theme {
             .framePadding = layout.categoryFramePadding,
             .titlePadding = layout.categoryTitlePadding,
             .resizeEdge = layout.categoryResizeEdge,
+            .scrollStyle =
+                ui::FloatingWindowScrollStyle{
+                    .trackResource = "style=" + chrome.categoryScrollTrack,
+                    .thumbResource = "style=" + chrome.categoryScrollThumb,
+                },
         };
     }
 }

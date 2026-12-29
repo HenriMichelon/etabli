@@ -8,6 +8,7 @@ import etabli.ui.box;
 import etabli.ui.core;
 import etabli.ui.panel;
 import etabli.ui.resize_grip;
+import etabli.ui.scroll_bar;
 import etabli.ui.text;
 import etabli.window_event;
 
@@ -18,6 +19,11 @@ export namespace etabli::ui {
         Rect workspace;
         float minimumWidth{2.0f};
         float minimumHeight{2.0f};
+    };
+
+    struct FloatingWindowScrollStyle {
+        std::string trackResource;
+        std::string thumbResource;
     };
 
     struct FloatingWindowStyle {
@@ -35,6 +41,7 @@ export namespace etabli::ui {
         float framePadding{};
         float titlePadding{};
         float resizeEdge{};
+        std::optional<FloatingWindowScrollStyle> scrollStyle;
     };
 
     struct FloatingWindowDrag {
@@ -51,6 +58,7 @@ export namespace etabli::ui {
 
         Panel &getContent() const;
         Panel &getSideRail() const;
+        const std::shared_ptr<VScrollBar> &getScrollBar() const { return scrollBar; }
 
         void onAttach() override;
         void onDetach() override;
@@ -71,6 +79,7 @@ export namespace etabli::ui {
         std::shared_ptr<Text> caption;
         std::shared_ptr<Panel> content;
         std::shared_ptr<Panel> sideRail;
+        std::shared_ptr<VScrollBar> scrollBar;
         std::optional<FloatingWindowDrag> drag;
         bool showingResizeCursor{false};
         bool hasFocus{false};

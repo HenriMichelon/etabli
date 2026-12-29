@@ -8,13 +8,25 @@ import etabli.geometry_2d;
 import etabli.ui.floating_window;
 import etabli.ui.text;
 import etabli.ui.text_edit;
-import etabli.ui.tree_view;
+import etabli.types;
+import etabli.ui.core;
+import etabli.ui.button;
+import etabli.ui.icon_grid;
+import etabli.ui.icon_svg;
+import etabli.ui.table;
 import etabli.window_event;
 
 export namespace etabli {
     struct FileClipboard {
         std::filesystem::path source;
         bool move{};
+    };
+
+    struct DirectoryEntry {
+        std::filesystem::path path;
+        bool folder{};
+        std::optional<std::uintmax_t> size;
+        std::optional<std::filesystem::file_time_type> modified;
     };
 
     class DirectoryWindow final : public ui::FloatingWindow {
@@ -33,8 +45,9 @@ export namespace etabli {
         bool onShortcutKey(const Key &key) override;
 
     private:
+        enum class View { LIST, ICONS };
         enum class Sort { NAME, TYPE, SIZE, DATE };
-        enum class Action { OPEN, NEW_FOLDER, RENAME, COPY, CUT, PASTE, TRASH, NAME, TYPE, SIZE, DATE };
+        enum class Action { OPEN, NEW_FOLDER, RENAME, COPY, CUT, PASTE, TRASH };
 
         const theme::Theme &appearance;
         FileClipboard &clipboard;
@@ -43,20 +56,33 @@ export namespace etabli {
         std::size_t historyIndex{};
         Sort sort{Sort::NAME};
         bool descending{};
+        View view{View::ICONS};
         std::unique_ptr<DirectoryWatcher> watcher;
         EventSubscriptions subscriptions;
         std::shared_ptr<ui::TextEdit> location;
         std::shared_ptr<ui::TextEdit> nameInput;
         std::shared_ptr<ui::Text> status;
-        std::shared_ptr<ui::TreeView> tree;
+        std::shared_ptr<ui::Table> table;
+        std::shared_ptr<ui::IconGrid> iconGrid;
+        std::shared_ptr<ui::Button> viewButton;
+        std::shared_ptr<ui::IconSVG> viewGlyph;
+        std::vector<DirectoryEntry> entries;
         std::optional<std::filesystem::path> renameSource;
 
         void navigate(const std::filesystem::path &path);
         void stepHistory(int direction);
         void activate(const std::filesystem::path &path);
         void refresh();
+        void presentEntries(const std::filesystem::path &selected);
+        void showEntries(const std::filesystem::path &selected);
+        void clearView();
+        void toggleView();
+        ui::Widget &activeView() const;
         void watchDirectory();
-        void changeSort(Sort order);
+        void showStatus(const std::string &message);
+        std::shared_ptr<ui::Widget> createCell(
+            int32 row,
+            int32 column) const;
         void runAction(Action action);
         void startNameInput(std::optional<std::filesystem::path> source);
         void submitName();

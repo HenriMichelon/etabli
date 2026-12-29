@@ -3,7 +3,6 @@ export module etabli.app.category_window;
 import std;
 import etabli.geometry_2d;
 import etabli.ui.floating_window;
-import etabli.ui.scroll_bar;
 import etabli.window_event;
 import etabli.app.theme;
 import etabli.app.tool_catalog;
@@ -37,7 +36,6 @@ export namespace etabli {
         DesktopEntry category;
         std::string iconResource;
         std::vector<DesktopEntry> tools;
-        std::shared_ptr<ui::VScrollBar> scrollBar;
         std::size_t columns{};
         std::size_t visibleRows{};
         std::size_t firstRow{};

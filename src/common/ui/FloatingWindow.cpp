@@ -17,6 +17,8 @@ import etabli.ui.grid_cell;
 import etabli.ui.icon_svg;
 import etabli.ui.panel;
 import etabli.ui.resize_grip;
+import etabli.ui.scroll_bar;
+import etabli.ui.value_select;
 import etabli.ui.text;
 import etabli.utils;
 import etabli.window_event;
@@ -106,6 +108,13 @@ namespace etabli::ui {
                 showResizeCursor(false);
             }
         });
+        if (style.scrollStyle) {
+            scrollBar = sideRail->create<VScrollBar>(Alignment::FILL);
+            scrollBar->setTabStop(false);
+            scrollBar->setStep(1.0f);
+            scrollBar->setResources(style.scrollStyle->trackResource, style.scrollStyle->thumbResource);
+        }
+
         content = body->create<Panel>(Alignment::FILL);
         content->setDrawBackground(false);
 
@@ -134,6 +143,7 @@ namespace etabli::ui {
         caption.reset();
         resizeGrip.reset();
         content.reset();
+        scrollBar.reset();
         sideRail.reset();
     }
 

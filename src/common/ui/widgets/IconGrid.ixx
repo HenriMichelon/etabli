@@ -1,0 +1,69 @@
+export module etabli.ui.icon_grid;
+
+import std;
+import etabli.types;
+import etabli.ui.desktop_icon;
+import etabli.ui.panel;
+import etabli.ui.scroll_bar;
+import etabli.window_event;
+
+export namespace etabli::ui {
+    struct IconGridItem {
+        std::string label;
+        std::string iconPath;
+        std::any userData;
+    };
+
+    struct IconGridStyle {
+        float itemWidth{};
+        float itemHeight{};
+        float itemPadding{};
+        std::string itemResource;
+        std::string glyphResource;
+    };
+
+    class IconGrid final : public Panel {
+    public:
+        static constexpr int32 NO_ITEM{-1};
+
+        IconGrid(
+            IconGridStyle style,
+            std::shared_ptr<VScrollBar> scrollBar);
+        void setItems(
+            std::vector<IconGridItem> items,
+            int32 selection = NO_ITEM);
+        int32 getSelectedIndex() const { return selected; }
+
+        void onAttach() override;
+        void onResize() override;
+        bool onKeyDown(KeyCode key) override;
+
+    protected:
+        bool eventMouseDown(
+            MouseButton button,
+            float x,
+            float y) override;
+        bool eventMouseUp(
+            MouseButton button,
+            float x,
+            float y) override;
+
+    private:
+        IconGridStyle style;
+        std::shared_ptr<VScrollBar> scrollBar;
+        std::vector<IconGridItem> items;
+        std::vector<std::shared_ptr<DesktopIcon>> visibleIcons;
+        int32 columns{1};
+        int32 visibleRows{1};
+        int32 firstRow{};
+        int32 selected{NO_ITEM};
+        int32 clicked{NO_ITEM};
+        std::chrono::steady_clock::time_point lastClick{};
+
+        void updateLayout();
+        void renderItems();
+        void updateSelection();
+        void select(int32 index);
+        void revealSelection();
+    };
+}

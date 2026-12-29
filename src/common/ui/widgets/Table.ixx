@@ -1,6 +1,7 @@
 export module etabli.ui.table;
 
 import std;
+import etabli.ui.scroll_bar;
 import etabli.context;
 import etabli.window_event;
 import etabli.native_window;
@@ -20,6 +21,9 @@ export namespace etabli::ui {
     public:
         //! No column is sortedn
         static constexpr int32 NO_COLUMN{-1};
+        static constexpr int32 NO_ROW{-1};
+
+        using CellFactory = std::function<std::shared_ptr<Widget>(int32 row, int32 column)>;
 
         //! Default height of the row of headers
         static constexpr float DEFAULT_HEADER_HEIGHT{20.0f};
@@ -59,7 +63,9 @@ export namespace etabli::ui {
         /**
          * Creates an empty table.
          */
-        Table();
+        Table(
+            std::optional<std::string> rowSelectionResource = std::nullopt,
+            std::shared_ptr<VScrollBar> rowScroll = {});
 
         /**
          * Sets the UI resources of the widgets created by the table.
@@ -300,7 +306,15 @@ export namespace etabli::ui {
          */
         const auto &getHeader() const { return header; }
 
+        void setRowModel(
+            int32 count,
+            CellFactory factory,
+            int32 selection = NO_ROW);
+        int32 getSelectedRow() const { return selectedRow; }
+        void setSelectedRow(int32 row);
+
         void onResize() override;
+        bool onKeyDown(KeyCode key) override;
 
         void onHide() override;
 
@@ -339,6 +353,24 @@ export namespace etabli::ui {
         std::shared_ptr<Widget> header;
         std::shared_ptr<Grid> grid;
         std::vector<Column> columns;
+        std::optional<std::string> rowSelectionResource;
+        std::shared_ptr<VScrollBar> rowScroll;
+        CellFactory cellFactory;
+        int32 modelRowCount{};
+        int32 visibleRowCount{};
+        int32 firstRow{};
+        int32 selectedRow{NO_ROW};
+        int32 clickedRow{NO_ROW};
+        std::chrono::steady_clock::time_point lastClick{};
+
+        void updateRowViewport();
+        void renderRows();
+        void updateRowSelection();
+        void revealSelectedRow();
+        bool handleRowMouseDown(
+            MouseButton button,
+            float x,
+            float y);
 
         void updateHeader() const;
 

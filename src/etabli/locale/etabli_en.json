@@ -21,8 +21,13 @@
     "etabli_cut": "Cut",
     "etabli_paste": "Paste",
     "etabli_trash": "Move to Trash",
-    "etabli_sort_name": "Sort by name",
-    "etabli_sort_type": "Sort by type",
-    "etabli_sort_size": "Sort by size",
-    "etabli_sort_date": "Sort by modification date"
+    "etabli_column_name": "Name",
+    "etabli_column_type": "Type",
+    "etabli_column_size": "Size",
+    "etabli_column_date": "Modified",
+    "etabli_volume": "Volume",
+    "etabli_folder": "Folder",
+    "etabli_file": "File",
+    "etabli_show_icons": "Show icons",
+    "etabli_show_list": "Show list"
 }

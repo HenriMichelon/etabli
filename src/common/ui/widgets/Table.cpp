@@ -1,7 +1,23 @@
 module etabli.ui.table;
 
-import etabli.utils;
 import std;
+import etabli.context;
+import etabli.event_manager;
+import etabli.geometry_2d;
+import etabli.native_window;
+import etabli.resources.unique;
+import etabli.types;
+import etabli.ui.arrow;
+import etabli.ui.button;
+import etabli.ui.core;
+import etabli.ui.grid;
+import etabli.ui.grid_cell;
+import etabli.ui.panel;
+import etabli.ui.scroll_bar;
+import etabli.ui.selection;
+import etabli.ui.value_select;
+import etabli.utils;
+import etabli.window_event;
 
 import etabli.ui.alignment;
 import etabli.ui.event;
@@ -9,7 +25,12 @@ import etabli.ui.text;
 
 namespace etabli::ui {
 
-    Table::Table() : Widget{TABLE} {
+    Table::Table(
+        std::optional<std::string> rowSelectionResource,
+        std::shared_ptr<VScrollBar> rowScroll)
+        : Widget{TABLE},
+          rowSelectionResource{std::move(rowSelectionResource)},
+          rowScroll{this->rowSelectionResource ? std::move(rowScroll) : nullptr} {
         allowFocus = true;
         redrawOnMouseMove = true;
     }
@@ -25,7 +46,35 @@ namespace etabli::ui {
         arrowResource = resArrow;
         header = create<Widget>(Alignment::TOP);
         header->setSize(0.0f, DEFAULT_HEADER_HEIGHT);
-        grid = create<Grid>(resGrid, Alignment::FILL);
+        if (!rowSelectionResource) {
+            grid = create<Grid>(resGrid, Alignment::FILL);
+            return;
+        }
+
+        if (rowScroll) {
+            grid = create<Grid>(resGrid, Alignment::FILL);
+        } else {
+            const auto viewport = create<Panel>(Alignment::FILL);
+            viewport->setDrawBackground(false);
+            rowScroll = viewport->create<VScrollBar>(Alignment::RIGHT);
+            rowScroll->setTabStop(false);
+            rowScroll->setStep(1.0f);
+            grid = viewport->create<Grid>(resGrid, Alignment::FILL);
+        }
+        grid->setGridVisible(false);
+        subscribe(UIEvent::OnResize, grid->id, [this](const auto &) { updateRowViewport(); });
+        subscribe(UIEvent::OnValueChange, rowScroll->id, [this](const auto &) {
+            if (!isVisible()) {
+                return;
+            }
+            const auto next = static_cast<int32>(std::round(rowScroll->getValue()));
+            if (next != firstRow) {
+                firstRow = next;
+                clickedRow = NO_ROW;
+                renderRows();
+            }
+        });
+        updateRowViewport();
     }
 
     int32 Table::addColumn(
@@ -379,7 +428,169 @@ namespace etabli::ui {
         return NO_COLUMN;
     }
 
-    void Table::onResize() { updateHeader(); }
+    void Table::setRowModel(
+        int32 count,
+        CellFactory factory,
+        int32 selection) {
+        if (!rowScroll) {
+            return;
+        }
+        modelRowCount = std::max(count, 0);
+        cellFactory = std::move(factory);
+        selectedRow = selection >= 0 && selection < modelRowCount ? selection : NO_ROW;
+        clickedRow = NO_ROW;
+        updateRowViewport();
+    }
+
+    void Table::updateRowViewport() {
+        if (!rowScroll || !isVisible()) {
+            return;
+        }
+        const auto available = std::max(0.0f, grid->getHeight() - 2 * (grid->getVBorder() + grid->getPadding()));
+        visibleRowCount = rowHeight > 0.0f ? static_cast<int32>(available / rowHeight) : 0;
+        rowScroll->setMax(static_cast<float>(std::max(0, modelRowCount - std::max(1, visibleRowCount))));
+        revealSelectedRow();
+        firstRow = static_cast<int32>(std::round(rowScroll->getValue()));
+        renderRows();
+        updateHeader();
+    }
+
+    void Table::renderRows() {
+        const auto count = std::max(0, std::min(visibleRowCount, modelRowCount - firstRow));
+        while (getRowCount() > count) {
+            removeRow(getRowCount() - 1);
+        }
+        while (getRowCount() < count) {
+            addRow();
+        }
+        for (int32 row = 0; row < count; ++row) {
+            for (int32 column = 0; column < getColumnCount(); ++column) {
+                const auto cell = getCell(row, column);
+                cell->removeAll();
+                cell->setDrawBackground(false);
+                cell->add(std::make_shared<Selection>(), Alignment::FILL, *rowSelectionResource, true);
+                if (cellFactory) {
+                    if (const auto content = cellFactory(firstRow + row, column)) {
+                        cell->add(content, Alignment::FILL);
+                    }
+                }
+            }
+        }
+        updateRowSelection();
+    }
+
+    void Table::updateRowSelection() {
+        for (const auto &cell : grid->getCells()) {
+            const auto &children = cell->_getChildren();
+            if (!children.empty()) {
+                children.front()->setVisible(firstRow + static_cast<int32>(cell->getRow()) == selectedRow);
+            }
+        }
+    }
+
+    void Table::revealSelectedRow() {
+        if (selectedRow == NO_ROW || visibleRowCount == 0) {
+            return;
+        }
+        const auto offset = static_cast<int32>(std::round(rowScroll->getValue()));
+        rowScroll->setValue(
+            static_cast<float>(std::clamp(offset, std::max(0, selectedRow - visibleRowCount + 1), selectedRow)));
+    }
+
+    void Table::setSelectedRow(int32 row) {
+        if (!rowScroll) {
+            return;
+        }
+        selectedRow = row >= 0 && row < modelRowCount ? row : NO_ROW;
+        revealSelectedRow();
+        const auto offset = static_cast<int32>(std::round(rowScroll->getValue()));
+        if (offset != firstRow) {
+            firstRow = offset;
+            renderRows();
+        } else {
+            updateRowSelection();
+        }
+    }
+
+    bool Table::handleRowMouseDown(
+        MouseButton button,
+        float x,
+        float y) {
+        if (!rowScroll || !isEnabled() || !isVisible() || !grid->getRect().contains(x, y)) {
+            return false;
+        }
+        if (button == MouseButton::wheel) {
+            rowScroll->scrollByWheel(-1);
+            return true;
+        }
+        if (button != MouseButton::left && button != MouseButton::right) {
+            return false;
+        }
+
+        const auto cell = grid->getCellAt(x, y);
+        const auto row = cell ? firstRow + static_cast<int32>(cell->getRow()) : NO_ROW;
+        setFocus();
+        setSelectedRow(row);
+        if (button == MouseButton::right) {
+            clickedRow = NO_ROW;
+            ctx().events.push(UIEvent::OnMouseDown, {.button = button, .x = x, .y = y}, id);
+        } else {
+            constexpr auto doubleClickInterval = std::chrono::milliseconds{400};
+            const auto now = std::chrono::steady_clock::now();
+            if (row != NO_ROW && row == clickedRow && now - lastClick <= doubleClickInterval) {
+                const auto firstCell = getCell(row - firstRow, 0);
+                const auto &children = firstCell->_getChildren();
+                ctx().events.push(
+                    UIEvent::OnDoubleClickItem,
+                    {.index = row, .item = children.size() < 2 ? nullptr : children.back()},
+                    id);
+                clickedRow = NO_ROW;
+            } else {
+                clickedRow = row;
+                lastClick = now;
+            }
+        }
+        return true;
+    }
+
+    bool Table::onKeyDown(KeyCode key) {
+        if (!rowScroll || modelRowCount == 0) {
+            return false;
+        }
+        auto next = selectedRow;
+        switch (key) {
+        case KeyCode::up:
+            --next;
+            break;
+        case KeyCode::down:
+            ++next;
+            break;
+        case KeyCode::pageUp:
+            next -= std::max(1, visibleRowCount);
+            break;
+        case KeyCode::pageDown:
+            next += std::max(1, visibleRowCount);
+            break;
+        case KeyCode::home:
+            next = 0;
+            break;
+        case KeyCode::end:
+            next = modelRowCount - 1;
+            break;
+        default:
+            return false;
+        }
+        setSelectedRow(std::clamp(next, 0, modelRowCount - 1));
+        return true;
+    }
+
+    void Table::onResize() {
+        if (rowScroll) {
+            updateRowViewport();
+        } else {
+            updateHeader();
+        }
+    }
 
     void Table::onHide() { resetCursor(); }
 
@@ -395,6 +606,9 @@ namespace etabli::ui {
         const MouseButton button,
         const float x,
         const float y) {
+        if (handleRowMouseDown(button, x, y)) {
+            return true;
+        }
         if ((button == MouseButton::left) && isEnabled() && isVisible()) {
             if (const auto index = getGripAt(x, y); index != NO_COLUMN) {
                 resizedColumn = index;
@@ -415,12 +629,19 @@ namespace etabli::ui {
         const float x,
         const float y) {
         if (resizedColumn != NO_COLUMN) {
-            setColumnWidth(
-                resizedColumn,
-                std::max(
-                    MIN_COLUMN_WIDTH,
-                    resizeStartWidth +
-                        (getEffectiveLayoutDirection() == TextDirection::RTL ? resizeStartX - x : x - resizeStartX)));
+            const auto delta = getEffectiveLayoutDirection() == TextDirection::RTL ? resizeStartX - x
+                                                                                   : x - resizeStartX;
+            auto width = std::max(MIN_COLUMN_WIDTH, resizeStartWidth + delta);
+            if (rowScroll) {
+                auto reserved = 0.0f;
+                for (int32 column = 0; column < getColumnCount(); ++column) {
+                    if (column != resizedColumn) {
+                        reserved += std::max(MIN_COLUMN_WIDTH, grid->getColumnWidth(column));
+                    }
+                }
+                width = std::min(width, std::max(MIN_COLUMN_WIDTH, grid->getWidth() - reserved));
+            }
+            setColumnWidth(resizedColumn, width);
             return true;
         }
         if (isEnabled() && isVisible()) {
@@ -433,6 +654,10 @@ namespace etabli::ui {
         const MouseButton button,
         const float x,
         const float y) {
+        if (button == MouseButton::wheel && rowScroll && isEnabled() && isVisible() && grid->getRect().contains(x, y)) {
+            rowScroll->scrollByWheel(1);
+            return true;
+        }
         if (resizedColumn != NO_COLUMN) {
             const auto index = resizedColumn;
             resizedColumn = NO_COLUMN;

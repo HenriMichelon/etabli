@@ -1,6 +1,7 @@
 export module etabli.app.theme;
 
 import std;
+import etabli.ui.icon_grid;
 import etabli.geometry_2d;
 import etabli.ui.core;
 import etabli.ui.floating_window;
@@ -49,6 +50,12 @@ export namespace etabli::theme {
         std::string categoryGripIcon;
     };
 
+    struct DirectoryColumnWidths {
+        float type;
+        float size;
+        float date;
+    };
+
     class Theme {
     public:
         Theme(std::string_view id);
@@ -71,9 +78,11 @@ export namespace etabli::theme {
         std::string getDirectoryToolbarResource() const;
         std::string getDirectoryButtonResource() const;
         std::string getDirectoryInputResource() const;
-        std::string getCategoryScrollTrackResource() const;
-        std::string getCategoryScrollThumbResource() const;
-        ui::FloatingWindowStyle createCategoryWindowStyle(const std::filesystem::path &iconDirectory) const;
+        std::string getDirectorySelectionResource() const;
+        ui::IconGridStyle createDirectoryIconGridStyle() const;
+        DirectoryColumnWidths getDirectoryColumnWidths() const;
+        float getDirectoryMinimumWidth() const;
+        ui::FloatingWindowStyle createWorkbenchWindowStyle(const std::filesystem::path &iconDirectory) const;
 
     private:
         ui::ThemeDocument document;

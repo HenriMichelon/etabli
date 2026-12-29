@@ -35,7 +35,7 @@ namespace etabli {
                   .minimumWidth = appearance.getLayout().categoryMinimumSize.width,
                   .minimumHeight = appearance.getLayout().categoryMinimumSize.height,
               },
-              appearance.createCategoryWindowStyle(getResourceDirectory() / "icons")},
+              appearance.createWorkbenchWindowStyle(getResourceDirectory() / "icons")},
           appearance{appearance},
           category{std::move(category)},
           iconResource{appearance.getDesktopIconResource()} {
@@ -48,17 +48,11 @@ namespace etabli {
 
     void CategoryWindow::onAttach() {
         FloatingWindow::onAttach();
-        scrollBar = getSideRail().create<ui::VScrollBar>(ui::Alignment::FILL);
-        scrollBar->setTabStop(false);
-        scrollBar->setResources(
-            appearance.getCategoryScrollTrackResource(),
-            appearance.getCategoryScrollThumbResource());
-        subscribe(ui::UIEvent::OnValueChange, scrollBar->id, [this](const auto &) { layoutIcons(); });
+        subscribe(ui::UIEvent::OnValueChange, getScrollBar()->id, [this](const auto &) { layoutIcons(); });
         layoutIcons();
     }
 
     void CategoryWindow::onDetach() {
-        scrollBar.reset();
         columns = 0;
         visibleRows = 0;
         firstRow = 0;
@@ -72,7 +66,7 @@ namespace etabli {
         float x,
         float y) {
         if (button == MouseButton::wheel) {
-            scrollBar->setValue(scrollBar->getValue() - 1);
+            getScrollBar()->setValue(getScrollBar()->getValue() - 1);
             return true;
         }
         return FloatingWindow::onMouseDown(button, x, y);
@@ -85,11 +79,12 @@ namespace etabli {
         if (button != MouseButton::wheel) {
             return false;
         }
-        scrollBar->setValue(scrollBar->getValue() + 1);
+        getScrollBar()->setValue(getScrollBar()->getValue() + 1);
         return true;
     }
 
     void CategoryWindow::layoutIcons() {
+        const auto &scrollBar = getScrollBar();
         if (!scrollBar) {
             return;
         }

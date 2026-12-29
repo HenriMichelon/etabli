@@ -21,8 +21,13 @@
     "etabli_cut": "Couper",
     "etabli_paste": "Coller",
     "etabli_trash": "Mettre à la corbeille",
-    "etabli_sort_name": "Trier par nom",
-    "etabli_sort_type": "Trier par type",
-    "etabli_sort_size": "Trier par taille",
-    "etabli_sort_date": "Trier par date de modification"
+    "etabli_column_name": "Nom",
+    "etabli_column_type": "Type",
+    "etabli_column_size": "Taille",
+    "etabli_column_date": "Modifié le",
+    "etabli_volume": "Volume",
+    "etabli_folder": "Dossier",
+    "etabli_file": "Fichier",
+    "etabli_show_icons": "Afficher les icônes",
+    "etabli_show_list": "Afficher la liste"
 }

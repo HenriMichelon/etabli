@@ -1,0 +1,214 @@
+module etabli.ui.icon_grid;
+
+import std;
+import etabli.context;
+import etabli.event_manager;
+import etabli.geometry_2d;
+import etabli.resources.unique;
+import etabli.types;
+import etabli.ui.alignment;
+import etabli.ui.core;
+import etabli.ui.desktop_icon;
+import etabli.ui.event;
+import etabli.ui.panel;
+import etabli.ui.scroll_bar;
+import etabli.ui.value_select;
+import etabli.window_event;
+
+namespace etabli::ui {
+    IconGrid::IconGrid(
+        IconGridStyle style,
+        std::shared_ptr<VScrollBar> scrollBar)
+        : style{std::move(style)},
+          scrollBar{std::move(scrollBar)} {
+        allowFocus = true;
+        setDrawBackground(false);
+    }
+
+    void IconGrid::onAttach() {
+        subscribe(UIEvent::OnValueChange, scrollBar->id, [this](const auto &) {
+            if (!isVisible()) {
+                return;
+            }
+            const auto offset = static_cast<int32>(std::round(scrollBar->getValue()));
+            if (firstRow != offset) {
+                firstRow = offset;
+                clicked = NO_ITEM;
+                renderItems();
+            }
+        });
+    }
+
+    void IconGrid::onResize() {
+        if (isVisible()) {
+            updateLayout();
+        }
+    }
+
+    void IconGrid::setItems(
+        std::vector<IconGridItem> updated,
+        int32 selection) {
+        items = std::move(updated);
+        selected = selection >= 0 && static_cast<std::size_t>(selection) < items.size() ? selection : NO_ITEM;
+        clicked = NO_ITEM;
+        if (isVisible()) {
+            updateLayout();
+        }
+    }
+
+    void IconGrid::updateLayout() {
+        columns = std::max(1, static_cast<int32>(getWidth() / std::max(1.0f, style.itemWidth)));
+        visibleRows = std::max(1, static_cast<int32>(getHeight() / std::max(1.0f, style.itemHeight)));
+        const auto count = static_cast<int32>(items.size());
+        const auto rows = count == 0 ? 0 : (count - 1) / columns + 1;
+        scrollBar->setMax(static_cast<float>(std::max(0, rows - visibleRows)));
+        revealSelection();
+        firstRow = static_cast<int32>(std::round(scrollBar->getValue()));
+        renderItems();
+    }
+
+    void IconGrid::renderItems() {
+        removeAll();
+        visibleIcons.clear();
+        const auto count = static_cast<int32>(items.size());
+        const auto end = std::min(count, (firstRow + visibleRows) * columns);
+        std::shared_ptr<Panel> row;
+        for (auto index = firstRow * columns; index < end; ++index) {
+            if (index % columns == 0) {
+                row = create<Panel>(Alignment::TOP);
+                row->setDrawBackground(false);
+                row->setHeight(style.itemHeight);
+            }
+            const auto &item = items[index];
+            const auto icon = row->create<DesktopIcon>(style.itemResource, Alignment::LEFTTOP);
+            icon->setSize(style.itemWidth, style.itemHeight);
+            icon->setPadding(style.itemPadding);
+            icon->setTabStop(false);
+            icon->setContent(item.label, item.iconPath, style.glyphResource);
+            icon->setUserData(item.userData);
+            visibleIcons.push_back(icon);
+        }
+        updateSelection();
+    }
+
+    void IconGrid::updateSelection() {
+        auto index = firstRow * columns;
+        for (const auto &icon : visibleIcons) {
+            icon->setDrawBackground(index == selected);
+            ++index;
+        }
+    }
+
+    void IconGrid::revealSelection() {
+        if (selected == NO_ITEM) {
+            return;
+        }
+        const auto row = selected / columns;
+        const auto offset = static_cast<int32>(std::round(scrollBar->getValue()));
+        scrollBar->setValue(static_cast<float>(std::clamp(offset, std::max(0, row - visibleRows + 1), row)));
+    }
+
+    void IconGrid::select(int32 index) {
+        selected = index;
+        revealSelection();
+        const auto offset = static_cast<int32>(std::round(scrollBar->getValue()));
+        if (firstRow != offset) {
+            firstRow = offset;
+            renderItems();
+        } else {
+            updateSelection();
+        }
+    }
+
+    bool IconGrid::onKeyDown(KeyCode key) {
+        if (items.empty()) {
+            return false;
+        }
+        const auto last = static_cast<int32>(items.size()) - 1;
+        auto next = selected;
+        switch (key) {
+        case KeyCode::left:
+            --next;
+            break;
+        case KeyCode::right:
+            ++next;
+            break;
+        case KeyCode::up:
+            next -= columns;
+            break;
+        case KeyCode::down:
+            next += columns;
+            break;
+        case KeyCode::pageUp:
+            next -= columns * visibleRows;
+            break;
+        case KeyCode::pageDown:
+            next += columns * visibleRows;
+            break;
+        case KeyCode::home:
+            next = 0;
+            break;
+        case KeyCode::end:
+            next = last;
+            break;
+        default:
+            return false;
+        }
+        clicked = NO_ITEM;
+        select(selected == NO_ITEM && key != KeyCode::end ? 0 : std::clamp(next, 0, last));
+        return true;
+    }
+
+    bool IconGrid::eventMouseDown(
+        MouseButton button,
+        float x,
+        float y) {
+        if (!isEnabled() || !isVisible() || !getRect().contains(x, y)) {
+            return false;
+        }
+        if (button == MouseButton::wheel) {
+            scrollBar->scrollByWheel(-1);
+            return true;
+        }
+        if (button != MouseButton::left && button != MouseButton::right) {
+            return false;
+        }
+        const auto hit = std::ranges::find_if(visibleIcons, [x, y](const auto &icon) {
+            return icon->getRect().contains(x, y);
+        });
+        const auto icon = hit == visibleIcons.end() ? nullptr : *hit;
+        const auto index = icon ? firstRow * columns + static_cast<int32>(hit - visibleIcons.begin()) : NO_ITEM;
+        setFocus();
+        select(index);
+        if (button == MouseButton::right) {
+            clicked = NO_ITEM;
+            ctx().events.push(UIEvent::OnMouseDown, {.button = button, .x = x, .y = y}, id);
+            return true;
+        }
+
+        constexpr auto doubleClickInterval = std::chrono::milliseconds{400};
+        const auto now = std::chrono::steady_clock::now();
+        if (index != NO_ITEM && index == clicked && now - lastClick <= doubleClickInterval) {
+            ctx().events.push(UIEvent::OnDoubleClickItem, {.index = index, .item = icon}, id);
+            clicked = NO_ITEM;
+        } else {
+            clicked = index;
+            lastClick = now;
+        }
+        return true;
+    }
+
+    bool IconGrid::eventMouseUp(
+        MouseButton button,
+        float x,
+        float y) {
+        if (!isEnabled() || !isVisible() || !getRect().contains(x, y)) {
+            return false;
+        }
+        if (button == MouseButton::wheel) {
+            scrollBar->scrollByWheel(1);
+            return true;
+        }
+        return button == MouseButton::left || button == MouseButton::right;
+    }
+}
