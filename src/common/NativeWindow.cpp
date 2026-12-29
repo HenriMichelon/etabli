@@ -136,7 +136,8 @@ namespace etabli {
                 fullscreen,
                 configuration.role,
                 popupParent,
-                configuration.popupAnchor);
+                configuration.popupAnchor,
+                configuration.paceWaylandFrames);
             return;
         }
         if (system == WindowSystem::automatic) {

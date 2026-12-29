@@ -125,7 +125,7 @@ namespace etabli {
     }
 
     void NativeWindow::renderUi() {
-        if (!uiState || clientSize.width <= 0 || clientSize.height <= 0) {
+        if (!uiState || clientSize.width <= 0 || clientSize.height <= 0 || !backend->isFrameReady()) {
             return;
         }
         auto &presentation = uiState->presentation;
@@ -161,6 +161,7 @@ namespace etabli {
         commands.barrier(swapChain, vireo::ResourceState::RENDER_TARGET_COLOR, vireo::ResourceState::PRESENT);
         commands.end();
         presentation.queue->submit(presentation.fence, swapChain, {presentation.commands});
+        backend->requestNextFrame();
         swapChain->present();
         swapChain->nextFrameIndex();
     }

@@ -11,9 +11,15 @@ namespace etabli::ui {
         drawBackground = false;
     }
 
-    void Text::setText(const std::string &text) {
+    void Text::setText(
+        const std::string &text,
+        bool resizeToFit) {
         this->text = text;
         if (isAttached()) {
+            if (!resizeToFit) {
+                refresh();
+                return;
+            }
             float w, h;
             getSize(w, h);
             setSize(w, h);

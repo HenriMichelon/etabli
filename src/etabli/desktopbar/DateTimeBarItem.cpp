@@ -6,6 +6,7 @@ import etabli.app.events;
 import etabli.event_manager;
 import etabli.locale;
 import etabli.main_loop;
+import etabli.renderers.vector_2d;
 import etabli.resources.font;
 import etabli.signal_manager;
 import etabli.ui.alignment;
@@ -22,7 +23,7 @@ namespace etabli {
 
     void DateTimeBarItem::onAttach() {
         setDrawBackground(false);
-        clock = create<ui::Text>(ui::Alignment::RIGHTCENTER);
+        clock = create<ui::Text>(ui::Alignment::CENTER);
         clockMetrics.reset();
         displayedSecond.reset();
         subscribe(DESKTOP_DATE_FORMAT_CHANGED, [this](const auto &event) {
@@ -43,6 +44,7 @@ namespace etabli {
 
     void DateTimeBarItem::eventAspectRatioChanged() {
         ui::Panel::eventAspectRatioChanged();
+        clockMetrics.reset();
         displayedSecond.reset();
     }
 
@@ -68,7 +70,7 @@ namespace etabli {
         }
         const auto text = std::format("{} {}", formatted.value_or(std::string{}), time.value_or(std::string{}));
         if (clock->getText() != text) {
-            clock->setText(text);
+            clock->setText(text, false);
         }
         updateClockWidth(effectiveDateFormat, effectiveTimeFormat, std::to_string(date.tm_year + 1900).size());
     }
@@ -99,11 +101,11 @@ namespace etabli {
         }
         float textWidth{}, textHeight{};
         clock->getSize(textWidth, textHeight);
-        clock->setSize(textWidth, textHeight);
+        const auto labelWidth = std::max(width / aspect, textWidth);
+        clock->setSize(labelWidth, textHeight);
         const auto padding = getPadding();
-        setSize(
-            std::max(width / aspect, textWidth) + 2 * (padding + getHBorder()),
-            textHeight + 2 * (padding + getVBorder()));
+        const auto pixelWidth = getWindow().getRenderer().getPixelSize().x;
+        setSize(labelWidth + 2 * (padding + getHBorder()) + pixelWidth, textHeight + 2 * (padding + getVBorder()));
         if (auto *parent = getParent()) {
             parent->resizeChildren();
         }

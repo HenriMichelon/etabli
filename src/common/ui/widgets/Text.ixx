@@ -25,7 +25,9 @@ export namespace etabli::ui {
         /**
          * Sets the text to display.
          */
-        void setText(const std::string &text);
+        void setText(
+            const std::string &text,
+            bool resizeToFit = true);
 
         /**
          * Sets the text color.

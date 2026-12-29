@@ -46,6 +46,7 @@ export namespace etabli {
         NativeWindowRole role = NativeWindowRole::TOPLEVEL;
         NativeWindow *popupParent = nullptr;
         Rect popupAnchor;
+        bool paceWaylandFrames = false;
     };
 
     class NativeWindow : public UniqueResource {

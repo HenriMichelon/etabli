@@ -38,6 +38,7 @@ int etabliMain(
         .appId = "etabli",
         .stackUiWindows = true,
         .role = session ? etabli::NativeWindowRole::DESKTOP : etabli::NativeWindowRole::TOPLEVEL,
+        .paceWaylandFrames = session,
     };
     etabli::Context context{contextConfiguration};
     while (true) {

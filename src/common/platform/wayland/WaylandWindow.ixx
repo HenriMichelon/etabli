@@ -38,10 +38,12 @@ export namespace etabli {
             bool fullscreen = false,
             NativeWindowRole role = NativeWindowRole::TOPLEVEL,
             WaylandWindow *popupParent = nullptr,
-            const Rect &popupAnchor = {})
+            const Rect &popupAnchor = {},
+            bool paceFrames = false)
             : display{popupParent ? popupParent->display
                                   : std::shared_ptr<wl_display>{wl_display_connect(nullptr), wl_display_disconnect}},
               useVulkan{useVulkan},
+              paceFrames{paceFrames || (popupParent && popupParent->paceFrames)},
               width(width),
               height(height),
               pendingWidth(width),
@@ -105,6 +107,22 @@ export namespace etabli {
                 checkDispatch(wl_display_dispatch_pending(display.get()));
             } while (wait && events.empty());
             return takeEvent();
+        }
+
+        bool isFrameReady() const override { return !frameCallback; }
+
+        void requestNextFrame() override {
+            if (!paceFrames || frameCallback) {
+                return;
+            }
+            frameCallback.reset(wl_surface_frame(surface.get()));
+            if (!frameCallback) {
+                return;
+            }
+            static constexpr wl_callback_listener listener{.done = [](void *context, wl_callback *, std::uint32_t) {
+                static_cast<WaylandWindow *>(context)->frameCallback.reset();
+            }};
+            wl_callback_add_listener(frameCallback.get(), &listener, this);
         }
 
         WindowHandles handles() const override { return {WindowSystem::wayland, display.get(), surface.get()}; }
@@ -324,8 +342,10 @@ export namespace etabli {
             nullptr, zwlr_layer_shell_v1_destroy};
         std::unique_ptr<zwlr_layer_surface_v1, decltype(&zwlr_layer_surface_v1_destroy)> layerSurface{
             nullptr, zwlr_layer_surface_v1_destroy};
+        std::unique_ptr<wl_callback, decltype(&wl_callback_destroy)> frameCallback{nullptr, wl_callback_destroy};
         std::exception_ptr callbackError;
         const bool useVulkan;
+        const bool paceFrames;
         int width;
         int height;
         int pendingWidth;
