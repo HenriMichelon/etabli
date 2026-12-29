@@ -29,6 +29,8 @@ export namespace etabli::edit {
         bool canHotRestart{};
         bool building{};
         bool debugging{};
+        bool canLaunch{};
+        bool deviceLocked{};
     };
 
     struct FlutterDiscovery {

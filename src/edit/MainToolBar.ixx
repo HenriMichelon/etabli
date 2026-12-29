@@ -1,6 +1,8 @@
 export module etabli.edit.main_tool_bar;
 
 import std;
+import etabli.edit.launch_profile;
+import etabli.edit.launch_profiles;
 import etabli.edit.ui.settings.editor;
 import etabli.edit.ui.settings.project;
 import etabli.context;
@@ -55,15 +57,25 @@ export namespace etabli::edit {
                 bar->getWidget(),
                 "project.svg",
                 ui::Alignment::LEFTCENTER);
+            profileSelector = Widgets{theme}.addToolbarSelector(bar->getWidget(), ui::Alignment::RIGHTCENTER);
             projectSelector = Widgets{theme}.addToolbarSelector(bar->getWidget(), ui::Alignment::RIGHTCENTER);
             projectSelector->setPlaceHolder(_T("project_type_directory"));
             projectSelector->setEnabled(false);
+            profileSelector->setVisible(false);
+            context.tooltipManager.add(profileSelector, _T("launch_profiles"), true);
+            subscriptions.subscribe(ui::UIEvent::OnSelectItem, profileSelector->id, [this](const auto &event) {
+                if (activeProfiles && event.payload.index >= 0 &&
+                    event.payload.index == profileSelector->getSelectedIndex()) {
+                    activeProfiles->selectIndex(static_cast<std::size_t>(event.payload.index));
+                }
+            });
 
             const auto resizeControls = [this, editor, project] {
                 const auto width = ICON_SIZE / bar->getAspectRatio();
                 editor->setSize(width, ICON_SIZE);
                 project->setSize(width, ICON_SIZE);
                 projectSelector->setSize(Theme::TOOLBAR_SELECTOR_WIDTH / bar->getAspectRatio(), ICON_SIZE);
+                profileSelector->setSize(Theme::TOOLBAR_SELECTOR_WIDTH / bar->getAspectRatio(), ICON_SIZE);
             };
             resizeControls();
             subscriptions.subscribe(WindowEvent::RESIZED, [id = window.id, resizeControls](const auto &event) {
@@ -143,18 +155,36 @@ export namespace etabli::edit {
                                     search.action();
                                 } else if (index == 1) {
                                     std::weak_ptr<CMakeProject> cmake;
+                                    std::function<LaunchProfileOptions()> options;
                                     if (const auto current = workspace.lock()) {
                                         const auto &projects = current->getProjects();
                                         const auto selected = static_cast<std::size_t>(
                                             projectSelector->getSelectedIndex());
                                         if (selected < projects.size()) {
+                                            options = std::visit(
+                                                [](const auto &instance) -> std::function<LaunchProfileOptions()> {
+                                                    if constexpr (requires { instance->getLaunchProfileOptions(); }) {
+                                                        return [weak = std::weak_ptr{instance}] {
+                                                            const auto item = weak.lock();
+                                                            return item ? item->getLaunchProfileOptions()
+                                                                        : LaunchProfileOptions{};
+                                                        };
+                                                    }
+                                                    return {};
+                                                },
+                                                projects[selected]);
                                             if (const auto instance = std::get_if<std::shared_ptr<CMakeProject>>(
                                                     &projects[selected])) {
                                                 cmake = *instance;
                                             }
                                         }
                                     }
-                                    window.addUiWindow(std::make_shared<ProjectSettingsPanel>(cmake));
+                                    window.addUiWindow(
+                                        std::make_shared<ProjectSettingsPanel>(
+                                            cmake,
+                                            activeProfiles,
+                                            std::move(options),
+                                            this->context.tooltipManager));
                                 }
                             }));
                 });
@@ -174,6 +204,7 @@ export namespace etabli::edit {
             if (project->getProjects().empty()) {
                 projectSelector->setItems({});
                 projectSelector->setEnabled(false);
+                bindProfiles({});
                 clearProjectControls();
             } else {
                 const auto saved = project->getPreferences().getSelectedProject();
@@ -199,8 +230,30 @@ export namespace etabli::edit {
         std::shared_ptr<ui::Window> bar;
         std::weak_ptr<Project> workspace;
         std::shared_ptr<ui::DropDownList> projectSelector;
+        std::shared_ptr<ui::DropDownList> profileSelector;
+        std::shared_ptr<LaunchProfiles> activeProfiles;
+        EventSubscriptions profileSubscriptions;
         std::shared_ptr<ui::Widget> projectControls;
         EventSubscriptions subscriptions;
+
+        void bindProfiles(std::shared_ptr<LaunchProfiles> profiles) {
+            if (profiles == activeProfiles) {
+                return;
+            }
+            profileSubscriptions.clear();
+            activeProfiles = std::move(profiles);
+            profileSelector->setVisible(static_cast<bool>(activeProfiles));
+            if (activeProfiles) {
+                const auto update = [this] {
+                    profileSelector->setItems(activeProfiles->getLabels(), activeProfiles->getSelectedLabel());
+                };
+                update();
+                profileSubscriptions.subscribe(
+                    LAUNCH_PROFILES_CHANGED,
+                    activeProfiles->getEventId(),
+                    [update](const auto &) { update(); });
+            }
+        }
 
         void clearProjectControls() {
             if (projectControls) {
@@ -210,7 +263,7 @@ export namespace etabli::edit {
         }
 
         void selectProject(
-            const Project &project,
+            Project &project,
             std::size_t index) {
             const auto &projects = project.getProjects();
             const auto &instance = projects.at(index);
@@ -225,6 +278,17 @@ export namespace etabli::edit {
                     (*flutter)->setProjectActive(projectIndex == index);
                 }
             }
+            bindProfiles(
+                std::visit(
+                    [&](const auto &item) -> std::shared_ptr<LaunchProfiles> {
+                        if constexpr (requires { item->bindLaunchProfiles(std::shared_ptr<LaunchProfiles>{}); }) {
+                            auto profiles = project.getLaunchProfiles(instance);
+                            item->bindLaunchProfiles(profiles);
+                            return profiles;
+                        }
+                        return {};
+                    },
+                    instance));
             std::shared_ptr<ui::Widget> controls;
             if (const auto cmake = std::get_if<std::shared_ptr<CMakeProject>>(&instance)) {
                 controls = (*cmake)->createToolbar(context, theme);

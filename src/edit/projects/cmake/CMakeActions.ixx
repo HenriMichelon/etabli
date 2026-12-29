@@ -1,6 +1,7 @@
 export module etabli.edit.projects.cmake.actions;
 
 import std;
+import etabli.edit.launch_profile;
 import etabli.edit.events;
 import etabli.edit.sources.lsp_types;
 import etabli.event_manager;
@@ -16,6 +17,7 @@ export namespace etabli::edit {
         bool canRun{};
         bool canDebug{};
         bool canStop{};
+        bool targetLocked{};
     };
 
     struct CMakeDebugTarget {
@@ -23,6 +25,7 @@ export namespace etabli::edit {
         std::filesystem::path directory;
         std::string debugger;
         std::string debuggerExecutable;
+        LaunchProfile profile;
     };
 
     struct CMakeOutputLine {

@@ -1,6 +1,8 @@
 export module etabli.edit.project;
 
 import std;
+import etabli.edit.launch_profiles;
+import etabli.edit.launch_profile;
 import etabli.edit.cmake_project;
 import etabli.edit.docker_project;
 import etabli.edit.flutter_project;
@@ -68,6 +70,21 @@ export namespace etabli::edit {
             return selection.type + " (" + selection.relativePath + ")";
         }
 
+        std::shared_ptr<LaunchProfiles> getLaunchProfiles(const ProjectType &project) {
+            const auto selection = getProjectSelection(project);
+            const auto key = std::pair{selection.type, selection.relativePath};
+            if (const auto found = launchProfiles.find(key); found != launchProfiles.end()) {
+                return found->second;
+            }
+            auto profiles = std::make_shared<LaunchProfiles>(
+                preferences->getLaunchProfiles(selection),
+                [preferences = preferences, selection](const LaunchProfileList &list) {
+                    preferences->saveLaunchProfiles(selection, list);
+                });
+            launchProfiles.emplace(key, profiles);
+            return profiles;
+        }
+
         void search(
             SearchDialog::Kind kind,
             const std::string &query,
@@ -90,5 +107,6 @@ export namespace etabli::edit {
         std::filesystem::path directory;
         std::shared_ptr<ProjectPreferences> preferences;
         std::vector<ProjectType> projects;
+        std::map<std::pair<std::string, std::string>, std::shared_ptr<LaunchProfiles>> launchProfiles;
     };
 }

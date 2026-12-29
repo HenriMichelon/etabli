@@ -1,6 +1,8 @@
 module etabli.edit.cmake_project;
 
 import std;
+import etabli.edit.launch_profile;
+import etabli.edit.launch_profiles;
 import etabli.context;
 import etabli.deferred_actions;
 import etabli.edit.context;
@@ -112,6 +114,27 @@ namespace etabli::edit {
         });
     }
 
+    void CMakeProject::bindLaunchProfiles(const std::shared_ptr<LaunchProfiles> &profiles) {
+        if (!launchProfiles) {
+            launchProfiles = profiles;
+            subscriptions.subscribe(LAUNCH_PROFILES_CHANGED, profiles->getEventId(), [this](const auto &) {
+                publishState();
+            });
+        }
+    }
+
+    LaunchProfileOptions CMakeProject::getLaunchProfileOptions() const {
+        auto options = LaunchProfileOptions{
+            .kind = LaunchProjectKind::CMAKE,
+            .defaults = {.target = target, .directory = directory}};
+        for (const auto &name : targets) {
+            if (cmake.getTargetExecutable(name)) {
+                options.targets.push_back(name);
+            }
+        }
+        return options;
+    }
+
     void CMakeProject::setProjectActive(bool active) { bottomTabs->setProjectActive(active); }
 
     std::shared_ptr<ui::Widget> CMakeProject::createToolbar(
@@ -187,27 +210,34 @@ namespace etabli::edit {
     }
 
     void CMakeProject::build() {
-        if (operation != Operation::IDLE || target.empty()) {
+        const auto profile = launchProfiles ? launchProfiles->getSelected() : nullptr;
+        buildTarget(profile ? profile->target : target);
+    }
+
+    void CMakeProject::buildTarget(const std::string &name) {
+        if (operation != Operation::IDLE || !std::ranges::contains(targets, name)) {
             return;
         }
         bool saved{};
         ctx().signals.fire(SAVE_MODIFIED_SOURCES, {windowId, saved});
         if (!saved) {
+            pendingLaunch.reset();
             return;
         }
         operation = Operation::BUILD;
-        targetExecutables.insert_or_assign(target, std::nullopt);
+        buildingTarget = name;
+        targetExecutables.insert_or_assign(name, std::nullopt);
         publishState();
         try {
             cmake.setBuildLineCallback(diagnosticOutput(false));
-            cmake.build(target, completion());
+            cmake.build(buildingTarget, completion());
         } catch (const std::exception &error) {
             fail(error);
         }
     }
 
-    std::optional<std::filesystem::path> CMakeProject::executable() const {
-        const auto found = targetExecutables.find(target);
+    std::optional<std::filesystem::path> CMakeProject::executable(const std::string &name) const {
+        const auto found = targetExecutables.find(name);
         std::error_code error;
         if (found != targetExecutables.end() && found->second &&
             std::filesystem::is_regular_file(*found->second, error)) {
@@ -229,56 +259,73 @@ namespace etabli::edit {
         return found->second && std::filesystem::is_regular_file(*found->second, error);
     }
 
-    void CMakeProject::run() {
-        const auto file = executable();
-        if (operation != Operation::IDLE || !file) {
+    void CMakeProject::run() { launchSelected(false); }
+
+    void CMakeProject::debug() { launchSelected(true); }
+
+    void CMakeProject::launchSelected(const bool debug) {
+        if (operation != Operation::IDLE || (debug && cmake.getBuildType() != BuildConfig::BUILD_TYPE_DEBUG)) {
             return;
         }
-        operation = Operation::RUN;
-        publishState();
         try {
-            const auto utf8 = file->u8string();
-            const auto path = std::string{utf8.begin(), utf8.end()};
-            std::string command;
-#ifdef _WIN32
-            command = '"' + path + '"';
-#else
-            std::ostringstream quoted;
-            quoted << std::quoted(path);
-            command = quoted.str();
-#endif
-            const auto output = [id = eventTarget.id](const ProcessStreamType stream, const std::string &line) {
-                ctx().events.push(
-                    CMAKE_OUTPUT,
-                    {{stream == ProcessStreamType::STDERR ? LogLevel::WARNING : LogLevel::INFO, line}},
-                    id);
-            };
-            runProcess = std::make_unique<ProcessRunner>(
-                command,
-                getDirectory(),
-                output,
-                [done = completion()](int exitCode) { done(exitCode == 0); });
+            const auto defaults = LaunchProfile{.target = target, .directory = directory};
+            auto profile = launchProfiles ? launchProfiles->resolve(defaults) : defaults;
+            if (!std::ranges::contains(targets, profile.target) || !cmake.getTargetExecutable(profile.target)) {
+                throw std::runtime_error(_T("launch_target_invalid"));
+            }
+            if (profile.buildBeforeLaunch) {
+                pendingDebug = debug;
+                pendingLaunch = std::move(profile);
+                ctx().events.push(SHOW_CMAKE_OUTPUT, eventTarget.id);
+                buildTarget(pendingLaunch->target);
+            } else {
+                launch(profile, debug);
+            }
         } catch (const std::exception &error) {
+            ctx().events.push(SHOW_CMAKE_OUTPUT, eventTarget.id);
             fail(error);
         }
     }
 
-    void CMakeProject::debug() const {
-        if (cmake.getBuildType() != BuildConfig::BUILD_TYPE_DEBUG) {
+    void CMakeProject::launch(
+        const LaunchProfile &profile,
+        const bool debug) {
+        resolveExecutable(profile.target);
+        const auto file = executable(profile.target);
+        if (!file) {
+            throw std::runtime_error(_T("debug_no_target"));
+        }
+        if (debug) {
+            const auto &config = cmake.getBuildConfig();
+            const auto name = getDebuggerName();
+            const auto debuggerExecutable = name == config.debugger ? config.debuggerExecutable
+                                                                    : Debuggers::byName(name)->getDefaultExecutable();
+            ctx().events.push(
+                CMAKE_DEBUG_TARGET,
+                {*file, directory, name, debuggerExecutable, profile},
+                eventTarget.id);
             return;
         }
-        const auto file = executable();
-        if (operation != Operation::IDLE || !file) {
-            ctx().events.pushFrom(windowId, LOG_MESSAGE, {LogLevel::WARNING, _T("debug_no_target")});
-            return;
-        }
-        const auto &config = cmake.getBuildConfig();
-        const auto name = getDebuggerName();
-        auto debuggerExecutable = config.debuggerExecutable;
-        if (name != config.debugger) {
-            debuggerExecutable = Debuggers::byName(name)->getDefaultExecutable();
-        }
-        ctx().events.push(CMAKE_DEBUG_TARGET, {*file, getDirectory(), name, debuggerExecutable}, eventTarget.id);
+
+        operation = Operation::RUN;
+        publishState();
+        const auto utf8 = file->u8string();
+        auto command = std::vector<std::string>{std::string{utf8.begin(), utf8.end()}};
+        command.insert(command.end(), profile.arguments.begin(), profile.arguments.end());
+        const auto output = [id = eventTarget.id](const ProcessStreamType stream, const std::string &line) {
+            ctx().events.push(
+                CMAKE_OUTPUT,
+                {{stream == ProcessStreamType::STDERR ? LogLevel::WARNING : LogLevel::INFO, line}},
+                id);
+        };
+        runProcess = std::make_unique<ProcessRunner>(
+            command,
+            profile.directory,
+            output,
+            [done = completion()](int exitCode) { done(exitCode == 0); },
+            false,
+            std::function<void(std::string_view)>{},
+            profile.environment);
     }
 
     void CMakeProject::stop() {
@@ -303,7 +350,8 @@ namespace etabli::edit {
     }
 
     void CMakeProject::selectTarget(const std::string &name) {
-        if (operation == Operation::IDLE && std::ranges::find(targets, name) != targets.end()) {
+        if (operation == Operation::IDLE && (!launchProfiles || !launchProfiles->getSelected()) &&
+            std::ranges::contains(targets, name)) {
             target = name;
             resolveExecutable(target);
             preferences->setCMakeTarget(name);
@@ -342,18 +390,27 @@ namespace etabli::edit {
 
     void CMakeProject::publishState() const {
         const auto idle = operation == Operation::IDLE;
-        const auto canRun = idle && executable().has_value();
+        const auto profile = launchProfiles ? launchProfiles->getSelected() : nullptr;
+        auto canRun = idle && executable(target).has_value();
+        if (idle && profile && std::ranges::contains(targets, profile->target)) {
+            const auto file = cmake.getTargetExecutable(profile->target);
+            auto error = std::error_code{};
+            canRun = file && (profile->buildBeforeLaunch || std::filesystem::is_regular_file(*file, error));
+        } else if (profile) {
+            canRun = false;
+        }
         ctx().events.push(
             CMAKE_STATE_CHANGED,
             {targets,
-             target,
+             profile ? profile->target : target,
              Debuggers::names(),
              getDebuggerName(),
              cmake.getBuildType(),
              idle,
              canRun,
              canRun && cmake.getBuildType() == BuildConfig::BUILD_TYPE_DEBUG,
-             !idle && !stopRequested},
+             !idle && !stopRequested,
+             profile != nullptr},
             eventTarget.id);
     }
 
@@ -388,8 +445,8 @@ namespace etabli::edit {
                     target = runnable == targets.end() ? targets.front() : *runnable;
                 }
             } else if (previous == Operation::BUILD) {
-                targetExecutables.erase(target);
-                resolveExecutable(target);
+                targetExecutables.erase(buildingTarget);
+                resolveExecutable(buildingTarget);
             }
         }
         ctx().events.push(
@@ -399,9 +456,21 @@ namespace etabli::edit {
                  : success ? "cmake_operation_succeeded"
                            : "cmake_operation_failed")}},
             eventTarget.id);
+        if (previous == Operation::CONFIGURE && launchProfiles) {
+            launchProfiles->notifyChoicesChanged();
+        }
+        auto launchProfile = std::exchange(pendingLaunch, {});
         if (pendingToolchain) {
             configure();
             return;
+        }
+        if (success && !cancelled && launchProfile) {
+            try {
+                launch(*launchProfile, pendingDebug);
+            } catch (const std::exception &error) {
+                fail(error);
+                return;
+            }
         }
         publishState();
     }

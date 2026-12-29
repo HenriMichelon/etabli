@@ -1,6 +1,7 @@
 export module etabli.edit.projects.flutter.debug.session;
 
 import std;
+import etabli.edit.launch_profile;
 import etabli.edit.sources.dap_debug_session;
 import etabli.edit.sources.debug_actions;
 import etabli.edit.sources.debug_session;
@@ -12,7 +13,7 @@ export namespace etabli::edit {
     public:
         FlutterDebugSession(
             std::filesystem::path directory,
-            std::string device,
+            LaunchProfile profile,
             std::function<void()> onClosed);
         ~FlutterDebugSession() override;
 
@@ -20,7 +21,7 @@ export namespace etabli::edit {
 
     private:
         std::filesystem::path directory;
-        std::string device;
+        LaunchProfile profile;
         std::function<void()> onClosed;
         std::mutex processMutex;
         std::string received;

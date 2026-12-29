@@ -1,6 +1,7 @@
 module etabli.edit.term.session;
 
 import std;
+import etabli.process_options;
 import etabli.context;
 import etabli.deferred_actions;
 import etabli.edit.term.emulator;
@@ -13,6 +14,8 @@ namespace etabli::edit {
     }
 
     TerminalSession::~TerminalSession() { stop(); }
+
+    void TerminalSession::setEnvironment(ProcessEnvironment environment) { this->environment = std::move(environment); }
 
     void TerminalSession::setCommand(const std::vector<std::string> &arguments) {
         command.clear();
@@ -47,7 +50,8 @@ namespace etabli::edit {
                 command,
                 workingDirectory,
                 static_cast<std::uint32_t>(this->columns),
-                static_cast<std::uint32_t>(this->rows))) {
+                static_cast<std::uint32_t>(this->rows),
+                environment)) {
             return false;
         }
         pending = shared;

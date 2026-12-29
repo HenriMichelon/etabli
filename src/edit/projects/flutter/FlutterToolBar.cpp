@@ -107,7 +107,7 @@ namespace etabli::edit {
     }
 
     void FlutterToolBar::update(FlutterState next) {
-        if (state.devices != next.devices) {
+        if (state.devices != next.devices || state.selectedDevice != next.selectedDevice) {
             std::vector<std::string> labels;
             std::string selection;
             for (const auto &device : next.devices) {
@@ -120,16 +120,18 @@ namespace etabli::edit {
             selector->setItems(labels, selection);
         }
         state = std::move(next);
-        selector->setPlaceHolder(_T(state.discovering ? "toolbar_flutter_discovering" : "toolbar_flutter_no_devices"));
+        selector->setPlaceHolder(
+            state.deviceLocked ? state.selectedDevice
+                               : _T(state.discovering ? "toolbar_flutter_discovering" : "toolbar_flutter_no_devices"));
         const auto idle = !state.discovering && !state.running && !state.building && !state.debugging;
         const auto index = selector->getSelectedIndex();
         buildButton->setEnabled(
             idle && index >= 0 && static_cast<std::size_t>(index) < state.devices.size() &&
             !FlutterHelper::buildTarget(state.devices[index].platform).empty());
-        selector->setEnabled(idle && !state.devices.empty());
+        selector->setEnabled(idle && !state.deviceLocked && !state.devices.empty());
         refreshButton->setEnabled(idle);
-        runButton->setEnabled(idle && !state.devices.empty());
-        debugButton->setEnabled(idle && !state.devices.empty());
+        runButton->setEnabled(idle && state.canLaunch);
+        debugButton->setEnabled(idle && state.canLaunch);
         stopButton->setEnabled(state.running);
         restartButton->setEnabled(state.running && !state.stopping);
         hotRestartButton->setEnabled(state.canHotRestart);

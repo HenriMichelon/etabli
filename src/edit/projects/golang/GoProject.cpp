@@ -1,6 +1,9 @@
 module etabli.edit.golang_project;
 
 import std;
+import etabli.edit.launch_output_directory;
+import etabli.edit.launch_profile;
+import etabli.edit.launch_profiles;
 import etabli.context;
 import etabli.directory_watcher;
 import etabli.edit.context;
@@ -61,15 +64,7 @@ namespace etabli::edit {
         panel.addProjectTab(debugger, "bug.svg", _T("tab_debug") + " — " + label);
 
         subscriptions.subscribe(GO_DEBUG, eventTarget.id, [this](const auto &event) {
-            const auto &name = event.payload;
-            if (!active || discovery || executions.contains(name) || !std::ranges::binary_search(commands, name)) {
-                return;
-            }
-            selectCommand(name);
-            bottomPanel->showProjectTab(debugger);
-            debugger->start(directory, [this, &name]() -> std::unique_ptr<DebugSession> {
-                return std::make_unique<DelveDebugSession>(directory, name, workspace);
-            });
+            launchSelected(event.payload, true);
         });
 
         subscriptions.subscribe(GO_REQUEST_STATE, eventTarget.id, [this](const auto &) {
@@ -83,16 +78,28 @@ namespace etabli::edit {
             completeDiscovery(event.payload);
         });
         subscriptions.subscribe(GO_SELECT_COMMAND, eventTarget.id, [this](const auto &event) {
-            if (active) {
+            if (active && (!launchProfiles || !launchProfiles->getSelected())) {
                 selectCommand(event.payload);
             }
         });
         subscriptions.subscribe(GO_RUN, eventTarget.id, [this](const auto &event) {
-            if (active && !discovery && std::ranges::binary_search(commands, event.payload)) {
-                selectCommand(event.payload);
-                reloadEnabled = true;
-                run(event.payload, true);
+            launchSelected(event.payload, false);
+        });
+        subscriptions.subscribe(GO_BUILD_FINISHED, eventTarget.id, [this](const auto &event) {
+            const auto &[name, code] = event.payload;
+            const auto execution = executions.find(name);
+            if (execution == executions.end()) {
+                return;
             }
+            if (code == 0 && !execution->second.stopping) {
+                try {
+                    startExecution(execution->second, false);
+                    return;
+                } catch (const std::exception &error) {
+                    output->append(name, {LogLevel::ERROR, error.what()});
+                }
+            }
+            ctx().events.push(GO_COMMAND_EXIT, {name, code == 0 ? 1 : code}, eventTarget.id);
         });
         subscriptions.subscribe(GO_STOP, eventTarget.id, [this](const auto &event) { stop(event.payload); });
         subscriptions.subscribe(GO_OUTPUT_LINE, eventTarget.id, [this](const auto &event) {
@@ -108,7 +115,11 @@ namespace etabli::edit {
             output->append(name, {level, std::vformat(_T("go_command_exit"), std::make_format_args(code))});
             if (name == pendingRestart) {
                 pendingRestart.clear();
-                run(name, false);
+                if (reloadProfile && reloadProfile->target == name) {
+                    run(*reloadProfile, false);
+                } else {
+                    publishState();
+                }
             } else {
                 publishState();
             }
@@ -122,6 +133,51 @@ namespace etabli::edit {
             Log::warning("Go directory watcher: ", error.what());
         }
         pollChanges();
+    }
+
+    void GoProject::bindLaunchProfiles(const std::shared_ptr<LaunchProfiles> &profiles) {
+        if (!launchProfiles) {
+            launchProfiles = profiles;
+            subscriptions.subscribe(LAUNCH_PROFILES_CHANGED, profiles->getEventId(), [this](const auto &) {
+                publishState();
+            });
+        }
+    }
+
+    LaunchProfileOptions GoProject::getLaunchProfileOptions() const {
+        return {
+            .kind = LaunchProjectKind::GO,
+            .defaults = {.target = selectedCommand, .directory = directory},
+            .targets = commands};
+    }
+
+    void GoProject::launchSelected(
+        const std::string &name,
+        const bool debug) {
+        if (!active || discovery) {
+            return;
+        }
+        try {
+            const auto defaults = LaunchProfile{.target = name, .directory = directory};
+            auto profile = launchProfiles ? launchProfiles->resolve(defaults) : defaults;
+            if (executions.contains(profile.target) || !std::ranges::binary_search(commands, profile.target)) {
+                return;
+            }
+            if (profile.id.empty()) {
+                selectCommand(profile.target);
+            }
+            if (debug) {
+                bottomPanel->showProjectTab(debugger);
+                debugger->start(directory, [this, &profile]() -> std::unique_ptr<DebugSession> {
+                    return std::make_unique<DelveDebugSession>(directory, profile, workspace);
+                });
+            } else {
+                reloadProfile = profile.reloadOnChange ? std::optional{profile} : std::nullopt;
+                run(profile, true);
+            }
+        } catch (const std::exception &error) {
+            ctx().events.pushFrom(windowId, LOG_MESSAGE, {LogLevel::ERROR, error.what()});
+        }
     }
 
     void GoProject::setProjectActive(bool selected) {
@@ -142,21 +198,27 @@ namespace etabli::edit {
     }
 
     void GoProject::publishState() const {
+        const auto profile = launchProfiles ? launchProfiles->getSelected() : nullptr;
+        const auto &target = profile ? profile->target : selectedCommand;
         GoToolbarState state{
-            .selection = selectedCommand,
+            .selection = target,
             .discovering = static_cast<bool>(discovery),
-            .discoveryFailed = discoveryFailed};
+            .discoveryFailed = discoveryFailed,
+            .canLaunch = !discovery && std::ranges::binary_search(commands, target) && !executions.contains(target),
+            .stopTarget = target,
+            .commandLocked = profile != nullptr};
         for (const auto &name : commands) {
             const auto execution = executions.find(name);
             state.commands.push_back(
                 {name,
                  execution != executions.end(),
                  execution != executions.end() && execution->second.stopping,
-                 reloadEnabled});
+                 reloadProfile && reloadProfile->target == name});
         }
         for (const auto &[name, execution] : executions) {
             if (!std::ranges::binary_search(commands, name)) {
-                state.commands.push_back({name, true, execution.stopping, reloadEnabled});
+                state.commands.push_back(
+                    {name, true, execution.stopping, reloadProfile && reloadProfile->target == name});
             }
         }
         ctx().events.push(GO_STATE_CHANGED, std::move(state), eventTarget.id);
@@ -187,6 +249,9 @@ namespace etabli::edit {
         discovered = true;
         discoveryFailed = !result.error.empty();
         commands = result.commands;
+        if (launchProfiles) {
+            launchProfiles->notifyChoicesChanged();
+        }
         if (discoveryFailed) {
             ctx().events.pushFrom(
                 windowId,
@@ -198,23 +263,23 @@ namespace etabli::edit {
             selectCommand(commands.empty() ? std::string{} : commands.front());
         }
         auto reload = std::exchange(reloadAfterDiscovery, {});
-        if (reloadEnabled && reload == selectedCommand && std::ranges::binary_search(commands, reload)) {
-            reloadCommand(reload);
+        if (reloadProfile && reload == reloadProfile->target && std::ranges::binary_search(commands, reload)) {
+            reloadCommand(*reloadProfile);
         } else {
             publishState();
         }
     }
 
-    void GoProject::reloadCommand(const std::string &name) {
-        if (const auto execution = executions.find(name); execution != executions.end()) {
-            pendingRestart = name;
+    void GoProject::reloadCommand(const LaunchProfile &profile) {
+        if (const auto execution = executions.find(profile.target); execution != executions.end()) {
+            pendingRestart = profile.target;
             if (!execution->second.stopping) {
                 execution->second.stopping = true;
                 execution->second.process->terminate();
             }
             publishState();
         } else {
-            run(name, false);
+            run(profile, false);
         }
     }
 
@@ -254,8 +319,8 @@ namespace etabli::edit {
             workspaceSumStamp = sum;
         }
         if ((discovered || discovery) && (moduleChanged || workspaceChanged)) {
-            if (reloadEnabled) {
-                reloadAfterDiscovery = selectedCommand;
+            if (reloadProfile) {
+                reloadAfterDiscovery = reloadProfile->target;
             }
             refreshCommands();
         }
@@ -265,8 +330,6 @@ namespace etabli::edit {
     void GoProject::selectCommand(const std::string &name) {
         if (name != selectedCommand) {
             selectedCommand = name;
-            pendingRestart.clear();
-            reloadAfterDiscovery.clear();
             if (!name.empty() && std::ranges::binary_search(commands, name)) {
                 preferences->setGoCommand(directory, name);
             }
@@ -274,8 +337,9 @@ namespace etabli::edit {
     }
 
     void GoProject::run(
-        const std::string &name,
-        bool revealOutput) {
+        const LaunchProfile &profile,
+        const bool revealOutput) {
+        const auto &name = profile.target;
         if (executions.contains(name) || !std::ranges::binary_search(commands, name)) {
             publishState();
             return;
@@ -285,27 +349,51 @@ namespace etabli::edit {
         }
         output->showCommand(name);
         try {
-            auto process = go.run(
-                name,
-                [id = eventTarget.id, name](ProcessStreamType stream, const std::string &line) {
-                    const auto level = stream == ProcessStreamType::STDERR ? LogLevel::WARNING : LogLevel::INFO;
-                    ctx().events.push(GO_OUTPUT_LINE, {name, {level, line, line}}, id);
-                },
-                [id = eventTarget.id, name](int code) { ctx().events.push(GO_COMMAND_EXIT, {name, code}, id); });
-            executions.emplace(name, GoExecution{std::move(process)});
+            auto execution = GoExecution{.profile = profile};
+            const auto customDirectory = profile.directory != directory;
+            if (customDirectory) {
+                execution.artifactDirectory = std::make_unique<LaunchOutputDirectory>();
+            }
+            startExecution(execution, customDirectory);
+            executions.emplace(name, std::move(execution));
         } catch (const std::exception &error) {
             output->append(name, {LogLevel::ERROR, error.what()});
         }
         publishState();
     }
 
+    void GoProject::startExecution(
+        GoExecution &execution,
+        const bool build) {
+#ifdef _WIN32
+        constexpr auto executableName = "program.exe";
+#else
+        constexpr auto executableName = "program";
+#endif
+        const auto executable = execution.artifactDirectory ? execution.artifactDirectory->getPath() / executableName
+                                                            : std::filesystem::path{};
+        execution.process = go.run(
+            execution.profile,
+            executable,
+            build,
+            [id = eventTarget.id, name = execution.profile.target](ProcessStreamType stream, const std::string &line) {
+                const auto level = stream == ProcessStreamType::STDERR ? LogLevel::WARNING : LogLevel::INFO;
+                ctx().events.push(GO_OUTPUT_LINE, {name, {level, line, line}}, id);
+            },
+            [id = eventTarget.id, name = execution.profile.target, build](int code) {
+                ctx().events.push(build ? GO_BUILD_FINISHED : GO_COMMAND_EXIT, {name, code}, id);
+            });
+    }
+
     void GoProject::stop(const std::string &name) {
         if (!active) {
             return;
         }
-        reloadEnabled = false;
-        pendingRestart.clear();
-        reloadAfterDiscovery.clear();
+        if (reloadProfile && reloadProfile->target == name) {
+            reloadProfile.reset();
+            pendingRestart.clear();
+            reloadAfterDiscovery.clear();
+        }
         if (const auto execution = executions.find(name);
             execution != executions.end() && !execution->second.stopping) {
             execution->second.stopping = true;

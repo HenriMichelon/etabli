@@ -1,6 +1,8 @@
 export module etabli.edit.flutter_project;
 
 import std;
+import etabli.edit.launch_profile;
+import etabli.edit.launch_profiles;
 import etabli.edit.context;
 import etabli.edit.project_preferences;
 import etabli.edit.projects.flutter.actions;
@@ -32,6 +34,9 @@ export namespace etabli::edit {
             const Theme &theme,
             ProjectPreferences &preferences,
             const std::string &label);
+        void bindLaunchProfiles(const std::shared_ptr<LaunchProfiles> &profiles);
+        LaunchProfileOptions getLaunchProfileOptions() const;
+
         void setProjectActive(bool selected);
         std::shared_ptr<ui::Widget> createToolbar(
             Context &context,
@@ -39,6 +44,7 @@ export namespace etabli::edit {
 
     private:
         UniqueResource eventTarget;
+        std::shared_ptr<LaunchProfiles> launchProfiles;
         std::filesystem::path directory;
         FlutterHelper flutter;
         BottomPanel *bottomPanel{};
@@ -48,7 +54,7 @@ export namespace etabli::edit {
         bool debugging{};
         std::vector<FlutterDevice> devices;
         std::string selectedDevice;
-        std::string runningDevice;
+        std::optional<LaunchProfile> runningProfile;
         std::string appId;
         bool started{};
         bool stopping{};
@@ -64,8 +70,11 @@ export namespace etabli::edit {
         void publishState() const;
         void dispatch(const FlutterCommand &command);
         void refresh();
-        void launch(const std::string &device);
-        void debug(const std::string &device);
+        void launchSelected(
+            const std::string &device,
+            bool debug);
+        void launch(const LaunchProfile &profile);
+        void debug(const LaunchProfile &profile);
         void build(const FlutterDevice &device);
         void stop(bool restart);
         void hotRestart();

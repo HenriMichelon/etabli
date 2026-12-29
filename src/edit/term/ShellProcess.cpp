@@ -88,7 +88,9 @@ namespace etabli::edit {
         const Command &command,
         const std::filesystem::path &workingDirectory,
         const std::uint32_t columns,
-        const std::uint32_t rows) {
+        const std::uint32_t rows,
+        const ProcessEnvironment &overrides) {
+        auto environment = windowsEnvironmentBlock(overrides);
         if (running || command.empty()) {
             return false;
         }
@@ -156,8 +158,8 @@ namespace etabli::edit {
             nullptr,
             nullptr,
             FALSE,
-            EXTENDED_STARTUPINFO_PRESENT,
-            nullptr,
+            EXTENDED_STARTUPINFO_PRESENT | CREATE_UNICODE_ENVIRONMENT,
+            environment.empty() ? nullptr : environment.data(),
             directory.empty() ? nullptr : directory.c_str(),
             &startupInfo.StartupInfo,
             &processInfo);
@@ -267,7 +269,8 @@ namespace etabli::edit {
         const Command &command,
         const std::filesystem::path &workingDirectory,
         const std::uint32_t columns,
-        const std::uint32_t rows) {
+        const std::uint32_t rows,
+        const ProcessEnvironment &overrides) {
         if (running || command.empty()) {
             return false;
         }
@@ -309,7 +312,7 @@ namespace etabli::edit {
             close(master);
             return false;
         }
-        auto environment = makeEnvironment();
+        auto environment = makeEnvironment(overrides);
         std::vector<char *> environmentEntries;
         environmentEntries.reserve(environment.size() + 1);
         for (auto &entry : environment) {
@@ -466,7 +469,7 @@ namespace etabli::edit {
         return {};
     }
 
-    std::vector<std::string> ShellProcess::makeEnvironment() {
+    std::vector<std::string> ShellProcess::makeEnvironment(const ProcessEnvironment &overrides) {
         std::vector<std::string> environment{"TERM=xterm-256color", "COLORTERM=truecolor"};
         auto entries = environ;
         for (; *entries != nullptr; ++entries) {
@@ -475,6 +478,11 @@ namespace etabli::edit {
                 !entry.starts_with("COLUMNS=")) {
                 environment.emplace_back(entry);
             }
+        }
+        for (const auto &[name, value] : overrides) {
+            const auto prefix = name + '=';
+            std::erase_if(environment, [&prefix](const auto &entry) { return entry.starts_with(prefix); });
+            environment.push_back(prefix + value);
         }
         return environment;
     }

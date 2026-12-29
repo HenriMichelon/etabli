@@ -29,7 +29,8 @@ export namespace etabli::edit {
         std::shared_ptr<ui::Button> debugButton;
         std::shared_ptr<ui::Button> stopButton;
         std::vector<GoCommandState> commands;
-        bool discovering{};
+        bool canLaunch{};
+        std::string stopTarget;
 
         void resizeControls();
         void updateButtons() const;

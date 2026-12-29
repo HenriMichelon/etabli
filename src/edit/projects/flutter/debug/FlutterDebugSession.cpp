@@ -1,6 +1,7 @@
 module etabli.edit.projects.flutter.debug.session;
 
 import std;
+import etabli.edit.launch_profile;
 import etabli.edit.sources.dap_debug_session;
 import etabli.edit.sources.debug_actions;
 import etabli.edit.sources.debug_session;
@@ -11,13 +12,13 @@ import etabli.process_runner;
 namespace etabli::edit {
     FlutterDebugSession::FlutterDebugSession(
         std::filesystem::path directory,
-        std::string device,
+        LaunchProfile profile,
         std::function<void()> onClosed)
         : DapDebugSession{
               "flutter",
               true},
           directory{std::filesystem::absolute(directory)},
-          device{std::move(device)},
+          profile{std::move(profile)},
           onClosed{std::move(onClosed)} {}
 
     FlutterDebugSession::~FlutterDebugSession() {
@@ -26,7 +27,8 @@ namespace etabli::edit {
     }
 
     void FlutterDebugSession::launch(const std::vector<Breakpoint> &locations) {
-        if (!std::filesystem::is_regular_file(directory / "lib" / "main.dart")) {
+        if (!std::filesystem::is_regular_file(
+                std::filesystem::path{std::u8string{profile.target.begin(), profile.target.end()}})) {
             throw std::runtime_error(_T("flutter_debug_missing_entry_point"));
         }
 
@@ -110,10 +112,17 @@ namespace etabli::edit {
     }
 
     void FlutterDebugSession::configureLaunch(const JsonValue args) const {
-        args.set("program", pathString(directory / "lib" / "main.dart"));
-        args.set("cwd", pathString(directory));
+        args.set("program", profile.target);
+        args.set("cwd", pathString(profile.directory));
         const auto toolArgs = args.setArray("toolArgs");
         toolArgs.add("-d");
-        toolArgs.add(device);
+        toolArgs.add(profile.device);
+        for (const auto &argument : profile.arguments) {
+            toolArgs.add(argument);
+        }
+        const auto environment = args.setObject("env");
+        for (const auto &[name, value] : profile.environment) {
+            environment.set(name, value);
+        }
     }
 }

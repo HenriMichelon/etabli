@@ -1,8 +1,15 @@
+module;
+#ifdef _WIN32
+#include <windows.h>
+#endif
+
 module etabli.edit.projects.flutter.helper;
 
 import std;
+import etabli.edit.launch_profile;
 import etabli.edit.projects.flutter.actions;
 import etabli.json;
+import etabli.locale;
 import etabli.process_runner;
 
 namespace etabli::edit {
@@ -89,22 +96,66 @@ namespace etabli::edit {
     }
 
     std::unique_ptr<ProcessRunner> FlutterHelper::run(
-        const std::string &device,
+        const LaunchProfile &profile,
         ProcessRunner::LineCallback onLine,
         ProcessRunner::ExitCallback onExit) const {
-        std::ostringstream command;
-        command << flutter << " run --machine -d ";
+        auto command = std::vector<std::string>{};
+        auto environment = profile.environment;
 #ifdef _WIN32
-        constexpr std::string_view deviceCharacters{
-            "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.:[]"};
-        if (device.find_first_not_of(deviceCharacters) != std::string::npos) {
-            throw std::invalid_argument("Invalid Flutter device identifier");
+        if (profile.id.empty()) {
+            constexpr auto deviceCharacters = std::string_view{
+                "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.:[]"};
+            if (profile.device.find_first_not_of(deviceCharacters) != std::string::npos) {
+                throw std::invalid_argument(_T("launch_target_invalid"));
+            }
+            return std::make_unique<ProcessRunner>(
+                std::string{flutter} + " run --machine -d " + profile.device,
+                profile.directory,
+                std::move(onLine),
+                std::move(onExit),
+                true);
         }
-        command << device;
+        auto path = std::vector<wchar_t>(32768);
+        const auto length = SearchPathW(
+            nullptr,
+            L"flutter.bat",
+            nullptr,
+            static_cast<DWORD>(path.size()),
+            path.data(),
+            nullptr);
+        if (length > 0 && length < path.size()) {
+            auto error = std::error_code{};
+            const auto launcher = std::filesystem::canonical(std::filesystem::path{path.data()}, error);
+            if (!error) {
+                const auto cache = launcher.parent_path() / "cache";
+                const auto dart = cache / "dart-sdk" / "bin" / "dart.exe";
+                const auto snapshot = cache / "flutter_tools.snapshot";
+                if (std::filesystem::is_regular_file(dart, error) &&
+                    std::filesystem::is_regular_file(snapshot, error)) {
+                    const auto executable = dart.u8string();
+                    const auto tool = snapshot.u8string();
+                    command = {
+                        std::string{executable.begin(), executable.end()},
+                        std::string{tool.begin(), tool.end()}};
+                }
+            }
+        }
+        if (command.empty()) {
+            throw std::runtime_error(_T("launch_flutter_sdk_missing"));
+        }
 #else
-        command << std::quoted(device);
+        command.emplace_back("flutter");
 #endif
-        return std::make_unique<ProcessRunner>(command.str(), directory, std::move(onLine), std::move(onExit), true);
+        command.insert(command.end(), {"run", "--machine", "-d", profile.device, "--target", profile.target});
+        command.insert(command.end(), profile.arguments.begin(), profile.arguments.end());
+        return std::make_unique<ProcessRunner>(
+            command,
+            profile.directory,
+            std::move(onLine),
+            std::move(onExit),
+            true,
+            std::function<void(std::string_view)>{},
+            std::move(environment));
     }
 
     std::string_view FlutterHelper::buildTarget(std::string_view platform) {

@@ -18,6 +18,9 @@ export namespace etabli::edit {
         std::string selection;
         bool discovering{};
         bool discoveryFailed{};
+        bool canLaunch{};
+        std::string stopTarget;
+        bool commandLocked{};
     };
 
     struct GoOutputLine {
@@ -39,4 +42,5 @@ export namespace etabli::edit {
     inline constexpr Event<std::string> GO_STOP;
     inline constexpr Event<GoOutputLine> GO_OUTPUT_LINE;
     inline constexpr Event<GoCommandExit> GO_COMMAND_EXIT;
+    inline constexpr Event<GoCommandExit> GO_BUILD_FINISHED;
 }

@@ -1,6 +1,9 @@
 export module etabli.edit.golang_project;
 
 import std;
+import etabli.edit.launch_output_directory;
+import etabli.edit.launch_profile;
+import etabli.edit.launch_profiles;
 import etabli.directory_watcher;
 import etabli.edit.context;
 import etabli.edit.project_preferences;
@@ -18,6 +21,8 @@ import etabli.ui.core;
 
 export namespace etabli::edit {
     struct GoExecution {
+        LaunchProfile profile;
+        std::unique_ptr<LaunchOutputDirectory> artifactDirectory;
         std::unique_ptr<ProcessRunner> process;
         bool stopping{};
     };
@@ -39,6 +44,9 @@ export namespace etabli::edit {
             const Theme &theme,
             ProjectPreferences &preferences,
             const std::string &label);
+        void bindLaunchProfiles(const std::shared_ptr<LaunchProfiles> &profiles);
+        LaunchProfileOptions getLaunchProfileOptions() const;
+
         void setProjectActive(bool selected);
         std::shared_ptr<ui::Widget> createToolbar(
             Context &context,
@@ -46,6 +54,7 @@ export namespace etabli::edit {
 
     private:
         UniqueResource eventTarget;
+        std::shared_ptr<LaunchProfiles> launchProfiles;
         std::filesystem::path directory;
         std::filesystem::path workspace;
         GoHelper go;
@@ -55,7 +64,7 @@ export namespace etabli::edit {
         std::shared_ptr<GoOutputPanel> output;
         std::shared_ptr<DebugPanel> debugger;
         bool active{};
-        bool reloadEnabled{};
+        std::optional<LaunchProfile> reloadProfile;
         std::string selectedCommand;
         std::string pendingRestart;
         std::unique_ptr<DirectoryWatcher> watcher;
@@ -74,11 +83,17 @@ export namespace etabli::edit {
         void publishState() const;
         void refreshCommands();
         void completeDiscovery(const GoDiscovery &result);
-        void reloadCommand(const std::string &name);
+        void reloadCommand(const LaunchProfile &profile);
+        void launchSelected(
+            const std::string &name,
+            bool debug);
+        void startExecution(
+            GoExecution &execution,
+            bool build);
         void pollChanges();
         void selectCommand(const std::string &name);
         void run(
-            const std::string &name,
+            const LaunchProfile &profile,
             bool revealOutput);
         void stop(const std::string &name);
     };

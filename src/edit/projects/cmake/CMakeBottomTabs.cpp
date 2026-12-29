@@ -69,7 +69,9 @@ namespace etabli::edit {
                     backend,
                     target.debuggerExecutable,
                     target.executable,
-                    target.directory);
+                    target.profile.directory,
+                    target.profile.arguments,
+                    target.profile.environment);
             });
         });
     }

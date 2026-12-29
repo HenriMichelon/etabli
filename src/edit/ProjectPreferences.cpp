@@ -1,6 +1,7 @@
 module etabli.edit.project_preferences;
 
 import std;
+import etabli.edit.launch_profile;
 import etabli.edit.projects.cmake.build_config;
 import etabli.edit.sources.debug_actions;
 import etabli.json;
@@ -266,6 +267,76 @@ namespace etabli::edit {
             for (const auto line : lines) {
                 storedLines.add(line);
             }
+        }
+        dirty = true;
+        save();
+    }
+
+    LaunchProfileList ProjectPreferences::getLaunchProfiles(const ProjectSelection &project) const {
+        const auto group = document.getRoot()["launchProfiles"][project.type + ":" + project.relativePath];
+        auto list = LaunchProfileList{.selected = group.getString("selected", "")};
+        for (const auto &entry : group["profiles"].getValues()) {
+            auto profile = LaunchProfile{
+                .id = entry.getString("id", ""),
+                .name = entry.getString("name", ""),
+                .target = entry.getString("target", ""),
+                .device = entry.getString("device", "")};
+            if (profile.id.empty() || profile.name.empty() ||
+                std::ranges::contains(list.profiles, profile.id, &LaunchProfile::id)) {
+                continue;
+            }
+            const auto directory = entry.getString("directory", "");
+            profile.directory = std::filesystem::path{std::u8string{directory.begin(), directory.end()}};
+            for (const auto &value : entry["arguments"].getValues()) {
+                if (value.isString()) {
+                    profile.arguments.push_back(value.getString());
+                }
+            }
+            const auto environment = entry["environment"];
+            for (const auto &key : environment.getKeys()) {
+                if (environment[key].isString()) {
+                    profile.environment.emplace(key, environment[key].getString());
+                }
+            }
+            profile.buildBeforeLaunch = entry.getBoolean("buildBeforeLaunch", false);
+            profile.reloadOnChange = entry.getBoolean("reloadOnChange", true);
+            list.profiles.push_back(std::move(profile));
+        }
+        if (!std::ranges::contains(list.profiles, list.selected, &LaunchProfile::id)) {
+            list.selected.clear();
+        }
+        return list;
+    }
+
+    void ProjectPreferences::saveLaunchProfiles(
+        const ProjectSelection &project,
+        const LaunchProfileList &list) {
+        const auto root = document.getRoot();
+        auto profiles = root["launchProfiles"];
+        if (!profiles.isObject()) {
+            profiles = root.setObject("launchProfiles");
+        }
+        const auto group = profiles.setObject(project.type + ":" + project.relativePath);
+        group.set("selected", list.selected);
+        const auto entries = group.setArray("profiles");
+        for (const auto &profile : list.profiles) {
+            const auto entry = entries.addObject();
+            entry.set("id", profile.id);
+            entry.set("name", profile.name);
+            entry.set("target", profile.target);
+            entry.set("device", profile.device);
+            const auto directory = profile.directory.generic_u8string();
+            entry.set("directory", std::string{directory.begin(), directory.end()});
+            const auto arguments = entry.setArray("arguments");
+            for (const auto &argument : profile.arguments) {
+                arguments.add(argument);
+            }
+            const auto environment = entry.setObject("environment");
+            for (const auto &[name, value] : profile.environment) {
+                environment.set(name, value);
+            }
+            entry.set("buildBeforeLaunch", profile.buildBeforeLaunch);
+            entry.set("reloadOnChange", profile.reloadOnChange);
         }
         dirty = true;
         save();

@@ -1,6 +1,8 @@
 module etabli.edit.flutter_project;
 
 import std;
+import etabli.edit.launch_profile;
+import etabli.edit.launch_profiles;
 import etabli.context;
 import etabli.edit.context;
 import etabli.edit.events;
@@ -78,6 +80,9 @@ namespace etabli::edit {
                 if (!std::ranges::contains(devices, selectedDevice, &FlutterDevice::id)) {
                     selectedDevice = devices.empty() ? std::string{} : devices.front().id;
                 }
+                if (launchProfiles) {
+                    launchProfiles->notifyChoicesChanged();
+                }
             } else if (result.exitCode != 0) {
                 append(
                     LogLevel::ERROR,
@@ -87,6 +92,25 @@ namespace etabli::edit {
             }
             publishState();
         });
+    }
+
+    void FlutterProject::bindLaunchProfiles(const std::shared_ptr<LaunchProfiles> &profiles) {
+        if (!launchProfiles) {
+            launchProfiles = profiles;
+            subscriptions.subscribe(LAUNCH_PROFILES_CHANGED, profiles->getEventId(), [this](const auto &) {
+                publishState();
+            });
+        }
+    }
+
+    LaunchProfileOptions FlutterProject::getLaunchProfileOptions() const {
+        auto result = LaunchProfileOptions{
+            .kind = LaunchProjectKind::FLUTTER,
+            .defaults = {.target = "lib/main.dart", .device = selectedDevice, .directory = directory}};
+        for (const auto &device : devices) {
+            result.devices.emplace_back(device.id, device.name);
+        }
+        return result;
     }
 
     void FlutterProject::setProjectActive(bool selected) {
@@ -107,16 +131,28 @@ namespace etabli::edit {
     }
 
     void FlutterProject::publishState() const {
+        const auto profile = launchProfiles ? launchProfiles->getSelected() : nullptr;
+        const auto deviceLocked = profile && !profile->device.empty();
+        const auto &device = deviceLocked ? profile->device : selectedDevice;
+        auto error = std::error_code{};
+        const auto canLaunch = std::ranges::contains(devices, device, &FlutterDevice::id) &&
+                               (!profile || std::filesystem::is_regular_file(
+                                                directory /
+                                                    std::filesystem::path{
+                                                        std::u8string{profile->target.begin(), profile->target.end()}},
+                                                error));
         ctx().events.push(
             FLUTTER_STATE_CHANGED,
             {devices,
-             selectedDevice,
+             device,
              static_cast<bool>(discovery),
              static_cast<bool>(session),
              stopping,
              started && !stopping && !hotRestartRequest,
              static_cast<bool>(buildProcess),
-             debugging},
+             debugging,
+             canLaunch,
+             deviceLocked},
             eventTarget.id);
     }
 
@@ -124,35 +160,32 @@ namespace etabli::edit {
         if (!active || debugging) {
             return;
         }
+        const auto profile = launchProfiles ? launchProfiles->getSelected() : nullptr;
+        const auto deviceLocked = profile && !profile->device.empty();
+        const auto &deviceId = deviceLocked ? profile->device : command.device;
         switch (command.operation) {
         case FlutterOperation::REFRESH:
             refresh();
             break;
         case FlutterOperation::SELECT:
-            if (std::ranges::contains(devices, command.device, &FlutterDevice::id)) {
+            if (!deviceLocked && std::ranges::contains(devices, command.device, &FlutterDevice::id)) {
                 selectedDevice = command.device;
                 publishState();
             }
             break;
         case FlutterOperation::RUN:
-            if (!session && !discovery && !buildProcess &&
-                std::ranges::contains(devices, command.device, &FlutterDevice::id)) {
-                selectedDevice = command.device;
-                bottomPanel->showProjectTab(logs);
-                launch(command.device);
-            }
-            break;
         case FlutterOperation::DEBUG:
-            if (!session && !discovery && !buildProcess &&
-                std::ranges::contains(devices, command.device, &FlutterDevice::id)) {
-                debug(command.device);
+            if (!session && !discovery && !buildProcess) {
+                launchSelected(deviceId, command.operation == FlutterOperation::DEBUG);
             }
             break;
         case FlutterOperation::BUILD:
-            if (const auto device = std::ranges::find(devices, command.device, &FlutterDevice::id);
+            if (const auto device = std::ranges::find(devices, deviceId, &FlutterDevice::id);
                 !session && !discovery && !buildProcess && device != devices.end() &&
                 !FlutterHelper::buildTarget(device->platform).empty()) {
-                selectedDevice = device->id;
+                if (!deviceLocked) {
+                    selectedDevice = device->id;
+                }
                 bottomPanel->showProjectTab(logs);
                 build(*device);
             }
@@ -186,16 +219,58 @@ namespace etabli::edit {
         publishState();
     }
 
-    void FlutterProject::launch(const std::string &device) {
-        append(LogLevel::INFO, std::vformat(_T("flutter_launch"), std::make_format_args(device)));
+    void FlutterProject::launchSelected(
+        const std::string &device,
+        const bool debugLaunch) {
+        try {
+            const auto defaults = LaunchProfile{.target = "lib/main.dart", .device = device, .directory = directory};
+            auto profile = launchProfiles ? launchProfiles->resolve(defaults) : defaults;
+            if (profile.device.empty()) {
+                profile.device = device;
+            }
+            const auto entry = directory /
+                               std::filesystem::path{std::u8string{profile.target.begin(), profile.target.end()}};
+            if (!std::ranges::contains(devices, profile.device, &FlutterDevice::id) ||
+                !std::filesystem::is_regular_file(entry)) {
+                throw std::runtime_error(_T("launch_target_invalid"));
+            }
+            if (std::ranges::any_of(profile.arguments, [](const auto &argument) {
+                    const auto option = std::string_view{argument}.substr(0, argument.find('='));
+                    return option == "-d" || option == "--device-id" || option == "-t" || option == "--target" ||
+                           option == "--no-machine" || option == "--" ||
+                           ((option.starts_with("-d") || option.starts_with("-t")) && !option.starts_with("--"));
+                })) {
+                throw std::runtime_error(_T("launch_flutter_options_invalid"));
+            }
+            if (debugLaunch && std::ranges::any_of(profile.arguments, [](const auto &argument) {
+                    return argument == "--release" || argument == "--profile" || argument == "--wasm";
+                })) {
+                throw std::runtime_error(_T("launch_flutter_debug_mode_invalid"));
+            }
+            const auto utf8 = entry.u8string();
+            profile.target.assign(utf8.begin(), utf8.end());
+            if (debugLaunch) {
+                debug(profile);
+            } else {
+                bottomPanel->showProjectTab(logs);
+                launch(profile);
+            }
+        } catch (const std::exception &error) {
+            bottomPanel->showProjectTab(logs);
+            append(LogLevel::ERROR, error.what());
+        }
+    }
+
+    void FlutterProject::launch(const LaunchProfile &profile) {
+        append(LogLevel::INFO, std::vformat(_T("flutter_launch"), std::make_format_args(profile.device)));
         try {
             session = flutter.run(
-                device,
+                profile,
                 [id = eventTarget.id](ProcessStreamType stream, const std::string &line) {
                     ctx().events.push(FLUTTER_OUTPUT, {stream, line}, id);
                 },
                 [id = eventTarget.id](int code) { ctx().events.push(FLUTTER_EXIT, code, id); });
-            runningDevice = device;
+            runningProfile = profile;
             nextRequestId = 0;
         } catch (const std::exception &error) {
             append(LogLevel::ERROR, error.what());
@@ -203,11 +278,10 @@ namespace etabli::edit {
         publishState();
     }
 
-    void FlutterProject::debug(const std::string &device) {
-        selectedDevice = device;
+    void FlutterProject::debug(const LaunchProfile &profile) {
         bottomPanel->showProjectTab(debugger);
-        debugger->start(directory, [this, &device]() -> std::unique_ptr<DebugSession> {
-            auto session = std::make_unique<FlutterDebugSession>(directory, device, [id = eventTarget.id] {
+        debugger->start(directory, [this, &profile]() -> std::unique_ptr<DebugSession> {
+            auto session = std::make_unique<FlutterDebugSession>(directory, profile, [id = eventTarget.id] {
                 ctx().events.push(FLUTTER_DEBUG_CLOSED, id);
             });
             debugging = true;
@@ -271,13 +345,13 @@ namespace etabli::edit {
         session.reset();
         const auto level = stopping || code == 0 ? LogLevel::INFO : LogLevel::ERROR;
         append(level, std::vformat(_T("flutter_exit"), std::make_format_args(code)));
-        const auto device = std::exchange(runningDevice, {});
+        const auto profile = std::exchange(runningProfile, {});
         appId.clear();
         started = false;
         stopping = false;
         hotRestartRequest.reset();
-        if (std::exchange(restartPending, false)) {
-            launch(device);
+        if (std::exchange(restartPending, false) && profile) {
+            launch(*profile);
         } else {
             publishState();
         }

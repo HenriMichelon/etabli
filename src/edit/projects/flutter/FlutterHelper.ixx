@@ -1,6 +1,7 @@
 export module etabli.edit.projects.flutter.helper;
 
 import std;
+import etabli.edit.launch_profile;
 import etabli.edit.projects.flutter.actions;
 import etabli.process_runner;
 
@@ -13,7 +14,7 @@ export namespace etabli::edit {
             ProcessRunner::LineCallback onLine,
             std::function<void(FlutterDiscovery)> onComplete) const;
         std::unique_ptr<ProcessRunner> run(
-            const std::string &device,
+            const LaunchProfile &profile,
             ProcessRunner::LineCallback onLine,
             ProcessRunner::ExitCallback onExit) const;
         static std::string_view buildTarget(std::string_view platform);

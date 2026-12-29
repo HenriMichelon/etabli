@@ -3,6 +3,7 @@ module;
 module etabli.process_runner;
 
 import std;
+import etabli.process_options;
 
 namespace etabli {
 
@@ -13,9 +14,7 @@ namespace etabli {
         ExitCallback onExit,
         bool pipeInput,
         std::function<void(std::string_view)> onStdoutChunk,
-        std::map<
-            std::string,
-            std::filesystem::path> environment)
+        ProcessEnvironment environment)
         : onLine{std::move(onLine)},
           onExit{std::move(onExit)},
           onStdoutChunk{std::move(onStdoutChunk)},
@@ -39,36 +38,7 @@ namespace etabli {
         if (command.empty()) {
             throw std::runtime_error("ProcessRunner: empty command");
         }
-        auto environmentBlock = std::wstring{};
-        if (!environment.empty()) {
-            const auto freeEnvironment = [](wchar_t *block) { FreeEnvironmentStringsW(block); };
-            const auto inherited = std::unique_ptr<wchar_t, decltype(freeEnvironment)>{
-                GetEnvironmentStringsW(),
-                freeEnvironment};
-            if (!inherited) {
-                throw std::runtime_error("ProcessRunner: failed to read process environment");
-            }
-            const auto less = [](const std::wstring &left, const std::wstring &right) {
-                return CompareStringOrdinal(left.c_str(), -1, right.c_str(), -1, TRUE) == CSTR_LESS_THAN;
-            };
-            auto values = std::map<std::wstring, std::wstring, decltype(less)>{less};
-            for (auto entry = inherited.get(); *entry;) {
-                const auto setting = std::wstring{entry};
-                const auto separator = setting.find(L'=', 1);
-                if (separator != std::wstring::npos) {
-                    values.emplace(setting.substr(0, separator), setting.substr(separator + 1));
-                }
-                entry += setting.size() + 1;
-            }
-            for (const auto &[name, value] : environment) {
-                values.insert_or_assign(std::wstring{name.begin(), name.end()}, value.native());
-            }
-            for (const auto &[name, value] : values) {
-                environmentBlock += name + L'=' + value;
-                environmentBlock += L'\0';
-            }
-            environmentBlock += L'\0';
-        }
+        auto environmentBlock = windowsEnvironmentBlock(environment);
         auto security = SECURITY_ATTRIBUTES{sizeof(SECURITY_ATTRIBUTES), nullptr, TRUE};
         HANDLE stdoutWrite{nullptr}, stderrWrite{nullptr};
         const auto closeWrites = [&] {

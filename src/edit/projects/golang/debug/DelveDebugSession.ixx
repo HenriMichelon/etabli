@@ -1,6 +1,8 @@
 export module etabli.edit.projects.golang.debug.session;
 
 import std;
+import etabli.edit.launch_output_directory;
+import etabli.edit.launch_profile;
 import etabli.edit.sources.dap_debug_session;
 import etabli.edit.sources.debug_actions;
 import etabli.edit.sources.debug_session;
@@ -12,7 +14,7 @@ export namespace etabli::edit {
     public:
         DelveDebugSession(
             std::filesystem::path directory,
-            std::string command,
+            LaunchProfile profile,
             std::filesystem::path workspace);
         ~DelveDebugSession() override;
 
@@ -22,9 +24,10 @@ export namespace etabli::edit {
         static constexpr auto INVALID_CONNECTION = std::numeric_limits<std::uintptr_t>::max();
 
         std::filesystem::path directory;
+        LaunchProfile profile;
         std::filesystem::path program;
         std::filesystem::path workspace;
-        std::filesystem::path buildDirectory;
+        std::unique_ptr<LaunchOutputDirectory> buildDirectory;
         std::mutex processMutex;
         std::string processOutput;
         unsigned short port{};

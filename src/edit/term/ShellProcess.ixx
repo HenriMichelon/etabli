@@ -1,6 +1,7 @@
 export module etabli.edit.term.shell;
 
 import std;
+import etabli.process_options;
 
 export namespace etabli::edit {
 
@@ -24,7 +25,8 @@ export namespace etabli::edit {
             const Command &command,
             const std::filesystem::path &workingDirectory,
             std::uint32_t columns = DEFAULT_COLUMNS,
-            std::uint32_t rows = DEFAULT_ROWS);
+            std::uint32_t rows = DEFAULT_ROWS,
+            const ProcessEnvironment &environment = {});
 
         std::int64_t read(
             char *buffer,
@@ -65,7 +67,7 @@ export namespace etabli::edit {
         static std::string resolveExecutable(
             const std::string &command,
             const std::filesystem::path &workingDirectory);
-        static std::vector<std::string> makeEnvironment();
+        static std::vector<std::string> makeEnvironment(const ProcessEnvironment &overrides);
 
         void reapChild();
 

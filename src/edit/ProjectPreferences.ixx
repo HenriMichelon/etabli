@@ -1,6 +1,7 @@
 export module etabli.edit.project_preferences;
 
 import std;
+import etabli.edit.launch_profile;
 import etabli.edit.sources.debug_actions;
 import etabli.json;
 
@@ -67,6 +68,10 @@ export namespace etabli::edit {
         void saveDebugBreakpoints(
             const std::filesystem::path &directory,
             const ProjectBreakpoints &breakpoints);
+        LaunchProfileList getLaunchProfiles(const ProjectSelection &project) const;
+        void saveLaunchProfiles(
+            const ProjectSelection &project,
+            const LaunchProfileList &profiles);
         void save();
 
     private:

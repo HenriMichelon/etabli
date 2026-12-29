@@ -9,6 +9,7 @@ module;
 module etabli.process_runner;
 
 import std;
+import etabli.process_options;
 
 namespace {
 
@@ -69,9 +70,7 @@ namespace etabli {
         ExitCallback onExit,
         bool pipeInput,
         std::function<void(std::string_view)> onStdoutChunk,
-        std::map<
-            std::string,
-            std::filesystem::path> environment)
+        ProcessEnvironment environment)
         : onLine{std::move(onLine)},
           onExit{std::move(onExit)},
           onStdoutChunk{std::move(onStdoutChunk)},
@@ -111,7 +110,7 @@ namespace etabli {
         if (!environment.empty()) {
             auto prefix = std::vector<std::string>{"env", "--"};
             for (const auto &[name, value] : environment) {
-                prefix.push_back(name + "=" + value.native());
+                prefix.push_back(name + "=" + value);
             }
             args.insert(args.begin(), prefix.begin(), prefix.end());
         }

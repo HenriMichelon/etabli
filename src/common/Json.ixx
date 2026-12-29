@@ -351,6 +351,7 @@ export namespace etabli {
          */
         static JsonDocument parse(const std::string &text);
         static JsonDocument parse(std::istream &stream);
+        static JsonDocument parseNext(std::istream &stream);
 
         /** Parses untrusted input, returning no document on a syntax error. */
         static std::optional<JsonDocument> tryParse(const std::string &text);

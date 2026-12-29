@@ -12,6 +12,8 @@ module;
 module etabli.edit.projects.golang.debug.session;
 
 import std;
+import etabli.edit.launch_output_directory;
+import etabli.edit.launch_profile;
 import etabli.edit.projects.golang.workspace;
 import etabli.edit.sources.dap_debug_session;
 import etabli.edit.sources.debug_actions;
@@ -34,38 +36,24 @@ namespace etabli::edit {
 
     DelveDebugSession::DelveDebugSession(
         std::filesystem::path directory,
-        std::string command,
+        LaunchProfile profile,
         std::filesystem::path workspace)
         : DapDebugSession{"go"},
           directory{std::filesystem::absolute(directory)},
+          profile{std::move(profile)},
           program{(this->directory / std::filesystem::path{std::u8string{
-                                         command.begin(),
-                                         command.end()}})
+                                         this->profile.target.begin(),
+                                         this->profile.target.end()}})
                       .lexically_normal()},
           workspace{std::move(workspace)} {}
 
     DelveDebugSession::~DelveDebugSession() {
         closeTransport();
         process.reset();
-        if (!buildDirectory.empty()) {
-            std::error_code error;
-            std::filesystem::remove_all(buildDirectory, error);
-        }
     }
 
     void DelveDebugSession::launch(const std::vector<Breakpoint> &locations) {
-        const auto temporary = std::filesystem::temp_directory_path();
-        auto random = std::random_device{};
-        for (auto attempt = 0; attempt < 16; ++attempt) {
-            const auto candidate = temporary / std::format("etabli-delve-{:08x}{:08x}", random(), random());
-            if (std::filesystem::create_directory(candidate)) {
-                buildDirectory = candidate;
-                break;
-            }
-        }
-        if (buildDirectory.empty()) {
-            throw std::runtime_error(_T("go_debug_build_directory_failed"));
-        }
+        buildDirectory = std::make_unique<LaunchOutputDirectory>();
 
         begin(locations);
         listenDeadline = std::chrono::steady_clock::now() + std::chrono::seconds{10};
@@ -228,11 +216,22 @@ namespace etabli::edit {
     void DelveDebugSession::configureLaunch(const JsonValue args) const {
         args.set("mode", "debug");
         args.set("program", pathString(program));
-        args.set("cwd", pathString(directory));
+        args.set("cwd", pathString(profile.directory));
+        const auto arguments = args.setArray("args");
+        for (const auto &argument : profile.arguments) {
+            arguments.add(argument);
+        }
+        const auto environment = args.setObject("env");
+        for (const auto &[name, value] : profile.environment) {
+            environment.set(name, value);
+        }
+        for (const auto &[name, value] : goWorkspaceEnvironment(workspace)) {
+            environment.set(name, value);
+        }
 #ifdef _WIN32
-        args.set("output", pathString(buildDirectory / "debug.exe"));
+        args.set("output", pathString(buildDirectory->getPath() / "debug.exe"));
 #else
-        args.set("output", pathString(buildDirectory / "debug"));
+        args.set("output", pathString(buildDirectory->getPath() / "debug"));
 #endif
         args.set("outputMode", "remote");
     }

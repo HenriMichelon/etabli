@@ -1,6 +1,7 @@
 module etabli.edit.projects.golang.helper;
 
 import std;
+import etabli.edit.launch_profile;
 import etabli.edit.projects.golang.workspace;
 import etabli.json;
 import etabli.process_runner;
@@ -63,18 +64,32 @@ namespace etabli::edit {
     }
 
     std::unique_ptr<ProcessRunner> GoHelper::run(
-        const std::string &name,
+        const LaunchProfile &profile,
+        const std::filesystem::path &executable,
+        const bool build,
         ProcessRunner::LineCallback onLine,
         ProcessRunner::ExitCallback onExit) const {
-        auto command = std::ostringstream{};
-        command << "go run " << std::quoted(name);
+        auto environment = profile.environment;
+        if (!workspace.empty()) {
+            const auto context = workspace.u8string();
+            environment.insert_or_assign("GOWORK", std::string{context.begin(), context.end()});
+        }
+        const auto path = executable.u8string();
+        auto command = std::vector<std::string>{};
+        if (build) {
+            command = {"go", "build", "-o", std::string{path.begin(), path.end()}, profile.target};
+        } else {
+            command = executable.empty() ? std::vector<std::string>{"go", "run", profile.target}
+                                         : std::vector<std::string>{std::string{path.begin(), path.end()}};
+            command.insert(command.end(), profile.arguments.begin(), profile.arguments.end());
+        }
         return std::make_unique<ProcessRunner>(
-            command.str(),
-            directory,
+            command,
+            build ? directory : profile.directory,
             std::move(onLine),
             std::move(onExit),
             false,
             std::function<void(std::string_view)>{},
-            goWorkspaceEnvironment(workspace));
+            std::move(environment));
     }
 }

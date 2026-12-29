@@ -1,6 +1,7 @@
 module etabli.edit.projects.golang.workspace;
 
 import std;
+import etabli.process_options;
 import etabli.context;
 import etabli.edit.events;
 import etabli.event_manager;
@@ -10,14 +11,12 @@ import etabli.log;
 import etabli.process_runner;
 
 namespace etabli::edit {
-    std::map<
-        std::string,
-        std::filesystem::path>
-    goWorkspaceEnvironment(const std::filesystem::path &workspace) {
+    ProcessEnvironment goWorkspaceEnvironment(const std::filesystem::path &workspace) {
         if (workspace.empty()) {
             return {};
         }
-        return {{"GOWORK", workspace}};
+        const auto path = workspace.u8string();
+        return {{"GOWORK", std::string{path.begin(), path.end()}}};
     }
 
     std::vector<std::filesystem::path> readGoWorkspace(const std::filesystem::path &directory) {

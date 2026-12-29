@@ -1,6 +1,7 @@
 export module etabli.process_runner;
 
 import std;
+import etabli.process_options;
 import etabli.types;
 
 export namespace etabli {
@@ -25,9 +26,24 @@ export namespace etabli {
             ExitCallback onExit,
             bool pipeInput = false,
             std::function<void(std::string_view)> onStdoutChunk = {},
-            std::map<
-                std::string,
-                std::filesystem::path> environment = {});
+            ProcessEnvironment environment = {});
+
+        ProcessRunner(
+            const std::vector<std::string> &arguments,
+            const std::filesystem::path &workingDirectory,
+            LineCallback onLine,
+            ExitCallback onExit,
+            bool pipeInput = false,
+            std::function<void(std::string_view)> onStdoutChunk = {},
+            ProcessEnvironment environment = {})
+            : ProcessRunner{
+                  processCommandLine(arguments),
+                  workingDirectory,
+                  std::move(onLine),
+                  std::move(onExit),
+                  pipeInput,
+                  std::move(onStdoutChunk),
+                  std::move(environment)} {}
 
         ~ProcessRunner();
 
@@ -49,7 +65,7 @@ export namespace etabli {
         std::string command;
         std::filesystem::path workingDirectory;
         bool pipeInput;
-        std::map<std::string, std::filesystem::path> environment;
+        ProcessEnvironment environment;
 
 #ifdef _WIN32
         void *processHandle{nullptr};

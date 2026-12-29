@@ -1,7 +1,8 @@
 export module etabli.edit.projects.cmake.debug.native_session;
 
 import std;
-import etabli.edit.projects.cmake.debug.debug_output_directory;
+import etabli.process_options;
+import etabli.edit.launch_output_directory;
 import etabli.edit.projects.cmake.debug.debugger;
 import etabli.edit.sources.debug_session;
 import etabli.edit.term.session;
@@ -14,7 +15,8 @@ export namespace etabli::edit {
             const std::string &debuggerExecutable,
             const std::filesystem::path &target,
             const std::filesystem::path &directory,
-            const std::string &commandLineParams = {});
+            const std::vector<std::string> &arguments = {},
+            ProcessEnvironment environment = {});
         ~NativeDebugSession() override;
 
         std::shared_ptr<TerminalSession> getTerminalSession() const override { return terminal; }
@@ -59,7 +61,7 @@ export namespace etabli::edit {
         std::string output;
         bool ready{false};
         bool stopRefreshRequested{false};
-        std::unique_ptr<DebugOutputDirectory> outputDirectory;
+        std::unique_ptr<LaunchOutputDirectory> outputDirectory;
         std::filesystem::path outputFile;
         std::streamoff outputOffset{0};
 

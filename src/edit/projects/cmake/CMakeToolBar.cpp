@@ -119,14 +119,17 @@ namespace etabli::edit {
 
     void CMakeToolBar::refreshControls(const CMakeToolbarState &state) {
         targets->setItems({state.targets.begin(), state.targets.end()}, state.target);
-        targets->setEnabled(state.idle && !state.targets.empty());
+        const auto targetAvailable = std::ranges::contains(state.targets, state.target);
+        targets->setPlaceHolder(
+            state.targetLocked && !state.target.empty() ? state.target : _T("toolbar_cmake_target"));
+        targets->setEnabled(state.idle && !state.targetLocked && !state.targets.empty());
         debuggers->setItems(state.debuggers, state.debugger);
         debuggers->setEnabled(
             state.idle && state.buildType == BuildConfig::BUILD_TYPE_DEBUG && !state.debuggers.empty());
         buildTypes->setItems(BuildConfig::BUILD_TYPES, state.buildType);
         buildTypes->setEnabled(state.idle);
         configure->setEnabled(state.idle);
-        build->setEnabled(state.idle && !state.target.empty());
+        build->setEnabled(state.idle && targetAvailable);
         run->setEnabled(state.canRun);
         debug->setEnabled(state.canDebug);
         stop->setEnabled(state.canStop);

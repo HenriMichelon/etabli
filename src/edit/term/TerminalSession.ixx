@@ -1,6 +1,7 @@
 export module etabli.edit.term.session;
 
 import std;
+import etabli.process_options;
 import etabli.edit.term.emulator;
 import etabli.edit.term.shell;
 
@@ -19,6 +20,7 @@ export namespace etabli::edit {
         TerminalSession(const TerminalSession &) = delete;
         TerminalSession &operator=(const TerminalSession &) = delete;
 
+        void setEnvironment(ProcessEnvironment environment);
         void setCommand(const std::vector<std::string> &arguments);
         void setOnData(std::function<void(const std::string &)> callback);
         void appendOutput(const std::string &data);
@@ -65,6 +67,7 @@ export namespace etabli::edit {
         TerminalEmulator emulator;
         ShellProcess shell;
         ShellProcess::Command command;
+        ProcessEnvironment environment;
         std::size_t columns{TerminalEmulator::DEFAULT_COLUMNS};
         std::size_t rows{TerminalEmulator::DEFAULT_ROWS};
         bool running{false};

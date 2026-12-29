@@ -149,19 +149,28 @@ foreach(catalog IN LISTS ETABLI_LOCALE_FILES)
     configure_file("${catalog}" "${ETABLI_LOCALE_DIR}/${catalogName}" COPYONLY)
 endforeach()
 
-file(GLOB_RECURSE EDIT_SOURCES CONFIGURE_DEPENDS "${EDIT_SRC_DIR}/*.cpp")
-file(GLOB_RECURSE EDIT_MODULES CONFIGURE_DEPENDS "${EDIT_SRC_DIR}/*.ixx")
+function(etabli_add_application target source_dir)
+    file(GLOB_RECURSE sources CONFIGURE_DEPENDS "${source_dir}/*.cpp")
+    file(GLOB_RECURSE modules CONFIGURE_DEPENDS "${source_dir}/*.ixx")
+    if(WIN32)
+        add_executable(${target} WIN32 ${sources} "${SRC_DIR}/platform/win32/Main.cpp")
+    else()
+        add_executable(${target} ${sources} "${SRC_DIR}/platform/posix/Main.cpp")
+    endif()
+    target_sources(${target} PRIVATE FILE_SET CXX_MODULES FILES ${modules})
+    vireo_compile_options(${target} PRIVATE)
+    target_link_libraries(${target} PRIVATE etabli)
+endfunction()
 
 if(WIN32)
     enable_language(RC)
     set_source_files_properties("${EDIT_SRC_DIR}/Edit.rc" PROPERTIES
             INCLUDE_DIRECTORIES "${EDIT_SRC_DIR}"
             OBJECT_DEPENDS "${EDIT_SRC_DIR}/icons/edit.ico")
-    add_executable(edit WIN32 ${EDIT_SOURCES}
-            "${SRC_DIR}/platform/win32/Main.cpp"
-            "${EDIT_SRC_DIR}/Edit.rc")
-else()
-    add_executable(edit ${EDIT_SOURCES} "${SRC_DIR}/platform/posix/Main.cpp")
+endif()
+etabli_add_application(edit "${EDIT_SRC_DIR}")
+if(WIN32)
+    target_sources(edit PRIVATE "${EDIT_SRC_DIR}/Edit.rc")
 endif()
 find_package(Git QUIET)
 set(editGitVersion "")
@@ -204,22 +213,11 @@ export namespace etabli::edit {
 ]=] @ONLY)
 
 target_sources(edit PRIVATE
-        FILE_SET CXX_MODULES FILES ${EDIT_MODULES}
         FILE_SET edit_version_module TYPE CXX_MODULES
         BASE_DIRS "${CMAKE_CURRENT_BINARY_DIR}" FILES "${EDIT_VERSION_MODULE}")
-vireo_compile_options(edit PRIVATE)
-target_link_libraries(edit PRIVATE etabli CURL::libcurl MbedTLS::mbedcrypto miniz)
+target_link_libraries(edit PRIVATE CURL::libcurl MbedTLS::mbedcrypto miniz)
 
-file(GLOB_RECURSE WORKBENCH_SOURCES CONFIGURE_DEPENDS "${WORKBENCH_SRC_DIR}/*.cpp")
-file(GLOB_RECURSE WORKBENCH_MODULES CONFIGURE_DEPENDS "${WORKBENCH_SRC_DIR}/*.ixx")
-if(WIN32)
-    add_executable(workbench WIN32 ${WORKBENCH_SOURCES} "${SRC_DIR}/platform/win32/Main.cpp")
-else()
-    add_executable(workbench ${WORKBENCH_SOURCES} "${SRC_DIR}/platform/posix/Main.cpp")
-endif()
-target_sources(workbench PRIVATE FILE_SET CXX_MODULES FILES ${WORKBENCH_MODULES})
-vireo_compile_options(workbench PRIVATE)
-target_link_libraries(workbench PRIVATE etabli)
+etabli_add_application(workbench "${WORKBENCH_SRC_DIR}")
 
 if(CMAKE_CONFIGURATION_TYPES)
     set(ETABLI_BUILD_ROOT "${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG>")

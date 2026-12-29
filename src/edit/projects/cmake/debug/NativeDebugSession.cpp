@@ -1,7 +1,8 @@
 module etabli.edit.projects.cmake.debug.native_session;
 
 import std;
-import etabli.edit.projects.cmake.debug.debug_output_directory;
+import etabli.process_options;
+import etabli.edit.launch_output_directory;
 import etabli.edit.projects.cmake.debug.debugger;
 import etabli.edit.sources.debug_session;
 import etabli.edit.term.emulator;
@@ -38,11 +39,38 @@ namespace etabli::edit {
         const std::string &debuggerExecutable,
         const std::filesystem::path &target,
         const std::filesystem::path &directory,
-        const std::string &commandLineParams)
+        const std::vector<std::string> &arguments,
+        ProcessEnvironment environment)
         : terminal{std::make_shared<TerminalSession>()},
           directory{directory},
-          debugger{debugger},
-          commandLineParams{commandLineParams} {
+          debugger{debugger} {
+        if (std::ranges::any_of(arguments, [](const auto &argument) {
+                return argument.find_first_of("\r\n") != std::string::npos;
+            })) {
+            throw std::runtime_error(_T("launch_native_args_invalid"));
+        }
+#ifndef _WIN32
+        if (debugger && debugger->getName() == "GDB") {
+            for (const auto &argument : arguments) {
+                if (!commandLineParams.empty()) {
+                    commandLineParams += ' ';
+                }
+                commandLineParams += '\'';
+                for (const auto character : argument) {
+                    if (character == '\'') {
+                        commandLineParams += "'\\''";
+                    } else {
+                        commandLineParams += character;
+                    }
+                }
+                commandLineParams += '\'';
+            }
+        } else
+#endif
+        {
+            commandLineParams = processCommandLine(arguments);
+        }
+        terminal->setEnvironment(std::move(environment));
         if (debugger != nullptr) {
             terminal->setCommand(debugger->command(debuggerExecutable, target));
         }
@@ -63,7 +91,7 @@ namespace etabli::edit {
             throw std::runtime_error(_T("debug_process_failed"));
         }
         if (!outputDirectory) {
-            outputDirectory = std::make_unique<DebugOutputDirectory>();
+            outputDirectory = std::make_unique<LaunchOutputDirectory>();
         }
         outputFile = outputDirectory->getPath() / "stdout";
         auto stream = std::ofstream{outputFile, std::ios::binary | std::ios::trunc};

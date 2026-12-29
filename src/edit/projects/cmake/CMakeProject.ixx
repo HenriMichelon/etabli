@@ -1,6 +1,8 @@
 export module etabli.edit.cmake_project;
 
 import std;
+import etabli.edit.launch_profile;
+import etabli.edit.launch_profiles;
 import etabli.edit.context;
 import etabli.edit.project_preferences;
 import etabli.edit.projects.cmake.bottom_tabs;
@@ -35,6 +37,9 @@ export namespace etabli::edit {
             const Theme &theme,
             const std::string &label);
 
+        void bindLaunchProfiles(const std::shared_ptr<LaunchProfiles> &profiles);
+        LaunchProfileOptions getLaunchProfileOptions() const;
+
         void setProjectActive(bool active);
 
         std::shared_ptr<ui::Widget> createToolbar(
@@ -45,6 +50,7 @@ export namespace etabli::edit {
         enum class Operation { IDLE, CONFIGURE, BUILD, RUN };
 
         UniqueResource eventTarget;
+        std::shared_ptr<LaunchProfiles> launchProfiles;
         std::filesystem::path directory;
         std::filesystem::path cmakeListsPath;
         std::shared_ptr<ProjectPreferences> preferences;
@@ -53,6 +59,9 @@ export namespace etabli::edit {
         std::list<std::string> targets;
         std::string target;
         std::map<std::string, std::optional<std::filesystem::path>> targetExecutables;
+        std::string buildingTarget;
+        std::optional<LaunchProfile> pendingLaunch;
+        bool pendingDebug{};
         Operation operation{Operation::IDLE};
         bool stopRequested{};
         unique_id windowId{};
@@ -70,7 +79,12 @@ export namespace etabli::edit {
         void setToolchain(const CMakeToolchain &toolchain);
         void build();
         void run();
-        void debug() const;
+        void debug();
+        void launchSelected(bool debug);
+        void launch(
+            const LaunchProfile &profile,
+            bool debug);
+        void buildTarget(const std::string &name);
         void stop();
         void selectTarget(const std::string &name);
         void selectDebugger(const std::string &name);
@@ -78,7 +92,7 @@ export namespace etabli::edit {
         void selectBuildType(const std::string &buildType);
         void setBuildType(const std::string &buildType);
         void publishState() const;
-        std::optional<std::filesystem::path> executable() const;
+        std::optional<std::filesystem::path> executable(const std::string &name) const;
         bool resolveExecutable(const std::string &name);
         std::function<void(bool)> completion();
         void complete(bool success);
