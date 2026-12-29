@@ -9,9 +9,17 @@ namespace etabli {
 }
 
 export namespace etabli {
+    enum class TrashAction { RESTORE, DELETE_PERMANENTLY };
+
+    struct TrashEntry {
+        std::string name;
+        std::string id;
+        std::function<void(TrashAction)> apply;
+    };
+
     std::string fileDisplayName(const std::filesystem::path &path);
     void openFile(const std::filesystem::path &path);
-    std::vector<std::string> listTrash(bool showHiddenFiles);
+    std::vector<TrashEntry> listTrash(bool showHiddenFiles);
     void trashFile(const std::filesystem::path &path);
     void createFolder(
         const std::filesystem::path &directory,

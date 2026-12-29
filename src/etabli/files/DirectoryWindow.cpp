@@ -124,7 +124,7 @@ namespace etabli {
         nameInput->setVisible(false);
         status = content.create<ui::Text>(ui::Alignment::BOTTOM);
         status->setVisible(false);
-        createViews();
+        createViews(true);
         table->setRowOpensOnClick([this](int32 row) { return entries[row].folder; });
         const auto widths = appearance.getDirectoryColumnWidths();
         table->addColumn(_T("etabli_column_type"), widths.type);
@@ -139,18 +139,11 @@ namespace etabli {
                 if (sort != static_cast<Sort>(column) || descending != order) {
                     sort = static_cast<Sort>(column);
                     descending = order;
-                    presentEntries(selectedPath());
+                    presentEntries(selectedPaths());
                 }
             }
         });
         const auto connectView = [this](const ui::Widget &widget) {
-            subscribe(ui::UIEvent::OnClickItem, widget.id, [this](const auto &event) {
-                if (event.payload.item) {
-                    activate(
-                        event.payload.item->template getUserData<std::filesystem::path>(),
-                        event.payload.modifiers.shift ? Activation::SHIFT_CLICK : Activation::CLICK);
-                }
-            });
             subscribe(ui::UIEvent::OnDoubleClickItem, widget.id, [this](const auto &event) {
                 if (event.payload.item) {
                     activate(
@@ -297,7 +290,7 @@ namespace etabli {
         }
         try {
             if (std::filesystem::is_directory(path)) {
-                if (activation == Activation::CLICK) {
+                if (activation == Activation::DOUBLE_CLICK) {
                     const auto key = WindowStateStore::directoryKey(path);
                     const auto name = path.filename();
                     ctx().events.push(
@@ -309,10 +302,10 @@ namespace etabli {
                             std::nullopt,
                             WindowState{getRect(), isListView(), getZoom(), showsHiddenFiles()},
                         });
-                } else if (activation != Activation::DOUBLE_CLICK) {
+                } else {
                     navigate(path);
                 }
-            } else if (activation == Activation::OPEN || activation == Activation::DOUBLE_CLICK) {
+            } else {
                 openFile(path);
             }
         } catch (const std::exception &error) {
@@ -321,7 +314,7 @@ namespace etabli {
     }
 
     void DirectoryWindow::refresh() {
-        auto selected = selectedPath();
+        const auto selected = selectedPaths();
         entries.clear();
         std::error_code error;
         if (isVolumeList()) {
@@ -360,7 +353,7 @@ namespace etabli {
         status->setVisible(!message.empty());
     }
 
-    void DirectoryWindow::presentEntries(const std::filesystem::path &selected) {
+    void DirectoryWindow::presentEntries(const std::set<std::filesystem::path> &selected) {
         std::ranges::sort(entries, [this](const auto &left, const auto &right) {
             if (left.folder != right.folder) {
                 return left.folder;
@@ -380,45 +373,45 @@ namespace etabli {
         showEntries(selected);
     }
 
-    void DirectoryWindow::showEntries(const std::filesystem::path &selected) {
-        const auto match = std::ranges::find(entries, selected, &DirectoryEntry::path);
-        const auto index = match == entries.end() ? -1 : static_cast<int32>(match - entries.begin());
+    void DirectoryWindow::showEntries(const std::set<std::filesystem::path> &selected) {
+        std::set<int32> indices;
+        for (int32 index = 0; index < static_cast<int32>(entries.size()); ++index) {
+            if (selected.contains(entries[index].path)) {
+                indices.insert(index);
+            }
+        }
         if (isListView()) {
-            table->setRowModel(
-                static_cast<int32>(entries.size()),
-                [this](int32 row, int32 column) { return createCell(row, column); },
-                index);
-            return;
-        }
-
-        const auto icons = getResourceDirectory() / "icons";
-        std::vector<ui::IconGridItem> items;
-        items.reserve(entries.size());
-        for (const auto &entry : entries) {
-            const auto glyph = isVolumeList() ? "etabli-disk.svg"
-                               : entry.folder ? "etabli-folder.svg"
-                                              : "etabli-file.svg";
-            items.push_back({
-                fileDisplayName(isVolumeList() ? entry.path : entry.path.filename()),
-                (icons / glyph).string(),
-                entry.path,
-                entry.folder,
+            table->setRowModel(static_cast<int32>(entries.size()), [this](int32 row, int32 column) {
+                return createCell(row, column);
             });
+        } else {
+            const auto icons = getResourceDirectory() / "icons";
+            std::vector<ui::IconGridItem> items;
+            items.reserve(entries.size());
+            for (const auto &entry : entries) {
+                const auto glyph = isVolumeList() ? "etabli-disk.svg"
+                                   : entry.folder ? "etabli-folder.svg"
+                                                  : "etabli-file.svg";
+                items.push_back({
+                    fileDisplayName(isVolumeList() ? entry.path : entry.path.filename()),
+                    (icons / glyph).string(),
+                    entry.path,
+                    entry.folder,
+                });
+            }
+            iconGrid->setItems(std::move(items));
         }
-        iconGrid->setItems(std::move(items), index);
+        setSelectedIndices(std::move(indices));
     }
 
     void DirectoryWindow::clearView() {
         getScrollBar()->setValue(0);
-        if (isListView()) {
-            table->setRowModel(0, {});
-        } else {
-            iconGrid->setItems({});
-        }
+        table->setRowModel(0, {});
+        iconGrid->setItems({});
     }
 
     void DirectoryWindow::toggleView() {
-        const auto selection = selectedPath();
+        const auto selection = selectedPaths();
         setListView(!isListView());
         showEntries(selection);
         activeView().setFocus();
@@ -468,12 +461,14 @@ namespace etabli {
         return {};
     }
 
-    std::filesystem::path DirectoryWindow::selectedPath() const {
-        const auto row = getSelectedIndex();
-        if (row >= 0 && static_cast<std::size_t>(row) < entries.size()) {
-            return entries[row].path;
+    std::set<std::filesystem::path> DirectoryWindow::selectedPaths() const {
+        std::set<std::filesystem::path> paths;
+        for (const auto index : getSelectedIndices()) {
+            if (index >= 0 && static_cast<std::size_t>(index) < entries.size()) {
+                paths.insert(entries[index].path);
+            }
         }
-        return {};
+        return paths;
     }
 
     bool DirectoryWindow::isVolumeList() const { return history.empty() || history[historyIndex].empty(); }
@@ -502,44 +497,62 @@ namespace etabli {
     }
 
     void DirectoryWindow::runAction(Action action) {
-        const auto path = selectedPath();
+        const auto paths = selectedPaths();
         if (action == Action::OPEN) {
-            activate(path);
-            return;
-        }
-        if (isVolumeList() || (path.empty() && action != Action::NEW_FOLDER && action != Action::PASTE)) {
-            return;
-        }
-        try {
-            switch (action) {
-            case Action::NEW_FOLDER:
-                startNameInput(std::nullopt);
-                break;
-            case Action::RENAME:
-                startNameInput(path);
-                break;
-            case Action::COPY:
-            case Action::CUT:
-                clipboard = {path, action == Action::CUT};
-                break;
-            case Action::PASTE:
-                if (!clipboard.source.empty()) {
-                    transferFile(clipboard.source, history[historyIndex], clipboard.move);
-                    if (clipboard.move) {
-                        clipboard = {};
-                    }
-                    refresh();
-                }
-                break;
-            case Action::TRASH:
-                trashFile(path);
-                refresh();
-                break;
-            default:
-                break;
+            if (paths.size() == 1) {
+                activate(*paths.begin());
             }
-        } catch (const std::exception &error) {
-            showStatus(error.what());
+            return;
+        }
+        if (isVolumeList() || (paths.empty() && action != Action::NEW_FOLDER && action != Action::PASTE)) {
+            return;
+        }
+
+        std::string failure;
+        const auto attempt = [&failure](auto operation) {
+            try {
+                operation();
+                return true;
+            } catch (const std::exception &error) {
+                failure = error.what();
+                return false;
+            }
+        };
+
+        switch (action) {
+        case Action::NEW_FOLDER:
+            startNameInput(std::nullopt);
+            break;
+        case Action::RENAME:
+            if (paths.size() == 1) {
+                startNameInput(*paths.begin());
+            }
+            break;
+        case Action::COPY:
+        case Action::CUT:
+            clipboard = {{paths.begin(), paths.end()}, action == Action::CUT};
+            break;
+        case Action::PASTE:
+            if (!clipboard.sources.empty()) {
+                std::erase_if(clipboard.sources, [&](const auto &source) {
+                    const auto succeeded = attempt(
+                        [&] { transferFile(source, history[historyIndex], clipboard.move); });
+                    return succeeded && clipboard.move;
+                });
+                refresh();
+            }
+            break;
+        case Action::TRASH:
+            for (const auto &path : paths) {
+                attempt([&] { trashFile(path); });
+            }
+            refresh();
+            break;
+        default:
+            break;
+        }
+        if (!failure.empty()) {
+            showStatus(failure);
         }
     }
 
@@ -547,19 +560,21 @@ namespace etabli {
         float x,
         float y) {
         std::vector<std::pair<Action, std::string>> actions;
-        const auto selected = !selectedPath().empty();
-        if (selected) {
+        const auto count = getSelectedIndices().size();
+        if (count == 1) {
             actions.emplace_back(Action::OPEN, _T("etabli_open"));
         }
         if (!isVolumeList()) {
             actions.emplace_back(Action::NEW_FOLDER, _T("etabli_new_folder"));
-            if (selected) {
+            if (count == 1) {
                 actions.emplace_back(Action::RENAME, _T("etabli_rename"));
+            }
+            if (count > 0) {
                 actions.emplace_back(Action::COPY, _T("etabli_copy"));
                 actions.emplace_back(Action::CUT, _T("etabli_cut"));
                 actions.emplace_back(Action::TRASH, _T("etabli_trash"));
             }
-            if (!clipboard.source.empty()) {
+            if (!clipboard.sources.empty()) {
                 actions.emplace_back(Action::PASTE, _T("etabli_paste"));
             }
         }

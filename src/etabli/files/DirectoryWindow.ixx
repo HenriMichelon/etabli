@@ -15,7 +15,7 @@ import etabli.window_event;
 
 export namespace etabli {
     struct FileClipboard {
-        std::filesystem::path source;
+        std::vector<std::filesystem::path> sources;
         bool move{};
     };
 
@@ -50,7 +50,7 @@ export namespace etabli {
 
     private:
         enum class Sort { NAME, TYPE, SIZE, DATE };
-        enum class Activation { OPEN, CLICK, SHIFT_CLICK, DOUBLE_CLICK };
+        enum class Activation { OPEN, DOUBLE_CLICK };
         enum class Action { OPEN, NEW_FOLDER, RENAME, COPY, CUT, PASTE, TRASH };
 
         FileClipboard &clipboard;
@@ -81,8 +81,8 @@ export namespace etabli {
             const std::filesystem::path &path,
             Activation activation = Activation::OPEN);
         void refresh();
-        void presentEntries(const std::filesystem::path &selected);
-        void showEntries(const std::filesystem::path &selected);
+        void presentEntries(const std::set<std::filesystem::path> &selected);
+        void showEntries(const std::set<std::filesystem::path> &selected);
         void clearView();
         void toggleView() override;
         void onZoomChanged() override;
@@ -98,7 +98,7 @@ export namespace etabli {
         void showMenu(
             float x,
             float y);
-        std::filesystem::path selectedPath() const;
+        std::set<std::filesystem::path> selectedPaths() const;
         bool isVolumeList() const;
     };
 }

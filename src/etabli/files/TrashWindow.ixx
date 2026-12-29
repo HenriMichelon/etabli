@@ -1,6 +1,7 @@
 export module etabli.app.trash_window;
 
 import std;
+import etabli.app.file_operations;
 import etabli.app.theme;
 import etabli.app.window_state_store;
 import etabli.app.workbench_window;
@@ -26,9 +27,17 @@ export namespace etabli {
     private:
         const WindowStateStore &windowStates;
         std::shared_ptr<ui::Text> status;
-        std::vector<std::string> entries;
+        std::vector<TrashEntry> entries;
 
-        void showEntries();
+        std::set<std::string> selectedIds() const;
+        void showEntries(const std::set<std::string> &selected);
+        void showMenu(
+            float x,
+            float y);
+        void confirmDeletion(const std::vector<TrashEntry> &selection);
+        void applyAction(
+            const std::vector<TrashEntry> &selection,
+            TrashAction action);
         void toggleView() override;
         void onZoomChanged() override;
         void onHiddenFilesChanged() override;

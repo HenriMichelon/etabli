@@ -481,6 +481,7 @@ namespace etabli::ui {
         modelRowCount = std::max(count, 0);
         cellFactory = std::move(factory);
         selectedRow = selection >= 0 && selection < modelRowCount ? selection : NO_ROW;
+        selectionState.select(selectedRow, {});
         clickedRow = NO_ROW;
         updateRowViewport();
     }
@@ -526,7 +527,8 @@ namespace etabli::ui {
         for (const auto &cell : grid->getCells()) {
             const auto &children = cell->_getChildren();
             if (!children.empty()) {
-                children.front()->setVisible(firstRow + static_cast<int32>(cell->getRow()) == selectedRow);
+                children.front()->setVisible(
+                    selectionState.indices.contains(firstRow + static_cast<int32>(cell->getRow())));
             }
         }
     }
@@ -540,11 +542,30 @@ namespace etabli::ui {
             static_cast<float>(std::clamp(offset, std::max(0, selectedRow - visibleRowCount + 1), selectedRow)));
     }
 
-    void Table::setSelectedRow(int32 row) {
+    void Table::setSelectedRow(int32 row) { selectRow(row, {}); }
+
+    void Table::setSelectedIndices(std::set<int32> indices) {
+        if (!rowScroll || !multiSelectionEnabled) {
+            return;
+        }
+        selectionState.replace(std::move(indices), modelRowCount);
+        selectedRow = selectionState.anchor;
+        clickedRow = NO_ROW;
+        updateSelectedRow();
+    }
+
+    void Table::selectRow(
+        int32 row,
+        KeyModifiers modifiers) {
         if (!rowScroll) {
             return;
         }
         selectedRow = row >= 0 && row < modelRowCount ? row : NO_ROW;
+        selectionState.select(selectedRow, multiSelectionEnabled ? modifiers : KeyModifiers{});
+        updateSelectedRow();
+    }
+
+    void Table::updateSelectedRow() {
         revealSelectedRow();
         const auto offset = static_cast<int32>(std::round(rowScroll->getValue()));
         if (offset != firstRow) {
@@ -573,10 +594,19 @@ namespace etabli::ui {
         const auto cell = grid->getCellAt(x, y);
         const auto row = cell ? firstRow + static_cast<int32>(cell->getRow()) : NO_ROW;
         setFocus();
-        setSelectedRow(row);
+        const auto modifiers = getNativeWindow().getInputModifiers();
+        if (button == MouseButton::left) {
+            selectRow(row, modifiers);
+        } else if (!multiSelectionEnabled || !selectionState.indices.contains(row)) {
+            setSelectedRow(row);
+        }
         if (button == MouseButton::right) {
             clickedRow = NO_ROW;
             ctx().events.push(UIEvent::OnMouseDown, {.button = button, .x = x, .y = y}, id);
+            return true;
+        }
+        if (multiSelectionEnabled && (modifiers.ctrl || modifiers.shift)) {
+            clickedRow = NO_ROW;
             return true;
         }
 
@@ -592,10 +622,7 @@ namespace etabli::ui {
                 item = children.back();
             }
         }
-        ctx().events.push(
-            UIEvent::OnClickItem,
-            {.index = row, .item = item, .modifiers = getNativeWindow().getInputModifiers()},
-            id);
+        ctx().events.push(UIEvent::OnClickItem, {.index = row, .item = item, .modifiers = modifiers}, id);
 
         constexpr auto doubleClickInterval = std::chrono::milliseconds{400};
         const auto now = std::chrono::steady_clock::now();
@@ -612,6 +639,13 @@ namespace etabli::ui {
     bool Table::onKeyDown(KeyCode key) {
         if (!rowScroll || modelRowCount == 0) {
             return false;
+        }
+        const auto modifiers = getNativeWindow().getInputModifiers();
+        if (multiSelectionEnabled && modifiers.ctrl && key == KeyCode::a && !modifiers.alt && !modifiers.super) {
+            selectionState.selectAll(modelRowCount);
+            clickedRow = NO_ROW;
+            updateRowSelection();
+            return true;
         }
         auto next = selectedRow;
         switch (key) {
@@ -636,7 +670,8 @@ namespace etabli::ui {
         default:
             return false;
         }
-        setSelectedRow(std::clamp(next, 0, modelRowCount - 1));
+        clickedRow = NO_ROW;
+        selectRow(std::clamp(next, 0, modelRowCount - 1), {.shift = modifiers.shift});
         return true;
     }
 

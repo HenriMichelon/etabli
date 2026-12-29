@@ -2,6 +2,7 @@ export module etabli.ui.icon_grid;
 
 import std;
 import etabli.types;
+import etabli.ui.selection;
 import etabli.ui.desktop_icon;
 import etabli.ui.panel;
 import etabli.ui.scroll_bar;
@@ -36,6 +37,9 @@ export namespace etabli::ui {
             int32 selection = NO_ITEM);
         void setZoom(float factor);
         void setHandCursorEnabled(bool enabled);
+        void setMultiSelectionEnabled(bool enabled) { multiSelectionEnabled = enabled; }
+        const std::set<int32> &getSelectedIndices() const { return selectionState.indices; }
+        void setSelectedIndices(std::set<int32> indices);
         int32 getSelectedIndex() const { return selected; }
 
         void onAttach() override;
@@ -62,6 +66,8 @@ export namespace etabli::ui {
         int32 columns{1};
         int32 visibleRows{1};
         int32 firstRow{};
+        ItemSelection selectionState;
+        bool multiSelectionEnabled{};
         int32 selected{NO_ITEM};
         int32 clicked{NO_ITEM};
         std::chrono::steady_clock::time_point lastClick{};
@@ -69,7 +75,10 @@ export namespace etabli::ui {
         void updateLayout();
         void renderItems();
         void updateSelection();
-        void select(int32 index);
+        void select(
+            int32 index,
+            KeyModifiers modifiers = {});
+        void updateSelectedItem();
         void revealSelection();
     };
 }

@@ -57,14 +57,14 @@ namespace etabli {
 
     void openFile(const std::filesystem::path &path) { runFileCommand({"xdg-open", path.string()}, true); }
 
-    std::vector<std::string> listTrash(bool showHiddenFiles) {
+    std::vector<TrashEntry> listTrash(bool showHiddenFiles) {
         std::vector<std::string> arguments{"gio", "list", "--print-uris"};
         if (showHiddenFiles) {
             arguments.push_back("--hidden");
         }
         arguments.push_back("trash:///");
 
-        std::vector<std::string> entries;
+        std::vector<TrashEntry> entries;
         std::promise<int> exitCode;
         const ProcessRunner process{
             arguments,
@@ -90,7 +90,13 @@ namespace etabli {
                     name.push_back(encoded[index]);
                 }
                 if (!name.empty()) {
-                    entries.push_back(std::move(name));
+                    entries.push_back({std::move(name), line, [uri = line](TrashAction action) {
+                                           if (action == TrashAction::RESTORE) {
+                                               runFileCommand({"gio", "trash", "--restore", "--", uri}, false);
+                                           } else {
+                                               runFileCommand({"gio", "remove", "--", uri}, false);
+                                           }
+                                       }});
                 }
             },
             [&exitCode](int code) { exitCode.set_value(code); },

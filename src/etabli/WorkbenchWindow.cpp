@@ -90,7 +90,7 @@ namespace etabli {
         connect(*preferencesButton, &WorkbenchWindow::openPreferencesPopup);
     }
 
-    void WorkbenchWindow::createViews() {
+    void WorkbenchWindow::createViews(bool multiSelection) {
         auto &content = getContent();
         iconGrid = content.create<ui::IconGrid>(
             ui::Alignment::FILL,
@@ -100,6 +100,8 @@ namespace etabli {
             ui::Alignment::FILL,
             appearance.getDirectorySelectionResource(),
             getScrollBar());
+        iconGrid->setMultiSelectionEnabled(multiSelection);
+        table->setMultiSelectionEnabled(multiSelection);
         table->setFont(appearance.getListFont());
         table->getGrid()->setDrawBackground(false);
         table->addColumn(_T("etabli_column_name"));
@@ -160,6 +162,18 @@ namespace etabli {
 
     int32 WorkbenchWindow::getSelectedIndex() const {
         return listView ? table->getSelectedRow() : iconGrid->getSelectedIndex();
+    }
+
+    const std::set<int32> &WorkbenchWindow::getSelectedIndices() const {
+        return listView ? table->getSelectedIndices() : iconGrid->getSelectedIndices();
+    }
+
+    void WorkbenchWindow::setSelectedIndices(std::set<int32> indices) {
+        if (listView) {
+            table->setSelectedIndices(std::move(indices));
+        } else {
+            iconGrid->setSelectedIndices(std::move(indices));
+        }
     }
 
     void WorkbenchWindow::applyZoom() {

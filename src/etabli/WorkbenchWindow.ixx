@@ -35,12 +35,14 @@ export namespace etabli {
             float zoom = 1.0f,
             bool showHiddenFiles = false);
 
-        void createViews();
+        void createViews(bool multiSelection = false);
         void setListView(bool enabled);
         void setZoom(float factor);
         void setShowHiddenFiles(bool enabled) { showHiddenFiles = enabled; }
         ui::Widget &activeView() const;
         int32 getSelectedIndex() const;
+        const std::set<int32> &getSelectedIndices() const;
+        void setSelectedIndices(std::set<int32> indices);
 
     private:
         std::shared_ptr<ui::Button> viewButton;

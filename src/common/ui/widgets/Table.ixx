@@ -6,6 +6,7 @@ import etabli.context;
 import etabli.window_event;
 import etabli.native_window;
 import etabli.types;
+import etabli.ui.selection;
 import etabli.ui.arrow;
 import etabli.ui.button;
 import etabli.ui.core;
@@ -316,6 +317,9 @@ export namespace etabli::ui {
             int32 count,
             CellFactory factory,
             int32 selection = NO_ROW);
+        void setMultiSelectionEnabled(bool enabled) { multiSelectionEnabled = enabled; }
+        const std::set<int32> &getSelectedIndices() const { return selectionState.indices; }
+        void setSelectedIndices(std::set<int32> indices);
         int32 getSelectedRow() const { return selectedRow; }
         void setSelectedRow(int32 row);
 
@@ -367,6 +371,8 @@ export namespace etabli::ui {
         int32 modelRowCount{};
         int32 visibleRowCount{};
         int32 firstRow{};
+        ItemSelection selectionState;
+        bool multiSelectionEnabled{};
         int32 selectedRow{NO_ROW};
         int32 clickedRow{NO_ROW};
         std::chrono::steady_clock::time_point lastClick{};
@@ -375,6 +381,10 @@ export namespace etabli::ui {
         void renderRows();
         void updateRowSelection();
         void revealSelectedRow();
+        void selectRow(
+            int32 row,
+            KeyModifiers modifiers);
+        void updateSelectedRow();
         bool handleRowMouseDown(
             MouseButton button,
             float x,

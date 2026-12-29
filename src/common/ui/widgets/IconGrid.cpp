@@ -13,6 +13,7 @@ import etabli.ui.desktop_icon;
 import etabli.ui.event;
 import etabli.ui.panel;
 import etabli.ui.scroll_bar;
+import etabli.ui.selection;
 import etabli.ui.value_select;
 import etabli.window_event;
 
@@ -51,6 +52,7 @@ namespace etabli::ui {
         int32 selection) {
         items = std::move(updated);
         selected = selection >= 0 && static_cast<std::size_t>(selection) < items.size() ? selection : NO_ITEM;
+        selectionState.select(selected, {});
         clicked = NO_ITEM;
         if (isVisible()) {
             updateLayout();
@@ -118,7 +120,7 @@ namespace etabli::ui {
     void IconGrid::updateSelection() {
         auto index = firstRow * columns;
         for (const auto &icon : visibleIcons) {
-            icon->setDrawBackground(index == selected);
+            icon->setDrawBackground(selectionState.indices.contains(index));
             ++index;
         }
     }
@@ -132,8 +134,25 @@ namespace etabli::ui {
         scrollBar->setValue(static_cast<float>(std::clamp(offset, std::max(0, row - visibleRows + 1), row)));
     }
 
-    void IconGrid::select(int32 index) {
+    void IconGrid::setSelectedIndices(std::set<int32> indices) {
+        if (!multiSelectionEnabled) {
+            return;
+        }
+        selectionState.replace(std::move(indices), static_cast<int32>(items.size()));
+        selected = selectionState.anchor;
+        clicked = NO_ITEM;
+        updateSelectedItem();
+    }
+
+    void IconGrid::select(
+        int32 index,
+        KeyModifiers modifiers) {
         selected = index;
+        selectionState.select(index, multiSelectionEnabled ? modifiers : KeyModifiers{});
+        updateSelectedItem();
+    }
+
+    void IconGrid::updateSelectedItem() {
         revealSelection();
         const auto offset = static_cast<int32>(std::round(scrollBar->getValue()));
         if (firstRow != offset) {
@@ -149,6 +168,13 @@ namespace etabli::ui {
             return false;
         }
         const auto last = static_cast<int32>(items.size()) - 1;
+        const auto modifiers = getNativeWindow().getInputModifiers();
+        if (multiSelectionEnabled && modifiers.ctrl && key == KeyCode::a && !modifiers.alt && !modifiers.super) {
+            selectionState.selectAll(static_cast<int32>(items.size()));
+            clicked = NO_ITEM;
+            updateSelection();
+            return true;
+        }
         auto next = selected;
         switch (key) {
         case KeyCode::left:
@@ -179,7 +205,7 @@ namespace etabli::ui {
             return false;
         }
         clicked = NO_ITEM;
-        select(selected == NO_ITEM && key != KeyCode::end ? 0 : std::clamp(next, 0, last));
+        select(selected == NO_ITEM && key != KeyCode::end ? 0 : std::clamp(next, 0, last), {.shift = modifiers.shift});
         return true;
     }
 
@@ -203,18 +229,24 @@ namespace etabli::ui {
         const auto icon = hit == visibleIcons.end() ? nullptr : *hit;
         const auto index = icon ? firstRow * columns + static_cast<int32>(hit - visibleIcons.begin()) : NO_ITEM;
         setFocus();
-        select(index);
+        const auto modifiers = getNativeWindow().getInputModifiers();
+        if (button == MouseButton::left) {
+            select(index, modifiers);
+        } else if (!multiSelectionEnabled || !selectionState.indices.contains(index)) {
+            select(index);
+        }
         if (button == MouseButton::right) {
             clicked = NO_ITEM;
             ctx().events.push(UIEvent::OnMouseDown, {.button = button, .x = x, .y = y}, id);
             return true;
         }
+        if (multiSelectionEnabled && (modifiers.ctrl || modifiers.shift)) {
+            clicked = NO_ITEM;
+            return true;
+        }
 
         if (icon) {
-            ctx().events.push(
-                UIEvent::OnClickItem,
-                {.index = index, .item = icon, .modifiers = getNativeWindow().getInputModifiers()},
-                id);
+            ctx().events.push(UIEvent::OnClickItem, {.index = index, .item = icon, .modifiers = modifiers}, id);
         }
 
         constexpr auto doubleClickInterval = std::chrono::milliseconds{400};

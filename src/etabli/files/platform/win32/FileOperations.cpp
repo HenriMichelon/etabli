@@ -12,6 +12,87 @@ import std;
 import etabli.locale;
 
 namespace etabli {
+    namespace {
+        constexpr auto release = [](auto *object) { object->Release(); };
+        constexpr auto freeMemory = [](void *memory) { CoTaskMemFree(memory); };
+
+        void checkShellResult(
+            HRESULT result,
+            const char *message) {
+            if (FAILED(result)) {
+                throw std::runtime_error{_T(message)};
+            }
+        }
+
+        auto initializeShell(const char *message) {
+            const auto result = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+            if (result != RPC_E_CHANGED_MODE) {
+                checkShellResult(result, message);
+            }
+            static const char apartmentToken{};
+            const auto uninitialize = [](const char *) { CoUninitialize(); };
+            return std::unique_ptr<const char, decltype(uninitialize)>{
+                SUCCEEDED(result) ? &apartmentToken : nullptr,
+                uninitialize};
+        }
+
+        void deleteShellItem(
+            IShellItem *item,
+            DWORD flags,
+            const char *message) {
+            IFileOperation *rawOperation{};
+            checkShellResult(
+                CoCreateInstance(CLSID_FileOperation, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&rawOperation)),
+                message);
+            const std::unique_ptr<IFileOperation, decltype(release)> operation{rawOperation, release};
+            checkShellResult(operation->SetOperationFlags(flags), message);
+            checkShellResult(operation->DeleteItem(item, nullptr), message);
+            checkShellResult(operation->PerformOperations(), message);
+            BOOL aborted{};
+            checkShellResult(operation->GetAnyOperationsAborted(&aborted), message);
+            if (aborted) {
+                checkShellResult(E_ABORT, message);
+            }
+        }
+
+        void applyTrashAction(
+            PCIDLIST_ABSOLUTE identifier,
+            TrashAction action) {
+            const auto message = action == TrashAction::RESTORE ? "etabli_trash_restore_failed"
+                                                                : "etabli_trash_delete_failed";
+            const auto apartment = initializeShell(message);
+            if (action == TrashAction::RESTORE) {
+                IShellFolder *rawParent{};
+                PCUITEMID_CHILD child{};
+                checkShellResult(SHBindToParent(identifier, IID_PPV_ARGS(&rawParent), &child), message);
+                const std::unique_ptr<IShellFolder, decltype(release)> parent{rawParent, release};
+                IContextMenu *rawMenu{};
+                checkShellResult(
+                    parent->GetUIObjectOf(
+                        nullptr,
+                        1,
+                        &child,
+                        IID_IContextMenu,
+                        nullptr,
+                        reinterpret_cast<void **>(&rawMenu)),
+                    message);
+                const std::unique_ptr<IContextMenu, decltype(release)> menu{rawMenu, release};
+                CMINVOKECOMMANDINFO command{};
+                command.cbSize = sizeof(command);
+                command.fMask = CMIC_MASK_NOASYNC;
+                command.lpVerb = "undelete";
+                command.nShow = SW_SHOWNORMAL;
+                checkShellResult(menu->InvokeCommand(&command), message);
+                return;
+            }
+
+            IShellItem *rawItem{};
+            checkShellResult(SHCreateItemFromIDList(identifier, IID_PPV_ARGS(&rawItem)), message);
+            const std::unique_ptr<IShellItem, decltype(release)> item{rawItem, release};
+            deleteShellItem(item.get(), FOF_NOCONFIRMATION | FOF_NOERRORUI | FOF_SILENT | FOFX_EARLYFAILURE, message);
+        }
+    }
+
     std::error_code renameWithoutReplacement(
         const std::filesystem::path &source,
         const std::filesystem::path &target) {
@@ -32,25 +113,10 @@ namespace etabli {
         }
     }
 
-    std::vector<std::string> listTrash(bool showHiddenFiles) {
-        const auto check = [](HRESULT result) {
-            if (FAILED(result)) {
-                throw std::runtime_error{_T("etabli_trash_read_failed")};
-            }
-        };
-        const auto initialized = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
-        if (initialized != RPC_E_CHANGED_MODE) {
-            check(initialized);
-        }
-        const auto uninitialize = [initialized](const HRESULT *) {
-            if (SUCCEEDED(initialized)) {
-                CoUninitialize();
-            }
-        };
-        const std::unique_ptr<const HRESULT, decltype(uninitialize)> apartment{&initialized, uninitialize};
-
-        const auto release = [](auto *object) { object->Release(); };
-        const auto freeMemory = [](void *memory) { CoTaskMemFree(memory); };
+    std::vector<TrashEntry> listTrash(bool showHiddenFiles) {
+        constexpr auto message = "etabli_trash_read_failed";
+        const auto apartment = initializeShell(message);
+        const auto check = [message](HRESULT result) { checkShellResult(result, message); };
         PIDLIST_ABSOLUTE rawTrash{};
         check(SHGetFolderLocation(nullptr, CSIDL_BITBUCKET, nullptr, 0, &rawTrash));
         const std::unique_ptr<std::remove_pointer_t<PIDLIST_ABSOLUTE>, decltype(freeMemory)> trash{
@@ -71,7 +137,7 @@ namespace etabli {
         IEnumIDList *rawItems{};
         check(folder->EnumObjects(nullptr, flags, &rawItems));
         const std::unique_ptr<IEnumIDList, decltype(release)> items{rawItems, release};
-        std::vector<std::string> entries;
+        std::vector<TrashEntry> entries;
         if (!items) {
             return entries;
         }
@@ -92,44 +158,26 @@ namespace etabli {
             check(item->GetDisplayName(SIGDN_NORMALDISPLAY, &rawName));
             const std::unique_ptr<wchar_t, decltype(freeMemory)> name{rawName, freeMemory};
             const auto utf8 = std::filesystem::path{name.get()}.u8string();
-            entries.emplace_back(utf8.begin(), utf8.end());
+            const std::shared_ptr<std::remove_pointer_t<PIDLIST_ABSOLUTE>> identifier{
+                ILCombine(trash.get(), child.get()),
+                freeMemory};
+            if (!identifier) {
+                check(E_OUTOFMEMORY);
+            }
+            const std::string id{reinterpret_cast<const char *>(identifier.get()), ILGetSize(identifier.get())};
+            entries.push_back({std::string{utf8.begin(), utf8.end()}, id, [identifier](TrashAction action) {
+                                   applyTrashAction(identifier.get(), action);
+                               }});
         }
         return entries;
     }
 
     void trashFile(const std::filesystem::path &path) {
-        const auto initialized = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
-        if (FAILED(initialized)) {
-            throw std::runtime_error{_T("etabli_trash_failed")};
-        }
-
-        IFileOperation *operation{};
-        auto result = CoCreateInstance(CLSID_FileOperation, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&operation));
-        if (SUCCEEDED(result)) {
-            IShellItem *item{};
-            result = SHCreateItemFromParsingName(path.c_str(), nullptr, IID_PPV_ARGS(&item));
-            if (SUCCEEDED(result)) {
-                result = operation->SetOperationFlags(FOFX_RECYCLEONDELETE | FOF_NOERRORUI | FOF_SILENT);
-                if (SUCCEEDED(result)) {
-                    result = operation->DeleteItem(item, nullptr);
-                }
-                if (SUCCEEDED(result)) {
-                    result = operation->PerformOperations();
-                }
-                if (SUCCEEDED(result)) {
-                    BOOL aborted{};
-                    result = operation->GetAnyOperationsAborted(&aborted);
-                    if (aborted) {
-                        result = E_ABORT;
-                    }
-                }
-                item->Release();
-            }
-            operation->Release();
-        }
-        CoUninitialize();
-        if (FAILED(result)) {
-            throw std::runtime_error{_T("etabli_trash_failed")};
-        }
+        constexpr auto message = "etabli_trash_failed";
+        const auto apartment = initializeShell(message);
+        IShellItem *rawItem{};
+        checkShellResult(SHCreateItemFromParsingName(path.c_str(), nullptr, IID_PPV_ARGS(&rawItem)), message);
+        const std::unique_ptr<IShellItem, decltype(release)> item{rawItem, release};
+        deleteShellItem(item.get(), FOFX_RECYCLEONDELETE | FOF_NOERRORUI | FOF_SILENT, message);
     }
 }

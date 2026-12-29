@@ -7,18 +7,21 @@ import etabli.app.window_state_store;
 import etabli.app.workbench_window;
 import etabli.geometry_2d;
 import etabli.locale;
+import etabli.native_window;
 import etabli.types;
 import etabli.ui.alignment;
-import etabli.ui.button;
+import etabli.ui.confirm_dialog;
+import etabli.ui.dialog_box;
 import etabli.ui.core;
 import etabli.ui.event;
 import etabli.ui.floating_window;
 import etabli.ui.icon_grid;
-import etabli.ui.icon_svg;
+import etabli.ui.menu;
 import etabli.ui.panel;
 import etabli.ui.table;
 import etabli.ui.text;
 import etabli.utils;
+import etabli.window_event;
 
 namespace etabli {
     TrashWindow::TrashWindow(
@@ -43,19 +46,18 @@ namespace etabli {
 
     void TrashWindow::onAttach() {
         WorkbenchWindow::onAttach();
-        const auto button = std::make_shared<ui::Button>();
-        addTitleAction(button, appearance.getTitleActionButtonResource());
-        button->setName(_T("etabli_refresh"));
-        const auto glyph = button->create<ui::IconSVG>(
-            appearance.getTitleActionIconResource(),
-            ui::Alignment::CENTER,
-            (getResourceDirectory() / "icons" / "refresh.svg").string(),
-            appearance.getIconStrokeWidth());
-        glyph->setScale(appearance.getIconScale());
-        subscribe(ui::UIEvent::OnClick, button->id, [this](const auto &) { refresh(); });
         subscribe(ui::FloatingWindow::OnGeometryCommitted, id, [this](const auto &) { saveState(); });
         status = getContent().create<ui::Text>(ui::Alignment::BOTTOM);
-        createViews();
+        createViews(true);
+        const auto connectMenu = [this](const ui::Widget &view) {
+            subscribe(ui::UIEvent::OnMouseDown, view.id, [this](const auto &event) {
+                if (event.payload.button == MouseButton::right) {
+                    showMenu(event.payload.x, event.payload.y);
+                }
+            });
+        };
+        connectMenu(*table);
+        connectMenu(*iconGrid);
         refresh();
     }
 
@@ -65,41 +67,133 @@ namespace etabli {
     }
 
     void TrashWindow::refresh() {
+        const auto selected = selectedIds();
         try {
             entries = listTrash(showsHiddenFiles());
-            std::ranges::sort(entries);
+            std::ranges::sort(entries, {}, &TrashEntry::name);
             status->setVisible(false);
         } catch (const std::exception &) {
             entries.clear();
             status->setText(_T("etabli_trash_read_failed"));
             status->setVisible(true);
         }
-        showEntries();
+        showEntries(selected);
     }
 
     WindowState TrashWindow::getState() const { return {getRect(), isListView(), getZoom(), showsHiddenFiles()}; }
 
     void TrashWindow::saveState() const { windowStates.save({"trash", ""}, getState()); }
 
-    void TrashWindow::showEntries() {
+    std::set<std::string> TrashWindow::selectedIds() const {
+        std::set<std::string> selected;
+        for (const auto index : getSelectedIndices()) {
+            if (index >= 0 && static_cast<std::size_t>(index) < entries.size()) {
+                selected.insert(entries[index].id);
+            }
+        }
+        return selected;
+    }
+
+    void TrashWindow::showEntries(const std::set<std::string> &selected) {
+        std::set<int32> indices;
+        for (int32 index = 0; index < static_cast<int32>(entries.size()); ++index) {
+            if (selected.contains(entries[index].id)) {
+                indices.insert(index);
+            }
+        }
         if (isListView()) {
             table->setRowModel(static_cast<int32>(entries.size()), [this](int32 row, int32) {
-                return std::make_shared<ui::Text>(entries[row]);
+                return std::make_shared<ui::Text>(entries[row].name);
             });
+        } else {
+            const auto glyph = (getResourceDirectory() / "icons" / "etabli-file.svg").string();
+            std::vector<ui::IconGridItem> items;
+            items.reserve(entries.size());
+            for (const auto &entry : entries) {
+                items.push_back({entry.name, glyph, {}});
+            }
+            iconGrid->setItems(std::move(items));
+        }
+        setSelectedIndices(std::move(indices));
+    }
+
+    void TrashWindow::showMenu(
+        float x,
+        float y) {
+        std::vector<TrashEntry> selected;
+        for (const auto index : getSelectedIndices()) {
+            if (index >= 0 && static_cast<std::size_t>(index) < entries.size()) {
+                selected.push_back(entries[index]);
+            }
+        }
+        if (selected.empty()) {
             return;
         }
-        const auto glyph = (getResourceDirectory() / "icons" / "etabli-file.svg").string();
-        std::vector<ui::IconGridItem> items;
-        items.reserve(entries.size());
-        for (const auto &name : entries) {
-            items.push_back({name, glyph, {}});
+
+        const auto origin = getRect();
+        const auto popup = std::make_shared<ui::PopupMenu>(
+            Rect{origin.x + x, origin.y + y, 0, 0},
+            [](ui::MenuBox &menu) {
+                menu.addItem(_T("etabli_trash_restore"));
+                menu.addItem(_T("etabli_trash_delete_permanently"));
+            },
+            [self = weak_from_this(), selected = std::move(selected)](int32 selection) {
+                if (const auto owner = self.lock(); owner && owner->isAttached()) {
+                    auto &window = static_cast<TrashWindow &>(*owner);
+                    if (selection == 0) {
+                        window.applyAction(selected, TrashAction::RESTORE);
+                    } else if (selection == 1) {
+                        window.confirmDeletion(selected);
+                    }
+                }
+            });
+        popup->inheritStyle(*this);
+        getNativeWindow().addUiWindow(popup);
+    }
+
+    void TrashWindow::confirmDeletion(const std::vector<TrashEntry> &selection) {
+        const auto dialog = std::make_shared<ui::ConfirmDialog>(
+            _T("etabli_trash_delete_permanently"),
+            _T(selection.size() == 1 ? "etabli_trash_delete_question" : "etabli_trash_delete_selection_question"),
+            std::vector<std::string>{_T("etabli_trash_delete"), _T("etabli_trash_cancel")});
+        dialog->setOnClose([self = weak_from_this(), dialog = std::weak_ptr{dialog}, selection](int32 button) {
+            const auto confirmation = dialog.lock();
+            if (confirmation) {
+                confirmation->close();
+            }
+            if (const auto owner = self.lock();
+                owner && owner->isAttached() && button == ui::ConfirmDialog::BUTTON_CONFIRM) {
+                static_cast<TrashWindow &>(*owner).applyAction(selection, TrashAction::DELETE_PERMANENTLY);
+            }
+        });
+        dialog->add(static_cast<const ui::Window &>(*this));
+        dialog->getDialog().setDefaultButton(1);
+        dialog->show();
+    }
+
+    void TrashWindow::applyAction(
+        const std::vector<TrashEntry> &selection,
+        TrashAction action) {
+        bool failed = false;
+        for (const auto &entry : selection) {
+            try {
+                entry.apply(action);
+            } catch (const std::exception &) {
+                failed = true;
+            }
         }
-        iconGrid->setItems(std::move(items));
+        refresh();
+        if (failed) {
+            status->setText(
+                _T(action == TrashAction::RESTORE ? "etabli_trash_restore_failed" : "etabli_trash_delete_failed"));
+            status->setVisible(true);
+        }
     }
 
     void TrashWindow::toggleView() {
+        const auto selected = selectedIds();
         setListView(!isListView());
-        showEntries();
+        showEntries(selected);
         activeView().setFocus();
         saveState();
     }
