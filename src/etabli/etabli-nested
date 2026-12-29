@@ -67,6 +67,9 @@ if [[ "$nested_backend" == x11 ]] && command -v wmctrl >/dev/null; then
     maximize_nested=true
 fi
 
+launcher="$(realpath -- "$0")"
+. "${launcher%/*}/session/keyboard-environment.sh"
+
 ETABLI_NESTED_DIR="$dev_directory" LABWC_UPDATE_ACTIVATION_ENV=0 WLR_BACKENDS="$nested_backend" \
     labwc -C "$dev_directory/labwc" &
 compositor_pid=$!

@@ -325,7 +325,7 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
                 DESTINATION bin CONFIGURATIONS Release)
         install(FILES "${ETABLI_SESSION_SRC_DIR}/etabli-wayland.desktop"
                 DESTINATION "${CMAKE_INSTALL_DATADIR}/wayland-sessions" CONFIGURATIONS Release)
-        install(FILES "${ETABLI_SESSION_SRC_DIR}/rc.xml"
+        install(FILES "${ETABLI_SESSION_SRC_DIR}/rc.xml" "${ETABLI_SESSION_SRC_DIR}/keyboard-environment.sh"
                 DESTINATION "${ETABLI_LABWC_CONFIG_INSTALL_DIR}" CONFIGURATIONS Release)
     endif()
     set(ETABLI_ICON_INSTALL_DIR "${CMAKE_INSTALL_DATADIR}/icons/hicolor/256x256/apps")
