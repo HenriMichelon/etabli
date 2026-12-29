@@ -25,7 +25,8 @@ namespace etabli::workbench {
         DesktopEntry category,
         std::span<const DesktopEntry> entries,
         Rect workspace,
-        Rect initialRect)
+        Rect initialRect,
+        const theme::Theme &appearance)
         : FloatingWindow{
               ui::FloatingWindowConfiguration{
                   .title = _T(category.label),
@@ -34,8 +35,9 @@ namespace etabli::workbench {
                   .minimumWidth = theme::CATEGORY_MIN_WIDTH,
                   .minimumHeight = theme::CATEGORY_MIN_HEIGHT,
               },
-              theme::createCategoryWindowStyle(getResourceDirectory() / "icons")},
-          category{std::move(category)} {
+              appearance.createCategoryWindowStyle(getResourceDirectory() / "icons")},
+          category{std::move(category)},
+          iconResource{appearance.getDesktopIconResource()} {
         for (const auto &entry : entries) {
             if (entry.kind == DesktopEntryKind::TOOL && entry.category == this->category.id) {
                 tools.push_back(entry);
@@ -116,7 +118,7 @@ namespace etabli::workbench {
             const auto start = rowIndex * columns;
             for (auto index = start; index < std::min(tools.size(), start + columns); ++index) {
                 const auto &entry = tools[index];
-                const auto icon = row->create<ui::DesktopIcon>(theme::DESKTOP_ICON_RESOURCE, ui::Alignment::LEFTTOP);
+                const auto icon = row->create<ui::DesktopIcon>(iconResource, ui::Alignment::LEFTTOP);
                 icon->setPadding(theme::ICON_PADDING);
                 icon->setContent(
                     _T(entry.label),

@@ -9,17 +9,21 @@ import etabli.native_window;
 import etabli.tool_launcher;
 import etabli.utils;
 import etabli.workbench.events;
+import etabli.workbench.theme;
 import etabli.workbench.tool_catalog;
 import etabli.workbench.window;
 
 export namespace etabli::workbench {
     class Workbench {
     public:
-        Workbench(const NativeWindowConfiguration &configuration)
+        Workbench(
+            const NativeWindowConfiguration &configuration,
+            const theme::Theme &appearance)
             : catalog{getResourceDirectory() / "workbench" / "catalog.json"},
               window{
                   configuration,
-                  catalog} {
+                  catalog,
+                  appearance} {
             subscriptions.subscribe(LAUNCH_TOOL, [this](const auto &event) { launch(event.payload); });
             subscriptions.subscribe(QUIT, [this](const auto &) { mainLoop.requestQuit(); });
         }

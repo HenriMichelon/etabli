@@ -5,6 +5,7 @@ import etabli.geometry_2d;
 import etabli.ui.floating_window;
 import etabli.ui.scroll_bar;
 import etabli.window_event;
+import etabli.workbench.theme;
 import etabli.workbench.tool_catalog;
 
 export namespace etabli::workbench {
@@ -14,7 +15,8 @@ export namespace etabli::workbench {
             DesktopEntry category,
             std::span<const DesktopEntry> entries,
             Rect workspace,
-            Rect initialRect);
+            Rect initialRect,
+            const theme::Theme &appearance);
 
         std::string_view getCategoryId() const { return category.id; }
 
@@ -32,6 +34,7 @@ export namespace etabli::workbench {
 
     private:
         DesktopEntry category;
+        std::string iconResource;
         std::vector<DesktopEntry> tools;
         std::shared_ptr<ui::VScrollBar> scrollBar;
         std::size_t columns{};

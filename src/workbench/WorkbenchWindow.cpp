@@ -27,14 +27,16 @@ import etabli.workbench.tool_catalog;
 namespace etabli::workbench {
     WorkbenchWindow::WorkbenchWindow(
         const NativeWindowConfiguration &configuration,
-        const ToolCatalog &catalog)
+        const ToolCatalog &catalog,
+        const theme::Theme &appearance)
         : catalog{catalog},
+          appearance{appearance},
           window{configuration} {
-        window.setUiDefaultStyle(theme::createStyle());
+        window.setUiDefaultStyle(appearance.createStyle());
         desktop = window.createUiWindow(RECT_FULLSCREEN);
         const auto iconDirectory = getResourceDirectory() / "icons";
 
-        const auto bar = desktop->create<ui::Box>(theme::STATUS_BAR_RESOURCE, ui::Alignment::TOP);
+        const auto bar = desktop->create<ui::Box>(appearance.getStatusBarResource(), ui::Alignment::TOP);
         bar->setPadding(theme::STATUS_BAR_PADDING);
         const auto quit = bar->create<ui::Button>(std::string{theme::QUIT_BUTTON_RESOURCE}, ui::Alignment::RIGHTCENTER);
         quit->create<ui::IconSVG>(
@@ -68,10 +70,9 @@ namespace etabli::workbench {
         const auto grid = desktop->create<ui::Panel>(ui::Alignment::FILL);
         grid->setDrawBackground(false);
         grid->setPadding(theme::DESKTOP_PADDING);
+        const auto iconResource = appearance.getDesktopIconResource();
         for (const auto &entry : catalog.getEntries()) {
-            const auto icon = grid->create<ui::DesktopIcon>(
-                std::string{theme::DESKTOP_ICON_RESOURCE},
-                ui::Alignment::LEFTTOP);
+            const auto icon = grid->create<ui::DesktopIcon>(iconResource, ui::Alignment::LEFTTOP);
             icon->setPadding(theme::ICON_PADDING);
             icon->setContent(
                 _T(entry.label),
@@ -120,7 +121,8 @@ namespace etabli::workbench {
             rect.x += offset;
             rect.y -= offset;
         }
-        const auto category = std::make_shared<CategoryWindow>(*entry, catalog.getEntries(), workspace, rect);
+        const auto
+            category = std::make_shared<CategoryWindow>(*entry, catalog.getEntries(), workspace, rect, appearance);
         window.addUiWindow(category);
         category->subscribe(ui::UIEvent::OnGotFocus, category->id, [this, id](const auto &) { activateCategory(id); });
         category->subscribe(ui::UIEvent::OnClose, category->id, [this, id](const auto &) { closeCategory(id); });

@@ -116,6 +116,7 @@ set(EDIT_SRC_DIR "${CMAKE_CURRENT_SOURCE_DIR}/src/edit")
 set(WORKBENCH_SRC_DIR "${CMAKE_CURRENT_SOURCE_DIR}/src/workbench")
 set(WORKBENCH_RESOURCE_DIR "${CMAKE_CURRENT_BINARY_DIR}/workbench")
 configure_file("${WORKBENCH_SRC_DIR}/catalog.json" "${WORKBENCH_RESOURCE_DIR}/catalog.json" COPYONLY)
+configure_file("${WORKBENCH_SRC_DIR}/themes/default.json" "${WORKBENCH_RESOURCE_DIR}/themes/default.json" COPYONLY)
 set(EDIT_ICON_DIR "${CMAKE_CURRENT_BINARY_DIR}/icons")
 file(GLOB EDIT_ICONS
         RELATIVE "${EDIT_SRC_DIR}/icons"
@@ -240,6 +241,7 @@ set_target_properties(edit workbench PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${ETAB
 
 install(TARGETS edit workbench RUNTIME DESTINATION bin CONFIGURATIONS Release)
 install(FILES "${WORKBENCH_RESOURCE_DIR}/catalog.json" DESTINATION workbench CONFIGURATIONS Release)
+install(FILES "${WORKBENCH_RESOURCE_DIR}/themes/default.json" DESTINATION workbench/themes CONFIGURATIONS Release)
 install(DIRECTORY "${ETABLI_LOCALE_DIR}" "${SHADERS_BUILD_DIR}" "${EDIT_THEME_DIR}" "${EDIT_ICON_DIR}"
         DESTINATION . CONFIGURATIONS Release)
 

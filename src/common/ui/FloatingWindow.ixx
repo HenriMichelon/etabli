@@ -30,8 +30,8 @@ export namespace etabli::ui {
         std::string gripIconResource;
         std::shared_ptr<SVG> closeIcon;
         std::shared_ptr<SVG> gripIcon;
-        Color activeTitleColor;
-        Color inactiveTitleColor;
+        std::optional<Color> activeTitleColor;
+        std::optional<Color> inactiveTitleColor;
         float framePadding{};
         float titlePadding{};
         float resizeEdge{};
@@ -75,6 +75,7 @@ export namespace etabli::ui {
         bool showingResizeCursor{false};
         bool hasFocus{false};
 
+        void updateTitleColor();
         void requestClose() const;
         void showResizeCursor(bool show);
         uint32 getResizeEdges(

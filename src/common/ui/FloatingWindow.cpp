@@ -81,7 +81,7 @@ namespace etabli::ui {
         closeButton->setTabStop(false);
         closeButton->create<IconSVG>(style.closeIconResource, Alignment::CENTER, style.closeIcon);
         caption = titleBar->create<Text>(Alignment::LEFTCENTER, configuration.title);
-        caption->setTextColor(hasFocus ? style.activeTitleColor : style.inactiveTitleColor);
+        updateTitleColor();
         subscribe(UIEvent::OnClick, closeButton->id, [this](const auto &) { requestClose(); });
         subscribe(UIEvent::OnKeyDown, closeButton->id, [this](const auto &event) {
             if (event.payload.key == KeyCode::enter) {
@@ -141,18 +141,14 @@ namespace etabli::ui {
 
     void FloatingWindow::onGotFocus() {
         hasFocus = true;
-        if (caption) {
-            caption->setTextColor(style.activeTitleColor);
-        }
+        updateTitleColor();
     }
 
     void FloatingWindow::onLostFocus() {
         hasFocus = false;
         drag.reset();
         showResizeCursor(false);
-        if (caption) {
-            caption->setTextColor(style.inactiveTitleColor);
-        }
+        updateTitleColor();
     }
 
     bool FloatingWindow::onKeyDown(KeyCode key) {
@@ -178,6 +174,13 @@ namespace etabli::ui {
         drag = FloatingWindowDrag{rect, {rect.x + x, rect.y + y}, edges};
         showResizeCursor(resizeGrip->getRect().contains(x, y));
         return true;
+    }
+
+    void FloatingWindow::updateTitleColor() {
+        if (caption) {
+            const auto &color = hasFocus ? style.activeTitleColor : style.inactiveTitleColor;
+            caption->setTextColor(color.value_or(getStyle().getTextColor()));
+        }
     }
 
     void FloatingWindow::requestClose() const { ctx().events.push(UIEvent::OnClose, id); }
