@@ -31,7 +31,7 @@ export namespace etabli::ui {
             if (iconPath.ends_with(".png")) {
                 create<IconImage>(iconResource, Alignment::TOPCENTER, iconPath);
             } else {
-                create<IconSVG>(iconResource, Alignment::TOPCENTER, iconPath);
+                create<IconSVG>(iconResource, Alignment::TOPCENTER, iconPath, 0.0f);
             }
             create<Text>(Alignment::TOPCENTER, label);
         }

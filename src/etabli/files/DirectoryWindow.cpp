@@ -310,7 +310,9 @@ namespace etabli {
         std::vector<ui::IconGridItem> items;
         items.reserve(entries.size());
         for (const auto &entry : entries) {
-            const auto glyph = isVolumeList() ? "etabli-disk.svg" : entry.folder ? "folder.svg" : "file.svg";
+            const auto glyph = isVolumeList() ? "etabli-disk.svg"
+                               : entry.folder ? "etabli-folder.svg"
+                                              : "etabli-file.svg";
             items.push_back({
                 fileDisplayName(isVolumeList() ? entry.path : entry.path.filename()),
                 (icons / glyph).string(),

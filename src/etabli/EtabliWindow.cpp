@@ -129,7 +129,7 @@ namespace etabli {
         const auto homeTitle = _T("etabli_home");
         const auto home = addIcon(
             homeTitle,
-            "folder.svg",
+            "etabli-folder.svg",
             [request = DirectoryRequest{"home", homeTitle, {homeDirectory}}] {
                 ctx().events.push(OPEN_DIRECTORY, request);
             });

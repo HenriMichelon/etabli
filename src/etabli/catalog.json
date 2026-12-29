@@ -3,7 +3,7 @@
         "type": "tool",
         "id": "edit",
         "label": "etabli_edit",
-        "icon": "edit.png",
+        "icon": "etabli-edit.svg",
         "executable": "edit",
         "category": "development"
     },
