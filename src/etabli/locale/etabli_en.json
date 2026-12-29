@@ -70,6 +70,7 @@
     "etabli_paste": "Paste",
     "etabli_trash": "Move to Trash",
     "etabli_column_name": "Name",
+    "etabli_column_deletion_date": "Date deleted",
     "etabli_column_type": "Type",
     "etabli_column_size": "Size",
     "etabli_column_date": "Modified",

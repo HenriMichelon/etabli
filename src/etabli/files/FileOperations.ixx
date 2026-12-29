@@ -14,6 +14,7 @@ export namespace etabli {
     struct TrashEntry {
         std::string name;
         std::string id;
+        std::string deletionDate;
         std::function<void(TrashAction)> apply;
     };
 

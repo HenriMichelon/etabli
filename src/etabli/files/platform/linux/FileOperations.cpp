@@ -58,7 +58,8 @@ namespace etabli {
     void openFile(const std::filesystem::path &path) { runFileCommand({"xdg-open", path.string()}, true); }
 
     std::vector<TrashEntry> listTrash(bool showHiddenFiles) {
-        std::vector<std::string> arguments{"gio", "list", "--print-uris"};
+        std::vector<std::string>
+            arguments{"gio", "list", "--print-uris", "--long", "--attributes=trash::deletion-date"};
         if (showHiddenFiles) {
             arguments.push_back("--hidden");
         }
@@ -73,7 +74,9 @@ namespace etabli {
                 if (stream != ProcessStreamType::STDOUT || !line.starts_with("trash:///")) {
                     return;
                 }
-                const auto encoded = std::string_view{line}.substr(line.rfind('/') + 1);
+                const auto fields = std::string_view{line};
+                const auto uri = fields.substr(0, fields.find('\t'));
+                const auto encoded = uri.substr(uri.rfind('/') + 1);
                 std::string name;
                 name.reserve(encoded.size());
                 for (std::size_t index = 0; index < encoded.size(); ++index) {
@@ -90,13 +93,26 @@ namespace etabli {
                     name.push_back(encoded[index]);
                 }
                 if (!name.empty()) {
-                    entries.push_back({std::move(name), line, [uri = line](TrashAction action) {
-                                           if (action == TrashAction::RESTORE) {
-                                               runFileCommand({"gio", "trash", "--restore", "--", uri}, false);
-                                           } else {
-                                               runFileCommand({"gio", "remove", "--", uri}, false);
-                                           }
-                                       }});
+                    constexpr std::string_view dateAttribute{"\ttrash::deletion-date="};
+                    std::string deletionDate;
+                    if (const auto attribute = fields.find(dateAttribute); attribute != std::string_view::npos) {
+                        const auto value = fields.substr(attribute + dateAttribute.size());
+                        deletionDate = value.substr(0, value.find('\t'));
+                        if (deletionDate.size() == 19 && deletionDate[10] == 'T') {
+                            deletionDate[10] = ' ';
+                        }
+                    }
+                    entries.push_back(
+                        {std::move(name),
+                         std::string{uri},
+                         std::move(deletionDate),
+                         [uri = std::string{uri}](TrashAction action) {
+                             if (action == TrashAction::RESTORE) {
+                                 runFileCommand({"gio", "trash", "--restore", "--", uri}, false);
+                             } else {
+                                 runFileCommand({"gio", "remove", "--", uri}, false);
+                             }
+                         }});
                 }
             },
             [&exitCode](int code) { exitCode.set_value(code); },

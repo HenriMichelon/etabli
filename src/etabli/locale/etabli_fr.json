@@ -70,6 +70,7 @@
     "etabli_paste": "Coller",
     "etabli_trash": "Mettre à la corbeille",
     "etabli_column_name": "Nom",
+    "etabli_column_deletion_date": "Date d’effacement",
     "etabli_column_type": "Type",
     "etabli_column_size": "Taille",
     "etabli_column_date": "Modifié le",

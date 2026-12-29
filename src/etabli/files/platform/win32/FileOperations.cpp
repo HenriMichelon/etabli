@@ -16,6 +16,33 @@ namespace etabli {
         constexpr auto release = [](auto *object) { object->Release(); };
         constexpr auto freeMemory = [](void *memory) { CoTaskMemFree(memory); };
 
+        std::string trashDeletionDate(IShellItem *item) {
+            constexpr PROPERTYKEY dateDeleted{
+                {0x9b174b33, 0x40ff, 0x11d2, {0xa2, 0x7e, 0x00, 0xc0, 0x4f, 0xc3, 0x08, 0x71}},
+                3};
+            IShellItem2 *rawProperties{};
+            if (FAILED(item->QueryInterface(IID_PPV_ARGS(&rawProperties)))) {
+                return {};
+            }
+            const std::unique_ptr<IShellItem2, decltype(release)> properties{rawProperties, release};
+            FILETIME timestamp{};
+            SYSTEMTIME utc{};
+            SYSTEMTIME local{};
+            if (FAILED(properties->GetFileTime(dateDeleted, &timestamp)) ||
+                (timestamp.dwLowDateTime == 0 && timestamp.dwHighDateTime == 0) ||
+                !FileTimeToSystemTime(&timestamp, &utc) || !SystemTimeToTzSpecificLocalTime(nullptr, &utc, &local)) {
+                return {};
+            }
+            return std::format(
+                "{:04}-{:02}-{:02} {:02}:{:02}:{:02}",
+                local.wYear,
+                local.wMonth,
+                local.wDay,
+                local.wHour,
+                local.wMinute,
+                local.wSecond);
+        }
+
         void checkShellResult(
             HRESULT result,
             const char *message) {
@@ -165,9 +192,11 @@ namespace etabli {
                 check(E_OUTOFMEMORY);
             }
             const std::string id{reinterpret_cast<const char *>(identifier.get()), ILGetSize(identifier.get())};
-            entries.push_back({std::string{utf8.begin(), utf8.end()}, id, [identifier](TrashAction action) {
-                                   applyTrashAction(identifier.get(), action);
-                               }});
+            entries.push_back(
+                {std::string{utf8.begin(), utf8.end()},
+                 id,
+                 trashDeletionDate(item.get()),
+                 [identifier](TrashAction action) { applyTrashAction(identifier.get(), action); }});
         }
         return entries;
     }

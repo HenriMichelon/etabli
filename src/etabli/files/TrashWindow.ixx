@@ -25,11 +25,16 @@ export namespace etabli {
         void saveState() const;
 
     private:
+        static constexpr int DELETION_DATE_COLUMN{1};
+
         const WindowStateStore &windowStates;
         std::shared_ptr<ui::Text> status;
         std::vector<TrashEntry> entries;
+        int sortColumn{};
+        bool sortDescending{};
 
         std::set<std::string> selectedIds() const;
+        void sortEntries();
         void showEntries(const std::set<std::string> &selected);
         void showMenu(
             float x,

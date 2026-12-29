@@ -15,6 +15,7 @@ import etabli.ui.dialog_box;
 import etabli.ui.core;
 import etabli.ui.event;
 import etabli.ui.floating_window;
+import etabli.ui.grid;
 import etabli.ui.icon_grid;
 import etabli.ui.menu;
 import etabli.ui.panel;
@@ -42,13 +43,34 @@ namespace etabli {
               saved && saved->listView,
               saved ? saved->zoom : 1.0f,
               saved && saved->showHiddenFiles},
-          windowStates{windowStates} {}
+          windowStates{windowStates},
+          sortColumn{saved && saved->sortColumn == DELETION_DATE_COLUMN ? DELETION_DATE_COLUMN : 0},
+          sortDescending{saved && saved->sortDescending} {}
 
     void TrashWindow::onAttach() {
         WorkbenchWindow::onAttach();
         subscribe(ui::FloatingWindow::OnGeometryCommitted, id, [this](const auto &) { saveState(); });
         status = getContent().create<ui::Text>(ui::Alignment::BOTTOM);
         createViews(true);
+        table->addColumn(_T("etabli_column_deletion_date"), ui::Grid::AUTO_SIZE, true, false);
+        table->sort(sortColumn, sortDescending ? ui::Table::SortOrder::DESCENDING : ui::Table::SortOrder::ASCENDING);
+        subscribe(ui::UIEvent::OnSortColumn, table->id, [this](const auto &event) {
+            const auto column = event.payload.column;
+            const auto order = event.payload.order;
+            if (column != table->getSortedColumn() || order != static_cast<int32>(table->getSortOrder())) {
+                return;
+            }
+            const auto descending = order == static_cast<int32>(ui::Table::SortOrder::DESCENDING);
+            if (column == sortColumn && descending == sortDescending) {
+                return;
+            }
+            const auto selected = selectedIds();
+            sortColumn = column;
+            sortDescending = descending;
+            sortEntries();
+            showEntries(selected);
+            saveState();
+        });
         const auto connectMenu = [this](const ui::Widget &view) {
             subscribe(ui::UIEvent::OnMouseDown, view.id, [this](const auto &event) {
                 if (event.payload.button == MouseButton::right) {
@@ -70,7 +92,7 @@ namespace etabli {
         const auto selected = selectedIds();
         try {
             entries = listTrash(showsHiddenFiles());
-            std::ranges::sort(entries, {}, &TrashEntry::name);
+            sortEntries();
             status->setVisible(false);
         } catch (const std::exception &) {
             entries.clear();
@@ -87,10 +109,29 @@ namespace etabli {
             .zoom = getZoom(),
             .showHiddenFiles = showsHiddenFiles(),
             .scrollPosition = getScrollPosition(),
+            .sortColumn = sortColumn,
+            .sortDescending = sortDescending,
         };
     }
 
     void TrashWindow::saveState() const { windowStates.save({"trash", ""}, getState()); }
+
+    void TrashWindow::sortEntries() {
+        const auto byDate = isListView() && sortColumn == DELETION_DATE_COLUMN;
+        const auto descending = isListView() && sortDescending;
+        std::ranges::sort(entries, [byDate, descending](const TrashEntry &left, const TrashEntry &right) {
+            if (byDate && left.deletionDate != right.deletionDate) {
+                if (left.deletionDate.empty() || right.deletionDate.empty()) {
+                    return !left.deletionDate.empty();
+                }
+                return descending ? right.deletionDate < left.deletionDate : left.deletionDate < right.deletionDate;
+            }
+            if (left.name != right.name) {
+                return descending && !byDate ? right.name < left.name : left.name < right.name;
+            }
+            return left.id < right.id;
+        });
+    }
 
     std::set<std::string> TrashWindow::selectedIds() const {
         std::set<std::string> selected;
@@ -110,8 +151,9 @@ namespace etabli {
             }
         }
         if (isListView()) {
-            table->setRowModel(static_cast<int32>(entries.size()), [this](int32 row, int32) {
-                return std::make_shared<ui::Text>(entries[row].name);
+            table->setRowModel(static_cast<int32>(entries.size()), [this](int32 row, int32 column) {
+                const auto &entry = entries[row];
+                return std::make_shared<ui::Text>(column == DELETION_DATE_COLUMN ? entry.deletionDate : entry.name);
             });
         } else {
             const auto glyph = (getResourceDirectory() / "icons" / "etabli-file.svg").string();
@@ -201,6 +243,7 @@ namespace etabli {
     void TrashWindow::toggleView() {
         const auto selected = selectedIds();
         setListView(!isListView());
+        sortEntries();
         showEntries(selected);
         activeView().setFocus();
         saveState();
