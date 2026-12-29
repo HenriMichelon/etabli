@@ -277,10 +277,11 @@ export namespace etabli {
         }
 
         void setMouseCursor(MouseCursor cursor) override {
+            mouseCursor = cursor;
             const auto size = getLinuxCursorSize();
-            auto [entry, inserted] = cursors.try_emplace({cursor, size}, XCB_NONE);
+            auto [entry, inserted] = cursors.try_emplace({cursorSet, cursor, size}, XCB_NONE);
             if (inserted) {
-                if (const auto image = getCursorImage(cursor, size)) {
+                if (const auto image = getCursorImage(cursorSet, cursor, size)) {
                     entry->second = createColorCursor(*image);
                 }
             }
@@ -363,7 +364,7 @@ export namespace etabli {
         std::shared_ptr<const std::string> clipboardText;
         std::map<std::pair<xcb_window_t, xcb_atom_t>, ClipboardTransfer> clipboardTransfers;
         std::unique_ptr<xcb_connection_t, decltype(&xcb_disconnect)> connection{nullptr, xcb_disconnect};
-        std::map<std::pair<MouseCursor, int>, xcb_cursor_t> cursors;
+        std::map<std::tuple<std::string, MouseCursor, int>, xcb_cursor_t> cursors;
         std::uint32_t window = 0;
         std::uint32_t protocols = 0;
         std::uint32_t deleteWindow = 0;

@@ -122,6 +122,9 @@ export namespace etabli::ui {
          */
         const Color &getTextColor() const { return textColor; }
 
+        void setCursorSet(std::string name) { cursorSet = std::move(name); }
+        const std::string &getCursorSet() const { return cursorSet; }
+
     protected:
         Color focus{};                           // Selection background
         Color selected{};                        // Selected text background
@@ -180,5 +183,6 @@ export namespace etabli::ui {
         };
 
         std::list<std::shared_ptr<StyleOption>> options;
+        std::string cursorSet;
     };
 }

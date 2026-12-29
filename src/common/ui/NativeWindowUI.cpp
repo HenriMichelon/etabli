@@ -1,5 +1,7 @@
 module etabli.ui.core;
 
+import :style;
+
 import std;
 import vireo;
 import etabli.context;
@@ -209,6 +211,9 @@ namespace etabli {
     void NativeWindow::setUiDefaultStyle(const std::shared_ptr<ui::Style> &style) {
         auto lock = std::lock_guard(uiState->windowsMutex);
         uiState->defaultStyle = style;
+        if (backend) {
+            backend->setCursorSet(style->getCursorSet());
+        }
         for (const auto &window : uiState->windows) {
             window->refresh();
         }

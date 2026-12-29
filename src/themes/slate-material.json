@@ -1,5 +1,6 @@
 {
     "name": "Slate Material",
+    "cursorSet": "slate",
     "style": "material",
     "colors": {
         "background": [0.2235, 0.2627, 0.3137, 1.0],

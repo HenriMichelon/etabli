@@ -1,5 +1,6 @@
 {
     "name": "Windows 95-like",
+    "cursorSet": "windows95",
     "style": "3D",
     "dialogCloseButtonVisible": true,
     "icons": {

@@ -130,6 +130,7 @@ namespace etabli::ui {
     std::shared_ptr<Style> ThemeDocument::createStyle() const {
         const auto root = getRoot();
         auto style = Style::create(root.getString("style", Style::DEFAULT_STYLE));
+        style->setCursorSet(root.getString("cursorSet", ""));
         const auto colors = root["colors"];
         constexpr std::array mapping{
             std::pair{"foreground", "color_foreground_up"},

@@ -92,27 +92,41 @@ namespace etabli {
 
 export namespace etabli {
     std::shared_ptr<const CursorImage> getCursorImage(
+        const std::string &cursorSet,
         MouseCursor cursor,
         int size) {
         size = std::clamp(size, 1, MAX_CURSOR_SIZE);
         static std::mutex mutex;
-        static std::map<std::pair<MouseCursor, int>, std::shared_ptr<const CursorImage>> images;
+        constexpr std::string_view fallback = "etabli3d";
+        const bool validSet = !cursorSet.empty() && std::ranges::all_of(cursorSet, [](char c) {
+            return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_';
+        });
+        const std::string_view name = validSet ? std::string_view{cursorSet} : fallback;
+        static std::map<std::tuple<std::string, MouseCursor, int>, std::shared_ptr<const CursorImage>> images;
         const std::scoped_lock lock{mutex};
-        auto [entry, inserted] = images.try_emplace({cursor, size});
+        auto [entry, inserted] = images.try_emplace({std::string{name}, cursor, size});
         if (!inserted) {
             return entry->second;
         }
 
         const auto design = getCursorDesign(cursor);
-        const auto path = (getResourceDirectory() / "icons" / "cursors" / design.file).generic_u8string();
-        const auto svg = [&]() -> std::optional<SVG> {
+        const auto load = [&](std::string_view set) -> std::optional<SVG> {
+            const auto path = (getResourceDirectory() / "icons" / "cursors" / set / design.file).generic_u8string();
             try {
-                return SVG::load(std::string{path.begin(), path.end()});
+                auto svg = SVG::load(std::string{path.begin(), path.end()});
+                if (!svg.getPaints().empty()) {
+                    return svg;
+                }
             } catch (const std::runtime_error &) {
                 return std::nullopt;
             }
-        }();
-        if (!svg || svg->getPaints().empty()) {
+            return std::nullopt;
+        };
+        auto svg = load(name);
+        if (!svg && name != fallback) {
+            svg = load(fallback);
+        }
+        if (!svg) {
             return {};
         }
 

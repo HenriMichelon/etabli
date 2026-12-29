@@ -1,5 +1,6 @@
 {
     "name": "Default 3D",
+    "cursorSet": "default",
     "style": "3D",
     "colors": {
         "background": [0.113725, 0.14902, 0.219608, 1.0],

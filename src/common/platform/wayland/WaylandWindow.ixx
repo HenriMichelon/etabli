@@ -190,8 +190,8 @@ export namespace etabli {
             const auto logicalSize = getLinuxCursorSize();
             const auto scale = std::min(cursorScale, MAX_CURSOR_SIZE / logicalSize);
             const auto size = logicalSize * scale;
-            const auto image = getCursorImage(cursor, size);
-            auto [entry, inserted] = cursorBuffers.try_emplace({cursor, size}, nullptr, wl_buffer_destroy);
+            const auto image = getCursorImage(cursorSet, cursor, size);
+            auto [entry, inserted] = cursorBuffers.try_emplace({cursorSet, cursor, size}, nullptr, wl_buffer_destroy);
             if (inserted && image) {
                 entry->second.reset(createCursorBuffer(*image));
             }
@@ -309,10 +309,10 @@ export namespace etabli {
         std::unique_ptr<wl_cursor_theme, decltype(&wl_cursor_theme_destroy)> cursorTheme{
             nullptr, wl_cursor_theme_destroy};
         std::unique_ptr<wl_surface, decltype(&wl_surface_destroy)> cursorSurface{nullptr, wl_surface_destroy};
-        std::map<std::pair<MouseCursor, int>, std::unique_ptr<wl_buffer, decltype(&wl_buffer_destroy)>> cursorBuffers;
+        std::map<std::tuple<std::string, MouseCursor, int>, std::unique_ptr<wl_buffer, decltype(&wl_buffer_destroy)>>
+            cursorBuffers;
         int cursorScale = 1;
         std::optional<uint32_t> pointerSerial;
-        MouseCursor mouseCursor = MouseCursor::arrow;
         std::unique_ptr<xkb_context, decltype(&xkb_context_unref)> keyContext{
             xkb_context_new(XKB_CONTEXT_NO_FLAGS), xkb_context_unref};
         std::unique_ptr<xkb_state, decltype(&xkb_state_unref)> keyState{nullptr, xkb_state_unref};

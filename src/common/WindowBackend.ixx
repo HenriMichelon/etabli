@@ -36,8 +36,17 @@ export namespace etabli {
         virtual void setClipboardText(const std::string &text) = 0;
         virtual void setMouseCursor(MouseCursor cursor) = 0;
 
+        void setCursorSet(const std::string &name) {
+            if (cursorSet != name) {
+                cursorSet = name;
+                setMouseCursor(mouseCursor);
+            }
+        }
+
     protected:
         std::queue<NativeWindowEvent> events;
+        std::string cursorSet;
+        MouseCursor mouseCursor = MouseCursor::arrow;
 
         void queueTextInput(char32_t symbol) {
             if (symbol < 0x20 || symbol == 0x7f || symbol > 0x10ffff || (symbol >= 0xd800 && symbol <= 0xdfff)) {

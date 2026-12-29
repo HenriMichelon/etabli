@@ -1,5 +1,6 @@
 {
     "name": "Default",
+    "cursorSet": "default",
     "style": "material",
     "colors": {
         "background": [0.16862745, 0.21176471, 0.29803922, 1.0],

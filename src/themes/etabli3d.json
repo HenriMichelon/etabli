@@ -1,5 +1,6 @@
 {
     "name": "Établi 3D",
+    "cursorSet": "etabli3d",
     "style": "3D",
     "colors": {
         "text": [0.982207082, 0.982207082, 0.959346589, 1.0],

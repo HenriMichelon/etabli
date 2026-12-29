@@ -64,7 +64,7 @@ namespace etabli::edit {
     std::string Preferences::getEditorTheme() const {
         try {
             const auto document = store.load();
-            const auto name = document.getRoot().getString("editorTheme", "default");
+            const auto name = document.getRoot().getString("editorTheme", "etabli3d");
             if (isAvailableEditorTheme(name)) {
                 return name;
             }

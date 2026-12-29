@@ -208,9 +208,9 @@ export namespace etabli {
             const auto dpi = GetDpiForWindow(window);
             const auto width = dpi ? GetSystemMetricsForDpi(SM_CXCURSOR, dpi) : GetSystemMetrics(SM_CXCURSOR);
             const auto size = std::clamp(width > 0 ? width : DEFAULT_CURSOR_SIZE, 1, MAX_CURSOR_SIZE);
-            auto [entry, inserted] = cursors.try_emplace({cursor, size}, nullptr);
+            auto [entry, inserted] = cursors.try_emplace({cursorSet, cursor, size}, nullptr);
             if (inserted) {
-                if (const auto image = getCursorImage(cursor, size)) {
+                if (const auto image = getCursorImage(cursorSet, cursor, size)) {
                     entry->second = createIcon({image->size, image->size}, image->pixels, image.get());
                 }
             }
@@ -250,8 +250,7 @@ export namespace etabli {
     private:
         HWND window = nullptr;
         HICON icon = nullptr;
-        std::map<std::pair<MouseCursor, int>, HCURSOR> cursors;
-        MouseCursor mouseCursor = MouseCursor::arrow;
+        std::map<std::tuple<std::string, MouseCursor, int>, HCURSOR> cursors;
         wchar_t highSurrogate = 0;
         std::exception_ptr callbackError;
         int width;
