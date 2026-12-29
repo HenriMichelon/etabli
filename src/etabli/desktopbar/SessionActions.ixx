@@ -3,6 +3,8 @@ export module etabli.app.session_actions;
 import std;
 
 export namespace etabli {
+    enum class SessionMode { APPLICATION, NESTED, LOGIN };
+
     enum class SessionAction { LOGOUT, RESTART, POWER_OFF, SUSPEND, HIBERNATE, HYBRID_SLEEP, SWITCH_USER };
 
     struct SessionActionAppearance {
@@ -30,7 +32,9 @@ export namespace etabli {
                action == SessionAction::POWER_OFF;
     }
 
-    std::vector<SessionAction> getAvailableSessionActions();
+    std::vector<SessionAction> getAvailableSessionActions(SessionMode mode = SessionMode::APPLICATION);
     std::string getSessionUserName();
-    std::optional<std::string> performSessionAction(SessionAction action);
+    std::optional<std::string> performSessionAction(
+        SessionAction action,
+        SessionMode mode = SessionMode::APPLICATION);
 }

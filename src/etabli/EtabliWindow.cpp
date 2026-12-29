@@ -31,6 +31,7 @@ import etabli.context;
 import etabli.event_manager;
 import etabli.geometry_2d;
 import etabli.locale;
+import etabli.log;
 import etabli.native_window;
 import etabli.renderers.vector_2d;
 import etabli.resources.unique;
@@ -61,9 +62,11 @@ namespace etabli {
 
     EtabliWindow::EtabliWindow(
         const NativeWindowConfiguration &configuration,
-        const theme::Theme &appearance)
+        const theme::Theme &appearance,
+        SessionMode mode)
         : windowStates{configuration.role == NativeWindowRole::DESKTOP},
           appearance{appearance},
+          sessionMode{mode},
           window{configuration},
           sessionWindows{
               window,
@@ -91,6 +94,8 @@ namespace etabli {
         auto barConfiguration = barState ? barState->desktopBar : DesktopBarConfiguration{};
         if (const auto saved = windowStates.load({"session_actions_settings", ""})) {
             barConfiguration.sessionActions = saved->desktopBar.sessionActions;
+        } else if (sessionMode == SessionMode::LOGIN) {
+            barConfiguration.sessionActions.set(static_cast<std::size_t>(SessionAction::LOGOUT));
         }
         auto barRoot = desktop;
         if (configuration.role == NativeWindowRole::DESKTOP) {
@@ -104,14 +109,20 @@ namespace etabli {
             barRoot = barWindow->createUiWindow({0.0f, 0.0f, VECTOR_2D_SCREEN_SIZE, barHeight});
             barWindow->activateUiWindow(barRoot);
         }
-        barRoot->create<DesktopBar>(
+        desktopBar = barRoot->create<DesktopBar>(
             appearance.getStatusBarResource(),
             ui::Alignment::TOP,
             appearance,
             desktopState ? desktopState->desktopDateFormat : defaultDesktopDateFormat(),
             desktopState ? desktopState->desktopTimeFormat : std::string{defaultDesktopTimeFormat},
             barConfiguration,
-            static_cast<bool>(barWindow));
+            sessionMode == SessionMode::NESTED);
+        if (sessionMode == SessionMode::LOGIN) {
+            SessionActionSelection available;
+            available.set(static_cast<std::size_t>(SessionAction::LOGOUT));
+            desktopBar->setAvailableSessionActions(available);
+            sessionActions = runSessionTask([] { return getAvailableSessionActions(SessionMode::LOGIN); });
+        }
 
         disks = getStorageDevices();
         homeDirectory = getHomeDirectory();
@@ -204,7 +215,9 @@ namespace etabli {
         });
         subscriptions.subscribe(MainLoop::QUIT, [this](const auto &) {
             if (window.isOpen() && !skipAutomaticSessionSave) {
-                saveWindowSession();
+                if (!saveWindowSession() && sessionMode == SessionMode::LOGIN) {
+                    Log::warning("Could not save Établi session before exit");
+                }
             }
         });
         restoreWindowSession();
@@ -239,7 +252,7 @@ namespace etabli {
         logoutDialog = std::make_shared<LogoutDialog>(appearance);
         logoutDialog->add(*desktop);
         logoutDialog->show();
-        sessionActions = runSessionTask(getAvailableSessionActions);
+        sessionActions = runSessionTask([] { return getAvailableSessionActions(); });
     }
 
     void EtabliWindow::closeLogoutDialog() {
@@ -251,32 +264,35 @@ namespace etabli {
     }
 
     void EtabliWindow::requestSessionAction(SessionAction action) {
-        if (barWindow) {
-            if (action == SessionAction::LOGOUT) {
-                ctx().events.push(QUIT);
-            }
+        if (sessionMode != SessionMode::APPLICATION && action == SessionAction::LOGOUT) {
+            ctx().events.push(QUIT);
             return;
         }
 
-        if (sessionActionResult.valid()) {
+        if (sessionMode == SessionMode::NESTED || sessionActionResult.valid()) {
             return;
         }
 
         if (endsSession(action)) {
-            skipAutomaticSessionSave = true;
+            skipAutomaticSessionSave = sessionMode != SessionMode::LOGIN || saveWindowSession();
+            if (!skipAutomaticSessionSave) {
+                Log::warning("Could not save Établi session before the power action");
+            }
         }
         const auto direct = !logoutDialog;
         if (logoutDialog) {
             logoutDialog->setBusy();
+        } else if (sessionMode == SessionMode::LOGIN) {
+            desktopBar->setStatus(_T("etabli_logout_pending"));
         }
-        sessionActionResult = runSessionTask([action, direct]() -> std::optional<std::string> {
+        sessionActionResult = runSessionTask([action, direct, mode = sessionMode]() -> std::optional<std::string> {
             if (direct) {
-                const auto available = getAvailableSessionActions();
+                const auto available = getAvailableSessionActions(mode);
                 if (std::ranges::find(available, action) == available.end()) {
                     return std::string{};
                 }
             }
-            return performSessionAction(action);
+            return performSessionAction(action, mode);
         });
     }
 
@@ -286,6 +302,12 @@ namespace etabli {
             auto actions = sessionActions.get();
             if (logoutDialog) {
                 logoutDialog->setActions(std::move(actions));
+            } else if (sessionMode == SessionMode::LOGIN) {
+                SessionActionSelection available;
+                for (const auto action : actions) {
+                    available.set(static_cast<std::size_t>(action));
+                }
+                desktopBar->setAvailableSessionActions(available);
             }
         }
         if (sessionActionResult.valid() && sessionActionResult.wait_for(0s) == std::future_status::ready) {
@@ -293,6 +315,8 @@ namespace etabli {
                 skipAutomaticSessionSave = false;
                 if (logoutDialog) {
                     logoutDialog->showError(*error);
+                } else if (sessionMode == SessionMode::LOGIN) {
+                    desktopBar->setStatus(error->empty() ? _T("etabli_session_action_unavailable") : *error);
                 } else {
                     const auto message = error->empty() ? _T("etabli_session_action_unavailable") : *error;
                     const auto dialog = std::make_shared<ui::ConfirmDialog>(
@@ -307,6 +331,8 @@ namespace etabli {
                     dialog->add(*desktop);
                     dialog->show();
                 }
+            } else if (sessionMode == SessionMode::LOGIN) {
+                desktopBar->setStatus({});
             } else {
                 closeLogoutDialog();
             }

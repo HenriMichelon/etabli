@@ -314,6 +314,20 @@ if(WIN32)
     ]=])
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     include(GNUInstallDirs)
+    if(USE_WAYLAND)
+        set(ETABLI_SESSION_SRC_DIR "${ETABLI_SRC_DIR}/session")
+        set(ETABLI_LABWC_CONFIG_INSTALL_DIR "${CMAKE_INSTALL_DATADIR}/etabli/labwc")
+        file(RELATIVE_PATH ETABLI_LABWC_CONFIG_RELATIVE_DIR
+                "${CMAKE_INSTALL_PREFIX}/bin" "${CMAKE_INSTALL_FULL_DATADIR}/etabli/labwc")
+        configure_file("${ETABLI_SESSION_SRC_DIR}/etabli-session.in"
+                "${CMAKE_CURRENT_BINARY_DIR}/etabli-session" @ONLY)
+        install(PROGRAMS "${CMAKE_CURRENT_BINARY_DIR}/etabli-session"
+                DESTINATION bin CONFIGURATIONS Release)
+        install(FILES "${ETABLI_SESSION_SRC_DIR}/etabli-wayland.desktop"
+                DESTINATION "${CMAKE_INSTALL_DATADIR}/wayland-sessions" CONFIGURATIONS Release)
+        install(FILES "${ETABLI_SESSION_SRC_DIR}/rc.xml"
+                DESTINATION "${ETABLI_LABWC_CONFIG_INSTALL_DIR}" CONFIGURATIONS Release)
+    endif()
     set(ETABLI_ICON_INSTALL_DIR "${CMAKE_INSTALL_DATADIR}/icons/hicolor/256x256/apps")
     target_link_libraries(edit PRIVATE liblzma)
     pkg_check_modules(ETABLI_APPLICATION_MENU REQUIRED IMPORTED_TARGET gio-unix-2.0 gtk+-3.0)

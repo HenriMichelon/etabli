@@ -1,0 +1,26 @@
+#!/bin/sh
+set -eu
+
+if ! command -v labwc >/dev/null 2>&1; then
+    printf '%s\n' 'Établi needs labwc to start a Wayland session.' >&2
+    exit 1
+fi
+
+if [ -z "${XDG_RUNTIME_DIR:-}" ]; then
+    printf '%s\n' 'Établi needs XDG_RUNTIME_DIR from the login session.' >&2
+    exit 1
+fi
+
+launcher="$(readlink -f -- "$0")"
+bin_directory="${launcher%/*}"
+configuration="$bin_directory/@ETABLI_LABWC_CONFIG_RELATIVE_DIR@"
+
+PATH="$bin_directory:$PATH"
+XDG_CURRENT_DESKTOP=Etabli
+XDG_SESSION_DESKTOP=etabli
+XDG_SESSION_TYPE=wayland
+LABWC_UPDATE_ACTIVATION_ENV=1
+export PATH XDG_CURRENT_DESKTOP XDG_SESSION_DESKTOP XDG_SESSION_TYPE LABWC_UPDATE_ACTIVATION_ENV
+unset DISPLAY WAYLAND_DISPLAY WAYLAND_SOCKET WLR_BACKENDS
+
+exec labwc --config-dir "$configuration" --session 'etabli --desktop-session'

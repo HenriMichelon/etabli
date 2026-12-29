@@ -2,6 +2,7 @@ export module etabli.app.window;
 
 import std;
 import etabli.app.applications;
+import etabli.app.desktop_bar;
 import etabli.app.settings_home_window;
 import etabli.app.session_windows;
 import etabli.app.desktop_settings_home_window;
@@ -31,7 +32,8 @@ export namespace etabli {
     public:
         EtabliWindow(
             const NativeWindowConfiguration &configuration,
-            const theme::Theme &appearance);
+            const theme::Theme &appearance,
+            SessionMode sessionMode);
 
         int run(
             MainLoop &mainLoop,
@@ -42,11 +44,13 @@ export namespace etabli {
     private:
         WindowStateStore windowStates;
         const theme::Theme &appearance;
+        const SessionMode sessionMode;
         NativeWindow window;
         std::unique_ptr<NativeWindow> barWindow;
         SessionWindows sessionWindows;
         Applications applications;
         std::shared_ptr<ui::Window> desktop;
+        std::shared_ptr<DesktopBar> desktopBar;
         std::vector<StorageDevice> disks;
         std::filesystem::path homeDirectory;
         FileClipboard clipboard;

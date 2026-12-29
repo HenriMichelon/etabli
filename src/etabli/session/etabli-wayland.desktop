@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Établi
+Exec=etabli-session
+TryExec=etabli-session
+DesktopNames=Etabli;

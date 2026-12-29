@@ -117,13 +117,19 @@ namespace etabli {
         }
     }
 
-    std::vector<SessionAction> getAvailableSessionActions() {
-        const Connection sessionBus{g_bus_get_sync(G_BUS_TYPE_SESSION, nullptr, nullptr), g_object_unref};
+    std::vector<SessionAction> getAvailableSessionActions(SessionMode mode) {
+        if (mode == SessionMode::NESTED) {
+            return {SessionAction::LOGOUT};
+        }
+
+        const Connection sessionBus{
+            mode == SessionMode::APPLICATION ? g_bus_get_sync(G_BUS_TYPE_SESSION, nullptr, nullptr) : nullptr,
+            g_object_unref};
         const auto *xfce = xfceService();
         const auto hasXfce = sessionBus && hasOwner(sessionBus.get(), xfce);
         const Connection bus{g_bus_get_sync(G_BUS_TYPE_SYSTEM, nullptr, nullptr), g_object_unref};
         std::vector<SessionAction> actions;
-        if (hasXfce || (bus && !sessionPath(bus.get()).empty())) {
+        if (mode == SessionMode::LOGIN || hasXfce || (bus && !sessionPath(bus.get()).empty())) {
             actions.push_back(SessionAction::LOGOUT);
         }
         for (const auto &power : powerActions) {
@@ -173,9 +179,17 @@ namespace etabli {
         return name.empty() || name == "Unknown" ? g_get_user_name() : std::string{name};
     }
 
-    std::optional<std::string> performSessionAction(SessionAction action) {
+    std::optional<std::string> performSessionAction(
+        SessionAction action,
+        SessionMode mode) {
+        if (mode == SessionMode::NESTED || (mode == SessionMode::LOGIN && action == SessionAction::LOGOUT)) {
+            return std::string{};
+        }
+
         GError *error{};
-        const Connection sessionBus{g_bus_get_sync(G_BUS_TYPE_SESSION, nullptr, nullptr), g_object_unref};
+        const Connection sessionBus{
+            mode == SessionMode::APPLICATION ? g_bus_get_sync(G_BUS_TYPE_SESSION, nullptr, nullptr) : nullptr,
+            g_object_unref};
         const auto *xfce = xfceService();
         const auto power = std::ranges::find(powerActions, action, &PowerAction::action);
         if (sessionBus && hasOwner(sessionBus.get(), xfce)) {

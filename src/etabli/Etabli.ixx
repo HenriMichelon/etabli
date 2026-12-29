@@ -9,6 +9,7 @@ import etabli.event_subscriptions;
 import etabli.main_loop;
 import etabli.native_window;
 import etabli.app.events;
+import etabli.app.session_actions;
 import etabli.app.theme;
 import etabli.app.window;
 
@@ -17,10 +18,12 @@ export namespace etabli {
     public:
         Etabli(
             const NativeWindowConfiguration &configuration,
-            const theme::Theme &appearance)
+            const theme::Theme &appearance,
+            SessionMode sessionMode)
             : window{
                   configuration,
-                  appearance} {
+                  appearance,
+                  sessionMode} {
             subscriptions.subscribe(QUIT, [this](const auto &) {
                 quitting = true;
                 nextTheme.reset();

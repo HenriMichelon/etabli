@@ -10,6 +10,7 @@ import etabli.utils;
 import etabli.window_backend;
 import etabli.window_handles;
 import etabli.app;
+import etabli.app.session_actions;
 import etabli.app.theme;
 import etabli.app.theme_preferences;
 
@@ -18,12 +19,16 @@ int etabliMain(
     char **argv) try {
     etabli::installInterruptHandler();
 
-    bool session = false;
+    auto sessionMode = etabli::SessionMode::APPLICATION;
     for (int index = 1; index < argc; ++index) {
-        if (std::string_view{argv[index]} == "--session") {
-            session = true;
+        const std::string_view argument{argv[index]};
+        if (argument == "--session") {
+            sessionMode = etabli::SessionMode::NESTED;
+        } else if (argument == "--desktop-session") {
+            sessionMode = etabli::SessionMode::LOGIN;
         }
     }
+    const auto session = sessionMode != etabli::SessionMode::APPLICATION;
 
     etabli::Locale::load("etabli");
     const auto backend = etabli::parseGraphicsBackend(argc, argv, vireo::Backend::VULKAN);
@@ -49,7 +54,7 @@ int etabliMain(
 
         std::unique_ptr<etabli::theme::Theme> nextTheme;
         {
-            etabli::Etabli application{configuration, *theme};
+            etabli::Etabli application{configuration, *theme, sessionMode};
             const auto result = application.run(etabli::isInterrupted);
             nextTheme = application.takeNextTheme();
             if (result != 0 || !nextTheme || etabli::isInterrupted()) {
