@@ -1,5 +1,7 @@
 module etabli.ui.style_base;
 
+import std;
+import etabli.geometry_2d;
 import etabli.resources.svg;
 import etabli.types;
 import etabli.utils;
@@ -8,6 +10,7 @@ import etabli.ui.list_box;
 import etabli.ui.menu;
 import etabli.ui.tab_container;
 import etabli.ui.tooltip;
+import etabli.ui.style_resource;
 
 namespace etabli::ui {
 
@@ -71,7 +74,7 @@ namespace etabli::ui {
         UIResource &resources,
         Vector2DRenderer &renderer,
         const bool before) const {
-        auto &res = static_cast<StyleResource &>(resources);
+        auto &original = static_cast<StyleResource &>(resources);
         if (!widget.isVisible()) {
             return;
         }
@@ -90,6 +93,34 @@ namespace etabli::ui {
             widget.draw(resources, renderer, before);
             return;
         }
+        std::optional<StyleResource> themedResource;
+        if (!original.customColor) {
+            std::optional<Color> color;
+            switch (widget.getType()) {
+            case Widget::BUTTON:
+            case Widget::TOGGLEBUTTON:
+                color = button;
+                break;
+            case Widget::PANEL:
+                if (!getOption("color_panel").empty()) {
+                    color = extractColor("color_panel", fgDown);
+                }
+                break;
+            case Widget::RICHTEXTAREA:
+                if (!getOption("color_rich_text_background").empty()) {
+                    color = extractColor("color_rich_text_background", fgDown);
+                }
+                break;
+            default:
+                break;
+            }
+            if (color) {
+                themedResource.emplace(original);
+                themedResource->color = *color;
+                themedResource->customColor = true;
+            }
+        }
+        auto &res = themedResource ? *themedResource : original;
         if (before) {
             switch (widget.getType()) {
             case Widget::PANEL:
@@ -218,18 +249,6 @@ namespace etabli::ui {
         Widget &widget,
         const std::string &resources) {
         const auto &res = std::make_shared<StyleResource>(resources);
-        if (!res->customColor) {
-            if (widget.getType() == Widget::BUTTON || widget.getType() == Widget::TOGGLEBUTTON) {
-                res->color = button;
-                res->customColor = true;
-            } else if (widget.getType() == Widget::PANEL && !getOption("color_panel").empty()) {
-                res->color = extractColor("color_panel", fgDown);
-                res->customColor = true;
-            } else if (widget.getType() == Widget::RICHTEXTAREA && !getOption("color_rich_text_background").empty()) {
-                res->color = extractColor("color_rich_text_background", fgDown);
-                res->customColor = true;
-            }
-        }
         widget.setResource(res);
         widget.setSize(res->width, res->height);
         switch (widget.getType()) {

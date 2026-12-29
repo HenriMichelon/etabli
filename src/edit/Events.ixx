@@ -2,6 +2,7 @@ export module etabli.edit.events;
 
 import std;
 import etabli.edit.preferences;
+import etabli.edit.ui.theme;
 import etabli.edit.sources.lsp_client;
 import etabli.edit.sources.lsp_types;
 import etabli.json;
@@ -59,6 +60,7 @@ export namespace etabli::edit {
     };
 
     inline constexpr Event<TerminalCommand> RUN_TERMINAL_COMMAND;
+    inline constexpr Event<Theme> APPEARANCE_CHANGED;
     inline constexpr Event<> TOGGLE_BOTTOM_PANEL;
     inline constexpr Event<> RUN_PROJECT;
     inline constexpr Event<> DEBUG_PROJECT;

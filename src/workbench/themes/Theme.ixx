@@ -4,6 +4,7 @@ import std;
 import etabli.geometry_2d;
 import etabli.ui.core;
 import etabli.ui.floating_window;
+import etabli.ui.theme_document;
 
 export namespace etabli::workbench::theme {
     struct Size {
@@ -50,15 +51,18 @@ export namespace etabli::workbench::theme {
 
     class Theme {
     public:
-        Theme(
-            const std::filesystem::path &basePath,
-            const std::filesystem::path &themePath);
+        Theme(std::string_view id);
 
         const ThemeLayout &getLayout() const { return layout; }
         const std::optional<Color> &getDesktopBackground() const { return desktopBackground; }
         const std::string &getQuitIcon() const { return chrome.quitIcon; }
 
         std::shared_ptr<ui::Style> createStyle() const;
+        float getFontScale() const;
+        float getIconScale() const;
+        float getIconStrokeWidth() const;
+        std::optional<float> getFontSdfThreshold() const;
+        float getFontSdfEdgeWidth() const;
         std::string getStatusBarResource() const;
         std::string getQuitButtonResource() const;
         std::string getQuitIconResource() const;
@@ -69,10 +73,9 @@ export namespace etabli::workbench::theme {
         ui::FloatingWindowStyle createCategoryWindowStyle(const std::filesystem::path &iconDirectory) const;
 
     private:
-        std::string styleName;
+        ui::ThemeDocument document;
         ThemeLayout layout{};
         ThemeChrome chrome;
-        std::map<std::string, Color> styleColors;
         std::optional<Color> desktopBackground;
         std::optional<Color> statusBarBackground;
         std::optional<Color> categoryFrameBackground;

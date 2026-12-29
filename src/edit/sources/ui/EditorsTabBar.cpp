@@ -56,10 +56,11 @@ namespace etabli::edit {
         setPadding(0.0f);
         tabBar = create<ui::TabBar>(ui::Alignment::TOP);
         tabBar->setReorderable(true);
-        tabBar->setSize(0.0f, Theme::TAB_BAR_HEIGHT);
+        tabBar->setSize(0.0f, theme.BAR_HEIGHT);
+        subscribe(APPEARANCE_CHANGED, [this](const auto &event) { tabBar->setSize(0.0f, event.payload.BAR_HEIGHT); });
         const Widgets widgets{theme};
-        nextLocation = widgets.addIconButton(*tabBar, "arrow-right.svg", ui::Alignment::RIGHTCENTER);
-        previousLocation = widgets.addIconButton(*tabBar, "arrow-left.svg", ui::Alignment::RIGHTCENTER);
+        nextLocation = widgets.addIconButton(*tabBar, "arrow-right", ui::Alignment::RIGHTCENTER);
+        previousLocation = widgets.addIconButton(*tabBar, "arrow-left", ui::Alignment::RIGHTCENTER);
         nextLocation->setTabStop(false);
         previousLocation->setTabStop(false);
         updateNavigationButtons();

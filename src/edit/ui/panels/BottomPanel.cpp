@@ -15,6 +15,8 @@ import etabli.ui.alignment;
 import etabli.ui.button;
 import etabli.ui.core;
 import etabli.ui.event;
+import etabli.ui.icon_svg;
+import etabli.ui.icon;
 import etabli.ui.tab_bar;
 import etabli.ui.tab_container;
 import etabli.ui.text;
@@ -43,13 +45,27 @@ namespace etabli::edit {
         tabs = std::make_shared<ui::TabContainer>();
         setContent(tabs);
         tabs->setResources("");
-        tabs->setTabBarHeight(TAB_HEIGHT);
+        tabs->setTabBarHeight(theme.BAR_HEIGHT);
+        tabs->subscribe(APPEARANCE_CHANGED, [tabs = tabs.get()](const auto &event) {
+            tabs->setTabBarHeight(event.payload.BAR_HEIGHT);
+        });
 
         const Widgets widgets{theme};
         const auto tabBar = tabs->getTabBar();
         const auto toggle = tabBar->create<ui::Button>(ui::Alignment::RIGHTCENTER);
         toggle->setSize(Widgets::ICON_SIZE, Widgets::ICON_SIZE);
-        toggleIcon = widgets.addIcon(*toggle, "arrow-down.svg");
+        toggleIcon = toggle->create<ui::IconSVG>(ui::Alignment::FILL);
+        const auto updateToggleIcon = [this](const Theme &appearance) {
+            const auto path = (getResourceDirectory() / "icons" /
+                               Theme::iconFile(collapsed ? "arrow-up.svg" : "arrow-down.svg"))
+                                  .generic_u8string();
+            toggleIcon->setSVG(std::string{path.begin(), path.end()}, appearance.ICON_STROKE_WIDTH);
+            toggleIcon->setScale(appearance.ICON_SCALE);
+        };
+        updateToggleIcon(theme);
+        toggleIcon->subscribe(APPEARANCE_CHANGED, [updateToggleIcon](const auto &event) {
+            updateToggleIcon(event.payload);
+        });
         tooltips.add(toggle, [this] { return _T(collapsed ? "bottom_panel_expand" : "bottom_panel_collapse"); });
         const auto windowId = getNativeWindow().id;
         const auto requestToggle = [windowId] { ctx().events.pushFrom(windowId, TOGGLE_BOTTOM_PANEL); };
@@ -177,7 +193,7 @@ namespace etabli::edit {
             }
         }
 
-        const auto minimumHeight = collapsed ? TAB_HEIGHT + RESIZE_GRIP_SIZE + 4.0f * theme.COMPACT_PADDING +
+        const auto minimumHeight = collapsed ? theme.BAR_HEIGHT + RESIZE_GRIP_SIZE + 4.0f * theme.COMPACT_PADDING +
                                                    2.0f * getWidget().getVBorder() + 1.0f
                                              : MIN_EXPANDED_HEIGHT;
         setMinimumSize(getMinimumWidth(), minimumHeight);
@@ -187,7 +203,8 @@ namespace etabli::edit {
         if (!collapsed) {
             clearSelectedMarker();
         }
-        const auto path = (getResourceDirectory() / "icons" / (collapsed ? "arrow-up.svg" : "arrow-down.svg"))
+        const auto path = (getResourceDirectory() / "icons" /
+                           Theme::iconFile(collapsed ? "arrow-up.svg" : "arrow-down.svg"))
                               .generic_u8string();
         toggleIcon->setSVG(std::string{path.begin(), path.end()}, theme.ICON_STROKE_WIDTH);
     }

@@ -2,6 +2,7 @@ export module etabli.edit.ui.theme;
 
 import std;
 import etabli.ui.core;
+import etabli.ui.theme_document;
 import etabli.edit.sources.syntax;
 import etabli.geometry_2d;
 
@@ -13,11 +14,6 @@ export namespace etabli::edit {
         Color untracked{0.89869003f, 0.37438021f, 0.17281066f, 1.0f};
     };
 
-    struct ThemeInfo {
-        std::string id;
-        std::string name;
-    };
-
     class Theme {
     public:
         static constexpr float SETTINGS_WIDTH{620.0f};
@@ -26,13 +22,12 @@ export namespace etabli::edit {
         static constexpr float SETTINGS_FIELD_HEIGHT{30.0f};
         static constexpr float SETTINGS_LABEL_WIDTH{135.0f};
         static constexpr float SETTINGS_PADDING{8.0f};
-        static std::vector<ThemeInfo> availableThemes();
+        static std::vector<ui::ThemeInfo> availableThemes();
         static std::shared_ptr<ui::Style> loadUiStyle();
+        static std::string iconFile(const std::string &name);
         static constexpr float MAIN_TOOLBAR_HEIGHT{38.0f};
         static constexpr float MAIN_TOOLBAR_ICON_SIZE{32.0f};
-        static constexpr float TAB_BAR_HEIGHT{30.0f};
         static constexpr float DEBUG_POLL_INTERVAL{0.05f};
-        static constexpr float DEBUG_TAB_HEIGHT{30.0f};
         static constexpr float BREAKPOINT_GUTTER_COLUMNS{2.0f};
         static constexpr float BREAKPOINT_RADIUS_LINE_RATIO{0.28f};
         static constexpr float BREAKPOINT_RADIUS_GUTTER_RATIO{0.4f};
@@ -73,7 +68,11 @@ export namespace etabli::edit {
         Color TERMINAL_SELECTION_COLOR{0.20f, 0.32f, 0.56f, 1.0f};
 
         const char *INSET_CONTAINER{"style=LOWERED"};
-        float COMPACT_PADDING{3.0f};
+        float BAR_HEIGHT{30.0f};
+        float BASE_ICON_SIZE{12.0f};
+        float INTERFACE_FONT_SCALE{0.7f};
+        float SOURCE_FONT_SCALE{SOURCE_EDITOR_FONT_SCALE};
+        float COMPACT_PADDING{4.0f};
         float SECONDARY_TEXT_SCALE{0.75f};
         Color WARNING_TEXT_COLOR{1.0f, 0.75f, 0.39f, 1.0f};
         Color ERROR_TEXT_COLOR{1.0f, 0.49f, 0.49f, 1.0f};
@@ -100,11 +99,11 @@ export namespace etabli::edit {
             {"event", {0.96f, 0.70f, 0.80f, 1.00f}},
         };
 
-        static const Color SOURCE_EDITOR_BACKGROUND_COLOR;
-        static const Color SOURCE_EDITOR_GUTTER_COLOR;
-        static const Color SOURCE_EDITOR_TEXT_COLOR;
-        static const Color SOURCE_EDITOR_ERROR_COLOR;
-        static const Color SOURCE_EDITOR_HIGHLIGHT_COLOR;
+        static Color SOURCE_EDITOR_BACKGROUND_COLOR();
+        static Color SOURCE_EDITOR_GUTTER_COLOR();
+        static Color SOURCE_EDITOR_TEXT_COLOR();
+        static Color SOURCE_EDITOR_ERROR_COLOR();
+        static Color SOURCE_EDITOR_HIGHLIGHT_COLOR();
 
         static Color sourceTokenColor(TokenType type);
         static Theme load();

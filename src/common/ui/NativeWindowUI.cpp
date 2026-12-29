@@ -191,14 +191,27 @@ namespace etabli {
         return addUiWindow(std::make_shared<ui::Window>(rect));
     }
 
-    void NativeWindow::setUiDefaultFontScale(float scale) { uiState->defaultFontScale = scale; }
+    void NativeWindow::setUiDefaultFontScale(float scale) {
+        auto lock = std::lock_guard(uiState->windowsMutex);
+        uiState->defaultFontScale = scale;
+        for (const auto &window : uiState->windows) {
+            window->_eventFontChanged();
+            window->refresh();
+        }
+    }
     void NativeWindow::setUiDefaultFontSdfThreshold(const float threshold) {
         uiState->defaultFont->setOutlineThreshold(threshold);
     }
 
     void NativeWindow::setUiDefaultFontSdfEdgeWidth(const float width) { uiState->defaultFont->setSdfEdgeWidth(width); }
 
-    void NativeWindow::setUiDefaultStyle(const std::shared_ptr<ui::Style> &style) { uiState->defaultStyle = style; }
+    void NativeWindow::setUiDefaultStyle(const std::shared_ptr<ui::Style> &style) {
+        auto lock = std::lock_guard(uiState->windowsMutex);
+        uiState->defaultStyle = style;
+        for (const auto &window : uiState->windows) {
+            window->refresh();
+        }
+    }
 
     float NativeWindow::getUiDefaultFontScale() const { return uiState->defaultFontScale; }
     ui::Style &NativeWindow::getUiDefaultStyle() const { return *uiState->defaultStyle; }

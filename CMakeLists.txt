@@ -116,8 +116,6 @@ set(EDIT_SRC_DIR "${CMAKE_CURRENT_SOURCE_DIR}/src/edit")
 set(WORKBENCH_SRC_DIR "${CMAKE_CURRENT_SOURCE_DIR}/src/workbench")
 set(WORKBENCH_RESOURCE_DIR "${CMAKE_CURRENT_BINARY_DIR}/workbench")
 configure_file("${WORKBENCH_SRC_DIR}/catalog.json" "${WORKBENCH_RESOURCE_DIR}/catalog.json" COPYONLY)
-configure_file("${WORKBENCH_SRC_DIR}/themes/default.json" "${WORKBENCH_RESOURCE_DIR}/themes/default.json" COPYONLY)
-configure_file("${WORKBENCH_SRC_DIR}/themes/workbench.json" "${WORKBENCH_RESOURCE_DIR}/themes/workbench.json" COPYONLY)
 set(EDIT_ICON_DIR "${CMAKE_CURRENT_BINARY_DIR}/icons")
 file(GLOB EDIT_ICONS
         RELATIVE "${EDIT_SRC_DIR}/icons"
@@ -134,14 +132,14 @@ file(GLOB WORKBENCH_ICONS
 foreach(WORKBENCH_ICON IN LISTS WORKBENCH_ICONS)
     configure_file("${WORKBENCH_SRC_DIR}/icons/${WORKBENCH_ICON}" "${EDIT_ICON_DIR}/${WORKBENCH_ICON}" COPYONLY)
 endforeach()
-set(EDIT_THEME_DIR "${CMAKE_CURRENT_BINARY_DIR}/themes")
-file(MAKE_DIRECTORY "${EDIT_THEME_DIR}")
-file(GLOB EDIT_THEMES
-        RELATIVE "${EDIT_SRC_DIR}/themes"
+set(ETABLI_THEME_DIR "${CMAKE_CURRENT_BINARY_DIR}/themes")
+file(MAKE_DIRECTORY "${ETABLI_THEME_DIR}")
+file(GLOB ETABLI_THEMES
+        RELATIVE "${UI_SRC_DIR}/themes"
         CONFIGURE_DEPENDS
-        "${EDIT_SRC_DIR}/themes/*.json")
-foreach(EDIT_THEME IN LISTS EDIT_THEMES)
-    configure_file("${EDIT_SRC_DIR}/themes/${EDIT_THEME}" "${EDIT_THEME_DIR}/${EDIT_THEME}" COPYONLY)
+        "${UI_SRC_DIR}/themes/*.json")
+foreach(ETABLI_THEME IN LISTS ETABLI_THEMES)
+    configure_file("${UI_SRC_DIR}/themes/${ETABLI_THEME}" "${ETABLI_THEME_DIR}/${ETABLI_THEME}" COPYONLY)
 endforeach()
 set(ETABLI_LOCALE_DIR "${CMAKE_CURRENT_BINARY_DIR}/locale")
 file(GLOB ETABLI_LOCALE_FILES CONFIGURE_DEPENDS
@@ -228,7 +226,7 @@ if(CMAKE_CONFIGURATION_TYPES)
     add_custom_target(etabli_resources
             COMMAND "${CMAKE_COMMAND}" -E copy_directory "${ETABLI_LOCALE_DIR}" "${ETABLI_BUILD_ROOT}/locale"
             COMMAND "${CMAKE_COMMAND}" -E copy_directory "${SHADERS_BUILD_DIR}" "${ETABLI_BUILD_ROOT}/shaders"
-            COMMAND "${CMAKE_COMMAND}" -E copy_directory "${EDIT_THEME_DIR}" "${ETABLI_BUILD_ROOT}/themes"
+            COMMAND "${CMAKE_COMMAND}" -E copy_directory "${ETABLI_THEME_DIR}" "${ETABLI_BUILD_ROOT}/themes"
             COMMAND "${CMAKE_COMMAND}" -E copy_directory "${EDIT_ICON_DIR}" "${ETABLI_BUILD_ROOT}/icons"
             COMMAND "${CMAKE_COMMAND}" -E copy_directory "${WORKBENCH_RESOURCE_DIR}" "${ETABLI_BUILD_ROOT}/workbench"
             VERBATIM)
@@ -242,9 +240,7 @@ set_target_properties(edit workbench PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${ETAB
 
 install(TARGETS edit workbench RUNTIME DESTINATION bin CONFIGURATIONS Release)
 install(FILES "${WORKBENCH_RESOURCE_DIR}/catalog.json" DESTINATION workbench CONFIGURATIONS Release)
-install(FILES "${WORKBENCH_RESOURCE_DIR}/themes/default.json" "${WORKBENCH_RESOURCE_DIR}/themes/workbench.json"
-        DESTINATION workbench/themes CONFIGURATIONS Release)
-install(DIRECTORY "${ETABLI_LOCALE_DIR}" "${SHADERS_BUILD_DIR}" "${EDIT_THEME_DIR}" "${EDIT_ICON_DIR}"
+install(DIRECTORY "${ETABLI_LOCALE_DIR}" "${SHADERS_BUILD_DIR}" "${ETABLI_THEME_DIR}" "${EDIT_ICON_DIR}"
         DESTINATION . CONFIGURATIONS Release)
 
 if(WIN32)

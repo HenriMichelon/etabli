@@ -1,0 +1,120 @@
+{
+    "name": "Workbench 3D",
+    "style": "3D",
+    "colors": {
+        "text": [0.982207082, 0.982207082, 0.959346589, 1.0],
+        "button": [0.634252741, 0.473120623, 0.303532051, 1.0],
+        "styleShadowDark": [0.123158197, 0.19966344, 0.297485292, 1.0],
+        "styleShadowLight": [0.820979848, 0.886003972, 0.940524949, 1.0],
+        "background": [0.209066, 0.333615, 0.461356, 1.0],
+        "contentBackground": [0.15686275, 0.24705882, 0.33725490, 1.0],
+        "foreground": [0.357491, 0.565728, 0.728732, 1.0],
+        "separator": [0.77254902, 0.85098039, 0.92549020, 1.0],
+        "selection": [0.357491, 0.565728, 0.728732, 1.0]
+    },
+    "sizes": {
+        "barHeight": 30,
+        "compactPadding": 4,
+        "icon": 12,
+        "iconScale": 0.65,
+        "iconStrokeWidth": 1.5
+    },
+    "fonts": {
+        "interfaceScale": 0.7,
+        "sdfEdgeWidth": 1.0
+    },
+    "icons": {
+        "close": "x.svg",
+        "quit": "workbench-quit.svg"
+    },
+    "edit": {
+        "fonts": {
+            "terminalScale": 0.7,
+            "sourceEditorScale": 0.7,
+            "mainPanelScale": 0.56
+        },
+        "icons": {
+            "arrow-down": "arrow-down.svg",
+            "arrow-left": "arrow-left.svg",
+            "arrow-right": "arrow-right.svg",
+            "arrow-up": "arrow-up.svg",
+            "bolt": "bolt.svg",
+            "broom": "broom.svg",
+            "bug": "bug.svg",
+            "cmake": "cmake.svg",
+            "cog-pencil": "cog-pencil.svg",
+            "cog": "cog.svg",
+            "collapse-all": "collapse-all.svg",
+            "copy": "copy.svg",
+            "dependencies": "dependencies.svg",
+            "docker": "docker.svg",
+            "dot": "dot.svg",
+            "expand-all": "expand-all.svg",
+            "eye": "eye.svg",
+            "flutter": "flutter.svg",
+            "folder": "folder.svg",
+            "funnel": "funnel.svg",
+            "git-commit-horizontal": "git-commit-horizontal.svg",
+            "golang": "golang.svg",
+            "hammer": "hammer.svg",
+            "list-checks": "list-checks.svg",
+            "logs": "logs.svg",
+            "pause": "pause.svg",
+            "play": "play.svg",
+            "plus": "plus.svg",
+            "project": "project.svg",
+            "refresh": "refresh.svg",
+            "save": "save.svg",
+            "search-files": "search-files.svg",
+            "search-symbols": "search-symbols.svg",
+            "search-text": "search-text.svg",
+            "sort": "sort.svg",
+            "square": "square.svg",
+            "step-into": "step-into.svg",
+            "step-out": "step-out.svg",
+            "step-over": "step-over.svg",
+            "symbol-tree": "symbol-tree.svg",
+            "tag": "tag.svg",
+            "terminal": "terminal.svg",
+            "trash": "trash.svg",
+            "undo": "undo.svg"
+        }
+    },
+    "workbench": {
+        "layout": {
+            "desktopPadding": 12,
+            "quitButtonSize": [20, 20],
+            "desktopIconSize": [138, 92],
+            "glyphSize": [54, 54],
+            "categoryInitialRect": [76, 260, 410, 360],
+            "categoryMinimumSize": [185, 176],
+            "categoryCascadeOffset": 26,
+            "categoryFramePadding": 0,
+            "categoryTitleHeight": 25,
+            "categoryTitlePadding": 2,
+            "categoryCloseButtonSize": [16, 16],
+            "categoryCloseIconSize": [9, 9],
+            "categoryScrollWidth": 18,
+            "categoryRowHeight": 96,
+            "categoryGripHeight": 18,
+            "categoryGripIconSize": [10, 10],
+            "categoryResizeEdge": 6
+        },
+        "chrome": {
+            "statusBar": "RAISED",
+            "desktopIcon": "FLAT",
+            "categoryFrame": "RAISED",
+            "categoryTitle": "RAISED",
+            "categoryScrollTrack": "LOWERED",
+            "categoryScrollThumb": "RAISED",
+            "categoryGrip": "RAISED"
+        },
+        "icons": {
+            "categoryGripIcon": "workbench-resize.svg"
+        },
+        "colors": {
+            "categoryFrameBackground": [0.260067, 0.395881, 0.516881, 1.0],
+            "inactiveTitleText": [0.767376, 0.826657, 0.886004, 1.0]
+        }
+    }
+}

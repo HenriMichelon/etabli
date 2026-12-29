@@ -3,6 +3,7 @@ export module etabli.edit.window;
 import std;
 import etabli.context;
 import etabli.edit.events;
+import etabli.resources.font;
 import etabli.edit.file_actions;
 import etabli.edit.sources.lsp_client;
 import etabli.edit.sources.lsp_servers;
@@ -68,16 +69,16 @@ export namespace etabli::edit {
               sidebar{std::make_shared<DockedPanel>(
                   Rect{
                       0.0f,
-                      DOCK_BOTTOM,
+                      theme.BAR_HEIGHT,
                       DEFAULT_SIDEBAR_WIDTH,
-                      DOCK_TOP - DOCK_BOTTOM},
+                      DOCK_TOP - theme.BAR_HEIGHT},
                   theme,
                   std::string{},
                   ui::Window::RESIZEABLE_RIGHT)},
               bottomPanel{std::make_shared<BottomPanel>(
                   Rect{
                       DEFAULT_SIDEBAR_WIDTH,
-                      DOCK_BOTTOM,
+                      theme.BAR_HEIGHT,
                       VECTOR_2D_SCREEN_SIZE - DEFAULT_SIDEBAR_WIDTH,
                       DEFAULT_BOTTOM_HEIGHT},
                   theme,
@@ -89,12 +90,10 @@ export namespace etabli::edit {
                   theme,
                   preferences,
                   [this] { selectProject(); }} {
-            window.setUiDefaultFontScale(
-                static_cast<float>(preferences.getFontScale("interface", window.getUiDefaultFontScale())));
             context.languageServers.configure(preferences.getLanguageServerCommands());
-            sidebar->setMinimumSize(160.0f, DOCK_TOP - DOCK_BOTTOM);
-            sidebar->setMaximumSize(VECTOR_2D_SCREEN_SIZE - 160.0f, DOCK_TOP - DOCK_BOTTOM);
-            bottomPanel->setMaximumSize(VECTOR_2D_SCREEN_SIZE, DOCK_TOP - DOCK_BOTTOM - MIN_WORKSPACE_HEIGHT);
+            sidebar->setMinimumSize(160.0f, DOCK_TOP - theme.BAR_HEIGHT);
+            sidebar->setMaximumSize(VECTOR_2D_SCREEN_SIZE - 160.0f, DOCK_TOP - theme.BAR_HEIGHT);
+            bottomPanel->setMaximumSize(VECTOR_2D_SCREEN_SIZE, DOCK_TOP - theme.BAR_HEIGHT - MIN_WORKSPACE_HEIGHT);
             window.addUiWindow(sidebar);
             window.addUiWindow(bottomPanel);
             sidebar->setOnResize([this](const DockedPanel &panel) {
@@ -116,6 +115,22 @@ export namespace etabli::edit {
             sourceArea = std::make_shared<ui::Window>(sourceAreaRect());
             window.addUiWindow(sourceArea);
             sourceTabs = sourceArea->create<EditorsTabBar>(ui::Alignment::FILL, context, theme);
+            subscriptions.subscribe(APPEARANCE_CHANGED, [this](const auto &event) {
+                theme = event.payload;
+                configureWindowStyle(window, theme);
+                const auto dockHeight = DOCK_TOP - theme.BAR_HEIGHT;
+                sidebar->setMinimumSize(160.0f, dockHeight);
+                sidebar->setMaximumSize(VECTOR_2D_SCREEN_SIZE - 160.0f, dockHeight);
+                auto sidebarRect = sidebar->getRect();
+                sidebarRect.y = theme.BAR_HEIGHT;
+                sidebarRect.height = dockHeight;
+                sidebar->setRect(sidebarRect);
+                bottomPanel->setMaximumSize(VECTOR_2D_SCREEN_SIZE, dockHeight - MIN_WORKSPACE_HEIGHT);
+                auto bottomRect = bottomPanel->getRect();
+                bottomRect.y = theme.BAR_HEIGHT;
+                bottomPanel->setRect(bottomRect);
+                resizeSourceArea();
+            });
             subscriptions.subscribe(QUERY_PROJECT_DIRECTORY, [this](const auto &signal) {
                 if (signal.payload.windowId == window.id && project) {
                     signal.payload.directory = project->getDirectory();
@@ -238,7 +253,6 @@ export namespace etabli::edit {
         NativeWindow &getNativeWindow() { return window; }
 
     private:
-        static constexpr float DOCK_BOTTOM{30.0f};
         static constexpr float DOCK_TOP{VECTOR_2D_SCREEN_SIZE - Theme::MAIN_TOOLBAR_HEIGHT};
         static constexpr float DEFAULT_SIDEBAR_WIDTH{280.0f};
         static constexpr float DEFAULT_BOTTOM_HEIGHT{210.0f};
@@ -266,9 +280,8 @@ export namespace etabli::edit {
             NativeWindow &window,
             const Theme &theme) {
             window.setUiDefaultStyle(Theme::loadUiStyle());
-            if (theme.INTERFACE_SDF_THRESHOLD) {
-                window.setUiDefaultFontSdfThreshold(*theme.INTERFACE_SDF_THRESHOLD);
-            }
+            window.setUiDefaultFontScale(theme.INTERFACE_FONT_SCALE);
+            window.setUiDefaultFontSdfThreshold(theme.INTERFACE_SDF_THRESHOLD.value_or(FontParams{}.threshold));
             window.setUiDefaultFontSdfEdgeWidth(theme.SDF_EDGE_WIDTH);
             return window;
         }

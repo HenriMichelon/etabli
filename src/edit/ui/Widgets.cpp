@@ -1,6 +1,8 @@
 module etabli.edit.ui.widgets;
 
 import std;
+import etabli.edit.events;
+import etabli.ui.icon;
 import etabli.edit.ui.theme;
 import etabli.renderers.vector_2d;
 import etabli.ui.alignment;
@@ -18,7 +20,10 @@ namespace etabli::edit {
     std::shared_ptr<ui::TabContainer> Widgets::addPanelTabs(ui::Widget &parent) const {
         const auto tabs = parent.create<ui::TabContainer>(ui::Alignment::FILL);
         tabs->setResources("");
-        tabs->setTabBarHeight(Theme::DEBUG_TAB_HEIGHT);
+        tabs->setTabBarHeight(theme.BAR_HEIGHT);
+        tabs->subscribe(APPEARANCE_CHANGED, [tabs = tabs.get()](const auto &event) {
+            tabs->setTabBarHeight(event.payload.BAR_HEIGHT);
+        });
         return tabs;
     }
 
@@ -26,17 +31,26 @@ namespace etabli::edit {
         ui::Widget &parent,
         const bool drawBackground) const {
         const auto bar = parent.create<ui::Panel>(ui::Alignment::TOP);
-        bar->setSize(VECTOR_2D_SCREEN_SIZE, PANEL_TOOLBAR_HEIGHT);
+        bar->setSize(VECTOR_2D_SCREEN_SIZE, theme.BAR_HEIGHT);
         bar->setDrawBackground(drawBackground);
         bar->setPadding(theme.COMPACT_PADDING);
+        bar->subscribe(APPEARANCE_CHANGED, [bar = bar.get()](const auto &event) {
+            bar->setSize(VECTOR_2D_SCREEN_SIZE, event.payload.BAR_HEIGHT);
+            bar->setPadding(event.payload.COMPACT_PADDING);
+        });
         return bar;
     }
 
     std::shared_ptr<ui::IconSVG> Widgets::createIcon(const std::string &iconName) const {
-        const auto path = (getResourceDirectory() / "icons" / iconName).generic_u8string();
-        const auto icon = std::make_shared<ui::IconSVG>(std::string{path.begin(), path.end()}, theme.ICON_STROKE_WIDTH);
+        const auto icon = std::make_shared<ui::IconSVG>();
         icon->setSize(ICON_SIZE, ICON_SIZE);
-        icon->setScale(theme.ICON_SCALE);
+        const auto applyIcon = [widget = icon.get(), iconName](const Theme &appearance) {
+            const auto path = (getResourceDirectory() / "icons" / Theme::iconFile(iconName)).generic_u8string();
+            widget->setSVG(std::string{path.begin(), path.end()}, appearance.ICON_STROKE_WIDTH);
+            widget->setScale(appearance.ICON_SCALE);
+        };
+        applyIcon(theme);
+        icon->subscribe(APPEARANCE_CHANGED, [applyIcon](const auto &event) { applyIcon(event.payload); });
         return icon;
     }
 

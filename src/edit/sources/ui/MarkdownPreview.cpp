@@ -3,6 +3,7 @@ module etabli.edit.sources.markdown_preview;
 import std;
 import etabli.context;
 import etabli.edit.events;
+import etabli.ui.style_resource;
 import etabli.edit.sources.actions;
 import etabli.edit.sources.editor_font;
 import etabli.edit.sources.syntax;
@@ -316,17 +317,22 @@ namespace etabli::edit {
 
     void MarkdownPreview::onAttach() {
         allowFocus = true;
-        const auto background = create<ui::Panel>(
-            "color=" + to_string(Theme::SOURCE_EDITOR_BACKGROUND_COLOR),
-            ui::Alignment::FILL);
+        const auto background = create<ui::Panel>(ui::Alignment::FILL);
         background->setDrawBackground(true);
         background->setPadding(Theme::MARKDOWN_PREVIEW_PADDING);
         document = background->create<ui::RichTextArea>(Theme::MARKDOWN_PREVIEW_RESOURCE, ui::Alignment::FILL);
         document->setDrawBackground(false);
         document->setResources("");
-        document->setFonts(nullptr, nullptr, nullptr, loadEditorFont());
-        document->setLinkColor(Theme::sourceTokenColor(TokenType::BUILTIN));
-        document->setCodeColor(Theme::sourceTokenColor(TokenType::STRING));
+        const auto updateAppearance = [this, background] {
+            background->setResource(
+                std::make_shared<ui::StyleResource>("color=" + to_string(Theme::SOURCE_EDITOR_BACKGROUND_COLOR())));
+            document->setFonts(nullptr, nullptr, nullptr, loadEditorFont());
+            document->setLinkColor(Theme::sourceTokenColor(TokenType::BUILTIN));
+            document->setCodeColor(Theme::sourceTokenColor(TokenType::STRING));
+            background->refresh();
+        };
+        updateAppearance();
+        subscribe(APPEARANCE_CHANGED, [updateAppearance](const auto &) { updateAppearance(); });
         subscribe(ui::UIEvent::OnLink, document->id, [this](const auto &event) { openLink(event.payload.target); });
         refreshDocument();
     }

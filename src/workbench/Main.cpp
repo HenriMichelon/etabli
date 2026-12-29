@@ -18,8 +18,15 @@ int etabliMain(
     etabli::Locale::load("workbench");
     const auto backend = etabli::parseGraphicsBackend(argc, argv, vireo::Backend::VULKAN);
     const etabli::ContextConfiguration contextConfiguration{.backendConfiguration = {.backend = backend}};
-    const auto themeDirectory = etabli::getResourceDirectory() / "workbench" / "themes";
-    const etabli::workbench::theme::Theme theme{themeDirectory / "default.json", themeDirectory / "workbench.json"};
+    std::string_view themeId{"workbench3d"};
+    for (int index = 1; index < argc; ++index) {
+        const std::string_view argument{argv[index]};
+        constexpr std::string_view option{"--theme="};
+        if (argument.starts_with(option)) {
+            themeId = argument.substr(option.size());
+        }
+    }
+    const etabli::workbench::theme::Theme theme{themeId};
     etabli::UiRendererConfiguration rendererConfiguration;
     if (const auto &color = theme.getDesktopBackground()) {
         rendererConfiguration.clearColor = {color->r, color->g, color->b, color->a};

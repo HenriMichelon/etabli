@@ -14,6 +14,7 @@ import etabli.ui.core;
 import etabli.ui.event;
 import etabli.ui.floating_window;
 import etabli.ui.icon_svg;
+import etabli.ui.icon;
 import etabli.ui.panel;
 import etabli.ui.text;
 import etabli.utils;
@@ -33,6 +34,11 @@ namespace etabli::workbench {
           appearance{appearance},
           window{configuration} {
         window.setUiDefaultStyle(appearance.createStyle());
+        window.setUiDefaultFontScale(appearance.getFontScale());
+        if (const auto threshold = appearance.getFontSdfThreshold()) {
+            window.setUiDefaultFontSdfThreshold(*threshold);
+        }
+        window.setUiDefaultFontSdfEdgeWidth(appearance.getFontSdfEdgeWidth());
         desktop = window.createUiWindow(RECT_FULLSCREEN);
         const auto iconDirectory = getResourceDirectory() / "icons";
         const auto &layout = appearance.getLayout();
@@ -40,10 +46,12 @@ namespace etabli::workbench {
         const auto bar = desktop->create<ui::Box>(appearance.getStatusBarResource(), ui::Alignment::TOP);
         bar->setPadding(layout.statusBarPadding);
         const auto quit = bar->create<ui::Button>(appearance.getQuitButtonResource(), ui::Alignment::RIGHTCENTER);
-        quit->create<ui::IconSVG>(
+        const auto quitIcon = quit->create<ui::IconSVG>(
             appearance.getQuitIconResource(),
             ui::Alignment::CENTER,
-            (iconDirectory / appearance.getQuitIcon()).string());
+            (iconDirectory / appearance.getQuitIcon()).string(),
+            appearance.getIconStrokeWidth());
+        quitIcon->setScale(appearance.getIconScale());
         bar->create<ui::Text>(ui::Alignment::LEFTCENTER, _T("workbench_title"));
         desktop->subscribe(ui::UIEvent::OnClick, quit->id, [](const auto &) { ctx().events.push(QUIT); });
         desktop->subscribe(ui::UIEvent::OnKeyDown, quit->id, [](const auto &event) {

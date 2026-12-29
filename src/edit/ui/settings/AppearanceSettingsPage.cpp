@@ -8,15 +8,16 @@ import etabli.ui.alignment;
 import etabli.ui.core;
 import etabli.ui.event;
 import etabli.ui.text;
+import etabli.ui.theme_document;
 import etabli.ui.drop_down_list;
 
 namespace etabli::edit {
     void AppearanceSettingsPage::onAttach() {
         create<ui::Text>(ui::Alignment::TOP, _T("settings_theme"));
         auto themes = Theme::availableThemes();
-        themes.insert(themes.begin(), ThemeInfo{"default", _T("settings_theme_default")});
+        themes.insert(themes.begin(), ui::ThemeInfo{"default", _T("settings_theme_default")});
         const auto activeTheme = Preferences{}.getEditorTheme();
-        const auto selected = std::ranges::find(themes, activeTheme, &ThemeInfo::id);
+        const auto selected = std::ranges::find(themes, activeTheme, &ui::ThemeInfo::id);
         std::vector<std::string> names;
         names.reserve(themes.size());
         for (const auto &theme : themes) {

@@ -31,7 +31,6 @@ export namespace etabli::edit {
         void showProjectTab(const std::shared_ptr<ui::Widget> &content);
 
     private:
-        static constexpr float TAB_HEIGHT{30.0f};
         static constexpr float MIN_EXPANDED_HEIGHT{100.0f};
 
         ui::TooltipManager &tooltips;

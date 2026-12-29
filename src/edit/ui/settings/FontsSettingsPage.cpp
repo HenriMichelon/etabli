@@ -1,5 +1,8 @@
 module etabli.edit.ui.settings.fonts;
 import std;
+import etabli.context;
+import etabli.edit.events;
+import etabli.event_manager;
 import etabli.edit.preferences;
 import etabli.edit.ui.theme;
 import etabli.locale;
@@ -16,11 +19,12 @@ namespace etabli::edit {
             const char *label;
             float fallback;
         };
+        const auto theme = Theme::load();
         const std::array fields{
-            FontScaleField{"interface", "settings_font_interface", getFontScale()},
-            FontScaleField{"terminal", "settings_font_terminal", Theme{}.TERMINAL_FONT_SCALE},
-            FontScaleField{"mainPanel", "settings_font_main_panel", Theme::TREEVIEW_FONT_SCALE},
-            FontScaleField{"sourceEditor", "settings_font_source_editor", Theme::SOURCE_EDITOR_FONT_SCALE}};
+            FontScaleField{"interface", "settings_font_interface", theme.INTERFACE_FONT_SCALE},
+            FontScaleField{"terminal", "settings_font_terminal", theme.TERMINAL_FONT_SCALE},
+            FontScaleField{"mainPanel", "settings_font_main_panel", theme.MAIN_PANEL_FONT_SCALE},
+            FontScaleField{"sourceEditor", "settings_font_source_editor", theme.SOURCE_FONT_SCALE}};
         for (const auto &[key, label, fallback] : fields) {
             create<ui::Text>(ui::Alignment::TOP, _T(label));
             const auto spin = create<ui::SpinBox>(
@@ -36,8 +40,8 @@ namespace etabli::edit {
                 if (saved != event.payload.value) {
                     field->setValue(saved);
                 }
+                ctx().events.push(APPEARANCE_CHANGED, Theme::load());
             });
         }
-        create<ui::Text>(ui::Alignment::TOP, _T("settings_restart"));
     }
 }

@@ -41,7 +41,11 @@ namespace etabli::edit {
         TabContainer::eventAttach();
         setFontScale(theme.MAIN_PANEL_FONT_SCALE);
         setResources("");
-        setTabBarHeight(Theme::TAB_BAR_HEIGHT);
+        setTabBarHeight(theme.BAR_HEIGHT);
+        subscribe(APPEARANCE_CHANGED, [this](const auto &event) {
+            setTabBarHeight(event.payload.BAR_HEIGHT);
+            setFontScale(event.payload.MAIN_PANEL_FONT_SCALE);
+        });
         const Widgets widgets{theme};
         const auto bar = getTabBar();
         const auto expand = widgets.addIconButton(*bar, "expand-all.svg", ui::Alignment::RIGHTCENTER);

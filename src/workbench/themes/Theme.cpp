@@ -6,50 +6,10 @@ import etabli.json;
 import etabli.ui.core;
 import etabli.ui.floating_window;
 import etabli.ui.icon_svg;
+import etabli.ui.theme_document;
 
 namespace etabli::workbench::theme {
     namespace {
-        struct ThemeSection {
-            JsonValue base;
-            JsonValue overrides;
-
-            JsonValue operator[](const std::string &key) const {
-                const auto value = overrides[key];
-                return value.isValid() ? value : base[key];
-            }
-        };
-
-        JsonDocument readTheme(
-            const std::filesystem::path &path,
-            bool allowEmpty) {
-            try {
-                std::ifstream stream{path};
-                if (!stream) {
-                    throw std::runtime_error("Cannot open file");
-                }
-                stream >> std::ws;
-                auto document = allowEmpty && stream.eof() && !stream.bad() ? JsonDocument::parse("{}")
-                                                                            : JsonDocument::parse(stream);
-                if (!document.getRoot().isObject()) {
-                    throw std::runtime_error("Expected a theme object");
-                }
-                return document;
-            } catch (const std::runtime_error &error) {
-                throw std::runtime_error(std::format("Workbench theme '{}': {}", path.string(), error.what()));
-            }
-        }
-
-        ThemeSection readSection(
-            const ThemeSection &root,
-            const std::string &key) {
-            const ThemeSection section{root.base[key], root.overrides[key]};
-            if ((section.base.isValid() && !section.base.isObject()) ||
-                (section.overrides.isValid() && !section.overrides.isObject())) {
-                throw std::runtime_error(std::format("Expected a '{}' object", key));
-            }
-            return section;
-        }
-
         float readNumber(
             const JsonValue &value,
             std::string_view key) {
@@ -71,7 +31,7 @@ namespace etabli::workbench::theme {
         }
 
         float readSpacing(
-            const ThemeSection &object,
+            const JsonValue &object,
             const std::string &key) {
             const auto number = readNumber(object[key], key);
             if (number < 0.0f) {
@@ -81,7 +41,7 @@ namespace etabli::workbench::theme {
         }
 
         Size readSize(
-            const ThemeSection &object,
+            const JsonValue &object,
             const std::string &key) {
             const auto value = object[key];
             if (!value.isArray() || value.getSize() != 2) {
@@ -91,7 +51,7 @@ namespace etabli::workbench::theme {
         }
 
         Rect readRect(
-            const ThemeSection &object,
+            const JsonValue &object,
             const std::string &key) {
             const auto value = object[key];
             if (!value.isArray() || value.getSize() != 4) {
@@ -105,16 +65,18 @@ namespace etabli::workbench::theme {
             };
         }
 
-        ThemeLayout readLayout(const ThemeSection &layout) {
+        ThemeLayout readLayout(
+            const JsonValue &layout,
+            const ui::ThemeDocument &document) {
             return {
                 .desktopPadding = readSpacing(layout, "desktopPadding"),
-                .statusBarHeight = readLength(layout["statusBarHeight"], "statusBarHeight"),
-                .statusBarPadding = readSpacing(layout, "statusBarPadding"),
+                .statusBarHeight = document.size("barHeight"),
+                .statusBarPadding = document.size("compactPadding"),
                 .quitButtonSize = readSize(layout, "quitButtonSize"),
-                .quitIconSize = readSize(layout, "quitIconSize"),
+                .quitIconSize = {document.size("icon"), document.size("icon")},
                 .desktopIconSize = readSize(layout, "desktopIconSize"),
                 .glyphSize = readSize(layout, "glyphSize"),
-                .iconPadding = readSpacing(layout, "iconPadding"),
+                .iconPadding = document.size("compactPadding"),
                 .categoryInitialRect = readRect(layout, "categoryInitialRect"),
                 .categoryMinimumSize = readSize(layout, "categoryMinimumSize"),
                 .categoryCascadeOffset = readSpacing(layout, "categoryCascadeOffset"),
@@ -132,7 +94,7 @@ namespace etabli::workbench::theme {
         }
 
         std::string readRelief(
-            const ThemeSection &chrome,
+            const JsonValue &chrome,
             const std::string &key) {
             auto value = chrome[key].getString();
             if (value != "FLAT" && value != "RAISED" && value != "LOWERED") {
@@ -141,17 +103,9 @@ namespace etabli::workbench::theme {
             return value;
         }
 
-        std::string readIcon(
-            const ThemeSection &chrome,
-            const std::string &key) {
-            auto value = chrome[key].getString();
-            if (!value.ends_with(".svg") || value.contains('\0') || value.find_first_of("/\\:") != std::string::npos) {
-                throw std::runtime_error(std::format("'{}' must be an SVG file name", key));
-            }
-            return value;
-        }
-
-        ThemeChrome readChrome(const ThemeSection &chrome) {
+        ThemeChrome readChrome(
+            const JsonValue &chrome,
+            const ui::ThemeDocument &document) {
             return {
                 .statusBar = readRelief(chrome, "statusBar"),
                 .desktopIcon = readRelief(chrome, "desktopIcon"),
@@ -160,97 +114,52 @@ namespace etabli::workbench::theme {
                 .categoryScrollTrack = readRelief(chrome, "categoryScrollTrack"),
                 .categoryScrollThumb = readRelief(chrome, "categoryScrollThumb"),
                 .categoryGrip = readRelief(chrome, "categoryGrip"),
-                .quitIcon = readIcon(chrome, "quitIcon"),
-                .categoryCloseIcon = readIcon(chrome, "categoryCloseIcon"),
-                .categoryGripIcon = readIcon(chrome, "categoryGripIcon"),
+                .quitIcon = document.icon("workbench", "quit"),
+                .categoryCloseIcon = document.icon("workbench", "close"),
+                .categoryGripIcon = document.icon("workbench", "categoryGripIcon"),
             };
         }
 
         std::string sizeResource(Size size) { return std::format("width={};height={}", size.width, size.height); }
 
-        std::optional<Color> readColor(
-            const ThemeSection &colors,
-            const std::string &key) {
-            const auto value = colors[key];
-            if (!value.isValid()) {
-                return std::nullopt;
-            }
-            if (!value.isArray() || value.getSize() != 4) {
-                throw std::runtime_error(std::format("Color '{}' must be an RGBA array", key));
-            }
-
-            std::array<float, 4> components{};
-            for (std::size_t index = 0; index < components.size(); ++index) {
-                const auto component = value[index];
-                const auto channel = component.getFloat();
-                if (!component.isNumber() || !(channel >= 0.0f && channel <= 1.0f)) {
-                    throw std::runtime_error(std::format("Color '{}' has a component outside [0, 1]", key));
-                }
-                components[index] = channel;
-            }
-
-            const auto linear = [](float channel) {
-                return channel <= 0.04045f ? channel / 12.92f : std::pow((channel + 0.055f) / 1.055f, 2.4f);
-            };
-            return Color{linear(components[0]), linear(components[1]), linear(components[2]), components[3]};
-        }
-
-        std::string formatColor(const Color &color) {
-            return std::format("{},{},{},{}", color.r, color.g, color.b, color.a);
-        }
-
         std::string withColor(
             std::string resource,
             const std::optional<Color> &color) {
             if (color) {
-                resource += ";color=" + formatColor(*color);
+                resource += ";color=" + ui::ThemeDocument::formatColor(*color);
             }
             return resource;
         }
     }
 
-    Theme::Theme(
-        const std::filesystem::path &basePath,
-        const std::filesystem::path &themePath) {
-        const auto base = readTheme(basePath, false);
-        const auto theme = readTheme(themePath, true);
-        const ThemeSection root{base.getRoot(), theme.getRoot()};
-        try {
-            styleName = root["style"].getString(ui::Style::DEFAULT_STYLE);
-            layout = readLayout(readSection(root, "layout"));
-            chrome = readChrome(readSection(root, "chrome"));
-            const auto colors = readSection(root, "colors");
-            constexpr std::array styleOptions{
-                std::pair{"text", "color_text"},
-                std::pair{"button", "color_button"},
-                std::pair{"styleShadowDark", "color_shadow_dark"},
-                std::pair{"styleShadowLight", "color_shadow_bright"},
-            };
-            for (const auto &[key, option] : styleOptions) {
-                if (const auto color = readColor(colors, key)) {
-                    styleColors.emplace(option, *color);
-                }
-            }
-
-            desktopBackground = readColor(colors, "desktopBackground");
-            statusBarBackground = readColor(colors, "statusBarBackground");
-            categoryFrameBackground = readColor(colors, "categoryFrameBackground");
-            categoryTitleBackground = readColor(colors, "categoryTitleBackground");
-            iconSelection = readColor(colors, "iconSelection");
-            inactiveTitleText = readColor(colors, "inactiveTitleText");
-        } catch (const std::runtime_error &error) {
-            throw std::runtime_error(
-                std::format("Workbench themes '{}' and '{}': {}", basePath.string(), themePath.string(), error.what()));
-        }
+    Theme::Theme(std::string_view id) : document{ui::ThemeDocument::load(id)} {
+        const auto root = document.getRoot();
+        const auto workbench = root["workbench"];
+        layout = readLayout(workbench["layout"], document);
+        chrome = readChrome(workbench["chrome"], document);
+        const auto colors = root["colors"];
+        const auto desktopColors = workbench["colors"];
+        desktopBackground = ui::ThemeDocument::readColor(colors["background"]);
+        statusBarBackground = ui::ThemeDocument::readColor(colors["foreground"]);
+        categoryTitleBackground = statusBarBackground;
+        iconSelection = ui::ThemeDocument::readColor(colors["selection"]);
+        categoryFrameBackground = ui::ThemeDocument::readColor(desktopColors["categoryFrameBackground"]);
+        inactiveTitleText = ui::ThemeDocument::readColor(desktopColors["inactiveTitleText"]);
     }
 
-    std::shared_ptr<ui::Style> Theme::createStyle() const {
-        auto style = ui::Style::create(styleName);
-        for (const auto &[option, color] : styleColors) {
-            style->setOption(option, formatColor(color));
-        }
-        return style;
+    std::shared_ptr<ui::Style> Theme::createStyle() const { return document.createStyle(); }
+
+    float Theme::getFontScale() const { return document.fontScale(); }
+
+    float Theme::getIconScale() const { return document.size("iconScale"); }
+
+    float Theme::getIconStrokeWidth() const { return document.size("iconStrokeWidth"); }
+
+    std::optional<float> Theme::getFontSdfThreshold() const {
+        return document.fontSdfThreshold("interfaceSdfThreshold");
     }
+
+    float Theme::getFontSdfEdgeWidth() const { return document.fontSdfThreshold("sdfEdgeWidth").value_or(1.0f); }
 
     std::string Theme::getStatusBarResource() const {
         return withColor(
@@ -283,8 +192,8 @@ namespace etabli::workbench::theme {
             .sideRailResource = std::format("width={}", layout.categoryScrollWidth),
             .gripResource = std::format("height={};style={}", layout.categoryGripHeight, chrome.categoryGrip),
             .gripIconResource = sizeResource(layout.categoryGripIconSize),
-            .closeIcon = ui::IconSVG::load((iconDirectory / chrome.categoryCloseIcon).string()),
-            .gripIcon = ui::IconSVG::load((iconDirectory / chrome.categoryGripIcon).string()),
+            .closeIcon = ui::IconSVG::load((iconDirectory / chrome.categoryCloseIcon).string(), getIconStrokeWidth()),
+            .gripIcon = ui::IconSVG::load((iconDirectory / chrome.categoryGripIcon).string(), getIconStrokeWidth()),
             .inactiveTitleColor = inactiveTitleText,
             .framePadding = layout.categoryFramePadding,
             .titlePadding = layout.categoryTitlePadding,

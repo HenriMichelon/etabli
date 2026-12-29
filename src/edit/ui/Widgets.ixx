@@ -38,7 +38,6 @@ export namespace etabli::edit {
             ui::Alignment alignment) const;
 
     private:
-        static constexpr float PANEL_TOOLBAR_HEIGHT{30.0f};
         const Theme &theme;
     };
 }

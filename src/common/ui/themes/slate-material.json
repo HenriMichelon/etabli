@@ -1,0 +1,159 @@
+{
+    "name": "Slate Material",
+    "style": "material",
+    "colors": {
+        "background": [0.2235, 0.2627, 0.3137, 1.0],
+        "foreground": [0.2745, 0.3216, 0.3804, 1.0],
+        "highlight": [0.3451, 0.4275, 0.5255, 1.0],
+        "selection": [0.5255, 0.7176, 0.9608, 0.32],
+        "styleShadowDeep": [0.1569, 0.1882, 0.2314, 1.0],
+        "textWarning": [0.9725, 0.7529, 0.3765, 1.0],
+        "textError": [1.0, 0.4745, 0.5333, 1.0],
+        "styleShadowLight": [0.3922, 0.4471, 0.5176, 1.0],
+        "styleShadowDark": [0.2039, 0.2392, 0.2863, 1.0],
+        "contentBackground": [0.1961, 0.2314, 0.2784, 1.0],
+        "textBackground": [0.1882, 0.2196, 0.2667, 1.0],
+        "text": [0.9294, 0.9451, 0.9686, 1.0],
+        "textDimmed": [0.7451, 0.7922, 0.8471, 1.0],
+        "separator": [0.3451, 0.4, 0.4745, 1.0],
+        "accent": [0.5255, 0.7176, 0.9608, 1.0],
+        "onAccent": [0.1882, 0.2196, 0.2667, 1.0],
+        "surface": [0.1961, 0.2314, 0.2784, 1.0],
+        "surfaceContainer": [0.2235, 0.2627, 0.3137, 1.0],
+        "outline": [0.3922, 0.4471, 0.5176, 1.0],
+        "outlineVariant": [0.3451, 0.4, 0.4745, 1.0]
+    },
+    "sizes": {
+        "barHeight": 30,
+        "compactPadding": 4,
+        "icon": 12,
+        "iconScale": 0.65,
+        "iconStrokeWidth": 1.5
+    },
+    "fonts": {
+        "interfaceScale": 0.7,
+        "sdfEdgeWidth": 1.0
+    },
+    "icons": {
+        "close": "x.svg",
+        "quit": "workbench-quit.svg"
+    },
+    "edit": {
+        "sourceEditor": {
+            "background": [0.1882, 0.2196, 0.2667, 1.0],
+            "gutter": [0.2196, 0.2588, 0.3098, 1.0],
+            "highlight": [0.2824, 0.3451, 0.4392, 1.0],
+            "text": [0.902, 0.9255, 0.9569, 1.0],
+            "keyword": [0.8078, 0.5686, 0.9804, 1.0],
+            "type": [0.3882, 0.851, 0.8157, 1.0],
+            "builtin": [0.4549, 0.7137, 1.0, 1.0],
+            "constant": [1.0, 0.6667, 0.4392, 1.0],
+            "number": [0.702, 0.8588, 0.4118, 1.0],
+            "string": [0.5961, 0.8275, 0.4039, 1.0],
+            "operator": [0.8, 0.8471, 0.9098, 1.0],
+            "function": [0.9765, 0.8039, 0.4118, 1.0],
+            "preprocessor": [0.6745, 0.6157, 1.0, 1.0],
+            "error": [1.0, 0.4745, 0.5333, 1.0]
+        },
+        "gitMarkers": {
+            "added": [0.2159, 0.6795, 0.1812, 1.0],
+            "modified": [0.1746, 0.4678, 1.0, 1.0],
+            "deleted": [1.0, 0.1912, 0.2462, 1.0],
+            "untracked": [0.9387, 0.5271, 0.117, 1.0]
+        },
+        "symbols": {
+            "namespace": [0.6172, 0.2831, 0.956, 1.0],
+            "type": [0.1248, 0.6939, 0.6308, 1.0],
+            "function": [0.9473, 0.6105, 0.1413, 1.0],
+            "variable": [0.1746, 0.4678, 1.0, 1.0],
+            "constant": [1.0, 0.402, 0.162, 1.0],
+            "value": [0.4508, 0.7084, 0.1413, 1.0],
+            "event": [0.8879, 0.2623, 0.5271, 1.0]
+        },
+        "fonts": {
+            "terminalScale": 0.7,
+            "sourceEditorScale": 0.7,
+            "mainPanelScale": 0.56
+        },
+        "icons": {
+            "arrow-down": "arrow-down.svg",
+            "arrow-left": "arrow-left.svg",
+            "arrow-right": "arrow-right.svg",
+            "arrow-up": "arrow-up.svg",
+            "bolt": "bolt.svg",
+            "broom": "broom.svg",
+            "bug": "bug.svg",
+            "cmake": "cmake.svg",
+            "cog-pencil": "cog-pencil.svg",
+            "cog": "cog.svg",
+            "collapse-all": "collapse-all.svg",
+            "copy": "copy.svg",
+            "dependencies": "dependencies.svg",
+            "docker": "docker.svg",
+            "dot": "dot.svg",
+            "expand-all": "expand-all.svg",
+            "eye": "eye.svg",
+            "flutter": "flutter.svg",
+            "folder": "folder.svg",
+            "funnel": "funnel.svg",
+            "git-commit-horizontal": "git-commit-horizontal.svg",
+            "golang": "golang.svg",
+            "hammer": "hammer.svg",
+            "list-checks": "list-checks.svg",
+            "logs": "logs.svg",
+            "pause": "pause.svg",
+            "play": "play.svg",
+            "plus": "plus.svg",
+            "project": "project.svg",
+            "refresh": "refresh.svg",
+            "save": "save.svg",
+            "search-files": "search-files.svg",
+            "search-symbols": "search-symbols.svg",
+            "search-text": "search-text.svg",
+            "sort": "sort.svg",
+            "square": "square.svg",
+            "step-into": "step-into.svg",
+            "step-out": "step-out.svg",
+            "step-over": "step-over.svg",
+            "symbol-tree": "symbol-tree.svg",
+            "tag": "tag.svg",
+            "terminal": "terminal.svg",
+            "trash": "trash.svg",
+            "undo": "undo.svg"
+        }
+    },
+    "workbench": {
+        "layout": {
+            "desktopPadding": 12,
+            "quitButtonSize": [20, 20],
+            "desktopIconSize": [138, 92],
+            "glyphSize": [54, 54],
+            "categoryInitialRect": [76, 260, 410, 360],
+            "categoryMinimumSize": [185, 176],
+            "categoryCascadeOffset": 26,
+            "categoryFramePadding": 0,
+            "categoryTitleHeight": 25,
+            "categoryTitlePadding": 2,
+            "categoryCloseButtonSize": [16, 16],
+            "categoryCloseIconSize": [9, 9],
+            "categoryScrollWidth": 18,
+            "categoryRowHeight": 96,
+            "categoryGripHeight": 18,
+            "categoryGripIconSize": [10, 10],
+            "categoryResizeEdge": 6
+        },
+        "chrome": {
+            "statusBar": "RAISED",
+            "desktopIcon": "FLAT",
+            "categoryFrame": "RAISED",
+            "categoryTitle": "RAISED",
+            "categoryScrollTrack": "LOWERED",
+            "categoryScrollThumb": "RAISED",
+            "categoryGrip": "RAISED"
+        },
+        "icons": {
+            "categoryGripIcon": "workbench-resize.svg"
+        },
+        "colors": {}
+    }
+}

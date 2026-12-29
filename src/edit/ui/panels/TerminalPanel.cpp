@@ -119,16 +119,24 @@ namespace etabli::edit {
     void TerminalPanel::setOnHiddenOutput(std::function<void()> callback) { onHiddenOutput = std::move(callback); }
 
     void TerminalPanel::onAttach() {
-        if (const auto font = loadEditorFont()) {
-            const auto gridFont = font->clone();
-            gridFont->setOutlineWidthRelative(0.0f);
-            gridFont->setOutlineWidthAbsolute(0.0f);
-            gridFont->setOutlineBlur(0.0f);
-            gridFont->setRoundedOutline(gridFont->getRoundedInterior());
-            gridFont->setOutlineColor({});
-            setFont(gridFont);
-        }
-        setFontScale(theme.TERMINAL_FONT_SCALE);
+        const auto updateFont = [this](float scale) {
+            if (const auto font = loadEditorFont()) {
+                const auto gridFont = font->clone();
+                gridFont->setOutlineWidthRelative(0.0f);
+                gridFont->setOutlineWidthAbsolute(0.0f);
+                gridFont->setOutlineBlur(0.0f);
+                gridFont->setRoundedOutline(gridFont->getRoundedInterior());
+                gridFont->setOutlineColor({});
+                setFont(gridFont);
+            }
+            setFontScale(scale);
+        };
+        updateFont(theme.TERMINAL_FONT_SCALE);
+        subscribe(APPEARANCE_CHANGED, [this, updateFont](const auto &event) {
+            updateFont(event.payload.TERMINAL_FONT_SCALE);
+            onResize();
+            refresh();
+        });
         setTabStop(false);
         setLayoutDirection(TextDirection::LTR);
         if (!externalSession) {

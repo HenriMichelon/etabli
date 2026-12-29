@@ -49,14 +49,8 @@ export namespace etabli::edit {
             bar = window.createUiWindow(Rect{0.0f, VECTOR_2D_SCREEN_SIZE - HEIGHT, VECTOR_2D_SCREEN_SIZE, HEIGHT});
             bar->setWidget(std::make_shared<ui::Panel>(), "", theme.COMPACT_PADDING);
 
-            const auto editor = Widgets{theme}.addIconButton(
-                bar->getWidget(),
-                "cog-pencil.svg",
-                ui::Alignment::LEFTCENTER);
-            const auto project = Widgets{theme}.addIconButton(
-                bar->getWidget(),
-                "project.svg",
-                ui::Alignment::LEFTCENTER);
+            const auto editor = Widgets{theme}.addIconButton(bar->getWidget(), "cog-pencil", ui::Alignment::LEFTCENTER);
+            const auto project = Widgets{theme}.addIconButton(bar->getWidget(), "project", ui::Alignment::LEFTCENTER);
             profileSelector = Widgets{theme}.addToolbarSelector(bar->getWidget(), ui::Alignment::RIGHTCENTER);
             projectSelector = Widgets{theme}.addToolbarSelector(bar->getWidget(), ui::Alignment::RIGHTCENTER);
             projectSelector->setPlaceHolder(_T("project_type_directory"));

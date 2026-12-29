@@ -15,19 +15,13 @@ namespace etabli::edit {
         };
 
         EditorSdfSettings editorSdfSettings() {
-            if (Preferences{}.getEditorTheme() != "windows95") {
-                return {};
-            }
-            static const auto settings = [] {
-                const auto theme = Theme::load();
-                return EditorSdfSettings{theme.MONOSPACE_SDF_THRESHOLD, theme.SDF_EDGE_WIDTH};
-            }();
-            return settings;
+            const auto theme = Theme::load();
+            return {theme.MONOSPACE_SDF_THRESHOLD, theme.SDF_EDGE_WIDTH};
         }
     }
 
     float getSourceEditorFontScale() {
-        return static_cast<float>(Preferences{}.getFontScale("sourceEditor", Theme::SOURCE_EDITOR_FONT_SCALE));
+        return static_cast<float>(Preferences{}.getFontScale("sourceEditor", Theme::load().SOURCE_FONT_SCALE));
     }
 
     std::shared_ptr<Font> loadEditorFont() {
