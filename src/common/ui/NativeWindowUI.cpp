@@ -1,7 +1,14 @@
 module etabli.ui.core;
 
 import std;
+import vireo;
 import etabli.context;
+import etabli.event_manager;
+import etabli.geometry_2d;
+import etabli.renderers.vector_2d;
+import etabli.resources.unique;
+import etabli.window_backend;
+import etabli.window_event;
 import etabli.resources.font;
 import etabli.ui.default_font;
 import etabli.ui.event;
@@ -29,6 +36,8 @@ namespace etabli {
         std::set<std::shared_ptr<ui::Window>> removedWindows;
         std::shared_ptr<ui::Window> focusedWindow;
         std::shared_ptr<ui::Window> modalWindow;
+        std::weak_ptr<ui::Window> pointerWindow;
+        bool stackWindows = false;
         float defaultFontScale = 0.7f;
         std::uint32_t buttons = 0;
 
@@ -101,6 +110,7 @@ namespace etabli {
                 .rendering = std::move(rendering),
                 .requestedExtent = extent,
                 .renderedExtent = swapExtent});
+        uiState->stackWindows = configuration.stackUiWindows;
         resizeUi(swapExtent);
     }
 
@@ -245,7 +255,11 @@ namespace etabli {
         std::uint32_t highestLayer = ui::Window::MODAL_LAYER - 1;
         for (const auto &window : uiState->windows) {
             if (!window->isModal()) {
-                highestLayer = std::max(highestLayer, window->draw(0));
+                if (uiState->stackWindows && window->isVisible()) {
+                    highestLayer = window->draw(highestLayer + 1);
+                } else {
+                    highestLayer = std::max(highestLayer, window->draw(0));
+                }
             }
         }
         for (const auto &window : uiState->windows) {
@@ -279,6 +293,22 @@ namespace etabli {
             window->_eventShow();
         }
         return window;
+    }
+
+    void NativeWindow::activateUiWindow(const std::shared_ptr<ui::Window> &window) {
+        if (!uiState || !window) {
+            return;
+        }
+        auto lock = std::lock_guard(uiState->windowsMutex);
+        const auto position = std::ranges::find(uiState->windows, window);
+        if (!uiState->stackWindows || position == uiState->windows.end() || !window->isVisible() ||
+            uiState->removedWindows.contains(window)) {
+            return;
+        }
+        uiState->windows.splice(uiState->windows.end(), uiState->windows, position);
+        if (!uiState->modalWindow || uiState->modalWindow == window) {
+            setUiFocusedWindow(window);
+        }
     }
 
     void NativeWindow::updateUiModalWindow() {
@@ -342,6 +372,69 @@ namespace etabli {
 
         if (event.type == Type::mouseMoved) {
             ctx().events.push(ui::UIEvent::OnMouseMove, {.buttonsState = uiState->buttons, .x = x, .y = y}, id);
+        }
+
+        if (uiState->stackWindows && !modalVisible) {
+            const auto windows = uiState->windows | std::views::reverse;
+            const auto hit = std::ranges::find_if(windows, [&](const auto &window) {
+                return window->isVisible() && !uiState->removedWindows.contains(window) &&
+                       window->getRect().contains(x, y);
+            });
+            const auto hovered = hit == windows.end() ? nullptr : *hit;
+            auto target = uiState->pointerWindow.lock();
+            if (!target || !target->isVisible() || uiState->removedWindows.contains(target)) {
+                target = hovered;
+                uiState->pointerWindow.reset();
+            }
+
+            if (event.type == Type::mouseMoved) {
+                for (const auto &previous : uiState->mouseMoveWindows) {
+                    if (previous != target) {
+                        previous->clearMouseHover();
+                    }
+                }
+                uiState->mouseMoveWindows.clear();
+                if (target) {
+                    uiState->mouseMoveWindows.push_back(target);
+                }
+            }
+
+            if (event.type == Type::mouseButtonReleased && event.mouse.button == MouseButton::left) {
+                uiState->pointerWindow.reset();
+                ctx().events.push(ui::UIEvent::OnMouseUp, {.button = event.mouse.button, .x = x, .y = y}, id);
+            }
+            if (!target) {
+                return false;
+            }
+
+            const auto &rect = target->getRect();
+            const auto localX = x - rect.x;
+            const auto localY = y - rect.y;
+            switch (event.type) {
+            case Type::mouseMoved:
+                target->_eventMouseMove(uiState->buttons, localX, localY);
+                break;
+            case Type::mouseButtonPressed:
+                if (event.mouse.button == MouseButton::left) {
+                    uiState->pointerWindow = target;
+                    setUiFocusedWindow(target);
+                }
+                target->_eventMouseDown(event.mouse.button, localX, localY);
+                break;
+            case Type::mouseButtonReleased:
+                target->_eventMouseUp(event.mouse.button, localX, localY);
+                break;
+            case Type::mouseScrolled:
+                if (event.mouse.scrollY > 0) {
+                    target->_eventMouseDown(MouseButton::wheel, localX, localY);
+                } else if (event.mouse.scrollY < 0) {
+                    target->_eventMouseUp(MouseButton::wheel, localX, localY);
+                }
+                break;
+            default:
+                break;
+            }
+            return true;
         }
 
         std::list<std::shared_ptr<ui::Window>> hovered;

@@ -17,6 +17,7 @@ import etabli.ui.panel;
 import etabli.ui.text;
 import etabli.utils;
 import etabli.window_event;
+import etabli.workbench.category_window;
 import etabli.workbench.desktop_icon;
 import etabli.workbench.events;
 import etabli.workbench.theme;
@@ -25,7 +26,7 @@ import etabli.workbench.tool_catalog;
 namespace etabli::workbench {
     WorkbenchWindow::WorkbenchWindow(const NativeWindowConfiguration &configuration) : window{configuration} {
         window.setUiDefaultStyle(theme::createStyle());
-        const auto desktop = window.createUiWindow(RECT_FULLSCREEN);
+        desktop = window.createUiWindow(RECT_FULLSCREEN);
         const auto iconDirectory = getResourceDirectory() / "icons";
 
         const auto bar = desktop->create<ui::Box>(std::string{theme::TITLE_BAR_RESOURCE}, ui::Alignment::TOP);
@@ -74,9 +75,89 @@ namespace etabli::workbench {
                 const auto &request = entry.kind == DesktopEntryKind::TOOL ? LAUNCH_TOOL : OPEN_CATEGORY;
                 ctx().events.push(request, std::string{entry.id});
             });
+            if (entry.kind == DesktopEntryKind::CATEGORY) {
+                categoryIcons.emplace(entry.id, icon);
+            }
             if (!desktop->getFocusedWidget()) {
                 icon->setFocus();
             }
         }
+        subscriptions.subscribe(OPEN_CATEGORY, [this](const auto &event) { openCategory(event.payload); });
+        subscriptions.subscribe(ACTIVATE_CATEGORY, [this](const auto &event) { activateCategory(event.payload); });
+        subscriptions.subscribe(CLOSE_CATEGORY, [this](const auto &event) { closeCategory(event.payload); });
+    }
+
+    void WorkbenchWindow::openCategory(const std::string &id) {
+        const auto open = std::ranges::find(categories, std::string_view{id}, &CategoryWindow::getCategoryId);
+        if (open != categories.end()) {
+            activateCategory(id);
+            if (!(*open)->getFocusedWidget()) {
+                (*open)->focusNextWidget();
+            }
+            return;
+        }
+
+        const auto entry = std::ranges::find_if(DESKTOP_ENTRIES, [&id](const DesktopEntry &item) {
+            return item.kind == DesktopEntryKind::CATEGORY && item.id == id;
+        });
+        if (entry == DESKTOP_ENTRIES.end()) {
+            return;
+        }
+
+        const Rect workspace{
+            0.0f,
+            theme::STATUS_BAR_HEIGHT,
+            desktop->getWidth(),
+            desktop->getHeight() - theme::TITLE_BAR_HEIGHT - theme::STATUS_BAR_HEIGHT,
+        };
+        auto rect = theme::CATEGORY_INITIAL_RECT;
+        if (const auto saved = savedRects.find(id); saved != savedRects.end()) {
+            rect = saved->second;
+        } else {
+            const auto offset = static_cast<float>(categories.size()) * theme::CATEGORY_CASCADE_OFFSET;
+            rect.x += offset;
+            rect.y -= offset;
+        }
+        rect.x = std::clamp(rect.x, workspace.x, workspace.x + workspace.width - rect.width);
+        rect.y = std::clamp(rect.y, workspace.y, workspace.y + workspace.height - rect.height);
+
+        const auto category = std::make_shared<CategoryWindow>(*entry, workspace, rect);
+        window.addUiWindow(category);
+        categories.push_back(category);
+        window.activateUiWindow(category);
+        category->focusNextWidget();
+    }
+
+    void WorkbenchWindow::activateCategory(std::string_view id) {
+        const auto category = std::ranges::find(categories, std::string_view{id}, &CategoryWindow::getCategoryId);
+        if (category != categories.end()) {
+            window.activateUiWindow(*category);
+            categories.splice(categories.end(), categories, category);
+        }
+    }
+
+    void WorkbenchWindow::closeCategory(const std::string &id) {
+        const auto found = std::ranges::find(categories, std::string_view{id}, &CategoryWindow::getCategoryId);
+        if (found == categories.end()) {
+            return;
+        }
+
+        const auto category = *found;
+        savedRects.insert_or_assign(id, category->getRect());
+        categories.erase(found);
+
+        if (!categories.empty()) {
+            const auto &next = categories.back();
+            window.activateUiWindow(next);
+            next->focusNextWidget();
+        } else {
+            const auto shortcut = categoryIcons.find(id);
+            if (shortcut != categoryIcons.end()) {
+                if (const auto icon = shortcut->second.lock()) {
+                    icon->setFocus();
+                }
+            }
+        }
+        category->close();
     }
 }

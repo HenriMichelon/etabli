@@ -11,10 +11,11 @@ export namespace etabli::workbench {
         const char *label;
         const char *icon;
         const char *executable{};
+        std::string_view category{};
     };
 
     inline constexpr std::array DESKTOP_ENTRIES{
-        DesktopEntry{DesktopEntryKind::TOOL, "edit", "workbench_edit", "workbench-edit.svg", "edit"},
+        DesktopEntry{DesktopEntryKind::TOOL, "edit", "workbench_edit", "workbench-edit.svg", "edit", "development"},
         DesktopEntry{DesktopEntryKind::CATEGORY, "development", "workbench_development", "workbench-development.svg"},
     };
 }

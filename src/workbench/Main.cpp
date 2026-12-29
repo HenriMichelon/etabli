@@ -22,6 +22,7 @@ int etabliMain(
         .rendererConfiguration = {.clearColor = etabli::workbench::theme::DESKTOP_COLOR},
         .swapChainConfiguration = {.format = etabli::getSwapChainFormat(backend)},
         .appId = "etabli-workbench",
+        .stackUiWindows = true,
     };
     etabli::Context context{contextConfiguration};
     etabli::workbench::Workbench workbench{configuration};

@@ -38,6 +38,7 @@ export namespace etabli {
         SwapChainConfiguration swapChainConfiguration;
         std::filesystem::path iconPath;
         std::string appId;
+        bool stackUiWindows = false;
     };
 
     class NativeWindow : public UniqueResource {
@@ -68,6 +69,7 @@ export namespace etabli {
         KeyModifiers getInputModifiers() const { return inputModifiers; }
         std::shared_ptr<ui::Window> addUiWindow(const std::shared_ptr<ui::Window> &window);
         std::shared_ptr<ui::Window> createUiWindow(const Rect &rect);
+        void activateUiWindow(const std::shared_ptr<ui::Window> &window);
         void removeUiWindow(const std::shared_ptr<ui::Window> &window);
         std::shared_ptr<ui::Window> findUiWindow(const std::string &name) const;
         float getUiDefaultFontScale() const;
