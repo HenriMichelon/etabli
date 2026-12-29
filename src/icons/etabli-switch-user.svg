@@ -1,7 +1,16 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48" stroke="#172639" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round">
-    <circle cx="16" cy="14" r="6" fill="#e7c4a0"/>
-    <path d="M5 37v-5a11 11 0 0 1 22 0v5Z" fill="#a5bbd2"/>
-    <circle cx="32" cy="18" r="5" fill="#e7c4a0"/>
-    <path d="M24 39v-4a9 9 0 0 1 18 0v4Z" fill="#78a987"/>
-    <path d="M28 7h12m-4-4 4 4-4 4" fill="none"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">
+    <path d="M2 21v-4a6 6 0 1 1 12 0v4Z" fill="#243448"/>
+    <path d="M3 20v-3a5 5 0 0 1 10 0v3Z" fill="#6fa5d1"/>
+    <path d="M3 19h10v1H3Z" fill="#4879aa"/>
+    <circle cx="8" cy="8" r="4" fill="#3d3437"/>
+    <circle cx="8" cy="8" r="3" fill="#efbc84"/>
+    <path d="M7 6h2v1H7Z" fill="#ffdbad"/>
+    <path d="M11 22v-4a6 6 0 1 1 12 0v4Z" fill="#253b36"/>
+    <path d="M12 21v-3a5 5 0 0 1 10 0v3Z" fill="#79b68d"/>
+    <path d="M12 20h10v1H12Z" fill="#4a8d69"/>
+    <circle cx="17" cy="10" r="4" fill="#3d3437"/>
+    <circle cx="17" cy="10" r="3" fill="#db9f70"/>
+    <path d="M16 8h2v1h-2Z" fill="#ffcd9f"/>
+    <path d="M13 2h5V0l5 4-5 4V6h-5Z" fill="#243448"/>
+    <path d="M14 3h5V2l2.5 2L19 6V5h-5Z" fill="#a6c4df"/>
 </svg>
