@@ -27,4 +27,5 @@ export namespace etabli {
     inline constexpr Event<> OPEN_KEYMAP{};
     inline constexpr Event<> QUIT{};
     inline constexpr Event<> CATEGORY_VIEW_CHANGED{};
+    inline constexpr Event<> SETTINGS_VIEW_CHANGED{};
 }

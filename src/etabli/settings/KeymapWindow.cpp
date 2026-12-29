@@ -2,6 +2,7 @@ module etabli.app.keymap_window;
 
 import std;
 import etabli.app.keymap;
+import etabli.app.settings_window;
 import etabli.app.theme;
 import etabli.geometry_2d;
 import etabli.locale;
@@ -10,11 +11,9 @@ import etabli.ui.button;
 import etabli.ui.core;
 import etabli.ui.drop_down_list;
 import etabli.ui.event;
-import etabli.ui.floating_window;
 import etabli.ui.key_chord;
 import etabli.ui.panel;
 import etabli.ui.text;
-import etabli.utils;
 import etabli.window_event;
 
 namespace etabli {
@@ -35,19 +34,16 @@ namespace etabli {
         Rect rect,
         std::string selection,
         const theme::Theme &appearance)
-        : ui::FloatingWindow{
-              ui::FloatingWindowConfiguration{
-                  .title = _T("etabli_keymap"),
-                  .initialRect = rect,
-                  .workspace = workspace,
-                  .minimumWidth = appearance.getLayout().categoryMinimumSize.width,
-                  .minimumHeight = appearance.getKeymapMinimumHeight()},
-              appearance.createWorkbenchWindowStyle(getResourceDirectory() / "icons")},
-          appearance{appearance},
+        : SettingsWindow{
+              _T("etabli_keymap"),
+              workspace,
+              rect,
+              appearance.getKeymapMinimumHeight(),
+              appearance},
           restoredSelection{std::move(selection)} {}
 
     void KeymapWindow::onAttach() {
-        ui::FloatingWindow::onAttach();
+        SettingsWindow::onAttach();
         auto &content = getContent();
         const auto field = "height=" + std::to_string(appearance.getSettingsFieldHeight());
         std::vector<std::string> labels;
@@ -115,7 +111,7 @@ namespace etabli {
     }
 
     void KeymapWindow::onLostFocus() {
-        ui::FloatingWindow::onLostFocus();
+        SettingsWindow::onLostFocus();
         captureIndex.reset();
         if (status) {
             status->setText({});

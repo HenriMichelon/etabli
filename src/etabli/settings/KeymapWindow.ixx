@@ -1,15 +1,15 @@
 export module etabli.app.keymap_window;
 
 import std;
+import etabli.app.settings_window;
 import etabli.app.theme;
 import etabli.geometry_2d;
 import etabli.ui.drop_down_list;
-import etabli.ui.floating_window;
 import etabli.ui.text;
 import etabli.window_event;
 
 export namespace etabli {
-    class KeymapWindow : public ui::FloatingWindow {
+    class KeymapWindow : public SettingsWindow {
     public:
         KeymapWindow(
             Rect workspace,
@@ -22,7 +22,6 @@ export namespace etabli {
         std::string getSelection() const;
 
     private:
-        const theme::Theme &appearance;
         std::string restoredSelection;
         std::shared_ptr<ui::DropDownList> contexts;
         std::shared_ptr<ui::DropDownList> bindings;

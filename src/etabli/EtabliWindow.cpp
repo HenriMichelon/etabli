@@ -2,7 +2,7 @@ module etabli.app.window;
 
 import std;
 import etabli.app.desktop_window;
-import etabli.app.settings_window;
+import etabli.app.settings_home_window;
 import etabli.app.keymap_window;
 import etabli.app.keymap;
 import etabli.app.directory_window;
@@ -182,18 +182,23 @@ namespace etabli {
     void EtabliWindow::openSettings(std::optional<WindowState> restoredState) {
         if (!settings) {
             const auto saved = restoredState ? restoredState : windowStates.load({"settings", ""});
-            const auto rect = saved ? saved->rect : appearance.getLayout().categoryInitialRect;
-            settings = std::make_shared<SettingsWindow>(getWorkspace(), rect, appearance);
+            settings = std::make_shared<SettingsHomeWindow>(
+                getWorkspace(),
+                getInitialWindowRect(saved),
+                saved && saved->listView,
+                saved ? saved->zoom : 1.0f,
+                saved && saved->showHiddenFiles,
+                appearance);
             settings->setDefaultKeyboardCloseEnabled(false);
             window.addUiWindow(settings);
             settings->subscribe(ui::UIEvent::OnClose, settings->id, [this](const auto &) {
+                windowStates.save({"settings", ""}, getSettingsWindowState());
                 const auto closing = std::exchange(settings, {});
-                windowStates.save({"settings", ""}, {closing->getRect()});
                 closing->close();
             });
-            settings->subscribe(ui::FloatingWindow::OnGeometryCommitted, settings->id, [this](const auto &) {
-                windowStates.save({"settings", ""}, {settings->getRect()});
-            });
+            const auto save = [this](const auto &) { windowStates.save({"settings", ""}, getSettingsWindowState()); };
+            settings->subscribe(ui::FloatingWindow::OnGeometryCommitted, settings->id, save);
+            settings->subscribe(SETTINGS_VIEW_CHANGED, settings->id, save);
         }
         window.activateUiWindow(settings);
         if (!settings->getFocusedWidget()) {
@@ -204,13 +209,11 @@ namespace etabli {
     void EtabliWindow::openKeymap(std::optional<WindowState> restoredState) {
         if (!keymapSettings) {
             const auto saved = restoredState ? restoredState : windowStates.load({"keymap", ""});
-            const auto rect = saved ? saved->rect : appearance.getLayout().categoryInitialRect;
             keymapSettings = std::make_shared<KeymapWindow>(
                 getWorkspace(),
-                rect,
+                getInitialWindowRect(saved),
                 saved ? saved->selection : std::string{},
                 appearance);
-            keymapSettings->setDefaultKeyboardCloseEnabled(false);
             window.addUiWindow(keymapSettings);
             keymapSettings->subscribe(ui::UIEvent::OnClose, keymapSettings->id, [this](const auto &) {
                 windowStates.save({"keymap", ""}, getKeymapWindowState());
@@ -228,12 +231,32 @@ namespace etabli {
         }
     }
 
+    WindowState EtabliWindow::getSettingsWindowState() const {
+        return {settings->getRect(), settings->isListView(), settings->getZoom(), settings->showsHiddenFiles()};
+    }
+
     WindowState EtabliWindow::getKeymapWindowState() const {
         return {.rect = keymapSettings->getRect(), .selection = keymapSettings->getSelection()};
     }
 
     Rect EtabliWindow::getWorkspace() const {
         return {0.0f, 0.0f, desktop->getWidth(), desktop->getHeight() - appearance.getLayout().statusBarHeight};
+    }
+
+    Rect EtabliWindow::getInitialWindowRect(const std::optional<WindowState> &saved) const {
+        if (saved) {
+            return saved->rect;
+        }
+
+        const auto &layout = appearance.getLayout();
+        const auto windowCount = categories.size() + directories.size() +
+                                 static_cast<std::size_t>(settings != nullptr) +
+                                 static_cast<std::size_t>(keymapSettings != nullptr);
+        const auto offset = static_cast<float>(windowCount) * layout.categoryCascadeOffset;
+        auto rect = layout.categoryInitialRect;
+        rect.x += offset;
+        rect.y -= offset;
+        return rect;
     }
 
     void EtabliWindow::openDirectory(
@@ -245,19 +268,13 @@ namespace etabli {
             return;
         }
 
-        const auto &layout = appearance.getLayout();
-        auto rect = layout.categoryInitialRect;
-        const auto offset = static_cast<float>(categories.size() + directories.size()) * layout.categoryCascadeOffset;
-        rect.x += offset;
-        rect.y -= offset;
         const WindowStateKey locationKey{"location", request.id};
         const auto stateKey = request.roots.size() == 1 ? WindowStateStore::directoryKey(request.roots.front())
                                                         : locationKey;
         const auto saved = restoredState ? restoredState : windowStates.load(stateKey);
+        auto rect = getInitialWindowRect(saved);
         auto initialState = restoredState;
-        if (saved) {
-            rect = saved->rect;
-        } else if (const auto &parent = request.parentState) {
+        if (const auto &parent = request.parentState; !saved && parent) {
             rect.width = parent->rect.width;
             rect.height = parent->rect.height;
             initialState = WindowState{rect, parent->listView, parent->zoom, parent->showHiddenFiles};
@@ -318,22 +335,12 @@ namespace etabli {
             return;
         }
 
-        const auto &layout = appearance.getLayout();
-        auto rect = layout.categoryInitialRect;
         const auto saved = restoredState ? restoredState : windowStates.load({"category", id});
-        if (saved) {
-            rect = saved->rect;
-        } else {
-            const auto offset = static_cast<float>(categories.size() + directories.size()) *
-                                layout.categoryCascadeOffset;
-            rect.x += offset;
-            rect.y -= offset;
-        }
         const auto category = std::make_shared<CategoryWindow>(
             *entry,
             catalog.getEntries(),
             getWorkspace(),
-            rect,
+            getInitialWindowRect(saved),
             saved && saved->listView,
             saved ? saved->zoom : 1.0f,
             saved && saved->showHiddenFiles,
@@ -454,7 +461,7 @@ namespace etabli {
             });
         }
         if (settings) {
-            const WindowState state{settings->getRect()};
+            const auto state = getSettingsWindowState();
             windowStates.save({"settings", ""}, state);
             session.push_back({{"settings", ""}, {}, state});
         }
