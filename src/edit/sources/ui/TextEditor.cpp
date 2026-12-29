@@ -203,6 +203,7 @@ namespace etabli::edit {
         updateScrollBars();
     }
     void TextEditor::onDetach() {
+        updateTextCursor(false);
         definitionPointer.reset();
         definitionControlKeys = 0;
         definitionControlHeld = false;
@@ -1987,6 +1988,7 @@ namespace etabli::edit {
         const std::uint32_t buttonsState,
         const float x,
         const float y) {
+        updateTextCursor(isEnabled() && codeRect.contains(x, y));
         definitionPointer = buttonsState == 0 ? std::optional{Point2D{x, y}} : std::nullopt;
         definitionControlHeld = getNativeWindow().getInputModifiers().ctrl;
         if (!definitionControlHeld) {
@@ -2091,6 +2093,7 @@ namespace etabli::edit {
     }
 
     void TextEditor::onHide() {
+        updateTextCursor(false);
         definitionPointer.reset();
         definitionControlKeys = 0;
         definitionControlHeld = false;
@@ -2099,7 +2102,18 @@ namespace etabli::edit {
         dismissHover();
     }
 
+    void TextEditor::updateTextCursor(const bool active) {
+        if (textCursorActive == active) {
+            return;
+        }
+        textCursorActive = active;
+        if (isAttached()) {
+            getNativeWindow().setMouseCursor(active ? MouseCursor::text : MouseCursor::arrow);
+        }
+    }
+
     void TextEditor::onMouseLeave() {
+        updateTextCursor(false);
         definitionPointer.reset();
         dismissDefinitionHover();
         dismissHover();
@@ -2253,6 +2267,9 @@ namespace etabli::edit {
                 return true;
             }
             selecting = false;
+        }
+        if (!codeRect.contains(x, y)) {
+            updateTextCursor(false);
         }
         return Widget::eventMouseMove(buttonsState, x, y);
     }

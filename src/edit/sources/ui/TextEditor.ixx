@@ -270,6 +270,7 @@ export namespace etabli::edit {
         Position caret;
         Position anchor;
         bool selecting{false};
+        bool textCursorActive{false};
         bool centerCaretPending{false};
         bool readOnly{false};
         std::size_t textRevision{0};
@@ -331,6 +332,7 @@ export namespace etabli::edit {
         float hoverY{0.0f};
         std::vector<Diagnostic> diagnostics;
 
+        void updateTextCursor(bool active);
         void requestCompletion(bool immediate);
         void dismissCompletion();
         void acceptCompletion();

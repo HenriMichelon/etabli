@@ -314,6 +314,9 @@ export namespace etabli {
             case MouseCursor::dragForbidden:
                 glyph = 0;
                 break;
+            case MouseCursor::text:
+                glyph = 152;
+                break;
             case MouseCursor::arrow:
                 break;
             }

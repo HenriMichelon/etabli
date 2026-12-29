@@ -51,6 +51,8 @@ namespace etabli {
             return {"drag-move.svg", 2, 2};
         case MouseCursor::dragForbidden:
             return {"drag-forbidden.svg", 2, 2};
+        case MouseCursor::text:
+            return {"text.svg", 16, 16};
         case MouseCursor::arrow:
             return {"arrow.svg", 2, 2};
         }

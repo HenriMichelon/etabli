@@ -238,6 +238,9 @@ export namespace etabli {
             case MouseCursor::dragForbidden:
                 resource = 32648;
                 break;
+            case MouseCursor::text:
+                resource = 32513;
+                break;
             case MouseCursor::arrow:
                 break;
             }

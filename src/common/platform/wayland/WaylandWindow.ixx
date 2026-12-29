@@ -232,6 +232,10 @@ export namespace etabli {
                 name = "not-allowed";
                 fallback = "X_cursor";
                 break;
+            case MouseCursor::text:
+                name = "text";
+                fallback = "xterm";
+                break;
             case MouseCursor::arrow:
                 break;
             }
