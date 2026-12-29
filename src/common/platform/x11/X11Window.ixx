@@ -20,7 +20,8 @@ export namespace etabli {
             bool maximized = false,
             WindowSize iconSize = {},
             std::span<const std::uint32_t> iconPixels = {},
-            const std::string &appId = {}) {
+            const std::string &appId = {},
+            bool fullscreen = false) {
             int screenIndex = 0;
             connection.reset(xcb_connect(nullptr, &screenIndex));
             if (!connection || xcb_connection_has_error(connection.get())) {
@@ -108,8 +109,13 @@ export namespace etabli {
             if (!iconPixels.empty()) {
                 setWindowIcon(iconSize, iconPixels);
             }
-            if (maximized) {
-                const xcb_atom_t states[]{atom("_NET_WM_STATE_MAXIMIZED_VERT"), atom("_NET_WM_STATE_MAXIMIZED_HORZ")};
+            if (fullscreen || maximized) {
+                std::vector<xcb_atom_t> states;
+                if (fullscreen) {
+                    states.push_back(atom("_NET_WM_STATE_FULLSCREEN"));
+                } else {
+                    states = {atom("_NET_WM_STATE_MAXIMIZED_VERT"), atom("_NET_WM_STATE_MAXIMIZED_HORZ")};
+                }
                 check(xcb_change_property_checked(
                     connection.get(),
                     XCB_PROP_MODE_REPLACE,
@@ -117,8 +123,8 @@ export namespace etabli {
                     atom("_NET_WM_STATE"),
                     XCB_ATOM_ATOM,
                     32,
-                    std::size(states),
-                    states));
+                    static_cast<std::uint32_t>(states.size()),
+                    states.data()));
             }
             check(xcb_map_window_checked(connection.get(), window));
             updateModifierMasks();

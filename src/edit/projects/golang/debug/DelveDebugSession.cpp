@@ -12,6 +12,7 @@ module;
 module etabli.edit.projects.golang.debug.session;
 
 import std;
+import etabli.edit.projects.golang.workspace;
 import etabli.edit.sources.dap_debug_session;
 import etabli.edit.sources.debug_actions;
 import etabli.edit.sources.debug_session;
@@ -33,15 +34,15 @@ namespace etabli::edit {
 
     DelveDebugSession::DelveDebugSession(
         std::filesystem::path directory,
-        std::string command)
+        std::string command,
+        std::filesystem::path workspace)
         : DapDebugSession{"go"},
           directory{std::filesystem::absolute(directory)},
-          program{
-              command == "." ? this->directory
-                             : this->directory / "cmd" /
-                                   std::filesystem::path{std::u8string{
-                                       command.begin(),
-                                       command.end()}}} {}
+          program{(this->directory / std::filesystem::path{std::u8string{
+                                         command.begin(),
+                                         command.end()}})
+                      .lexically_normal()},
+          workspace{std::move(workspace)} {}
 
     DelveDebugSession::~DelveDebugSession() {
         closeTransport();
@@ -90,7 +91,10 @@ namespace etabli::edit {
                 [this](int) {
                     const auto lock = std::lock_guard{processMutex};
                     processExited = true;
-                });
+                },
+                false,
+                std::function<void(std::string_view)>{},
+                goWorkspaceEnvironment(workspace));
         } catch (const std::runtime_error &error) {
             throw std::runtime_error(_T("go_debug_start_failed") + " " + error.what());
         }

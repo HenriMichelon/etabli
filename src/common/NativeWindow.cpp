@@ -99,10 +99,18 @@ namespace etabli {
         const auto [width, height] = configuration.size;
         const auto system = configuration.system;
         const auto maximized = configuration.mode == NativeWindowMode::MAXIMIZED;
+        const auto fullscreen = configuration.mode == NativeWindowMode::FULLSCREEN;
 #ifdef _WIN32
         if (system == WindowSystem::automatic || system == WindowSystem::win32) {
             const auto icon = loadWindowIcon(configuration.iconPath);
-            backend = std::make_unique<Win32Window>(title, width, height, maximized, icon.size, icon.pixels);
+            backend = std::make_unique<Win32Window>(
+                title,
+                width,
+                height,
+                maximized,
+                icon.size,
+                icon.pixels,
+                fullscreen);
             return;
         }
 #else
@@ -114,7 +122,8 @@ namespace etabli {
                 height,
                 configuration.withUi,
                 maximized,
-                configuration.appId);
+                configuration.appId,
+                fullscreen);
             return;
         }
         if (system == WindowSystem::automatic) {
@@ -127,7 +136,8 @@ namespace etabli {
                         height,
                         configuration.withUi,
                         maximized,
-                        configuration.appId);
+                        configuration.appId,
+                        fullscreen);
                     return;
                 } catch (const std::runtime_error &) {
                     if (!std::getenv("DISPLAY")) {
@@ -142,7 +152,8 @@ namespace etabli {
                 height,
                 configuration.withUi,
                 maximized,
-                configuration.appId);
+                configuration.appId,
+                fullscreen);
             return;
 #endif
         }
@@ -150,14 +161,8 @@ namespace etabli {
 #ifdef USE_X11
         if (system == WindowSystem::automatic || system == WindowSystem::x11) {
             const auto icon = loadWindowIcon(configuration.iconPath);
-            backend = std::make_unique<X11Window>(
-                title,
-                width,
-                height,
-                maximized,
-                icon.size,
-                icon.pixels,
-                configuration.appId);
+            backend = std::make_unique<
+                X11Window>(title, width, height, maximized, icon.size, icon.pixels, configuration.appId, fullscreen);
             return;
         }
 #endif

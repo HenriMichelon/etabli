@@ -51,7 +51,7 @@ export namespace etabli::edit {
                 [this](const auto &instance) {
                     const auto selection = [this](const auto &item) -> ProjectSelection {
                         const auto relative = item.getDirectory().lexically_relative(directory);
-                        const auto path = relative.generic_u8string();
+                        const auto path = (relative.empty() ? item.getDirectory() : relative).generic_u8string();
                         return {item.getTypeLabel(), {path.begin(), path.end()}};
                     };
                     if constexpr (requires { *instance; }) {

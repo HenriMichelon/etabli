@@ -1,0 +1,90 @@
+export module etabli.workbench.desktop_icon;
+
+import std;
+import etabli.context;
+import etabli.event_manager;
+import etabli.geometry_2d;
+import etabli.resources.unique;
+import etabli.ui.alignment;
+import etabli.ui.box;
+import etabli.ui.core;
+import etabli.ui.icon_svg;
+import etabli.ui.text;
+import etabli.window_event;
+import etabli.workbench.events;
+import etabli.workbench.theme;
+
+export namespace etabli::workbench {
+    class DesktopIcon final : public ui::Box {
+    public:
+        DesktopIcon() {
+            allowFocus = true;
+            consumeMouseEvent = true;
+            setDrawBackground(false);
+            setPadding(theme::ICON_PADDING);
+        }
+
+        void setContent(
+            const std::string &label,
+            const std::string &iconPath) {
+            create<ui::IconSVG>(std::string{theme::GLYPH_RESOURCE}, ui::Alignment::TOPCENTER, iconPath);
+            create<ui::Text>(ui::Alignment::TOPCENTER, label);
+        }
+
+        bool eventMouseDown(
+            MouseButton button,
+            float x,
+            float y) override {
+            if (button != MouseButton::left) {
+                return false;
+            }
+            return Box::eventMouseDown(button, x, y);
+        }
+
+        bool eventMouseUp(
+            MouseButton button,
+            float x,
+            float y) override {
+            if (button != MouseButton::left || !isPushed()) {
+                return false;
+            }
+            const auto inside = getRect().contains(x, y);
+            Box::eventMouseUp(button, x, y);
+            setPushed(false);
+            if (!inside) {
+                lastClick.reset();
+                return false;
+            }
+            const auto now = std::chrono::steady_clock::now();
+            if (lastClick && now - *lastClick <= DOUBLE_CLICK_INTERVAL) {
+                lastClick.reset();
+                activate();
+            } else {
+                lastClick = now;
+            }
+            return true;
+        }
+
+        bool onKeyDown(KeyCode key) override {
+            if (key != KeyCode::enter) {
+                return false;
+            }
+            lastClick.reset();
+            activate();
+            return true;
+        }
+
+        void onGotFocus() override { setDrawBackground(true); }
+
+        void onLostFocus() override {
+            lastClick.reset();
+            setDrawBackground(false);
+        }
+
+    private:
+        static constexpr auto DOUBLE_CLICK_INTERVAL = std::chrono::milliseconds{400};
+        std::optional<std::chrono::steady_clock::time_point> lastClick;
+
+        void activate() const { ctx().events.push(DESKTOP_ICON_ACTIVATED, id); }
+    };
+}

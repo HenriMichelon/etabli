@@ -12,7 +12,8 @@ export namespace etabli::edit {
     public:
         DelveDebugSession(
             std::filesystem::path directory,
-            std::string command);
+            std::string command,
+            std::filesystem::path workspace);
         ~DelveDebugSession() override;
 
         void launch(const std::vector<Breakpoint> &breakpoints) override;
@@ -22,6 +23,7 @@ export namespace etabli::edit {
 
         std::filesystem::path directory;
         std::filesystem::path program;
+        std::filesystem::path workspace;
         std::filesystem::path buildDirectory;
         std::mutex processMutex;
         std::string processOutput;

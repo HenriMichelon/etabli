@@ -13,6 +13,7 @@ import etabli.event_subscriptions;
 import etabli.process_runner;
 import etabli.resources.unique;
 import etabli.timer;
+import etabli.types;
 import etabli.ui.core;
 
 export namespace etabli::edit {
@@ -23,7 +24,9 @@ export namespace etabli::edit {
 
     class GoProject {
     public:
-        GoProject(std::filesystem::path directory);
+        GoProject(
+            std::filesystem::path directory,
+            std::filesystem::path workspace = {});
         ~GoProject();
 
         const std::filesystem::path &getDirectory() const { return directory; }
@@ -44,8 +47,10 @@ export namespace etabli::edit {
     private:
         UniqueResource eventTarget;
         std::filesystem::path directory;
+        std::filesystem::path workspace;
         GoHelper go;
         BottomPanel *bottomPanel{};
+        unique_id windowId{};
         ProjectPreferences *preferences{};
         std::shared_ptr<GoOutputPanel> output;
         std::shared_ptr<DebugPanel> debugger;
@@ -58,9 +63,18 @@ export namespace etabli::edit {
         std::vector<std::string> commands;
         EventSubscriptions subscriptions;
         std::map<std::string, GoExecution> executions;
+        std::unique_ptr<ProcessRunner> discovery;
+        std::filesystem::file_time_type workspaceStamp{std::filesystem::file_time_type::min()};
+        std::filesystem::file_time_type workspaceSumStamp{std::filesystem::file_time_type::min()};
+        bool discovered{};
+        bool discoveryFailed{};
+        bool refreshPending{};
+        std::string reloadAfterDiscovery;
 
         void publishState() const;
         void refreshCommands();
+        void completeDiscovery(const GoDiscovery &result);
+        void reloadCommand(const std::string &name);
         void pollChanges();
         void selectCommand(const std::string &name);
         void run(

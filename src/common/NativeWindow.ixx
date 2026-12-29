@@ -15,6 +15,7 @@ export namespace etabli {
     enum class NativeWindowMode {
         NORMAL,
         MAXIMIZED,
+        FULLSCREEN,
     };
 
     struct UiRendererConfiguration {

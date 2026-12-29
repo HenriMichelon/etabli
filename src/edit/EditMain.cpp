@@ -1,54 +1,26 @@
-#include <csignal>
 import std;
 import vireo;
+import etabli.application_entry;
 import etabli.context;
 import etabli.edit;
 import etabli.edit.events;
+import etabli.graphics_backend;
 import etabli.locale;
 import etabli.log;
 import etabli.native_window;
 import etabli.utils;
 
-namespace {
-    std::atomic_flag interrupted;
-
-    void handleInterrupt(int) { interrupted.test_and_set(std::memory_order_relaxed); }
-}
-
 int etabliMain(
     int argc,
     char **argv) try {
-    if (std::signal(SIGINT, handleInterrupt) == SIG_ERR) {
-        throw std::runtime_error("Unable to install the SIGINT handler");
-    }
+    etabli::installInterruptHandler();
 
     etabli::Locale::load("common");
     etabli::Locale::load("edit");
 
-    auto backend = vireo::Backend::VULKAN;
-    if constexpr (vireo::getPlatform() == vireo::Platform::WINDOWS) {
-        backend = vireo::Backend::DIRECTX;
-    }
-
-    constexpr std::string_view backendOption{"--backend="};
-    for (int index = 1; index < argc; ++index) {
-        const std::string_view argument{argv[index]};
-        if (!argument.starts_with(backendOption)) {
-            continue;
-        }
-
-        const auto value = argument.substr(backendOption.size());
-        if (value == "VULKAN") {
-            backend = vireo::Backend::VULKAN;
-        } else if (value == "DIRECTX") {
-            backend = vireo::Backend::DIRECTX;
-        } else {
-            throw std::invalid_argument("Invalid value for --backend. Expected VULKAN or DIRECTX.");
-        }
-    }
-
-    const auto swapChainFormat = backend == vireo::Backend::DIRECTX ? vireo::ImageFormat::R8G8B8A8_SRGB
-                                                                    : vireo::ImageFormat::B8G8R8A8_SRGB;
+    constexpr auto defaultBackend = vireo::getPlatform() == vireo::Platform::WINDOWS ? vireo::Backend::DIRECTX
+                                                                                     : vireo::Backend::VULKAN;
+    const auto backend = etabli::parseGraphicsBackend(argc, argv, defaultBackend);
     const etabli::ContextConfiguration contextConfiguration{.backendConfiguration = {.backend = backend}};
 
     auto iconPath = etabli::getResourceDirectory() / "icons" / "edit.png";
@@ -59,7 +31,9 @@ int etabliMain(
         .mode = etabli::NativeWindowMode::MAXIMIZED,
         .rendererConfiguration = {.clearColor = {0.032f, 0.036f, 0.045f, 1.0f}},
         .swapChainConfiguration =
-            {.format = swapChainFormat, .presentMode = vireo::PresentMode::VSYNC, .framesInFlight = 1},
+            {.format = etabli::getSwapChainFormat(backend),
+             .presentMode = vireo::PresentMode::VSYNC,
+             .framesInFlight = 1},
         .iconPath = std::move(iconPath),
         .appId = "etabli-edit"};
 
@@ -83,7 +57,7 @@ int etabliMain(
     });
 
     etabli::edit::Edit edit{windowConfiguration};
-    return edit.run([] { return interrupted.test(std::memory_order_relaxed); });
+    return edit.run(etabli::isInterrupted);
 } catch (const std::exception &error) {
     std::cerr << error.what() << '\n';
     return 1;

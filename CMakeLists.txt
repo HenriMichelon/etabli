@@ -58,16 +58,18 @@ include(cmake/shaders.cmake)
 #######################################################
 file(GLOB_RECURSE ETABLI_SOURCES CONFIGURE_DEPENDS "${SRC_DIR}/*.cpp")
 list(FILTER ETABLI_SOURCES EXCLUDE REGEX "/platform/[^/]+/Main[.]cpp$")
-list(FILTER ETABLI_SOURCES EXCLUDE REGEX "/platform/[^/]+/(DirectoryWatcher|ProcessRunner)[.]cpp$")
+list(FILTER ETABLI_SOURCES EXCLUDE REGEX "/platform/[^/]+/(DirectoryWatcher|ProcessRunner|ToolLauncher)[.]cpp$")
 list(FILTER ETABLI_SOURCES EXCLUDE REGEX "/ui/")
 if(WIN32)
     list(APPEND ETABLI_SOURCES
             "${SRC_DIR}/platform/win32/DirectoryWatcher.cpp"
-            "${SRC_DIR}/platform/win32/ProcessRunner.cpp")
+            "${SRC_DIR}/platform/win32/ProcessRunner.cpp"
+            "${SRC_DIR}/platform/win32/ToolLauncher.cpp")
 else()
     list(APPEND ETABLI_SOURCES
             "${SRC_DIR}/platform/linux/DirectoryWatcher.cpp"
-            "${SRC_DIR}/platform/linux/ProcessRunner.cpp")
+            "${SRC_DIR}/platform/linux/ProcessRunner.cpp"
+            "${SRC_DIR}/platform/linux/ToolLauncher.cpp")
 endif()
 file(GLOB_RECURSE ETABLI_MODULES CONFIGURE_DEPENDS "${SRC_DIR}/*.ixx")
 list(FILTER ETABLI_MODULES EXCLUDE REGEX "/platform/")
@@ -111,6 +113,7 @@ target_sources(etabli
 
 #######################################################
 set(EDIT_SRC_DIR "${CMAKE_CURRENT_SOURCE_DIR}/src/edit")
+set(WORKBENCH_SRC_DIR "${CMAKE_CURRENT_SOURCE_DIR}/src/workbench")
 set(EDIT_ICON_DIR "${CMAKE_CURRENT_BINARY_DIR}/icons")
 file(GLOB EDIT_ICONS
         RELATIVE "${EDIT_SRC_DIR}/icons"
@@ -119,6 +122,13 @@ file(GLOB EDIT_ICONS
         "${EDIT_SRC_DIR}/icons/edit.png")
 foreach(EDIT_ICON IN LISTS EDIT_ICONS)
     configure_file("${EDIT_SRC_DIR}/icons/${EDIT_ICON}" "${EDIT_ICON_DIR}/${EDIT_ICON}" COPYONLY)
+endforeach()
+file(GLOB WORKBENCH_ICONS
+        RELATIVE "${WORKBENCH_SRC_DIR}/icons"
+        CONFIGURE_DEPENDS
+        "${WORKBENCH_SRC_DIR}/icons/*.svg")
+foreach(WORKBENCH_ICON IN LISTS WORKBENCH_ICONS)
+    configure_file("${WORKBENCH_SRC_DIR}/icons/${WORKBENCH_ICON}" "${EDIT_ICON_DIR}/${WORKBENCH_ICON}" COPYONLY)
 endforeach()
 set(EDIT_THEME_DIR "${CMAKE_CURRENT_BINARY_DIR}/themes")
 file(MAKE_DIRECTORY "${EDIT_THEME_DIR}")
@@ -132,7 +142,8 @@ endforeach()
 set(ETABLI_LOCALE_DIR "${CMAKE_CURRENT_BINARY_DIR}/locale")
 file(GLOB ETABLI_LOCALE_FILES CONFIGURE_DEPENDS
         "${SRC_DIR}/locale/*.json"
-        "${EDIT_SRC_DIR}/locale/*.json")
+        "${EDIT_SRC_DIR}/locale/*.json"
+        "${WORKBENCH_SRC_DIR}/locale/*.json")
 foreach(catalog IN LISTS ETABLI_LOCALE_FILES)
     get_filename_component(catalogName "${catalog}" NAME)
     configure_file("${catalog}" "${ETABLI_LOCALE_DIR}/${catalogName}" COPYONLY)
@@ -199,22 +210,34 @@ target_sources(edit PRIVATE
 vireo_compile_options(edit PRIVATE)
 target_link_libraries(edit PRIVATE etabli CURL::libcurl MbedTLS::mbedcrypto miniz)
 
-if(CMAKE_CONFIGURATION_TYPES)
-    set(EDIT_BUILD_ROOT "${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG>")
-    add_custom_target(edit_resources
-            COMMAND "${CMAKE_COMMAND}" -E copy_directory "${ETABLI_LOCALE_DIR}" "${EDIT_BUILD_ROOT}/locale"
-            COMMAND "${CMAKE_COMMAND}" -E copy_directory "${SHADERS_BUILD_DIR}" "${EDIT_BUILD_ROOT}/shaders"
-            COMMAND "${CMAKE_COMMAND}" -E copy_directory "${EDIT_THEME_DIR}" "${EDIT_BUILD_ROOT}/themes"
-            COMMAND "${CMAKE_COMMAND}" -E copy_directory "${EDIT_ICON_DIR}" "${EDIT_BUILD_ROOT}/icons"
-            VERBATIM)
-    add_dependencies(edit_resources etabli_shaders)
-    add_dependencies(edit edit_resources)
+file(GLOB_RECURSE WORKBENCH_SOURCES CONFIGURE_DEPENDS "${WORKBENCH_SRC_DIR}/*.cpp")
+file(GLOB_RECURSE WORKBENCH_MODULES CONFIGURE_DEPENDS "${WORKBENCH_SRC_DIR}/*.ixx")
+if(WIN32)
+    add_executable(workbench WIN32 ${WORKBENCH_SOURCES} "${SRC_DIR}/platform/win32/Main.cpp")
 else()
-    set(EDIT_BUILD_ROOT "${CMAKE_CURRENT_BINARY_DIR}")
+    add_executable(workbench ${WORKBENCH_SOURCES} "${SRC_DIR}/platform/posix/Main.cpp")
 endif()
-set_target_properties(edit PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${EDIT_BUILD_ROOT}/bin")
+target_sources(workbench PRIVATE FILE_SET CXX_MODULES FILES ${WORKBENCH_MODULES})
+vireo_compile_options(workbench PRIVATE)
+target_link_libraries(workbench PRIVATE etabli)
 
-install(TARGETS edit RUNTIME DESTINATION bin CONFIGURATIONS Release)
+if(CMAKE_CONFIGURATION_TYPES)
+    set(ETABLI_BUILD_ROOT "${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG>")
+    add_custom_target(etabli_resources
+            COMMAND "${CMAKE_COMMAND}" -E copy_directory "${ETABLI_LOCALE_DIR}" "${ETABLI_BUILD_ROOT}/locale"
+            COMMAND "${CMAKE_COMMAND}" -E copy_directory "${SHADERS_BUILD_DIR}" "${ETABLI_BUILD_ROOT}/shaders"
+            COMMAND "${CMAKE_COMMAND}" -E copy_directory "${EDIT_THEME_DIR}" "${ETABLI_BUILD_ROOT}/themes"
+            COMMAND "${CMAKE_COMMAND}" -E copy_directory "${EDIT_ICON_DIR}" "${ETABLI_BUILD_ROOT}/icons"
+            VERBATIM)
+    add_dependencies(etabli_resources etabli_shaders)
+    add_dependencies(edit etabli_resources)
+    add_dependencies(workbench etabli_resources)
+else()
+    set(ETABLI_BUILD_ROOT "${CMAKE_CURRENT_BINARY_DIR}")
+endif()
+set_target_properties(edit workbench PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${ETABLI_BUILD_ROOT}/bin")
+
+install(TARGETS edit workbench RUNTIME DESTINATION bin CONFIGURATIONS Release)
 install(DIRECTORY "${ETABLI_LOCALE_DIR}" "${SHADERS_BUILD_DIR}" "${EDIT_THEME_DIR}" "${EDIT_ICON_DIR}"
         DESTINATION . CONFIGURATIONS Release)
 

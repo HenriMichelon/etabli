@@ -2,6 +2,7 @@ export module etabli.edit.projects.golang.actions;
 
 import std;
 import etabli.edit.events;
+import etabli.edit.projects.golang.helper;
 import etabli.event_manager;
 
 export namespace etabli::edit {
@@ -15,6 +16,8 @@ export namespace etabli::edit {
     struct GoToolbarState {
         std::vector<GoCommandState> commands;
         std::string selection;
+        bool discovering{};
+        bool discoveryFailed{};
     };
 
     struct GoOutputLine {
@@ -28,6 +31,7 @@ export namespace etabli::edit {
     };
 
     inline constexpr Event<> GO_REQUEST_STATE;
+    inline constexpr Event<GoDiscovery> GO_DISCOVERY_FINISHED;
     inline constexpr Event<GoToolbarState> GO_STATE_CHANGED;
     inline constexpr Event<std::string> GO_SELECT_COMMAND;
     inline constexpr Event<std::string> GO_RUN;

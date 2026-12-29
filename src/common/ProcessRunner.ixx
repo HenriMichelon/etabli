@@ -24,7 +24,10 @@ export namespace etabli {
             LineCallback onLine,
             ExitCallback onExit,
             bool pipeInput = false,
-            std::function<void(std::string_view)> onStdoutChunk = {});
+            std::function<void(std::string_view)> onStdoutChunk = {},
+            std::map<
+                std::string,
+                std::filesystem::path> environment = {});
 
         ~ProcessRunner();
 
@@ -46,6 +49,7 @@ export namespace etabli {
         std::string command;
         std::filesystem::path workingDirectory;
         bool pipeInput;
+        std::map<std::string, std::filesystem::path> environment;
 
 #ifdef _WIN32
         void *processHandle{nullptr};

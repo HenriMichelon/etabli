@@ -14,7 +14,9 @@ import etabli.edit.projects.golang.toolbar;
 import etabli.edit.sources.debug_panel;
 import etabli.edit.sources.debug_session;
 import etabli.edit.ui.panel.bottom;
+import etabli.native_window;
 import etabli.edit.ui.theme;
+import etabli.types;
 import etabli.event_manager;
 import etabli.event_subscriptions;
 import etabli.locale;
@@ -27,9 +29,13 @@ import etabli.ui.core;
 import etabli.ui.tooltip;
 
 namespace etabli::edit {
-    GoProject::GoProject(std::filesystem::path directory)
+    GoProject::GoProject(
+        std::filesystem::path directory,
+        std::filesystem::path workspace)
         : directory{std::move(directory)},
-          go{this->directory} {}
+          workspace{std::move(workspace)},
+          go{this->directory,
+             this->workspace} {}
 
     GoProject::~GoProject() {
         if (watchTimer) {
@@ -44,6 +50,7 @@ namespace etabli::edit {
         ProjectPreferences &preferences,
         const std::string &label) {
         bottomPanel = &panel;
+        windowId = context.window.id;
         this->preferences = &preferences;
         selectedCommand = preferences.getGoCommand(directory);
         output = std::make_shared<GoOutputPanel>(theme, context.tooltipManager);
@@ -55,19 +62,25 @@ namespace etabli::edit {
 
         subscriptions.subscribe(GO_DEBUG, eventTarget.id, [this](const auto &event) {
             const auto &name = event.payload;
-            if (!active || executions.contains(name) || !std::ranges::binary_search(commands, name)) {
+            if (!active || discovery || executions.contains(name) || !std::ranges::binary_search(commands, name)) {
                 return;
             }
             selectCommand(name);
             bottomPanel->showProjectTab(debugger);
             debugger->start(directory, [this, &name]() -> std::unique_ptr<DebugSession> {
-                return std::make_unique<DelveDebugSession>(directory, name);
+                return std::make_unique<DelveDebugSession>(directory, name, workspace);
             });
         });
 
         subscriptions.subscribe(GO_REQUEST_STATE, eventTarget.id, [this](const auto &) {
-            refreshCommands();
-            publishState();
+            if (!discovered && !discovery) {
+                refreshCommands();
+            } else {
+                publishState();
+            }
+        });
+        subscriptions.subscribe(GO_DISCOVERY_FINISHED, eventTarget.id, [this](const auto &event) {
+            completeDiscovery(event.payload);
         });
         subscriptions.subscribe(GO_SELECT_COMMAND, eventTarget.id, [this](const auto &event) {
             if (active) {
@@ -75,7 +88,7 @@ namespace etabli::edit {
             }
         });
         subscriptions.subscribe(GO_RUN, eventTarget.id, [this](const auto &event) {
-            if (active && std::ranges::binary_search(commands, event.payload)) {
+            if (active && !discovery && std::ranges::binary_search(commands, event.payload)) {
                 selectCommand(event.payload);
                 reloadEnabled = true;
                 run(event.payload, true);
@@ -105,10 +118,10 @@ namespace etabli::edit {
             watcher = std::make_unique<DirectoryWatcher>(
                 directory,
                 DirectoryWatcher::Options{.ignoredPaths = {".git/"}});
-            pollChanges();
         } catch (const std::exception &error) {
             Log::warning("Go directory watcher: ", error.what());
         }
+        pollChanges();
     }
 
     void GoProject::setProjectActive(bool selected) {
@@ -129,7 +142,10 @@ namespace etabli::edit {
     }
 
     void GoProject::publishState() const {
-        GoToolbarState state{.selection = selectedCommand};
+        GoToolbarState state{
+            .selection = selectedCommand,
+            .discovering = static_cast<bool>(discovery),
+            .discoveryFailed = discoveryFailed};
         for (const auto &name : commands) {
             const auto execution = executions.find(name);
             state.commands.push_back(
@@ -147,43 +163,101 @@ namespace etabli::edit {
     }
 
     void GoProject::refreshCommands() {
-        commands = go.detectCommands();
-        if (!std::ranges::binary_search(commands, selectedCommand) && !executions.contains(selectedCommand)) {
+        if (discovery) {
+            refreshPending = true;
+            return;
+        }
+        try {
+            discovery = go.discover([id = eventTarget.id](GoDiscovery result) {
+                ctx().events.push(GO_DISCOVERY_FINISHED, std::move(result), id);
+            });
+        } catch (const std::exception &error) {
+            completeDiscovery({{}, error.what()});
+            return;
+        }
+        publishState();
+    }
+
+    void GoProject::completeDiscovery(const GoDiscovery &result) {
+        discovery.reset();
+        if (std::exchange(refreshPending, false)) {
+            refreshCommands();
+            return;
+        }
+        discovered = true;
+        discoveryFailed = !result.error.empty();
+        commands = result.commands;
+        if (discoveryFailed) {
+            ctx().events.pushFrom(
+                windowId,
+                LOG_MESSAGE,
+                {LogLevel::ERROR, std::vformat(_T("go_discovery_error"), std::make_format_args(result.error))});
+        }
+        if ((!discoveryFailed || !commands.empty()) && !std::ranges::binary_search(commands, selectedCommand) &&
+            !executions.contains(selectedCommand)) {
             selectCommand(commands.empty() ? std::string{} : commands.front());
+        }
+        auto reload = std::exchange(reloadAfterDiscovery, {});
+        if (reloadEnabled && reload == selectedCommand && std::ranges::binary_search(commands, reload)) {
+            reloadCommand(reload);
+        } else {
+            publishState();
+        }
+    }
+
+    void GoProject::reloadCommand(const std::string &name) {
+        if (const auto execution = executions.find(name); execution != executions.end()) {
+            pendingRestart = name;
+            if (!execution->second.stopping) {
+                execution->second.stopping = true;
+                execution->second.process->terminate();
+            }
+            publishState();
+        } else {
+            run(name, false);
         }
     }
 
     void GoProject::pollChanges() {
-        const auto batch = watcher->takeChanges();
-        if (batch && std::ranges::any_of(batch->changes, [this](const auto &change) {
-                if (change.directory || !change.path.ends_with(".go")) {
-                    return false;
-                }
-                const std::filesystem::path relative{std::u8string{change.path.begin(), change.path.end()}};
-                for (auto parent = relative.parent_path(); !parent.empty(); parent = parent.parent_path()) {
-                    std::error_code error;
-                    if (std::filesystem::is_regular_file(directory / parent / "go.mod", error)) {
-                        return false;
-                    }
-                }
-                return true;
-            })) {
-            const auto selection = selectedCommand;
-            refreshCommands();
-            if (reloadEnabled && !selection.empty() && std::ranges::binary_search(commands, selection)) {
-                if (const auto execution = executions.find(selection); execution != executions.end()) {
-                    pendingRestart = selection;
-                    if (!execution->second.stopping) {
-                        execution->second.stopping = true;
-                        execution->second.process->terminate();
-                    }
-                    publishState();
-                } else {
-                    run(selection, false);
-                }
-            } else {
-                publishState();
+        const auto batch = watcher ? watcher->takeChanges() : std::nullopt;
+        const auto moduleChanged = batch &&
+                                   (batch->rescan || std::ranges::any_of(batch->changes, [this](const auto &change) {
+                                        if (change.directory) {
+                                            return false;
+                                        }
+                                        if (change.path == "go.mod" || change.path == "go.sum") {
+                                            return true;
+                                        }
+                                        if (!change.path.ends_with(".go")) {
+                                            return false;
+                                        }
+                                        const auto relative = std::filesystem::path{
+                                            std::u8string{change.path.begin(), change.path.end()}};
+                                        for (auto parent = relative.parent_path(); !parent.empty();
+                                             parent = parent.parent_path()) {
+                                            auto error = std::error_code{};
+                                            if (std::filesystem::is_regular_file(
+                                                    directory / parent / "go.mod",
+                                                    error)) {
+                                                return false;
+                                            }
+                                        }
+                                        return true;
+                                    }));
+        auto workspaceChanged = false;
+        if (!workspace.empty()) {
+            auto error = std::error_code{};
+            const auto stamp = std::filesystem::last_write_time(workspace, error);
+            const auto sum = std::filesystem::last_write_time(workspace.parent_path() / "go.work.sum", error);
+            workspaceChanged = stamp != workspaceStamp || sum != workspaceSumStamp;
+            workspaceStamp = stamp;
+            workspaceSumStamp = sum;
+        }
+        if ((discovered || discovery) && (moduleChanged || workspaceChanged)) {
+            if (reloadEnabled) {
+                reloadAfterDiscovery = selectedCommand;
             }
+            refreshCommands();
         }
         watchTimer = ctx().timers.create(0.25f, [this] { pollChanges(); });
     }
@@ -192,6 +266,7 @@ namespace etabli::edit {
         if (name != selectedCommand) {
             selectedCommand = name;
             pendingRestart.clear();
+            reloadAfterDiscovery.clear();
             if (!name.empty() && std::ranges::binary_search(commands, name)) {
                 preferences->setGoCommand(directory, name);
             }
@@ -230,6 +305,7 @@ namespace etabli::edit {
         }
         reloadEnabled = false;
         pendingRestart.clear();
+        reloadAfterDiscovery.clear();
         if (const auto execution = executions.find(name);
             execution != executions.end() && !execution->second.stopping) {
             execution->second.stopping = true;

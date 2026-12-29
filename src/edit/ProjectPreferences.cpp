@@ -200,12 +200,16 @@ namespace etabli::edit {
     std::string ProjectPreferences::getProjectKey(const std::filesystem::path &directory) const {
         const auto relative = directory.lexically_normal().lexically_relative(
             path.parent_path().parent_path().lexically_normal());
-        const auto utf8 = relative.generic_u8string();
+        const auto utf8 = (relative.empty() ? directory.lexically_normal() : relative).generic_u8string();
         return {utf8.begin(), utf8.end()};
     }
 
     std::string ProjectPreferences::getGoCommand(const std::filesystem::path &directory) const {
-        return document.getRoot()["goCommands"].getString(getProjectKey(directory), "");
+        const auto command = document.getRoot()["goCommands"].getString(getProjectKey(directory), "");
+        if (command.empty() || command == "." || command.starts_with("./")) {
+            return command;
+        }
+        return "./cmd/" + command;
     }
 
     void ProjectPreferences::setGoCommand(

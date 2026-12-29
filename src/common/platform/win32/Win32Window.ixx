@@ -21,13 +21,22 @@ export namespace etabli {
             int height,
             bool maximized = false,
             WindowSize iconSize = {},
-            std::span<const std::uint32_t> iconPixels = {})
+            std::span<const std::uint32_t> iconPixels = {},
+            bool fullscreen = false)
             : width(width),
               height(height) {
             const auto titleWide = wideTitle(title);
-            constexpr auto style = WS_OVERLAPPEDWINDOW;
+            const DWORD style = fullscreen ? WS_POPUP : WS_OVERLAPPEDWINDOW;
             RECT bounds{0, 0, width, height};
-            if (!AdjustWindowRectEx(&bounds, style, FALSE, 0)) {
+            if (fullscreen) {
+                const auto monitor = MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY);
+                MONITORINFO info{};
+                info.cbSize = sizeof(info);
+                if (!GetMonitorInfoW(monitor, &info)) {
+                    throw std::runtime_error("Cannot get Win32 fullscreen monitor bounds");
+                }
+                bounds = info.rcMonitor;
+            } else if (!AdjustWindowRectEx(&bounds, style, FALSE, 0)) {
                 throw std::runtime_error("Cannot calculate Win32 window bounds");
             }
             window = CreateWindowExW(
@@ -35,8 +44,8 @@ export namespace etabli {
                 MAKEINTRESOURCEW(windowClass()),
                 titleWide.c_str(),
                 style,
-                CW_USEDEFAULT,
-                CW_USEDEFAULT,
+                fullscreen ? bounds.left : CW_USEDEFAULT,
+                fullscreen ? bounds.top : CW_USEDEFAULT,
                 bounds.right - bounds.left,
                 bounds.bottom - bounds.top,
                 nullptr,
@@ -53,7 +62,7 @@ export namespace etabli {
                     SendMessageW(window, WM_SETICON, ICON_SMALL, reinterpret_cast<LPARAM>(icon));
                 }
             }
-            ShowWindow(window, maximized ? SW_SHOWMAXIMIZED : SW_SHOWNORMAL);
+            ShowWindow(window, maximized && !fullscreen ? SW_SHOWMAXIMIZED : SW_SHOWNORMAL);
         }
 
         ~Win32Window() override {

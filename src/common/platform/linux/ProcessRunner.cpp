@@ -68,13 +68,17 @@ namespace etabli {
         LineCallback onLine,
         ExitCallback onExit,
         bool pipeInput,
-        std::function<void(std::string_view)> onStdoutChunk)
+        std::function<void(std::string_view)> onStdoutChunk,
+        std::map<
+            std::string,
+            std::filesystem::path> environment)
         : onLine{std::move(onLine)},
           onExit{std::move(onExit)},
           onStdoutChunk{std::move(onStdoutChunk)},
           command{command},
           workingDirectory{workingDirectory},
-          pipeInput{pipeInput} {
+          pipeInput{pipeInput},
+          environment{std::move(environment)} {
         try {
             start();
         } catch (...) {
@@ -99,9 +103,17 @@ namespace etabli {
     bool ProcessRunner::isRunning() const { return running.load(); }
 
     void ProcessRunner::start() {
-        const auto args = tokenizeCommand(command);
+        auto args = tokenizeCommand(command);
         if (args.empty()) {
             throw std::runtime_error("ProcessRunner: empty command");
+        }
+
+        if (!environment.empty()) {
+            auto prefix = std::vector<std::string>{"env", "--"};
+            for (const auto &[name, value] : environment) {
+                prefix.push_back(name + "=" + value.native());
+            }
+            args.insert(args.begin(), prefix.begin(), prefix.end());
         }
 
         auto argv = std::vector<char *>{};

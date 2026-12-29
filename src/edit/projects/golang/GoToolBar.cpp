@@ -74,7 +74,12 @@ namespace etabli::edit {
             }
         });
         subscribe(GO_STATE_CHANGED, projectId, [this](const auto &event) {
-            const auto &[state, name] = event.payload;
+            const auto &[state, name, loading, failed] = event.payload;
+            discovering = loading;
+            selector->setPlaceHolder(
+                _T(loading  ? "toolbar_go_discovering"
+                   : failed ? "toolbar_go_discovery_failed"
+                            : "toolbar_go_no_commands"));
             if (!std::ranges::equal(commands, state, {}, &GoCommandState::name, &GoCommandState::name)) {
                 std::vector<std::string> names;
                 for (const auto &command : state) {
@@ -119,8 +124,8 @@ namespace etabli::edit {
 
     void GoToolBar::updateButtons() const {
         const auto *command = selectedCommand();
-        runButton->setEnabled(command && !command->running);
-        debugButton->setEnabled(command && !command->running);
+        runButton->setEnabled(!discovering && command && !command->running);
+        debugButton->setEnabled(!discovering && command && !command->running);
         stopButton->setEnabled(command && (command->reloadEnabled || (command->running && !command->stopping)));
     }
 
