@@ -68,10 +68,8 @@ export namespace etabli {
         std::unique_ptr<DirectoryWatcher> watcher;
         EventSubscriptions subscriptions;
         std::shared_ptr<ui::TextEdit> location;
-        std::shared_ptr<ui::TextEdit> nameInput;
         std::shared_ptr<ui::Text> status;
         std::vector<DirectoryEntry> entries;
-        std::optional<std::filesystem::path> renameSource;
 
         WindowStateKey currentStateKey() const;
         void showCurrentLocation();
@@ -96,7 +94,6 @@ export namespace etabli {
             int32 column) const;
         void runAction(Action action);
         void startNameInput(std::optional<std::filesystem::path> source);
-        void submitName();
         void showMenu(
             float x,
             float y);

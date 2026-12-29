@@ -36,11 +36,13 @@ import etabli.ui.floating_window;
 import etabli.ui.icon_grid;
 import etabli.ui.icon_svg;
 import etabli.ui.menu;
+import etabli.ui.modal_dialog;
 import etabli.ui.panel;
 import etabli.ui.scroll_bar;
 import etabli.ui.value_select;
 import etabli.ui.text;
 import etabli.ui.text_edit;
+import etabli.ui.text_input_dialog;
 import etabli.ui.table;
 import etabli.types;
 import etabli.utils;
@@ -150,10 +152,7 @@ namespace etabli {
             }
         });
         addButton("refresh.svg", [this] { refresh(); });
-        addButton("plus.svg", [this] { runAction(Action::NEW_FOLDER); });
         location = bar->create<ui::TextEdit>(ui::Alignment::FILL);
-        nameInput = content.create<ui::TextEdit>(appearance.getDirectoryInputResource(), ui::Alignment::TOP);
-        nameInput->setVisible(false);
         status = content.create<ui::Text>(ui::Alignment::BOTTOM);
         status->setVisible(false);
         createViews(true);
@@ -215,7 +214,6 @@ namespace etabli {
         subscriptions.clear();
         watcher.reset();
         status.reset();
-        nameInput.reset();
         location.reset();
         WorkbenchWindow::onDetach();
     }
@@ -548,26 +546,33 @@ namespace etabli {
     bool DirectoryWindow::isVolumeList() const { return history.empty() || history[historyIndex].empty(); }
 
     void DirectoryWindow::startNameInput(std::optional<std::filesystem::path> source) {
-        renameSource = std::move(source);
-        nameInput->setText(renameSource ? fileDisplayName(renameSource->filename()) : "");
-        nameInput->setVisible(true);
-        nameInput->setFocus();
-        nameInput->selectAll();
-    }
-
-    void DirectoryWindow::submitName() {
-        try {
-            if (renameSource) {
-                renameFile(*renameSource, nameInput->getText());
-            } else {
-                createFolder(history[historyIndex], nameInput->getText());
-            }
-            nameInput->setVisible(false);
-            activeView().setFocus();
-            refresh();
-        } catch (const std::exception &error) {
-            showStatus(error.what());
+        const auto title = source ? _T("etabli_rename") : _T("etabli_new_folder");
+        const auto dialog = std::make_shared<ui::TextInputDialog>(
+            title,
+            std::vector<std::string>{title, _T("etabli_trash_cancel")},
+            [weak = weak_from_this(), source, directory = history[historyIndex]](
+                const std::string &name) -> std::string {
+                const auto window = std::static_pointer_cast<DirectoryWindow>(weak.lock());
+                if (!window || !window->isAttached()) {
+                    return {};
+                }
+                try {
+                    if (source) {
+                        renameFile(*source, name);
+                    } else {
+                        createFolder(directory, name);
+                    }
+                    window->refresh();
+                    return {};
+                } catch (const std::exception &error) {
+                    return error.what();
+                }
+            });
+        if (source) {
+            dialog->setText(fileDisplayName(source->filename()));
         }
+        dialog->add(*this);
+        dialog->show();
     }
 
     void DirectoryWindow::runAction(Action action) {
@@ -717,18 +722,6 @@ namespace etabli {
 
     bool DirectoryWindow::handleInputShortcut(const Key &key) {
         const auto focus = getFocusedWidget();
-        if (focus && focus == nameInput) {
-            const auto command = Keymap::instance().match(ShortcutContext::NAME_INPUT, key);
-            if (command == ShortcutCommand::CONFIRM_NAME) {
-                submitName();
-                return true;
-            }
-            if (command == ShortcutCommand::CANCEL_NAME) {
-                nameInput->setVisible(false);
-                activeView().setFocus();
-                return true;
-            }
-        }
         if (focus && focus == location &&
             Keymap::instance().match(ShortcutContext::LOCATION_INPUT, key) == ShortcutCommand::CONFIRM_LOCATION) {
             const auto text = location->getText();
