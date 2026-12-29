@@ -33,9 +33,7 @@ export namespace etabli {
             });
         }
 
-        int run(const std::function<bool()> &isInterrupted) {
-            return mainLoop.run(window.getNativeWindow(), isInterrupted);
-        }
+        int run(const std::function<bool()> &isInterrupted) { return window.run(mainLoop, isInterrupted); }
 
         std::unique_ptr<theme::Theme> takeNextTheme() { return std::move(nextTheme); }
 

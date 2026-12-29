@@ -1,0 +1,86 @@
+#!/usr/bin/env bash
+set -eu
+
+if (( $# != 1 )); then
+    printf 'Usage: %s <etabli executable>\n' "$0" >&2
+    exit 2
+fi
+
+etabli_executable="$(realpath -- "$1")"
+if [[ ! -x "$etabli_executable" ]]; then
+    printf 'Executable unavailable: %s\n' "$etabli_executable" >&2
+    exit 1
+fi
+
+command -v labwc >/dev/null || {
+    printf 'labwc is required.\n' >&2
+    exit 1
+}
+
+dev_directory="$(mktemp -d)"
+compositor_pid=''
+cleanup() {
+    if [[ -n "$compositor_pid" ]]; then
+        kill "$compositor_pid" 2>/dev/null || true
+        wait "$compositor_pid" 2>/dev/null || true
+    fi
+    rm -rf -- "$dev_directory"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+mkdir -p "$dev_directory/labwc" "$dev_directory/etabli-config"
+cat > "$dev_directory/labwc/rc.xml" <<'XML'
+<?xml version="1.0"?>
+<labwc_config>
+  <keyboard>
+    <default/>
+  </keyboard>
+</labwc_config>
+XML
+cat > "$dev_directory/labwc/autostart" <<'AUTOSTART'
+#!/bin/sh
+printf '%s\n' "$WAYLAND_DISPLAY" > "$ETABLI_NESTED_DIR/display.tmp"
+mv "$ETABLI_NESTED_DIR/display.tmp" "$ETABLI_NESTED_DIR/display"
+AUTOSTART
+chmod +x "$dev_directory/labwc/autostart"
+
+if [[ -n "${WAYLAND_DISPLAY:-}" ]]; then
+    nested_backend=wayland
+else
+    nested_backend=x11
+fi
+ETABLI_NESTED_DIR="$dev_directory" LABWC_UPDATE_ACTIVATION_ENV=0 WLR_BACKENDS="$nested_backend" \
+    labwc -C "$dev_directory/labwc" &
+compositor_pid=$!
+
+for (( attempt = 0; attempt < 100; ++attempt )); do
+    if [[ -s "$dev_directory/display" ]] || ! kill -0 "$compositor_pid" 2>/dev/null; then
+        break
+    fi
+    sleep 0.1
+done
+if [[ ! -s "$dev_directory/display" ]]; then
+    printf 'labwc did not publish its Wayland socket.\n' >&2
+    exit 1
+fi
+
+nested_display="$(<"$dev_directory/display")"
+printf 'To launch another Wayland client here: env -u WAYLAND_SOCKET WAYLAND_DISPLAY=%q <command>\n' "$nested_display"
+
+while kill -0 "$compositor_pid" 2>/dev/null; do
+    if env -u WAYLAND_SOCKET WAYLAND_DISPLAY="$nested_display" XDG_CONFIG_HOME="$dev_directory/etabli-config" \
+        "$etabli_executable" --session; then
+        :
+    else
+        printf 'Établi exited with status %d.\n' "$?" >&2
+    fi
+    if ! kill -0 "$compositor_pid" 2>/dev/null; then
+        break
+    fi
+    printf 'Press Enter to restart Établi, or type q to close labwc: '
+    if ! IFS= read -r answer || [[ "$answer" == q ]]; then
+        break
+    fi
+done

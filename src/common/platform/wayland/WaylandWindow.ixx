@@ -1,4 +1,5 @@
 module;
+#include "wlr-layer-shell-client-protocol.h"
 #include "xdg-shell-client-protocol.h"
 #include <cerrno>
 #include <fcntl.h>
@@ -30,7 +31,8 @@ export namespace etabli {
             bool useVulkan,
             bool maximized = false,
             const std::string &appId = {},
-            bool fullscreen = false)
+            bool fullscreen = false,
+            NativeWindowRole role = NativeWindowRole::TOPLEVEL)
             : useVulkan{useVulkan},
               width(width),
               height(height),
@@ -69,26 +71,10 @@ export namespace etabli {
                 .preferred_buffer_transform = [](void *, wl_surface *, uint32_t) {}};
             wl_surface_add_listener(surface.get(), &surfaceScaleListener, this);
 #endif
-            shellSurface.reset(xdg_wm_base_get_xdg_surface(shell.get(), surface.get()));
-            if (!shellSurface) {
-                throw std::runtime_error("Cannot create xdg_surface");
-            }
-            toplevel.reset(xdg_surface_get_toplevel(shellSurface.get()));
-            if (!toplevel) {
-                throw std::runtime_error("Cannot create xdg_toplevel");
-            }
-            static constexpr xdg_surface_listener surfaceListener{onSurfaceConfigure};
-            static constexpr xdg_toplevel_listener toplevelListener{.configure = onToplevelConfigure, .close = onClose};
-            xdg_surface_add_listener(shellSurface.get(), &surfaceListener, this);
-            xdg_toplevel_add_listener(toplevel.get(), &toplevelListener, this);
-            xdg_toplevel_set_title(toplevel.get(), title.c_str());
-            if (!appId.empty()) {
-                xdg_toplevel_set_app_id(toplevel.get(), appId.c_str());
-            }
-            if (fullscreen) {
-                xdg_toplevel_set_fullscreen(toplevel.get(), nullptr);
-            } else if (maximized) {
-                xdg_toplevel_set_maximized(toplevel.get());
+            if (role == NativeWindowRole::TOPLEVEL) {
+                configureToplevel(title, appId, maximized, fullscreen);
+            } else {
+                configureLayer(role);
             }
             wl_surface_commit(surface.get());
             while (!configured && !closeRequested) {
@@ -284,6 +270,10 @@ export namespace etabli {
         std::unique_ptr<wl_surface, decltype(&wl_surface_destroy)> surface{nullptr, wl_surface_destroy};
         std::unique_ptr<xdg_surface, decltype(&xdg_surface_destroy)> shellSurface{nullptr, xdg_surface_destroy};
         std::unique_ptr<xdg_toplevel, decltype(&xdg_toplevel_destroy)> toplevel{nullptr, xdg_toplevel_destroy};
+        std::unique_ptr<zwlr_layer_shell_v1, decltype(&zwlr_layer_shell_v1_destroy)> layerShell{
+            nullptr, zwlr_layer_shell_v1_destroy};
+        std::unique_ptr<zwlr_layer_surface_v1, decltype(&zwlr_layer_surface_v1_destroy)> layerSurface{
+            nullptr, zwlr_layer_surface_v1_destroy};
         std::exception_ptr callbackError;
         const bool useVulkan;
         int width;
@@ -321,6 +311,81 @@ export namespace etabli {
         uint32_t seatName = 0;
 
         using Type = NativeWindowEvent::Type;
+
+        void configureToplevel(
+            const std::string &title,
+            const std::string &appId,
+            bool maximized,
+            bool fullscreen) {
+            shellSurface.reset(xdg_wm_base_get_xdg_surface(shell.get(), surface.get()));
+            if (!shellSurface) {
+                throw std::runtime_error("Cannot create xdg_surface");
+            }
+            toplevel.reset(xdg_surface_get_toplevel(shellSurface.get()));
+            if (!toplevel) {
+                throw std::runtime_error("Cannot create xdg_toplevel");
+            }
+            static constexpr xdg_surface_listener surfaceListener{onSurfaceConfigure};
+            static constexpr xdg_toplevel_listener toplevelListener{.configure = onToplevelConfigure, .close = onClose};
+            xdg_surface_add_listener(shellSurface.get(), &surfaceListener, this);
+            xdg_toplevel_add_listener(toplevel.get(), &toplevelListener, this);
+            xdg_toplevel_set_title(toplevel.get(), title.c_str());
+            if (!appId.empty()) {
+                xdg_toplevel_set_app_id(toplevel.get(), appId.c_str());
+            }
+            if (fullscreen) {
+                xdg_toplevel_set_fullscreen(toplevel.get(), nullptr);
+            } else if (maximized) {
+                xdg_toplevel_set_maximized(toplevel.get());
+            }
+        }
+
+        void configureLayer(NativeWindowRole role) {
+            if (!layerShell) {
+                throw std::runtime_error("Wayland compositor lacks wlr-layer-shell version 4");
+            }
+
+            const bool bar = role == NativeWindowRole::TOP_BAR;
+            layerSurface.reset(zwlr_layer_shell_v1_get_layer_surface(
+                layerShell.get(),
+                surface.get(),
+                nullptr,
+                bar ? ZWLR_LAYER_SHELL_V1_LAYER_TOP : ZWLR_LAYER_SHELL_V1_LAYER_BACKGROUND,
+                bar ? "etabli-bar" : "etabli-desktop"));
+            if (!layerSurface) {
+                throw std::runtime_error("Cannot create Wayland layer surface");
+            }
+
+            static constexpr zwlr_layer_surface_v1_listener listener{
+                .configure = onLayerConfigure,
+                .closed = [](void *context, zwlr_layer_surface_v1 *) { onClose(context, nullptr); }};
+            zwlr_layer_surface_v1_add_listener(layerSurface.get(), &listener, this);
+
+            std::uint32_t anchors = ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP | ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT |
+                                    ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT;
+            if (!bar) {
+                anchors |= ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM;
+            }
+            zwlr_layer_surface_v1_set_anchor(layerSurface.get(), anchors);
+            zwlr_layer_surface_v1_set_size(layerSurface.get(), 0, bar ? height : 0);
+            zwlr_layer_surface_v1_set_exclusive_zone(layerSurface.get(), bar ? height : 0);
+            zwlr_layer_surface_v1_set_keyboard_interactivity(
+                layerSurface.get(),
+                ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_ON_DEMAND);
+        }
+
+        static void onLayerConfigure(
+            void *context,
+            zwlr_layer_surface_v1 *surface,
+            std::uint32_t serial,
+            std::uint32_t width,
+            std::uint32_t height) {
+            auto &self = *static_cast<WaylandWindow *>(context);
+            zwlr_layer_surface_v1_ack_configure(surface, serial);
+            self.pendingWidth = width ? static_cast<int>(width) : self.width;
+            self.pendingHeight = height ? static_cast<int>(height) : self.height;
+            self.applyConfiguredSize();
+        }
 
         wl_buffer *createCursorBuffer(const CursorImage &image) {
             const auto length = static_cast<int32_t>(image.pixels.size() * sizeof(std::uint32_t));
@@ -814,6 +879,10 @@ export namespace etabli {
                     static_cast<wl_data_device_manager *>(
                         wl_registry_bind(registry, name, &wl_data_device_manager_interface, 1)));
                 self.bindDataDevice();
+            } else if (interfaceName == "zwlr_layer_shell_v1" && !self.layerShell && version >= 4) {
+                self.layerShell.reset(
+                    static_cast<zwlr_layer_shell_v1 *>(
+                        wl_registry_bind(registry, name, &zwlr_layer_shell_v1_interface, 4)));
             } else if (interfaceName == "xdg_wm_base" && !self.shell) {
                 self.shell.reset(
                     static_cast<xdg_wm_base *>(wl_registry_bind(registry, name, &xdg_wm_base_interface, 1)));
@@ -837,6 +906,11 @@ export namespace etabli {
             uint32_t serial) {
             auto &self = *static_cast<WaylandWindow *>(context);
             xdg_surface_ack_configure(surface, serial);
+            self.applyConfiguredSize();
+        }
+
+        void applyConfiguredSize() {
+            auto &self = *this;
             try {
                 const bool resized = self.width != self.pendingWidth || self.height != self.pendingHeight;
                 if (!self.configured || resized) {

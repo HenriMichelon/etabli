@@ -7,6 +7,8 @@ import etabli.graphics_backend;
 import etabli.locale;
 import etabli.native_window;
 import etabli.utils;
+import etabli.window_backend;
+import etabli.window_handles;
 import etabli.app;
 import etabli.app.theme;
 import etabli.app.theme_preferences;
@@ -16,17 +18,26 @@ int etabliMain(
     char **argv) try {
     etabli::installInterruptHandler();
 
+    bool session = false;
+    for (int index = 1; index < argc; ++index) {
+        if (std::string_view{argv[index]} == "--session") {
+            session = true;
+        }
+    }
+
     etabli::Locale::load("etabli");
     const auto backend = etabli::parseGraphicsBackend(argc, argv, vireo::Backend::VULKAN);
     const etabli::ContextConfiguration contextConfiguration{.backendConfiguration = {.backend = backend}};
     auto theme = std::make_unique<etabli::theme::Theme>(etabli::theme::loadPreferredTheme());
     etabli::NativeWindowConfiguration configuration{
         .title = etabli::_T("etabli_title"),
-        .mode = etabli::NativeWindowMode::FULLSCREEN,
+        .mode = session ? etabli::NativeWindowMode::NORMAL : etabli::NativeWindowMode::FULLSCREEN,
+        .system = session ? etabli::WindowSystem::wayland : etabli::WindowSystem::automatic,
         .swapChainConfiguration = {.format = etabli::getSwapChainFormat(backend)},
         .iconPath = etabli::getResourceDirectory() / "icons" / "etabli.png",
         .appId = "etabli",
         .stackUiWindows = true,
+        .role = session ? etabli::NativeWindowRole::DESKTOP : etabli::NativeWindowRole::TOPLEVEL,
     };
     etabli::Context context{contextConfiguration};
     while (true) {

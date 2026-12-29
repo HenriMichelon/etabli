@@ -42,6 +42,7 @@ import etabli.ui.icon;
 import etabli.ui.panel;
 import etabli.utils;
 import etabli.window_event;
+import etabli.window_backend;
 import etabli.ui.desktop_icon;
 import etabli.app.events;
 import etabli.app.theme;
@@ -67,12 +68,15 @@ namespace etabli {
               appearance,
               [this] { return getWorkspace(); },
               [this](const auto &saved) { return getInitialWindowRect(saved); }} {
-        window.setUiDefaultStyle(appearance.createStyle());
-        window.setUiDefaultFontScale(appearance.getFontScale());
-        if (const auto threshold = appearance.getFontSdfThreshold()) {
-            window.setUiDefaultFontSdfThreshold(*threshold);
-        }
-        window.setUiDefaultFontSdfEdgeWidth(appearance.getFontSdfEdgeWidth());
+        const auto configureAppearance = [this](NativeWindow &target) {
+            target.setUiDefaultStyle(this->appearance.createStyle());
+            target.setUiDefaultFontScale(this->appearance.getFontScale());
+            if (const auto threshold = this->appearance.getFontSdfThreshold()) {
+                target.setUiDefaultFontSdfThreshold(*threshold);
+            }
+            target.setUiDefaultFontSdfEdgeWidth(this->appearance.getFontSdfEdgeWidth());
+        };
+        configureAppearance(window);
         desktop = window.addUiWindow(std::make_shared<DesktopWindow>(RECT_FULLSCREEN));
         const auto desktopState = windowStates.load({"desktop_settings", ""});
         const auto barState = windowStates.load({"desktop_bar_settings", ""});
@@ -80,13 +84,26 @@ namespace etabli {
         if (const auto saved = windowStates.load({"session_actions_settings", ""})) {
             barConfiguration.sessionActions = saved->desktopBar.sessionActions;
         }
-        desktop->create<DesktopBar>(
+        auto barRoot = desktop;
+        if (configuration.role == NativeWindowRole::DESKTOP) {
+            auto barWindowConfiguration = configuration;
+            barWindowConfiguration.role = NativeWindowRole::TOP_BAR;
+            barWindowConfiguration.size.height = std::max(
+                1,
+                static_cast<int>(std::ceil(appearance.getLayout().statusBarHeight)));
+            barWindow = std::make_unique<NativeWindow>(barWindowConfiguration);
+            configureAppearance(*barWindow);
+            barRoot = barWindow->createUiWindow(RECT_FULLSCREEN);
+            barWindow->activateUiWindow(barRoot);
+        }
+        barRoot->create<DesktopBar>(
             appearance.getStatusBarResource(),
             ui::Alignment::TOP,
             appearance,
             desktopState ? desktopState->desktopDateFormat : defaultDesktopDateFormat(),
             desktopState ? desktopState->desktopTimeFormat : std::string{defaultDesktopTimeFormat},
-            barConfiguration);
+            barConfiguration,
+            static_cast<bool>(barWindow));
 
         disks = getStorageDevices();
         homeDirectory = getHomeDirectory();
@@ -103,16 +120,18 @@ namespace etabli {
         subscriptions.subscribe(OPEN_DATE_TIME_SETTINGS, [this](const auto &) { openDateTimeSettings(); });
         subscriptions.subscribe(KeyEvent::GLOBAL_SHORTCUT, [this](const auto &signal) {
             const auto &input = signal.payload;
-            if (input.windowId != window.id || input.handled) {
+            const bool barInput = barWindow && input.windowId == barWindow->id;
+            if ((input.windowId != window.id && !barInput) || input.handled) {
                 return;
             }
-            if (capturedKeys.contains(input.key.code) || (keymapSettings && keymapSettings->capture(input.key))) {
+            if (!barInput &&
+                (capturedKeys.contains(input.key.code) || (keymapSettings && keymapSettings->capture(input.key)))) {
                 capturedKeys.insert(input.key.code);
                 input.handled = true;
                 return;
             }
 
-            const auto focused = window.getUiFocusedWindow();
+            const auto focused = barInput ? barWindow->getUiFocusedWindow() : window.getUiFocusedWindow();
             if (!focused) {
                 return;
             }
@@ -180,8 +199,21 @@ namespace etabli {
         restoreWindowSession();
     }
 
+    int EtabliWindow::run(
+        MainLoop &mainLoop,
+        const std::function<bool()> &isInterrupted) {
+        if (!barWindow) {
+            return mainLoop.run(window, isInterrupted);
+        }
+
+        const std::array windows{&window, barWindow.get()};
+        return mainLoop.run(windows, [&] {
+            return !window.isOpen() || !barWindow->isOpen() || (isInterrupted && isInterrupted());
+        });
+    }
+
     void EtabliWindow::openLogoutDialog() {
-        if (logoutDialog || sessionActionResult.valid()) {
+        if (barWindow || logoutDialog || sessionActionResult.valid()) {
             return;
         }
 
@@ -201,6 +233,13 @@ namespace etabli {
     }
 
     void EtabliWindow::requestSessionAction(SessionAction action) {
+        if (barWindow) {
+            if (action == SessionAction::LOGOUT) {
+                ctx().events.push(QUIT);
+            }
+            return;
+        }
+
         if (sessionActionResult.valid()) {
             return;
         }
@@ -609,7 +648,8 @@ namespace etabli {
     }
 
     Rect EtabliWindow::getWorkspace() const {
-        return {0.0f, 0.0f, desktop->getWidth(), desktop->getHeight() - appearance.getLayout().statusBarHeight};
+        const auto barHeight = barWindow ? 0.0f : appearance.getLayout().statusBarHeight;
+        return {0.0f, 0.0f, desktop->getWidth(), desktop->getHeight() - barHeight};
     }
 
     Rect EtabliWindow::getInitialWindowRect(const std::optional<WindowState> &saved) const {

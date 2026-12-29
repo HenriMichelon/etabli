@@ -30,7 +30,19 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
             DEPENDS "${xdg_shell_xml}"
             VERBATIM
         )
-        target_sources(etabli_core PRIVATE "${xdg_shell_code}" "${xdg_shell_header}")
+        set(layer_shell_xml "${SRC_DIR}/platform/wayland/protocols/wlr-layer-shell-unstable-v1.xml")
+        set(layer_shell_code "${CMAKE_CURRENT_BINARY_DIR}/wlr-layer-shell-protocol.c")
+        set(layer_shell_header "${CMAKE_CURRENT_BINARY_DIR}/wlr-layer-shell-client-protocol.h")
+        add_custom_command(
+            OUTPUT "${layer_shell_code}" "${layer_shell_header}"
+            COMMAND "${WAYLAND_SCANNER}" private-code "${layer_shell_xml}" "${layer_shell_code}"
+            COMMAND "${WAYLAND_SCANNER}" client-header "${layer_shell_xml}" "${layer_shell_header}"
+            DEPENDS "${layer_shell_xml}"
+            VERBATIM
+        )
+        target_sources(etabli_core PRIVATE
+            "${xdg_shell_code}" "${xdg_shell_header}"
+            "${layer_shell_code}" "${layer_shell_header}")
         target_include_directories(etabli_core PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
         target_compile_definitions(etabli_core PRIVATE USE_WAYLAND)
         target_link_libraries(etabli_core PRIVATE PkgConfig::WAYLAND)

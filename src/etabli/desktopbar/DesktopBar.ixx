@@ -13,7 +13,8 @@ export namespace etabli {
             const theme::Theme &appearance,
             std::string dateFormat,
             std::string timeFormat,
-            DesktopBarConfiguration configuration);
+            DesktopBarConfiguration configuration,
+            bool localSession = false);
 
     protected:
         void onAttach() override;
@@ -23,6 +24,7 @@ export namespace etabli {
         std::string dateFormat;
         std::string timeFormat;
         DesktopBarConfiguration configuration;
+        const bool localSession;
         std::vector<std::shared_ptr<ui::Widget>> items;
 
         void updateItems();

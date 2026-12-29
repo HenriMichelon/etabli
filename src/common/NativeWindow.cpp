@@ -98,6 +98,9 @@ namespace etabli {
         const auto &title = configuration.title;
         const auto [width, height] = configuration.size;
         const auto system = configuration.system;
+        if (configuration.role != NativeWindowRole::TOPLEVEL && system != WindowSystem::wayland) {
+            throw std::invalid_argument("Desktop surfaces require Wayland");
+        }
         const auto maximized = configuration.mode == NativeWindowMode::MAXIMIZED;
         const auto fullscreen = configuration.mode == NativeWindowMode::FULLSCREEN;
 #ifdef _WIN32
@@ -123,7 +126,8 @@ namespace etabli {
                 configuration.withUi,
                 maximized,
                 configuration.appId,
-                fullscreen);
+                fullscreen,
+                configuration.role);
             return;
         }
         if (system == WindowSystem::automatic) {

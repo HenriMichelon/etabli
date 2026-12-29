@@ -5,6 +5,12 @@ export import etabli.window_event;
 import etabli.window_handles;
 
 export namespace etabli {
+    enum class NativeWindowRole {
+        TOPLEVEL,
+        DESKTOP,
+        TOP_BAR,
+    };
+
     struct NativeWindowEvent {
         enum class Type {
             closeRequested,

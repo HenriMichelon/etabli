@@ -39,6 +39,7 @@ export namespace etabli {
         std::filesystem::path iconPath;
         std::string appId;
         bool stackUiWindows = false;
+        NativeWindowRole role = NativeWindowRole::TOPLEVEL;
     };
 
     class NativeWindow : public UniqueResource {

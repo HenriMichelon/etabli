@@ -7,6 +7,7 @@ import etabli.app.desktop_bar_item;
 import etabli.app.events;
 import etabli.app.logout_bar_item;
 import etabli.app.running_applications_bar_item;
+import etabli.app.session_actions;
 import etabli.app.theme;
 import etabli.event_manager;
 import etabli.locale;
@@ -20,11 +21,13 @@ namespace etabli {
         const theme::Theme &appearance,
         std::string dateFormat,
         std::string timeFormat,
-        DesktopBarConfiguration configuration)
+        DesktopBarConfiguration configuration,
+        bool localSession)
         : appearance{appearance},
           dateFormat{std::move(dateFormat)},
           timeFormat{std::move(timeFormat)},
-          configuration{configuration} {}
+          configuration{configuration},
+          localSession{localSession} {}
 
     void DesktopBar::onAttach() {
         setLayoutDirection(TextDirection::LTR);
@@ -77,12 +80,18 @@ namespace etabli {
             case DesktopBarItem::DATE_TIME:
                 widget = std::make_shared<DateTimeBarItem>(dateFormat, timeFormat);
                 break;
-            case DesktopBarItem::LOGOUT:
-                if (configuration.sessionActions.none()) {
+            case DesktopBarItem::LOGOUT: {
+                auto actions = configuration.sessionActions;
+                if (localSession) {
+                    actions.reset();
+                    actions.set(static_cast<std::size_t>(SessionAction::LOGOUT));
+                }
+                if (actions.none()) {
                     continue;
                 }
-                widget = std::make_shared<LogoutBarItem>(appearance, configuration.sessionActions);
+                widget = std::make_shared<LogoutBarItem>(appearance, actions);
                 break;
+            }
             }
             items.push_back(addAfter(widget, nullptr, ui::Alignment::RIGHTCENTER));
         }

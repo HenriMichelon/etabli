@@ -21,6 +21,7 @@ import etabli.app.window_state_store;
 import etabli.event_subscriptions;
 import etabli.geometry_2d;
 import etabli.native_window;
+import etabli.main_loop;
 import etabli.ui.core;
 import etabli.app.theme;
 
@@ -31,6 +32,9 @@ export namespace etabli {
             const NativeWindowConfiguration &configuration,
             const theme::Theme &appearance);
 
+        int run(
+            MainLoop &mainLoop,
+            const std::function<bool()> &isInterrupted);
         NativeWindow &getNativeWindow() { return window; }
         bool saveWindowSession() const;
 
@@ -38,6 +42,7 @@ export namespace etabli {
         WindowStateStore windowStates;
         const theme::Theme &appearance;
         NativeWindow window;
+        std::unique_ptr<NativeWindow> barWindow;
         Applications applications;
         std::shared_ptr<ui::Window> desktop;
         std::vector<StorageDevice> disks;
