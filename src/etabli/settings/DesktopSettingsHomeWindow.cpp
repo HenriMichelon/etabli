@@ -84,7 +84,6 @@ namespace etabli {
 
     void DesktopSettingsHomeWindow::showEntries(int32 selection) {
         const std::array candidates{
-            Entry{_T("etabli_date_time_settings"), appearance.getDateTimeSettingsIcon(), &OPEN_DATE_TIME_SETTINGS},
             Entry{
                 _T("etabli_desktop_bar_settings"),
                 appearance.getDesktopBarSettingsIcon(),

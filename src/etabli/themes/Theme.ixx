@@ -68,7 +68,6 @@ export namespace etabli::theme {
 
         const char *getSettingsIcon() const { return "etabli-settings.svg"; }
         const char *getDesktopBarSettingsIcon() const { return "etabli-desktop-bar.svg"; }
-        const char *getDateTimeSettingsIcon() const { return "etabli-date-time.svg"; }
         const char *getDesktopSettingsIcon() const { return "etabli-desktop-settings.svg"; }
         const char *getKeymapIcon() const { return "etabli-keyboard.svg"; }
         float getSettingsFieldHeight() const { return layout.categoryTitleHeight; }

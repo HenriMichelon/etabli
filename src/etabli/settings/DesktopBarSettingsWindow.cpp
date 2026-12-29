@@ -10,6 +10,7 @@ import etabli.event_manager;
 import etabli.geometry_2d;
 import etabli.locale;
 import etabli.ui.alignment;
+import etabli.ui.arrow;
 import etabli.ui.button;
 import etabli.ui.check_box;
 import etabli.ui.check_widget;
@@ -21,6 +22,12 @@ import etabli.ui.text;
 import etabli.utils;
 
 namespace etabli {
+    namespace {
+        const auto *getItemSettingsEvent(DesktopBarItem item) {
+            return item == DesktopBarItem::DATE_TIME ? &OPEN_DATE_TIME_SETTINGS : nullptr;
+        }
+    }
+
     DesktopBarSettingsWindow::DesktopBarSettingsWindow(
         Rect workspace,
         Rect rect,
@@ -43,16 +50,26 @@ namespace etabli {
             const auto row = content.create<ui::Panel>(rowResource, ui::Alignment::TOP);
             row->setDrawBackground(false);
             checks[index] = row->create<ui::CheckBox>(ui::Alignment::LEFTCENTER);
-            const auto addMove = [&](std::size_t destination, const char *glyph) {
+            const auto settings = row->create<ui::Button>(
+                appearance.getDirectoryButtonResource(),
+                ui::Alignment::RIGHTCENTER);
+            settingsButtons[index] = settings;
+            const auto settingsIcon = settings->create<ui::IconSVG>(
+                appearance.getQuitIconResource(),
+                ui::Alignment::CENTER,
+                (iconDirectory / appearance.getSettingsIcon()).string(),
+                appearance.getIconStrokeWidth());
+            settingsIcon->setScale(appearance.getIconScale());
+            subscribe(ui::UIEvent::OnClick, settings->id, [this, index](const auto &) {
+                if (const auto *event = getItemSettingsEvent(configuration.items[index])) {
+                    ctx().events.push(*event);
+                }
+            });
+            const auto addMove = [&](std::size_t destination, ui::Arrow::Orientation orientation) {
                 const auto move = row->create<ui::Button>(
                     appearance.getDirectoryButtonResource(),
                     ui::Alignment::RIGHTCENTER);
-                const auto icon = move->create<ui::IconSVG>(
-                    appearance.getQuitIconResource(),
-                    ui::Alignment::CENTER,
-                    (iconDirectory / glyph).string(),
-                    appearance.getIconStrokeWidth());
-                icon->setScale(appearance.getIconScale());
+                move->create<ui::Arrow>(appearance.getQuitIconResource(), ui::Alignment::CENTER, orientation);
                 subscribe(ui::UIEvent::OnClick, move->id, [this, index, destination](const auto &) {
                     std::swap(configuration.items[index], configuration.items[destination]);
                     updateRows();
@@ -60,10 +77,10 @@ namespace etabli {
                 });
             };
             if (index + 1 < checks.size()) {
-                addMove(index + 1, "arrow-down.svg");
+                addMove(index + 1, ui::Arrow::DOWN);
             }
             if (index > 0) {
-                addMove(index - 1, "arrow-up.svg");
+                addMove(index - 1, ui::Arrow::UP);
             }
             labels[index] = row->create<ui::Text>(ui::Alignment::LEFTCENTER);
             subscribe(ui::UIEvent::OnStateChange, checks[index]->id, [this, index](const auto &) {
@@ -82,6 +99,7 @@ namespace etabli {
         const auto &items = configuration.items;
         for (std::size_t index = 0; index < items.size(); ++index) {
             const auto item = items[index];
+            settingsButtons[index]->setEnabled(getItemSettingsEvent(item) != nullptr);
             switch (item) {
             case DesktopBarItem::RUNNING_APPLICATIONS:
                 labels[index]->setText(_T("etabli_desktop_bar_running_applications"));
