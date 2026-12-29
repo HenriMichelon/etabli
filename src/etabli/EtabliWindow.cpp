@@ -327,6 +327,17 @@ namespace etabli {
             return;
         }
 
+        if (!restoredState && request.parentState && request.roots.size() == 1) {
+            const auto targetKey = WindowStateStore::directoryKey(request.roots.front()).key;
+            for (const auto &directory : directories | std::views::values) {
+                const auto current = directory->getCurrentDirectory();
+                if (current && !current->empty() && WindowStateStore::directoryKey(*current).key == targetKey) {
+                    window.activateUiWindow(directory);
+                    return;
+                }
+            }
+        }
+
         const WindowStateKey locationKey{"location", request.id};
         const auto stateKey = request.roots.size() == 1 ? WindowStateStore::directoryKey(request.roots.front())
                                                         : locationKey;

@@ -50,7 +50,7 @@ export namespace etabli {
 
     private:
         enum class Sort { NAME, TYPE, SIZE, DATE };
-        enum class Activation { OPEN, DOUBLE_CLICK };
+        enum class Activation { OPEN, ITEM_CLICK };
         enum class Action { OPEN, NEW_FOLDER, RENAME, COPY, CUT, PASTE, TRASH };
 
         FileClipboard &clipboard;
@@ -77,6 +77,8 @@ export namespace etabli {
         void showCurrentLocation();
         void navigate(const std::filesystem::path &path);
         void stepHistory(int direction);
+        void goBack();
+        void openDirectoryWindow(const std::filesystem::path &path);
         void activate(
             const std::filesystem::path &path,
             Activation activation = Activation::OPEN);

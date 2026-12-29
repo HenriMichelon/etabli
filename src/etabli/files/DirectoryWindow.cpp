@@ -110,7 +110,7 @@ namespace etabli {
                 ui::Alignment::LEFTCENTER);
             configureButton(button, appearance.getQuitIconResource(), glyph, action);
         };
-        addButton("arrow-left.svg", [this] { stepHistory(-1); });
+        addButton("arrow-left.svg", [this] { goBack(); });
         addButton("arrow-right.svg", [this] { stepHistory(1); });
         addButton("arrow-up.svg", [this] {
             if (!isVolumeList()) {
@@ -125,7 +125,8 @@ namespace etabli {
         status = content.create<ui::Text>(ui::Alignment::BOTTOM);
         status->setVisible(false);
         createViews(true);
-        table->setRowOpensOnClick([this](int32 row) { return entries[row].folder; });
+        table->setHandCursorEnabled(true);
+        iconGrid->setHandCursorEnabled(true);
         const auto widths = appearance.getDirectoryColumnWidths();
         table->addColumn(_T("etabli_column_type"), widths.type);
         table->addColumn(_T("etabli_column_size"), widths.size);
@@ -144,11 +145,9 @@ namespace etabli {
             }
         });
         const auto connectView = [this](const ui::Widget &widget) {
-            subscribe(ui::UIEvent::OnDoubleClickItem, widget.id, [this](const auto &event) {
+            subscribe(ui::UIEvent::OnClickItem, widget.id, [this](const auto &event) {
                 if (event.payload.item) {
-                    activate(
-                        event.payload.item->template getUserData<std::filesystem::path>(),
-                        Activation::DOUBLE_CLICK);
+                    activate(event.payload.item->template getUserData<std::filesystem::path>(), Activation::ITEM_CLICK);
                 }
             });
             subscribe(ui::UIEvent::OnMouseDown, widget.id, [this](const auto &event) {
@@ -282,6 +281,32 @@ namespace etabli {
         showCurrentLocation();
     }
 
+    void DirectoryWindow::goBack() {
+        if (!isVolumeList()) {
+            const auto &current = history[historyIndex];
+            const auto parent = current.parent_path();
+            if (!parent.empty() && parent != current) {
+                openDirectoryWindow(parent);
+                return;
+            }
+        }
+        stepHistory(-1);
+    }
+
+    void DirectoryWindow::openDirectoryWindow(const std::filesystem::path &path) {
+        const auto key = WindowStateStore::directoryKey(path);
+        const auto name = path.filename();
+        ctx().events.push(
+            OPEN_DIRECTORY,
+            DirectoryRequest{
+                "directory/" + key.key,
+                fileDisplayName(name.empty() ? path : name),
+                {path},
+                std::nullopt,
+                WindowState{getRect(), isListView(), getZoom(), showsHiddenFiles()},
+            });
+    }
+
     void DirectoryWindow::activate(
         const std::filesystem::path &path,
         Activation activation) {
@@ -290,18 +315,8 @@ namespace etabli {
         }
         try {
             if (std::filesystem::is_directory(path)) {
-                if (activation == Activation::DOUBLE_CLICK) {
-                    const auto key = WindowStateStore::directoryKey(path);
-                    const auto name = path.filename();
-                    ctx().events.push(
-                        OPEN_DIRECTORY,
-                        DirectoryRequest{
-                            "directory/" + key.key,
-                            fileDisplayName(name.empty() ? path : name),
-                            {path},
-                            std::nullopt,
-                            WindowState{getRect(), isListView(), getZoom(), showsHiddenFiles()},
-                        });
+                if (activation == Activation::ITEM_CLICK) {
+                    openDirectoryWindow(path);
                 } else {
                     navigate(path);
                 }
@@ -602,7 +617,7 @@ namespace etabli {
                                                                        : ShortcutContext::FILES;
         switch (Keymap::instance().match(context, key)) {
         case ShortcutCommand::BACK:
-            stepHistory(-1);
+            goBack();
             return true;
         case ShortcutCommand::FORWARD:
             stepHistory(1);
