@@ -6,7 +6,7 @@ import etabli.geometry_2d;
 import etabli.native_window;
 import etabli.ui.core;
 import etabli.workbench.category_window;
-import etabli.workbench.desktop_icon;
+import etabli.ui.desktop_icon;
 import etabli.workbench.tool_catalog;
 
 export namespace etabli::workbench {
@@ -24,7 +24,7 @@ export namespace etabli::workbench {
         std::shared_ptr<ui::Window> desktop;
         std::list<std::shared_ptr<CategoryWindow>> categories;
         std::map<std::string, Rect, std::less<>> savedRects;
-        std::map<std::string, std::weak_ptr<DesktopIcon>, std::less<>> categoryIcons;
+        std::map<std::string, std::weak_ptr<ui::DesktopIcon>, std::less<>> categoryIcons;
         EventSubscriptions subscriptions;
 
         void openCategory(const std::string &id);

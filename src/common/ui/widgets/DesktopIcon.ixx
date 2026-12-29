@@ -1,4 +1,4 @@
-export module etabli.workbench.desktop_icon;
+export module etabli.ui.desktop_icon;
 
 import std;
 import etabli.context;
@@ -11,24 +11,24 @@ import etabli.ui.core;
 import etabli.ui.icon_svg;
 import etabli.ui.text;
 import etabli.window_event;
-import etabli.workbench.events;
-import etabli.workbench.theme;
 
-export namespace etabli::workbench {
-    class DesktopIcon final : public ui::Box {
+export namespace etabli::ui {
+    class DesktopIcon final : public Box {
     public:
+        inline static const Event<> ACTIVATED;
+
         DesktopIcon() {
             allowFocus = true;
             consumeMouseEvent = true;
             setDrawBackground(false);
-            setPadding(theme::ICON_PADDING);
         }
 
         void setContent(
             const std::string &label,
-            const std::string &iconPath) {
-            create<ui::IconSVG>(std::string{theme::GLYPH_RESOURCE}, ui::Alignment::TOPCENTER, iconPath);
-            create<ui::Text>(ui::Alignment::TOPCENTER, label);
+            const std::string &iconPath,
+            const std::string &iconResource = {}) {
+            create<IconSVG>(iconResource, Alignment::TOPCENTER, iconPath);
+            create<Text>(Alignment::TOPCENTER, label);
         }
 
         bool eventMouseDown(
@@ -85,6 +85,6 @@ export namespace etabli::workbench {
         static constexpr auto DOUBLE_CLICK_INTERVAL = std::chrono::milliseconds{400};
         std::optional<std::chrono::steady_clock::time_point> lastClick;
 
-        void activate() const { ctx().events.push(DESKTOP_ICON_ACTIVATED, id); }
+        void activate() const { ctx().events.push(ACTIVATED, id); }
     };
 }

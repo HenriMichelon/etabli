@@ -1,0 +1,87 @@
+export module etabli.ui.floating_window;
+
+import std;
+import etabli.geometry_2d;
+import etabli.resources.svg;
+import etabli.types;
+import etabli.ui.box;
+import etabli.ui.core;
+import etabli.ui.panel;
+import etabli.ui.resize_grip;
+import etabli.ui.text;
+import etabli.window_event;
+
+export namespace etabli::ui {
+    struct FloatingWindowConfiguration {
+        std::string title;
+        Rect initialRect;
+        Rect workspace;
+        float minimumWidth{2.0f};
+        float minimumHeight{2.0f};
+    };
+
+    struct FloatingWindowStyle {
+        std::string frameResource;
+        std::string titleResource;
+        std::string closeButtonResource;
+        std::string closeIconResource;
+        std::string sideRailResource;
+        std::string gripResource;
+        std::string gripIconResource;
+        std::shared_ptr<SVG> closeIcon;
+        std::shared_ptr<SVG> gripIcon;
+        Color activeTitleColor;
+        Color inactiveTitleColor;
+        float framePadding{};
+        float titlePadding{};
+        float resizeEdge{};
+    };
+
+    struct FloatingWindowDrag {
+        Rect initialRect;
+        Point2D pointer;
+        uint32 edges;
+    };
+
+    class FloatingWindow : public Window {
+    public:
+        FloatingWindow(
+            FloatingWindowConfiguration configuration,
+            FloatingWindowStyle style);
+
+        Panel &getContent() const;
+        Panel &getSideRail() const;
+
+        void onAttach() override;
+        void onDetach() override;
+        void onHide() override;
+        void onGotFocus() override;
+        void onLostFocus() override;
+        bool onKeyDown(KeyCode key) override;
+        bool onMouseDown(
+            MouseButton button,
+            float x,
+            float y) override;
+
+    private:
+        FloatingWindowConfiguration configuration;
+        FloatingWindowStyle style;
+        std::shared_ptr<Box> titleBar;
+        std::shared_ptr<ResizeGrip> resizeGrip;
+        std::shared_ptr<Text> caption;
+        std::shared_ptr<Panel> content;
+        std::shared_ptr<Panel> sideRail;
+        std::optional<FloatingWindowDrag> drag;
+        bool showingResizeCursor{false};
+        bool hasFocus{false};
+
+        void requestClose() const;
+        void showResizeCursor(bool show);
+        uint32 getResizeEdges(
+            float x,
+            float y) const;
+        void updateDrag(
+            float x,
+            float y);
+    };
+}

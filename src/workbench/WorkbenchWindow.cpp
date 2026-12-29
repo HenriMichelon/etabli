@@ -12,13 +12,14 @@ import etabli.ui.box;
 import etabli.ui.button;
 import etabli.ui.core;
 import etabli.ui.event;
+import etabli.ui.floating_window;
 import etabli.ui.icon_svg;
 import etabli.ui.panel;
 import etabli.ui.text;
 import etabli.utils;
 import etabli.window_event;
 import etabli.workbench.category_window;
-import etabli.workbench.desktop_icon;
+import etabli.ui.desktop_icon;
 import etabli.workbench.events;
 import etabli.workbench.theme;
 import etabli.workbench.tool_catalog;
@@ -33,9 +34,9 @@ namespace etabli::workbench {
         desktop = window.createUiWindow(RECT_FULLSCREEN);
         const auto iconDirectory = getResourceDirectory() / "icons";
 
-        const auto bar = desktop->create<ui::Box>(std::string{theme::TITLE_BAR_RESOURCE}, ui::Alignment::TOP);
-        bar->setPadding(theme::TITLE_BAR_PADDING);
-        const auto quit = bar->create<ui::Button>(std::string{theme::QUIT_BUTTON_RESOURCE}, ui::Alignment::LEFTCENTER);
+        const auto bar = desktop->create<ui::Box>(theme::STATUS_BAR_RESOURCE, ui::Alignment::TOP);
+        bar->setPadding(theme::STATUS_BAR_PADDING);
+        const auto quit = bar->create<ui::Button>(std::string{theme::QUIT_BUTTON_RESOURCE}, ui::Alignment::RIGHTCENTER);
         quit->create<ui::IconSVG>(
             std::string{theme::QUIT_ICON_RESOURCE},
             ui::Alignment::CENTER,
@@ -53,10 +54,7 @@ namespace etabli::workbench {
             }
         });
 
-        const auto statusBar = desktop->create<ui::Box>(std::string{theme::STATUS_BAR_RESOURCE}, ui::Alignment::BOTTOM);
-        statusBar->setPadding(theme::TITLE_BAR_PADDING);
-        statusBar->setDrawBackground(false);
-        const auto status = statusBar->create<ui::Text>(ui::Alignment::LEFTCENTER);
+        const auto status = bar->create<ui::Text>(ui::Alignment::LEFTCENTER);
         desktop->subscribe(TOOL_LAUNCH_FAILED, [status](const auto &event) {
             const auto &failure = event.payload;
             auto message = std::format("{} {}", _T("workbench_launch_failed"), _T(failure.label));
@@ -71,11 +69,15 @@ namespace etabli::workbench {
         grid->setDrawBackground(false);
         grid->setPadding(theme::DESKTOP_PADDING);
         for (const auto &entry : catalog.getEntries()) {
-            const auto icon = grid->create<DesktopIcon>(
+            const auto icon = grid->create<ui::DesktopIcon>(
                 std::string{theme::DESKTOP_ICON_RESOURCE},
                 ui::Alignment::LEFTTOP);
-            icon->setContent(_T(entry.label), (iconDirectory / entry.icon).string());
-            desktop->subscribe(DESKTOP_ICON_ACTIVATED, icon->id, [kind = entry.kind, id = entry.id](const auto &) {
+            icon->setPadding(theme::ICON_PADDING);
+            icon->setContent(
+                _T(entry.label),
+                (iconDirectory / entry.icon).string(),
+                std::string{theme::GLYPH_RESOURCE});
+            desktop->subscribe(ui::DesktopIcon::ACTIVATED, icon->id, [kind = entry.kind, id = entry.id](const auto &) {
                 const auto &request = kind == DesktopEntryKind::TOOL ? LAUNCH_TOOL : OPEN_CATEGORY;
                 ctx().events.push(request, id);
             });
@@ -87,8 +89,6 @@ namespace etabli::workbench {
             }
         }
         subscriptions.subscribe(OPEN_CATEGORY, [this](const auto &event) { openCategory(event.payload); });
-        subscriptions.subscribe(ACTIVATE_CATEGORY, [this](const auto &event) { activateCategory(event.payload); });
-        subscriptions.subscribe(CLOSE_CATEGORY, [this](const auto &event) { closeCategory(event.payload); });
     }
 
     void WorkbenchWindow::openCategory(const std::string &id) {
@@ -108,9 +108,9 @@ namespace etabli::workbench {
 
         const Rect workspace{
             0.0f,
-            theme::STATUS_BAR_HEIGHT,
+            0.0f,
             desktop->getWidth(),
-            desktop->getHeight() - theme::TITLE_BAR_HEIGHT - theme::STATUS_BAR_HEIGHT,
+            desktop->getHeight() - theme::STATUS_BAR_HEIGHT,
         };
         auto rect = theme::CATEGORY_INITIAL_RECT;
         if (const auto saved = savedRects.find(id); saved != savedRects.end()) {
@@ -120,11 +120,10 @@ namespace etabli::workbench {
             rect.x += offset;
             rect.y -= offset;
         }
-        rect.x = std::clamp(rect.x, workspace.x, workspace.x + workspace.width - rect.width);
-        rect.y = std::clamp(rect.y, workspace.y, workspace.y + workspace.height - rect.height);
-
         const auto category = std::make_shared<CategoryWindow>(*entry, catalog.getEntries(), workspace, rect);
         window.addUiWindow(category);
+        category->subscribe(ui::UIEvent::OnGotFocus, category->id, [this, id](const auto &) { activateCategory(id); });
+        category->subscribe(ui::UIEvent::OnClose, category->id, [this, id](const auto &) { closeCategory(id); });
         categories.push_back(category);
         window.activateUiWindow(category);
         category->focusNextWidget();

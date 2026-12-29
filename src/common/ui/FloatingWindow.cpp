@@ -1,0 +1,245 @@
+module etabli.ui.floating_window;
+
+import std;
+import etabli.context;
+import etabli.event_manager;
+import etabli.geometry_2d;
+import etabli.native_window;
+import etabli.resources.unique;
+import etabli.types;
+import etabli.ui.alignment;
+import etabli.ui.box;
+import etabli.ui.button;
+import etabli.ui.core;
+import etabli.ui.event;
+import etabli.ui.grid;
+import etabli.ui.grid_cell;
+import etabli.ui.icon_svg;
+import etabli.ui.panel;
+import etabli.ui.resize_grip;
+import etabli.ui.text;
+import etabli.utils;
+import etabli.window_event;
+
+namespace etabli::ui {
+    namespace {
+        Rect fitInWorkspace(const FloatingWindowConfiguration &configuration) {
+            const auto &workspace = configuration.workspace;
+            if (!(workspace.width > 0.0f && workspace.height > 0.0f)) {
+                throw std::invalid_argument("Floating window workspace must have a positive size");
+            }
+            auto rect = configuration.initialRect;
+            const auto minimumWidth = std::clamp(configuration.minimumWidth, 0.0f, workspace.width);
+            const auto minimumHeight = std::clamp(configuration.minimumHeight, 0.0f, workspace.height);
+            rect.width = std::clamp(rect.width, minimumWidth, workspace.width);
+            rect.height = std::clamp(rect.height, minimumHeight, workspace.height);
+            rect.x = std::clamp(rect.x, workspace.x, workspace.x + workspace.width - rect.width);
+            rect.y = std::clamp(rect.y, workspace.y, workspace.y + workspace.height - rect.height);
+            return rect;
+        }
+    }
+
+    FloatingWindow::FloatingWindow(
+        FloatingWindowConfiguration configuration,
+        FloatingWindowStyle style)
+        : Window{fitInWorkspace(configuration)},
+          configuration{std::move(configuration)},
+          style{std::move(style)} {
+        const auto &workspace = this->configuration.workspace;
+        setMinimumSize(
+            std::clamp(this->configuration.minimumWidth, 0.0f, workspace.width),
+            std::clamp(this->configuration.minimumHeight, 0.0f, workspace.height));
+        setMaximumSize(workspace.width, workspace.height);
+    }
+
+    Panel &FloatingWindow::getContent() const {
+        require([this] { return content != nullptr; }, "Attach the floating window before accessing its content");
+        return *content;
+    }
+
+    Panel &FloatingWindow::getSideRail() const {
+        require([this] { return sideRail != nullptr; }, "Attach the floating window before accessing its side rail");
+        return *sideRail;
+    }
+
+    void FloatingWindow::onAttach() {
+        setWidget(std::make_shared<Panel>(), style.frameResource);
+
+        const auto layout = create<Grid>("style=FLAT", Alignment::FILL, 2, 1);
+        layout->setDrawBackground(false);
+        layout->setGridVisible(false);
+        layout->setPadding(style.framePadding);
+        layout->setResources({});
+
+        const auto titleCell = layout->getCell(0, 0);
+        titleCell->setPadding(0.0f);
+        titleCell->setDrawBackground(false);
+        titleBar = titleCell->create<Box>(style.titleResource, Alignment::FILL);
+        layout->setRowHeight(0, titleBar->getRequestedHeight());
+        titleBar->setPadding(style.titlePadding);
+        const auto closeButton = titleBar->create<Button>(style.closeButtonResource, Alignment::LEFTCENTER);
+        closeButton->setTabStop(false);
+        closeButton->create<IconSVG>(style.closeIconResource, Alignment::CENTER, style.closeIcon);
+        caption = titleBar->create<Text>(Alignment::LEFTCENTER, configuration.title);
+        caption->setTextColor(hasFocus ? style.activeTitleColor : style.inactiveTitleColor);
+        subscribe(UIEvent::OnClick, closeButton->id, [this](const auto &) { requestClose(); });
+        subscribe(UIEvent::OnKeyDown, closeButton->id, [this](const auto &event) {
+            if (event.payload.key == KeyCode::enter) {
+                requestClose();
+            }
+        });
+
+        const auto body = layout->getCell(1, 0);
+        body->setPadding(0.0f);
+        body->setDrawBackground(false);
+        sideRail = body->create<Panel>(style.sideRailResource, Alignment::RIGHT);
+        sideRail->setDrawBackground(false);
+        resizeGrip = sideRail->create<ResizeGrip>(style.gripResource, Alignment::BOTTOM);
+        resizeGrip->create<IconSVG>(style.gripIconResource, Alignment::CENTER, style.gripIcon);
+        subscribe(UIEvent::OnMouseMove, resizeGrip->id, [this](const auto &) {
+            if (!drag) {
+                showResizeCursor(true);
+            }
+        });
+        subscribe(UIEvent::OnMouseLeave, resizeGrip->id, [this](const auto &) {
+            if (!drag) {
+                showResizeCursor(false);
+            }
+        });
+        content = body->create<Panel>(Alignment::FILL);
+        content->setDrawBackground(false);
+
+        const auto outline = add(std::make_shared<Box>(), Alignment::FILL, style.frameResource, true);
+        outline->setDrawBackground(false);
+
+        const auto windowId = getNativeWindow().id;
+        subscribe(UIEvent::OnMouseMove, windowId, [this](const auto &event) {
+            if (drag) {
+                updateDrag(event.payload.x, event.payload.y);
+            }
+        });
+        subscribe(UIEvent::OnMouseUp, windowId, [this](const auto &event) {
+            if (drag) {
+                updateDrag(event.payload.x, event.payload.y);
+                drag.reset();
+                const auto &rect = getRect();
+                showResizeCursor(resizeGrip->getRect().contains(event.payload.x - rect.x, event.payload.y - rect.y));
+            }
+        });
+    }
+
+    void FloatingWindow::onDetach() {
+        onLostFocus();
+        titleBar.reset();
+        caption.reset();
+        resizeGrip.reset();
+        content.reset();
+        sideRail.reset();
+    }
+
+    void FloatingWindow::onHide() { onLostFocus(); }
+
+    void FloatingWindow::onGotFocus() {
+        hasFocus = true;
+        if (caption) {
+            caption->setTextColor(style.activeTitleColor);
+        }
+    }
+
+    void FloatingWindow::onLostFocus() {
+        hasFocus = false;
+        drag.reset();
+        showResizeCursor(false);
+        if (caption) {
+            caption->setTextColor(style.inactiveTitleColor);
+        }
+    }
+
+    bool FloatingWindow::onKeyDown(KeyCode key) {
+        if (key != KeyCode::escape) {
+            return false;
+        }
+        requestClose();
+        return true;
+    }
+
+    bool FloatingWindow::onMouseDown(
+        MouseButton button,
+        float x,
+        float y) {
+        if (button != MouseButton::left) {
+            return false;
+        }
+        const auto edges = getResizeEdges(x, y);
+        if (edges == RESIZEABLE_NONE && !titleBar->getRect().contains(x, y)) {
+            return false;
+        }
+        const auto rect = getRect();
+        drag = FloatingWindowDrag{rect, {rect.x + x, rect.y + y}, edges};
+        showResizeCursor(resizeGrip->getRect().contains(x, y));
+        return true;
+    }
+
+    void FloatingWindow::requestClose() const { ctx().events.push(UIEvent::OnClose, id); }
+
+    void FloatingWindow::showResizeCursor(bool show) {
+        if (show == showingResizeCursor) {
+            return;
+        }
+        getNativeWindow().setMouseCursor(show ? MouseCursor::resizeDiagonalNWSE : MouseCursor::arrow);
+        showingResizeCursor = show;
+    }
+
+    uint32 FloatingWindow::getResizeEdges(
+        float x,
+        float y) const {
+        if (resizeGrip->getRect().contains(x, y)) {
+            return RESIZEABLE_RIGHT | RESIZEABLE_BOTTOM;
+        }
+        uint32 edges = RESIZEABLE_NONE;
+        if (x < style.resizeEdge) {
+            edges |= RESIZEABLE_LEFT;
+        } else if (x >= getWidth() - style.resizeEdge) {
+            edges |= RESIZEABLE_RIGHT;
+        }
+        if (y < style.resizeEdge) {
+            edges |= RESIZEABLE_BOTTOM;
+        } else if (y >= getHeight() - style.resizeEdge) {
+            edges |= RESIZEABLE_TOP;
+        }
+        return edges;
+    }
+
+    void FloatingWindow::updateDrag(
+        float x,
+        float y) {
+        const auto &start = drag->initialRect;
+        const auto &workspace = configuration.workspace;
+        const auto dx = x - drag->pointer.x;
+        const auto dy = y - drag->pointer.y;
+        const auto maxX = workspace.x + workspace.width;
+        const auto maxY = workspace.y + workspace.height;
+        if (drag->edges == RESIZEABLE_NONE) {
+            setPos(
+                std::clamp(start.x + dx, workspace.x, maxX - start.width),
+                std::clamp(start.y + dy, workspace.y, maxY - start.height));
+            return;
+        }
+
+        auto left = start.x;
+        auto right = start.x + start.width;
+        auto bottom = start.y;
+        auto top = start.y + start.height;
+        if (drag->edges & RESIZEABLE_LEFT) {
+            left = std::clamp(start.x + dx, workspace.x, right - getMinimumWidth());
+        } else if (drag->edges & RESIZEABLE_RIGHT) {
+            right = std::clamp(right + dx, left + getMinimumWidth(), maxX);
+        }
+        if (drag->edges & RESIZEABLE_BOTTOM) {
+            bottom = std::clamp(start.y + dy, workspace.y, top - getMinimumHeight());
+        } else if (drag->edges & RESIZEABLE_TOP) {
+            top = std::clamp(top + dy, bottom + getMinimumHeight(), maxY);
+        }
+        setRect({left, bottom, right - left, top - bottom});
+    }
+}
