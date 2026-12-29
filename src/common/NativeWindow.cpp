@@ -6,6 +6,7 @@ module;
 module etabli.ui.core;
 
 import std;
+import etabli.geometry_2d;
 import etabli.context;
 import etabli.deferred_actions;
 import etabli.window_backend;
@@ -66,7 +67,10 @@ namespace etabli {
     }
 #endif
 
-    NativeWindow::NativeWindow(const NativeWindowConfiguration &configuration) : appId{configuration.appId} {
+    NativeWindow::NativeWindow(const NativeWindowConfiguration &configuration)
+        : appId{configuration.appId},
+          role{configuration.role},
+          swapChainConfiguration{configuration.swapChainConfiguration} {
         const auto [width, height] = configuration.size;
         if (width <= 0 || height <= 0 || width > 65535 || height > 65535 ||
             configuration.title.find('\0') != std::string::npos) {
@@ -119,6 +123,9 @@ namespace etabli {
 #else
 #ifdef USE_WAYLAND
         if (system == WindowSystem::wayland) {
+            auto *popupParent = configuration.popupParent
+                                    ? dynamic_cast<WaylandWindow *>(configuration.popupParent->backend.get())
+                                    : nullptr;
             backend = std::make_unique<WaylandWindow>(
                 title,
                 width,
@@ -127,7 +134,9 @@ namespace etabli {
                 maximized,
                 configuration.appId,
                 fullscreen,
-                configuration.role);
+                configuration.role,
+                popupParent,
+                configuration.popupAnchor);
             return;
         }
         if (system == WindowSystem::automatic) {
@@ -202,6 +211,7 @@ namespace etabli {
             return;
         }
         closing = true;
+        layerPopup.reset();
         std::exception_ptr error;
         try {
             detachUi();

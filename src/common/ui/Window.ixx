@@ -477,6 +477,7 @@ export namespace etabli::ui {
          * Remove the window from the currently attached native window and destroy it.
          */
         void close();
+        bool isClosing() const { return closing; }
 
         /**
          * Returns the 2D renderer associated with this Window.

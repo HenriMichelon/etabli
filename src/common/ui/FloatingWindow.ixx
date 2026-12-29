@@ -64,6 +64,8 @@ export namespace etabli::ui {
         bool isTitleBar(const Widget &widget) const { return titleBar.get() == &widget; }
         void setDefaultKeyboardCloseEnabled(bool enabled) { defaultKeyboardCloseEnabled = enabled; }
         void requestClose() const;
+        const std::string &getTitle() const { return configuration.title; }
+        void useNativeFrame() { nativeFrame = true; }
 
         Panel &getContent() const;
         Panel &getSideRail() const;
@@ -101,6 +103,7 @@ export namespace etabli::ui {
         std::shared_ptr<VScrollBar> scrollBar;
         std::optional<FloatingWindowDrag> drag;
         MouseCursor resizeCursor{MouseCursor::arrow};
+        bool nativeFrame{};
         bool hasFocus{false};
         bool defaultKeyboardCloseEnabled{true};
 

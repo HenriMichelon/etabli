@@ -12,6 +12,8 @@ import etabli.window_event;
 export import etabli.window_handles;
 
 export namespace etabli {
+    class NativeWindow;
+
     enum class NativeWindowMode {
         NORMAL,
         MAXIMIZED,
@@ -21,6 +23,7 @@ export namespace etabli {
     struct UiRendererConfiguration {
         std::array<float, 4> clearColor{0.032f, 0.036f, 0.045f, 1.0f};
         float canvasHeight = VECTOR_2D_SCREEN_SIZE;
+        float canvasUnitsPerPixel = 0.0f;
     };
 
     struct SwapChainConfiguration {
@@ -41,6 +44,8 @@ export namespace etabli {
         std::string appId;
         bool stackUiWindows = false;
         NativeWindowRole role = NativeWindowRole::TOPLEVEL;
+        NativeWindow *popupParent = nullptr;
+        Rect popupAnchor;
     };
 
     class NativeWindow : public UniqueResource {
@@ -62,6 +67,27 @@ export namespace etabli {
         WindowHandles handles() const;
         bool isOpen() const { return static_cast<bool>(backend); }
         void close();
+        bool supportsLayerPopup() const { return role == NativeWindowRole::TOP_BAR; }
+        void showLayerPopup(
+            const std::shared_ptr<ui::Window> &content,
+            const Rect &anchor,
+            WindowSize size);
+        NativeWindow *getLayerPopup();
+        WindowSize getClientSize() const { return clientSize; }
+        void activateFrom(NativeWindow &source) {
+            if (backend && source.backend) {
+                backend->activateFrom(*source.backend);
+            }
+        }
+        bool isMaximized() const { return backend && backend->isMaximized(); }
+        void setCloseRequestHandler(std::function<void()> handler) { closeRequest = std::move(handler); }
+        bool handleCloseRequest() {
+            if (!closeRequest) {
+                return false;
+            }
+            closeRequest();
+            return true;
+        }
         std::uint32_t getLastInputTimestamp() const;
         const std::string &getAppId() const { return appId; }
         void requestClipboardText(std::function<void(std::string)> receive);
@@ -72,6 +98,7 @@ export namespace etabli {
         bool dispatchUiEvent(const NativeWindowEvent &event);
         KeyModifiers getInputModifiers() const { return inputModifiers; }
         std::shared_ptr<ui::Window> addUiWindow(const std::shared_ptr<ui::Window> &window);
+        void fitUiWindowToCanvas(const std::shared_ptr<ui::Window> &window);
         std::shared_ptr<ui::Window> createUiWindow(const Rect &rect);
         std::shared_ptr<ui::Window> getUiFocusedWindow() const;
         void activateUiWindow(const std::shared_ptr<ui::Window> &window);
@@ -92,6 +119,11 @@ export namespace etabli {
         std::shared_ptr<UiState> uiState;
         WindowSize clientSize{};
         std::string appId;
+        NativeWindowRole role;
+        std::unique_ptr<NativeWindow> layerPopup;
+        std::weak_ptr<ui::Window> popupContent;
+        SwapChainConfiguration swapChainConfiguration;
+        std::function<void()> closeRequest;
         bool closing = false;
         KeyModifiers inputModifiers{};
 

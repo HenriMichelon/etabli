@@ -1,0 +1,148 @@
+export module etabli.app.session_windows;
+
+import std;
+import etabli.app.theme;
+import etabli.app.window_state_store;
+import etabli.geometry_2d;
+import etabli.native_window;
+import etabli.renderers.vector_2d;
+import etabli.resources.unique;
+import etabli.types;
+import etabli.ui.core;
+import etabli.ui.floating_window;
+import etabli.window_backend;
+import etabli.window_event;
+
+export namespace etabli {
+    struct SessionWindowHost {
+        WindowStateKey key;
+        std::shared_ptr<ui::FloatingWindow> content;
+        std::unique_ptr<NativeWindow> window;
+        WindowSize normalSize;
+    };
+
+    class SessionWindows {
+    public:
+        SessionWindows(
+            NativeWindow &desktop,
+            const NativeWindowConfiguration &configuration,
+            const theme::Theme &appearance,
+            const WindowStateStore &states)
+            : desktop{desktop},
+              configuration{configuration},
+              appearance{appearance},
+              states{states} {}
+
+        void attach(
+            const std::shared_ptr<ui::FloatingWindow> &content,
+            const WindowStateKey &identity) {
+            if (configuration.role != NativeWindowRole::DESKTOP) {
+                desktop.addUiWindow(content);
+                return;
+            }
+
+            WindowStateKey key{"wayland_" + identity.kind, identity.key};
+            const auto saved = states.load(key);
+            const auto desktopSize = desktop.getClientSize();
+            const auto &rect = saved ? saved->rect : content->getRect();
+            const auto width = saved ? rect.width : rect.width * desktopSize.width / VECTOR_2D_SCREEN_SIZE;
+            const auto height = saved ? rect.height : rect.height * desktopSize.height / VECTOR_2D_SCREEN_SIZE;
+            auto config = configuration;
+            config.title = content->getTitle();
+            config.role = NativeWindowRole::TOPLEVEL;
+            config.rendererConfiguration.canvasUnitsPerPixel = VECTOR_2D_SCREEN_SIZE / std::max(1, desktopSize.height);
+            config.mode = saved && saved->selection == "maximized" ? NativeWindowMode::MAXIMIZED
+                                                                   : NativeWindowMode::NORMAL;
+            config.size = {
+                static_cast<int>(std::clamp(width, 1.0f, 65535.0f)),
+                static_cast<int>(std::clamp(height, 1.0f, 65535.0f)),
+            };
+
+            auto native = std::make_unique<NativeWindow>(config);
+            native->setUiDefaultStyle(appearance.createStyle());
+            native->setUiDefaultFontScale(appearance.getFontScale());
+            if (const auto threshold = appearance.getFontSdfThreshold()) {
+                native->setUiDefaultFontSdfThreshold(*threshold);
+            }
+            native->setUiDefaultFontSdfEdgeWidth(appearance.getFontSdfEdgeWidth());
+            content->useNativeFrame();
+            native->fitUiWindowToCanvas(content);
+            native->addUiWindow(content);
+            native->setCloseRequestHandler([weak = std::weak_ptr{content}] {
+                if (const auto window = weak.lock(); window && !window->isClosing()) {
+                    window->requestClose();
+                }
+            });
+            hosts.push_back({std::move(key), content, std::move(native), config.size});
+        }
+
+        void activate(const std::shared_ptr<ui::Window> &content) {
+            if (content->isAttached() && !content->isClosing()) {
+                auto &native = content->getNativeWindow();
+                native.activateUiWindow(content);
+                if (&native != &desktop) {
+                    native.activateFrom(desktop);
+                }
+                lastActive = content;
+            }
+        }
+
+        std::shared_ptr<ui::Window> getFocused() const {
+            if (const auto active = lastActive.lock(); active && active->isAttached() && !active->isClosing()) {
+                if (&active->getNativeWindow() != &desktop) {
+                    return active;
+                }
+            }
+            return desktop.getUiFocusedWindow();
+        }
+
+        NativeWindow *find(unique_id id) const {
+            const auto host = std::ranges::find_if(hosts, [id](const SessionWindowHost &entry) {
+                return entry.window->id == id;
+            });
+            return host == hosts.end() ? nullptr : host->window.get();
+        }
+
+        void appendWindows(std::vector<NativeWindow *> &windows) {
+            for (auto host = hosts.begin(); host != hosts.end();) {
+                if (host->content->isClosing() || !host->content->isAttached()) {
+                    saveGeometry(*host);
+                    host = hosts.erase(host);
+                    continue;
+                }
+                rememberNormalSize(*host);
+                windows.push_back(host->window.get());
+                ++host;
+            }
+        }
+
+        void saveGeometry() const {
+            for (const auto &host : hosts) {
+                saveGeometry(host);
+            }
+        }
+
+    private:
+        NativeWindow &desktop;
+        const NativeWindowConfiguration configuration;
+        const theme::Theme &appearance;
+        const WindowStateStore &states;
+        std::vector<SessionWindowHost> hosts;
+        std::weak_ptr<ui::Window> lastActive;
+
+        static void rememberNormalSize(SessionWindowHost &host) {
+            if (!host.window->isMaximized()) {
+                host.normalSize = host.window->getClientSize();
+            }
+        }
+
+        void saveGeometry(const SessionWindowHost &host) const {
+            const auto maximized = host.window->isMaximized();
+            const auto size = maximized ? host.normalSize : host.window->getClientSize();
+            states.save(
+                host.key,
+                {.rect = {0.0f, 0.0f, static_cast<float>(size.width), static_cast<float>(size.height)},
+                 .selection = maximized ? "maximized" : ""});
+        }
+    };
+}

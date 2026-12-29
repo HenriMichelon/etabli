@@ -13,6 +13,7 @@ import etabli.app.etabli_settings_window;
 import etabli.app.desktop_settings_window;
 import etabli.app.logout_dialog;
 import etabli.app.session_actions;
+import etabli.app.session_windows;
 import etabli.app.session_actions_settings_window;
 import etabli.app.workbench_window;
 import etabli.app.settings_home_window;
@@ -61,10 +62,16 @@ namespace etabli {
     EtabliWindow::EtabliWindow(
         const NativeWindowConfiguration &configuration,
         const theme::Theme &appearance)
-        : appearance{appearance},
+        : windowStates{configuration.role == NativeWindowRole::DESKTOP},
+          appearance{appearance},
           window{configuration},
-          applications{
+          sessionWindows{
               window,
+              configuration,
+              appearance,
+              windowStates},
+          applications{
+              sessionWindows,
               windowStates,
               appearance,
               [this] { return getWorkspace(); },
@@ -122,7 +129,10 @@ namespace etabli {
         subscriptions.subscribe(KeyEvent::GLOBAL_SHORTCUT, [this](const auto &signal) {
             const auto &input = signal.payload;
             const bool barInput = barWindow && input.windowId == barWindow->id;
-            if ((input.windowId != window.id && !barInput) || input.handled) {
+            auto *source = barInput                      ? barWindow.get()
+                           : input.windowId == window.id ? &window
+                                                         : sessionWindows.find(input.windowId);
+            if (!source || input.handled) {
                 return;
             }
             if (!barInput &&
@@ -132,7 +142,7 @@ namespace etabli {
                 return;
             }
 
-            const auto focused = barInput ? barWindow->getUiFocusedWindow() : window.getUiFocusedWindow();
+            const auto focused = source->getUiFocusedWindow();
             if (!focused) {
                 return;
             }
@@ -173,7 +183,7 @@ namespace etabli {
             }
         });
         subscriptions.subscribe(KeyEvent::KEY_RELEASED, [this](const auto &event) {
-            if (event.windowId == window.id) {
+            if (event.windowId == window.id || sessionWindows.find(event.windowId)) {
                 capturedKeys.erase(event.payload.code);
             }
         });
@@ -207,10 +217,17 @@ namespace etabli {
             return mainLoop.run(window, isInterrupted);
         }
 
-        const std::array windows{&window, barWindow.get()};
-        return mainLoop.run(windows, [&] {
-            return !window.isOpen() || !barWindow->isOpen() || (isInterrupted && isInterrupted());
-        });
+        barWindow->setCloseRequestHandler([&mainLoop] { mainLoop.requestQuit(); });
+        return mainLoop.run(
+            [&] {
+                std::vector windows{&window, barWindow.get()};
+                if (auto *popup = barWindow->getLayerPopup()) {
+                    windows.push_back(popup);
+                }
+                sessionWindows.appendWindows(windows);
+                return windows;
+            },
+            [&] { return !window.isOpen() || !barWindow->isOpen() || (isInterrupted && isInterrupted()); });
     }
 
     void EtabliWindow::openLogoutDialog() {
@@ -391,7 +408,7 @@ namespace etabli {
                 windowStates,
                 saved);
             trash->setDefaultKeyboardCloseEnabled(false);
-            window.addUiWindow(trash);
+            sessionWindows.attach(trash, {"trash", ""});
             if (saved) {
                 trash->setScrollPosition(saved->scrollPosition);
             }
@@ -403,7 +420,7 @@ namespace etabli {
         } else {
             trash->refresh();
         }
-        window.activateUiWindow(trash);
+        sessionWindows.activate(trash);
     }
 
     void EtabliWindow::openSettings(std::optional<WindowState> restoredState) {
@@ -417,7 +434,7 @@ namespace etabli {
                 saved && saved->showHiddenFiles,
                 appearance);
             settings->setDefaultKeyboardCloseEnabled(false);
-            window.addUiWindow(settings);
+            sessionWindows.attach(settings, {"settings", ""});
             if (saved) {
                 settings->setScrollPosition(saved->scrollPosition);
             }
@@ -430,7 +447,7 @@ namespace etabli {
             settings->subscribe(ui::FloatingWindow::OnGeometryCommitted, settings->id, save);
             settings->subscribe(SETTINGS_VIEW_CHANGED, settings->id, save);
         }
-        window.activateUiWindow(settings);
+        sessionWindows.activate(settings);
     }
 
     void EtabliWindow::openKeymap(std::optional<WindowState> restoredState) {
@@ -441,7 +458,7 @@ namespace etabli {
                 getInitialWindowRect(saved),
                 saved ? saved->selection : std::string{},
                 appearance);
-            window.addUiWindow(keymapSettings);
+            sessionWindows.attach(keymapSettings, {"keymap", ""});
             keymapSettings->subscribe(ui::UIEvent::OnClose, keymapSettings->id, [this](const auto &) {
                 windowStates.save({"keymap", ""}, getKeymapWindowState());
                 const auto closing = std::exchange(keymapSettings, {});
@@ -452,7 +469,7 @@ namespace etabli {
                 keymapSettings->id,
                 [this](const auto &) { windowStates.save({"keymap", ""}, getKeymapWindowState()); });
         }
-        window.activateUiWindow(keymapSettings);
+        sessionWindows.activate(keymapSettings);
         if (!keymapSettings->getFocusedWidget()) {
             keymapSettings->focusNextWidget();
         }
@@ -470,7 +487,7 @@ namespace etabli {
                 saved && saved->showHiddenFiles,
                 appearance);
             desktopSettingsHome->setDefaultKeyboardCloseEnabled(false);
-            window.addUiWindow(desktopSettingsHome);
+            sessionWindows.attach(desktopSettingsHome, key);
             if (saved) {
                 desktopSettingsHome->setScrollPosition(saved->scrollPosition);
             }
@@ -487,7 +504,7 @@ namespace etabli {
                     closing->close();
                 });
         }
-        window.activateUiWindow(desktopSettingsHome);
+        sessionWindows.activate(desktopSettingsHome);
     }
 
     WindowState EtabliWindow::getDesktopSettingsHomeState() const {
@@ -509,7 +526,7 @@ namespace etabli {
                 getWorkspace(),
                 getInitialWindowRect(saved),
                 appearance);
-            window.addUiWindow(etabliSettings);
+            sessionWindows.attach(etabliSettings, key);
             const auto save = [this, key](const auto &) { windowStates.save(key, getEtabliSettingsWindowState()); };
             etabliSettings->subscribe(ui::FloatingWindow::OnGeometryCommitted, etabliSettings->id, save);
             etabliSettings->subscribe(ui::UIEvent::OnClose, etabliSettings->id, [this, save](const auto &event) {
@@ -518,7 +535,7 @@ namespace etabli {
                 closing->close();
             });
         }
-        window.activateUiWindow(etabliSettings);
+        sessionWindows.activate(etabliSettings);
     }
 
     WindowState EtabliWindow::getEtabliSettingsWindowState() const { return {.rect = etabliSettings->getRect()}; }
@@ -534,7 +551,7 @@ namespace etabli {
                 getInitialWindowRect(geometry),
                 preferences ? preferences->desktopBar : DesktopBarConfiguration{},
                 appearance);
-            window.addUiWindow(desktopBarSettings);
+            sessionWindows.attach(desktopBarSettings, key);
             const auto save = [this, key](const auto &) { windowStates.save(key, getDesktopBarSettingsWindowState()); };
             desktopBarSettings->subscribe(ui::FloatingWindow::OnGeometryCommitted, desktopBarSettings->id, save);
             desktopBarSettings->subscribe(DESKTOP_BAR_CONFIGURATION_CHANGED, save);
@@ -547,7 +564,7 @@ namespace etabli {
                     closing->close();
                 });
         }
-        window.activateUiWindow(desktopBarSettings);
+        sessionWindows.activate(desktopBarSettings);
     }
 
     WindowState EtabliWindow::getDesktopBarSettingsWindowState() const {
@@ -568,7 +585,7 @@ namespace etabli {
                 getInitialWindowRect(geometry),
                 preferences ? preferences->desktopBar.sessionActions : SessionActionSelection{defaultSessionActionMask},
                 appearance);
-            window.addUiWindow(sessionActionsSettings);
+            sessionWindows.attach(sessionActionsSettings, key);
             const auto save = [this, key](const auto &) {
                 windowStates.save(key, getSessionActionsSettingsWindowState());
             };
@@ -589,7 +606,7 @@ namespace etabli {
                 ctx().events.push(DESKTOP_SESSION_ACTIONS_CHANGED, sessionActionsSettings->getActions());
             }
         }
-        window.activateUiWindow(sessionActionsSettings);
+        sessionWindows.activate(sessionActionsSettings);
     }
 
     WindowState EtabliWindow::getSessionActionsSettingsWindowState() const {
@@ -611,7 +628,7 @@ namespace etabli {
                 preferences ? preferences->desktopDateFormat : defaultDesktopDateFormat(),
                 preferences ? preferences->desktopTimeFormat : std::string{defaultDesktopTimeFormat},
                 appearance);
-            window.addUiWindow(dateTimeSettings);
+            sessionWindows.attach(dateTimeSettings, key);
             const auto save = [this, key](const auto &) { windowStates.save(key, getDateTimeSettingsWindowState()); };
             dateTimeSettings->subscribe(ui::FloatingWindow::OnGeometryCommitted, dateTimeSettings->id, save);
             dateTimeSettings->subscribe(DESKTOP_DATE_FORMAT_CHANGED, save);
@@ -622,7 +639,7 @@ namespace etabli {
                 closing->close();
             });
         }
-        window.activateUiWindow(dateTimeSettings);
+        sessionWindows.activate(dateTimeSettings);
     }
 
     WindowState EtabliWindow::getDateTimeSettingsWindowState() const {
@@ -679,7 +696,7 @@ namespace etabli {
         std::optional<WindowState> restoredState) {
         const auto existing = directories.find(request.id);
         if (existing != directories.end()) {
-            window.activateUiWindow(existing->second);
+            sessionWindows.activate(existing->second);
             return;
         }
 
@@ -688,7 +705,7 @@ namespace etabli {
             for (const auto &directory : directories | std::views::values) {
                 const auto current = directory->getCurrentDirectory();
                 if (current && !current->empty() && WindowStateStore::directoryKey(*current).key == targetKey) {
-                    window.activateUiWindow(directory);
+                    sessionWindows.activate(directory);
                     return;
                 }
             }
@@ -718,13 +735,13 @@ namespace etabli {
             initialState);
         directories.emplace(request.id, directory);
         directory->setDefaultKeyboardCloseEnabled(false);
-        window.addUiWindow(directory);
+        sessionWindows.attach(directory, locationKey);
         directory->subscribe(
             ui::UIEvent::OnGotFocus,
             directory->id,
             [this, weak = std::weak_ptr{directory}](const auto &) {
                 if (const auto focused = weak.lock(); focused && focused->hasWindowFocus()) {
-                    window.activateUiWindow(focused);
+                    sessionWindows.activate(focused);
                 }
             });
         directory->subscribe(ui::UIEvent::OnClose, directory->id, [this, id = request.id](const auto &) {
@@ -736,7 +753,7 @@ namespace etabli {
                 closing->close();
             }
         });
-        window.activateUiWindow(directory);
+        sessionWindows.activate(directory);
     }
 
     void EtabliWindow::restoreWindowSession() {
@@ -825,12 +842,13 @@ namespace etabli {
             }
         }
         if (focused) {
-            window.activateUiWindow(focused);
+            sessionWindows.activate(focused);
         }
     }
 
     bool EtabliWindow::saveWindowSession() const {
-        const auto focused = logoutDialog ? logoutPreviousFocus.lock() : window.getUiFocusedWindow();
+        sessionWindows.saveGeometry();
+        const auto focused = logoutDialog ? logoutPreviousFocus.lock() : sessionWindows.getFocused();
         std::vector<SessionWindow> session;
         session.reserve(applications.getWindowCount() + directories.size());
         for (const auto &[id, directory] : directories) {

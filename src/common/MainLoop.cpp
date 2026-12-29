@@ -28,9 +28,24 @@ namespace etabli {
                 active.push_back(window);
             }
         }
+        return runWindows(std::move(active), {}, isInterrupted);
+    }
 
-        while (!quitRequested && !active.empty()) {
-            if (isInterrupted && isInterrupted()) {
+    int MainLoop::run(
+        const std::function<std::vector<NativeWindow *>()> &getWindows,
+        const std::function<bool()> &isInterrupted) {
+        return runWindows({}, getWindows, isInterrupted);
+    }
+
+    int MainLoop::runWindows(
+        std::vector<NativeWindow *> active,
+        const std::function<std::vector<NativeWindow *>()> &getWindows,
+        const std::function<bool()> &isInterrupted) {
+        while (!quitRequested && !(isInterrupted && isInterrupted())) {
+            if (getWindows) {
+                active = getWindows();
+            }
+            if (active.empty()) {
                 break;
             }
             bool receivedEvent = false;
@@ -59,6 +74,10 @@ namespace etabli {
                     dispatch(window, *mouseMove);
                 }
                 if (otherEvent && !dispatch(window, *otherEvent)) {
+                    if (window.handleCloseRequest()) {
+                        ++current;
+                        continue;
+                    }
                     signals.fire(BEFORE_WINDOW_CLOSE, &window);
                     window.close();
                     current = active.erase(current);

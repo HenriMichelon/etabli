@@ -23,10 +23,18 @@ export namespace etabli {
         int run(
             std::span<NativeWindow *const> windows,
             const std::function<bool()> &isInterrupted = {});
+        int run(
+            const std::function<std::vector<NativeWindow *>()> &getWindows,
+            const std::function<bool()> &isInterrupted = {});
         void requestQuit() { quitRequested = true; }
 
     private:
         bool quitRequested = false;
+
+        int runWindows(
+            std::vector<NativeWindow *> active,
+            const std::function<std::vector<NativeWindow *>()> &getWindows,
+            const std::function<bool()> &isInterrupted);
 
         bool dispatch(
             NativeWindow &window,

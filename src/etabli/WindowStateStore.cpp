@@ -137,8 +137,10 @@ namespace etabli {
         std::unique_ptr<sqlite3_stmt, decltype(&sqlite3_finalize)> write{nullptr, sqlite3_finalize};
     };
 
-    WindowStateStore::WindowStateStore() {
-        const PreferencesStore preferences{"etabli", "window-state.sqlite3"};
+    WindowStateStore::WindowStateStore(bool waylandSession) {
+        const PreferencesStore preferences{
+            "etabli",
+            waylandSession ? "wayland-session-state.sqlite3" : "window-state.sqlite3"};
         const auto &path = preferences.getPath();
         if (path.empty()) {
             return;

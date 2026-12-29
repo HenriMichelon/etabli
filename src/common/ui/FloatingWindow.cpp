@@ -94,6 +94,10 @@ namespace etabli::ui {
         closeButton->setTabStop(false);
         closeButton->create<IconSVG>(style.closeIconResource, Alignment::CENTER, style.closeIcon);
         caption = titleBar->create<Text>(Alignment::LEFTCENTER, configuration.title);
+        if (nativeFrame) {
+            closeButton->setVisible(false);
+            caption->setVisible(false);
+        }
         updateTitleColor();
         subscribe(UIEvent::OnClick, closeButton->id, [this](const auto &) { requestClose(); });
         subscribe(UIEvent::OnKeyDown, closeButton->id, [this](const auto &event) {
@@ -109,6 +113,9 @@ namespace etabli::ui {
         sideRail->setDrawBackground(false);
         resizeGrip = sideRail->create<ResizeGrip>(style.gripResource, Alignment::BOTTOM);
         resizeGrip->create<IconSVG>(style.gripIconResource, Alignment::CENTER, style.gripIcon);
+        if (nativeFrame) {
+            resizeGrip->setVisible(false);
+        }
         if (style.scrollStyle) {
             scrollBar = sideRail->create<VScrollBar>(Alignment::FILL);
             scrollBar->setTabStop(false);
@@ -176,7 +183,7 @@ namespace etabli::ui {
         MouseButton button,
         float x,
         float y) {
-        if (button != MouseButton::left) {
+        if (nativeFrame || button != MouseButton::left) {
             return false;
         }
         const auto edges = getResizeEdges(x, y);
@@ -244,6 +251,10 @@ namespace etabli::ui {
     uint32 FloatingWindow::getResizeEdges(
         float x,
         float y) const {
+        if (nativeFrame) {
+            return RESIZEABLE_NONE;
+        }
+
         if (resizeGrip->getRect().contains(x, y)) {
             return RESIZEABLE_RIGHT | RESIZEABLE_BOTTOM;
         }

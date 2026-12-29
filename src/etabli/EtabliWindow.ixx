@@ -3,6 +3,7 @@ export module etabli.app.window;
 import std;
 import etabli.app.applications;
 import etabli.app.settings_home_window;
+import etabli.app.session_windows;
 import etabli.app.desktop_settings_home_window;
 import etabli.app.etabli_settings_window;
 import etabli.app.desktop_bar_settings_window;
@@ -43,6 +44,7 @@ export namespace etabli {
         const theme::Theme &appearance;
         NativeWindow window;
         std::unique_ptr<NativeWindow> barWindow;
+        SessionWindows sessionWindows;
         Applications applications;
         std::shared_ptr<ui::Window> desktop;
         std::vector<StorageDevice> disks;

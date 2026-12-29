@@ -33,7 +33,7 @@ export namespace etabli {
 
     class WindowStateStore {
     public:
-        WindowStateStore();
+        WindowStateStore(bool waylandSession = false);
         ~WindowStateStore();
 
         std::optional<WindowState> load(const WindowStateKey &key) const;

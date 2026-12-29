@@ -1,5 +1,6 @@
 module;
 #include "wlr-layer-shell-client-protocol.h"
+#include "xdg-activation-client-protocol.h"
 #include "xdg-decoration-client-protocol.h"
 #include "xdg-shell-client-protocol.h"
 #include <cerrno>
@@ -17,6 +18,8 @@ module;
 export module etabli.platform.wayland;
 
 import std;
+import etabli.geometry_2d;
+import etabli.platform.wayland.popup;
 import etabli.resources.cursor_images;
 import etabli.window_backend;
 import etabli.window_event;
@@ -33,8 +36,12 @@ export namespace etabli {
             bool maximized = false,
             const std::string &appId = {},
             bool fullscreen = false,
-            NativeWindowRole role = NativeWindowRole::TOPLEVEL)
-            : useVulkan{useVulkan},
+            NativeWindowRole role = NativeWindowRole::TOPLEVEL,
+            WaylandWindow *popupParent = nullptr,
+            const Rect &popupAnchor = {})
+            : display{popupParent ? popupParent->display
+                                  : std::shared_ptr<wl_display>{wl_display_connect(nullptr), wl_display_disconnect}},
+              useVulkan{useVulkan},
               width(width),
               height(height),
               pendingWidth(width),
@@ -74,6 +81,11 @@ export namespace etabli {
 #endif
             if (role == NativeWindowRole::TOPLEVEL) {
                 configureToplevel(title, appId, maximized, fullscreen);
+            } else if (role == NativeWindowRole::POPUP) {
+                if (!popupParent) {
+                    throw std::invalid_argument("Wayland popup requires a parent bar");
+                }
+                configurePopup(*popupParent, popupAnchor);
             } else {
                 configureLayer(role);
             }
@@ -96,6 +108,37 @@ export namespace etabli {
         }
 
         WindowHandles handles() const override { return {WindowSystem::wayland, display.get(), surface.get()}; }
+
+        void activateFrom(WindowBackend &source) override {
+            auto *origin = dynamic_cast<WaylandWindow *>(&source);
+            if (keyboardFocused || !toplevel || !activation || !origin || !origin->activation || !origin->seat ||
+                !origin->clipboardSerial) {
+                return;
+            }
+
+            const std::unique_ptr<xdg_activation_token_v1, decltype(&xdg_activation_token_v1_destroy)> request{
+                xdg_activation_v1_get_activation_token(origin->activation.get()),
+                xdg_activation_token_v1_destroy};
+            if (!request) {
+                return;
+            }
+            struct ActivationTarget {
+                WaylandWindow &window;
+            };
+            ActivationTarget target{*this};
+            static constexpr xdg_activation_token_v1_listener listener{
+                .done = [](void *context, xdg_activation_token_v1 *, const char *token) {
+                    const auto &target = static_cast<ActivationTarget *>(context)->window;
+                    xdg_activation_v1_activate(target.activation.get(), token, target.surface.get());
+                }};
+            xdg_activation_token_v1_add_listener(request.get(), &listener, &target);
+            xdg_activation_token_v1_set_serial(request.get(), *origin->clipboardSerial, origin->seat.get());
+            xdg_activation_token_v1_set_surface(request.get(), origin->surface.get());
+            xdg_activation_token_v1_commit(request.get());
+            origin->checkDispatch(wl_display_roundtrip(origin->display.get()));
+        }
+
+        bool isMaximized() const override { return maximized; }
 
         std::optional<WindowSize> getConfiguredSize() const override {
             if (!configured) {
@@ -262,8 +305,7 @@ export namespace etabli {
             }
         };
 
-        std::unique_ptr<wl_display, decltype(&wl_display_disconnect)> display{
-            wl_display_connect(nullptr), wl_display_disconnect};
+        std::shared_ptr<wl_display> display;
         std::unique_ptr<wl_registry, decltype(&wl_registry_destroy)> registry{nullptr, wl_registry_destroy};
         std::unique_ptr<wl_compositor, decltype(&wl_compositor_destroy)> compositor{nullptr, wl_compositor_destroy};
         std::unique_ptr<wl_shm, decltype(&wl_shm_destroy)> shm{nullptr, wl_shm_destroy};
@@ -271,6 +313,9 @@ export namespace etabli {
         std::unique_ptr<wl_surface, decltype(&wl_surface_destroy)> surface{nullptr, wl_surface_destroy};
         std::unique_ptr<xdg_surface, decltype(&xdg_surface_destroy)> shellSurface{nullptr, xdg_surface_destroy};
         std::unique_ptr<xdg_toplevel, decltype(&xdg_toplevel_destroy)> toplevel{nullptr, xdg_toplevel_destroy};
+        std::unique_ptr<WaylandPopup> popup;
+        std::unique_ptr<xdg_activation_v1, decltype(&xdg_activation_v1_destroy)> activation{
+            nullptr, xdg_activation_v1_destroy};
         std::unique_ptr<zxdg_decoration_manager_v1, decltype(&zxdg_decoration_manager_v1_destroy)> decorationManager{
             nullptr, zxdg_decoration_manager_v1_destroy};
         std::unique_ptr<zxdg_toplevel_decoration_v1, decltype(&zxdg_toplevel_decoration_v1_destroy)> decoration{
@@ -285,6 +330,7 @@ export namespace etabli {
         int height;
         int pendingWidth;
         int pendingHeight;
+        bool maximized = false;
         bool configured = false;
         bool closeRequested = false;
         std::unique_ptr<wl_seat, decltype(&wl_seat_destroy)> seat{nullptr, wl_seat_destroy};
@@ -308,6 +354,7 @@ export namespace etabli {
             cursorBuffers;
         int cursorScale = 1;
         std::optional<uint32_t> pointerSerial;
+        bool keyboardFocused = false;
         std::unique_ptr<xkb_context, decltype(&xkb_context_unref)> keyContext{
             xkb_context_new(XKB_CONTEXT_NO_FLAGS), xkb_context_unref};
         std::unique_ptr<xkb_state, decltype(&xkb_state_unref)> keyState{nullptr, xkb_state_unref};
@@ -354,6 +401,44 @@ export namespace etabli {
             } else if (maximized) {
                 xdg_toplevel_set_maximized(toplevel.get());
             }
+        }
+
+        void configurePopup(
+            WaylandWindow &parent,
+            const Rect &anchor) {
+            if (!parent.layerSurface || !parent.seat || !parent.clipboardSerial) {
+                throw std::runtime_error("Wayland bar popup requires a current input serial");
+            }
+
+            shellSurface.reset(xdg_wm_base_get_xdg_surface(shell.get(), surface.get()));
+            if (!shellSurface) {
+                throw std::runtime_error("Cannot create Wayland popup surface");
+            }
+            static constexpr xdg_surface_listener surfaceListener{onSurfaceConfigure};
+            static constexpr xdg_popup_listener popupListener{
+                .configure =
+                    [](void *context,
+                       xdg_popup *,
+                       std::int32_t,
+                       std::int32_t,
+                       std::int32_t width,
+                       std::int32_t height) {
+                        auto &self = *static_cast<WaylandWindow *>(context);
+                        self.pendingWidth = width;
+                        self.pendingHeight = height;
+                    },
+                .popup_done = [](void *context, xdg_popup *) { onClose(context, nullptr); }};
+            xdg_surface_add_listener(shellSurface.get(), &surfaceListener, this);
+            popup = std::make_unique<WaylandPopup>(
+                shell.get(),
+                shellSurface.get(),
+                parent.layerSurface.get(),
+                parent.seat.get(),
+                *parent.clipboardSerial,
+                WindowSize{width, height},
+                anchor,
+                popupListener,
+                this);
         }
 
         void configureLayer(NativeWindowRole role) {
@@ -637,10 +722,15 @@ export namespace etabli {
             } else if (!self.keyboard) {
                 static constexpr wl_keyboard_listener listener{
                     .keymap = onKeymap,
-                    .enter = [](void *, wl_keyboard *, uint32_t, wl_surface *, wl_array *) {},
+                    .enter =
+                        [](void *context, wl_keyboard *, uint32_t, wl_surface *surface, wl_array *) {
+                            auto &self = *static_cast<WaylandWindow *>(context);
+                            self.keyboardFocused = surface == self.surface.get();
+                        },
                     .leave =
                         [](void *context, wl_keyboard *, uint32_t, wl_surface *) {
                             auto &self = *static_cast<WaylandWindow *>(context);
+                            self.keyboardFocused = false;
                             if (self.keyState) {
                                 auto *state = self.keyState.get();
                                 xkb_state_update_mask(
@@ -656,6 +746,9 @@ export namespace etabli {
                     .key =
                         [](void *context, wl_keyboard *, uint32_t serial, uint32_t, uint32_t key, uint32_t state) {
                             auto &self = *static_cast<WaylandWindow *>(context);
+                            if (!self.keyboardFocused) {
+                                return;
+                            }
                             const auto type = state == WL_KEYBOARD_KEY_STATE_PRESSED ? Type::keyPressed
                                                                                      : Type::keyReleased;
                             if (type == Type::keyPressed) {
@@ -699,8 +792,17 @@ export namespace etabli {
             } else if (!self.pointer) {
                 static constexpr wl_pointer_listener listener{
                     .enter =
-                        [](void *context, wl_pointer *, uint32_t serial, wl_surface *, wl_fixed_t x, wl_fixed_t y) {
+                        [](void *context,
+                           wl_pointer *,
+                           uint32_t serial,
+                           wl_surface *surface,
+                           wl_fixed_t x,
+                           wl_fixed_t y) {
                             auto &self = *static_cast<WaylandWindow *>(context);
+                            if (surface != self.surface.get()) {
+                                self.pointerSerial.reset();
+                                return;
+                            }
                             self.pointerSerial = serial;
                             self.setMouseCursor(self.mouseCursor);
                             onPointerMotion(context, nullptr, 0, x, y);
@@ -714,6 +816,9 @@ export namespace etabli {
                     .axis =
                         [](void *context, wl_pointer *, uint32_t, uint32_t axis, wl_fixed_t value) {
                             auto &self = *static_cast<WaylandWindow *>(context);
+                            if (!self.pointerSerial) {
+                                return;
+                            }
                             auto mouse = self.mouseEvent();
                             const auto delta = wl_fixed_to_double(value) / 10.0;
                             if (axis == WL_POINTER_AXIS_HORIZONTAL_SCROLL) {
@@ -737,6 +842,9 @@ export namespace etabli {
             wl_fixed_t x,
             wl_fixed_t y) {
             auto &self = *static_cast<WaylandWindow *>(context);
+            if (!self.pointerSerial) {
+                return;
+            }
             self.mouseX = wl_fixed_to_double(x);
             self.mouseY = wl_fixed_to_double(y);
             self.queueInput({.type = Type::mouseMoved, .mouse = self.mouseEvent()});
@@ -750,6 +858,9 @@ export namespace etabli {
             uint32_t button,
             uint32_t state) {
             auto &self = *static_cast<WaylandWindow *>(context);
+            if (!self.pointerSerial) {
+                return;
+            }
             auto mouse = self.mouseEvent();
             switch (button) {
             case BTN_LEFT:
@@ -899,6 +1010,10 @@ export namespace etabli {
                 self.layerShell.reset(
                     static_cast<zwlr_layer_shell_v1 *>(
                         wl_registry_bind(registry, name, &zwlr_layer_shell_v1_interface, 4)));
+            } else if (interfaceName == "xdg_activation_v1" && !self.activation) {
+                self.activation.reset(
+                    static_cast<xdg_activation_v1 *>(
+                        wl_registry_bind(registry, name, &xdg_activation_v1_interface, 1)));
             } else if (interfaceName == "zxdg_decoration_manager_v1" && !self.decorationManager) {
                 self.decorationManager.reset(
                     static_cast<zxdg_decoration_manager_v1 *>(
@@ -914,8 +1029,12 @@ export namespace etabli {
             xdg_toplevel *,
             int32_t width,
             int32_t height,
-            wl_array *) {
+            wl_array *states) {
             auto &self = *static_cast<WaylandWindow *>(context);
+            const auto modes = std::span{
+                static_cast<const std::uint32_t *>(states->data),
+                states->size / sizeof(std::uint32_t)};
+            self.maximized = std::ranges::find(modes, XDG_TOPLEVEL_STATE_MAXIMIZED) != modes.end();
             self.pendingWidth = width > 0 ? width : self.width;
             self.pendingHeight = height > 0 ? height : self.height;
         }

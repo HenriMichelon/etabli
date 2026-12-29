@@ -11,6 +11,7 @@ import etabli.renderers.vector_2d;
 import etabli.resources.unique;
 import etabli.window_backend;
 import etabli.window_event;
+import etabli.window_handles;
 import etabli.resources.font;
 import etabli.ui.default_font;
 import etabli.ui.event;
@@ -40,6 +41,8 @@ namespace etabli {
         std::shared_ptr<ui::Window> focusedWindow;
         std::shared_ptr<ui::Window> modalWindow;
         std::weak_ptr<ui::Window> pointerWindow;
+        std::weak_ptr<ui::Window> canvasWindow;
+        const float canvasUnitsPerPixel;
         bool stackWindows = false;
         float defaultFontScale = 0.7f;
         std::uint32_t buttons = 0;
@@ -47,14 +50,15 @@ namespace etabli {
         UiState(
             const vireo::Vireo &device,
             UiPresentation presentation,
-            float canvasHeight)
+            const UiRendererConfiguration &configuration)
             : renderer{
                   device,
                   presentation.swapChain->getFormat(),
-                  canvasHeight},
+                  configuration.canvasHeight},
               presentation{std::move(presentation)},
               defaultFont{ui::createDefaultFont()},
-              defaultStyle{ui::Style::create()} {}
+              defaultStyle{ui::Style::create()},
+              canvasUnitsPerPixel{configuration.canvasUnitsPerPixel} {}
     };
 
     void NativeWindow::configureUi(const NativeWindowConfiguration &configuration) {
@@ -115,7 +119,7 @@ namespace etabli {
                 .rendering = std::move(rendering),
                 .requestedExtent = extent,
                 .renderedExtent = swapExtent},
-            configuration.rendererConfiguration.canvasHeight);
+            configuration.rendererConfiguration);
         uiState->stackWindows = configuration.stackUiWindows;
         resizeUi(swapExtent);
     }
@@ -161,6 +165,50 @@ namespace etabli {
         swapChain->nextFrameIndex();
     }
 
+    void NativeWindow::showLayerPopup(
+        const std::shared_ptr<ui::Window> &content,
+        const Rect &anchor,
+        WindowSize size) {
+        if (!supportsLayerPopup()) {
+            throw std::logic_error("Popup requires a Wayland bar");
+        }
+        if (layerPopup) {
+            return;
+        }
+        const auto canvasHeight = uiState->renderer.getCanvasHeight();
+        const auto scaleX = static_cast<float>(clientSize.width) / VECTOR_2D_SCREEN_SIZE;
+        const auto scaleY = static_cast<float>(clientSize.height) / canvasHeight;
+        auto popup = std::make_unique<NativeWindow>(NativeWindowConfiguration{
+            .size = size,
+            .system = WindowSystem::wayland,
+            .rendererConfiguration = {.canvasHeight = static_cast<float>(size.height)},
+            .swapChainConfiguration = swapChainConfiguration,
+            .stackUiWindows = true,
+            .role = NativeWindowRole::POPUP,
+            .popupParent = this,
+            .popupAnchor =
+                {anchor.x * scaleX,
+                 (canvasHeight - anchor.y - anchor.height) * scaleY,
+                 anchor.width * scaleX,
+                 anchor.height * scaleY},
+        });
+        popup->setUiDefaultStyle(uiState->defaultStyle);
+        popup->setUiDefaultFontScale(getUiDefaultFontScale());
+        content->setMaximumSize(VECTOR_2D_SCREEN_SIZE, static_cast<float>(size.height));
+        popup->addUiWindow(content);
+        popupContent = content;
+        layerPopup = std::move(popup);
+    }
+
+    NativeWindow *NativeWindow::getLayerPopup() {
+        const auto content = popupContent.lock();
+        if (layerPopup && (!layerPopup->isOpen() || !content || content->isClosing())) {
+            layerPopup.reset();
+            popupContent.reset();
+        }
+        return layerPopup.get();
+    }
+
     void NativeWindow::detachUi() {
         if (!uiState) {
             return;
@@ -187,10 +235,20 @@ namespace etabli {
             return;
         }
         auto lock = std::lock_guard(uiState->windowsMutex);
-        uiState->renderer.resize(extent);
+        uiState->renderer.resize(extent, clientSize.height * uiState->canvasUnitsPerPixel);
+        if (const auto window = uiState->canvasWindow.lock()) {
+            fitUiWindowToCanvas(window);
+        }
         for (const auto &window : uiState->windows) {
             window->_eventAspectRatioChanged();
         }
+    }
+
+    void NativeWindow::fitUiWindowToCanvas(const std::shared_ptr<ui::Window> &window) {
+        const auto height = uiState->renderer.getCanvasHeight();
+        uiState->canvasWindow = window;
+        window->setMaximumSize(VECTOR_2D_SCREEN_SIZE, height);
+        window->setRect({0.0f, 0.0f, VECTOR_2D_SCREEN_SIZE, height});
     }
 
     std::shared_ptr<ui::Window> NativeWindow::createUiWindow(const Rect &rect) {

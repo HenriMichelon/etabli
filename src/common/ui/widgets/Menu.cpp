@@ -3,6 +3,11 @@ module etabli.ui.menu;
 import etabli.utils;
 import std;
 import etabli.geometry_2d;
+import etabli.event_manager;
+import etabli.types;
+import etabli.ui.alignment;
+import etabli.ui.event;
+import etabli.window_event;
 
 namespace etabli::ui {
 
@@ -306,22 +311,32 @@ namespace etabli::ui {
 
     void PopupMenu::onAttach() {
         getWidget().setDrawBackground(false);
-        const auto popup = getWidget().addPopup(std::make_shared<Popup>(anchor.x, anchor.y));
-        popup->setConsumeMouseEvent(true);
-        menu = popup->create<MenuBox>(resource, Alignment::FILL);
+        std::shared_ptr<Popup> popup;
+        if (nativeSurface) {
+            menu = create<MenuBox>(resource, Alignment::FILL);
+        } else {
+            popup = getWidget().addPopup(std::make_shared<Popup>(anchor.x, anchor.y));
+            popup->setConsumeMouseEvent(true);
+            menu = popup->create<MenuBox>(resource, Alignment::FILL);
+        }
         if (buildMenu) {
             buildMenu(*menu);
         }
-        popup->hangFromAnchor(
-            menu->getContentWidth() + popup->getPadding() * 2,
-            menu->getContentHeight() + popup->getPadding() * 2);
+        if (popup) {
+            popup->hangFromAnchor(
+                menu->getContentWidth() + popup->getPadding() * 2,
+                menu->getContentHeight() + popup->getPadding() * 2);
+        }
         subscribe(UIEvent::OnSelectItem, menu->id, [this](const EventMessage<UIEventItem> &event) {
-            const auto index = event.payload.index;
-            close();
-            if (onSelect) {
-                onSelect(index);
-            }
+            select(event.payload.index);
         });
+    }
+
+    void PopupMenu::select(int32 index) {
+        close();
+        if (onSelect) {
+            onSelect(index);
+        }
     }
 
     bool PopupMenu::onMouseDown(
@@ -335,11 +350,31 @@ namespace etabli::ui {
     }
 
     bool PopupMenu::onKeyDown(const KeyCode key) {
-        if (key != KeyCode::escape) {
+        if (key == KeyCode::escape) {
+            close();
+            return true;
+        }
+        if (!nativeSurface || menu->getCount() == 0) {
             return false;
         }
-        close();
-        return true;
+        const auto selected = menu->getHighlighted();
+        switch (key) {
+        case KeyCode::tab:
+        case KeyCode::down:
+            menu->highlight((selected + 1) % menu->getCount());
+            return true;
+        case KeyCode::up:
+            menu->highlight(selected > 0 ? selected - 1 : menu->getCount() - 1);
+            return true;
+        case KeyCode::enter:
+        case KeyCode::keypadEnter:
+            if (selected != Menu::NO_ITEM) {
+                select(selected);
+            }
+            return true;
+        default:
+            return false;
+        }
     }
 
 }

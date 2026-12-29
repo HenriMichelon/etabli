@@ -11,7 +11,7 @@ import etabli.event_manager;
 import etabli.event_subscriptions;
 import etabli.geometry_2d;
 import etabli.json;
-import etabli.native_window;
+import etabli.app.session_windows;
 import etabli.preferences_store;
 import etabli.ui.core;
 import etabli.ui.event;
@@ -19,12 +19,12 @@ import etabli.ui.floating_window;
 
 namespace etabli {
     Applications::Applications(
-        NativeWindow &window,
+        SessionWindows &windows,
         const WindowStateStore &windowStates,
         const theme::Theme &appearance,
         std::function<Rect()> getWorkspace,
         std::function<Rect(const std::optional<WindowState> &)> getInitialWindowRect)
-        : window{window},
+        : windows{windows},
           windowStates{windowStates},
           appearance{appearance},
           getWorkspace{std::move(getWorkspace)},
@@ -144,7 +144,7 @@ namespace etabli {
             saved && saved->showHiddenFiles,
             appearance);
         category->setDefaultKeyboardCloseEnabled(false);
-        window.addUiWindow(category);
+        windows.attach(category, {std::string{SESSION_KIND}, id});
         if (saved) {
             category->setScrollPosition(saved->scrollPosition);
         }
@@ -165,14 +165,14 @@ namespace etabli {
         category->subscribe(ui::FloatingWindow::OnGeometryCommitted, category->id, save);
         category->subscribe(CATEGORY_VIEW_CHANGED, category->id, save);
         categories.push_back(category);
-        window.activateUiWindow(category);
+        windows.activate(category);
         return category;
     }
 
     void Applications::activateCategory(std::string_view id) {
         const auto category = std::ranges::find(categories, std::string_view{id}, &CategoryWindow::getCategoryId);
         if (category != categories.end()) {
-            window.activateUiWindow(*category);
+            windows.activate(*category);
             categories.splice(categories.end(), categories, category);
         }
     }

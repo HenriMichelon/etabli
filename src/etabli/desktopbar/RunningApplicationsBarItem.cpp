@@ -8,6 +8,7 @@ import etabli.locale;
 import etabli.main_loop;
 import etabli.native_window;
 import etabli.resources.unique;
+import etabli.resources.font;
 import etabli.running_applications;
 import etabli.signal_manager;
 import etabli.types;
@@ -18,6 +19,7 @@ import etabli.ui.menu;
 import etabli.ui.panel;
 import etabli.ui.popup;
 import etabli.ui.text;
+import etabli.window_event;
 
 namespace etabli {
     RunningApplicationsBarItem::RunningApplicationsBarItem(const theme::Theme &appearance) : appearance{appearance} {}
@@ -26,6 +28,13 @@ namespace etabli {
         setDrawBackground(false);
         applicationsLabel = create<ui::Text>(ui::Alignment::CENTER);
         subscribe(ui::UIEvent::OnClick, id, [this](const auto &) { openApplications(); });
+        if (getNativeWindow().supportsLayerPopup()) {
+            subscribe(ui::UIEvent::OnMouseDown, id, [this](const auto &event) {
+                if (event.payload.button == MouseButton::left) {
+                    openApplications();
+                }
+            });
+        }
         subscribe(MainLoop::PROCESS, [this](const auto &) {
             const auto now = std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now());
             if (lastUpdate != now) {
@@ -64,6 +73,10 @@ namespace etabli {
             }
         }
         if (const auto popup = applicationsPopup.lock(); changed && popup && popup->isAttached()) {
+            if (nativeWindow.supportsLayerPopup()) {
+                popup->close();
+                return;
+            }
             auto &menu = *popup->getMenu();
             menu.removeAllItems();
             populateApplications(menu);
@@ -93,8 +106,9 @@ namespace etabli {
         const auto &window = getWindow();
         const auto &button = getRect();
         const auto &origin = window.getRect();
+        const Rect anchor{origin.x + button.x, origin.y + button.y, button.width, button.height};
         const auto popup = std::make_shared<ui::PopupMenu>(
-            Rect{origin.x + button.x, origin.y + button.y, button.width, button.height},
+            anchor,
             [self = weak_from_this()](ui::MenuBox &menu) {
                 if (const auto owner = self.lock()) {
                     static_cast<RunningApplicationsBarItem &>(*owner).populateApplications(menu);
@@ -119,6 +133,34 @@ namespace etabli {
             });
         popup->inheritStyle(window);
         applicationsPopup = popup;
-        window.getNativeWindow().addUiWindow(popup);
+        auto &native = window.getNativeWindow();
+        if (!native.supportsLayerPopup()) {
+            native.addUiWindow(popup);
+            return;
+        }
+
+        const auto font = getFont();
+        float width = 0.0f;
+        float height = 0.0f;
+        const auto measure = [&](const std::string &label) {
+            const auto size = font->getSize(label, getFontScale());
+            const auto padding = ui::Menu::DEFAULT_ITEM_PADDING * 2.0f;
+            width = std::max(width, size.x + padding * 2.0f);
+            height += size.y + padding + 1.0f;
+        };
+        if (applications && !applications->empty()) {
+            for (const auto &application : *applications) {
+                measure(application.name);
+            }
+        } else {
+            measure(_T(applications ? "etabli_running_applications_empty" : "etabli_running_applications_unavailable"));
+        }
+        const auto inset = appearance.getLayout().statusBarPadding * 2.0f;
+        const WindowSize size{
+            static_cast<int>(std::clamp(std::ceil(width + inset), 1.0f, 65535.0f)),
+            static_cast<int>(std::clamp(std::ceil(height + inset), 1.0f, 65535.0f)),
+        };
+        popup->useNativeSurface();
+        native.showLayerPopup(popup, anchor, size);
     }
 }

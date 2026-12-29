@@ -8,7 +8,7 @@ import etabli.app.theme;
 import etabli.app.window_state_store;
 import etabli.event_subscriptions;
 import etabli.geometry_2d;
-import etabli.native_window;
+import etabli.app.session_windows;
 import etabli.preferences_store;
 import etabli.ui.core;
 
@@ -18,7 +18,7 @@ export namespace etabli {
         static constexpr std::string_view SESSION_KIND = "category";
 
         Applications(
-            NativeWindow &window,
+            SessionWindows &windows,
             const WindowStateStore &windowStates,
             const theme::Theme &appearance,
             std::function<Rect()> getWorkspace,
@@ -31,7 +31,7 @@ export namespace etabli {
             const std::shared_ptr<ui::Window> &focused) const;
 
     private:
-        NativeWindow &window;
+        SessionWindows &windows;
         const WindowStateStore &windowStates;
         const theme::Theme &appearance;
         const std::function<Rect()> getWorkspace;

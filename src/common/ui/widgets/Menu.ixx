@@ -224,6 +224,7 @@ export namespace etabli::ui {
             const std::string &resource = "");
 
         const auto &getMenu() const { return menu; }
+        void useNativeSurface() { nativeSurface = true; }
 
         void onAttach() override;
 
@@ -240,6 +241,9 @@ export namespace etabli::ui {
         SelectCallback onSelect;
         std::string resource;
         std::shared_ptr<MenuBox> menu;
+        bool nativeSurface{};
+
+        void select(int32 index);
     };
 
 }

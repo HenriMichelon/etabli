@@ -9,6 +9,7 @@ export namespace etabli {
         TOPLEVEL,
         DESKTOP,
         TOP_BAR,
+        POPUP,
     };
 
     struct NativeWindowEvent {
@@ -37,6 +38,8 @@ export namespace etabli {
         virtual std::optional<NativeWindowEvent> nextEvent(bool wait) = 0;
         virtual WindowHandles handles() const = 0;
         virtual std::uint32_t getLastInputTimestamp() const { return 0; }
+        virtual void activateFrom(WindowBackend &) {}
+        virtual bool isMaximized() const { return false; }
         virtual std::optional<WindowSize> getConfiguredSize() const { return std::nullopt; }
         virtual void requestClipboardText(std::function<void(std::string)> receive) = 0;
         virtual void setClipboardText(const std::string &text) = 0;
