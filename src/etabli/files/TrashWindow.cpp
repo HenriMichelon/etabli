@@ -80,7 +80,15 @@ namespace etabli {
         showEntries(selected);
     }
 
-    WindowState TrashWindow::getState() const { return {getRect(), isListView(), getZoom(), showsHiddenFiles()}; }
+    WindowState TrashWindow::getState() const {
+        return {
+            .rect = getRect(),
+            .listView = isListView(),
+            .zoom = getZoom(),
+            .showHiddenFiles = showsHiddenFiles(),
+            .scrollPosition = getScrollPosition(),
+        };
+    }
 
     void TrashWindow::saveState() const { windowStates.save({"trash", ""}, getState()); }
 

@@ -59,6 +59,7 @@ namespace etabli {
                     dispatch(window, *mouseMove);
                 }
                 if (otherEvent && !dispatch(window, *otherEvent)) {
+                    signals.fire(BEFORE_WINDOW_CLOSE, &window);
                     window.close();
                     current = active.erase(current);
                     continue;

@@ -15,12 +15,14 @@ export namespace etabli {
         float zoom{1.0f};
         bool showHiddenFiles{};
         std::string selection{};
+        float scrollPosition{};
     };
 
     struct SessionWindow {
         WindowStateKey identity;
         std::u8string directory;
         WindowState state;
+        bool focused{};
     };
 
     class WindowStateStore {

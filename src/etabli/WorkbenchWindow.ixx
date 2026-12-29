@@ -18,6 +18,9 @@ export namespace etabli {
         float getZoom() const { return zoom; }
         bool isListView() const { return listView; }
 
+        float getScrollPosition() const;
+        void setScrollPosition(float position);
+
         bool showsHiddenFiles() const { return showHiddenFiles; }
 
         void onAttach() override;

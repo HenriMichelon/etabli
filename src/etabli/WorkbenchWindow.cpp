@@ -125,6 +125,10 @@ namespace etabli {
         FloatingWindow::onDetach();
     }
 
+    float WorkbenchWindow::getScrollPosition() const { return getScrollBar()->getValue(); }
+
+    void WorkbenchWindow::setScrollPosition(float position) { getScrollBar()->setValue(position); }
+
     void WorkbenchWindow::setListView(bool enabled) {
         if (listView == enabled) {
             return;

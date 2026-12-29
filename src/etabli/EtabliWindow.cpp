@@ -122,7 +122,16 @@ namespace etabli {
                 capturedKeys.erase(event.payload.code);
             }
         });
-        subscriptions.subscribe(MainLoop::QUIT, [this](const auto &) { saveWindowSession(); });
+        subscriptions.subscribe(MainLoop::BEFORE_WINDOW_CLOSE, [this](const auto &event) {
+            if (event.payload == &window) {
+                saveWindowSession();
+            }
+        });
+        subscriptions.subscribe(MainLoop::QUIT, [this](const auto &) {
+            if (window.isOpen()) {
+                saveWindowSession();
+            }
+        });
         restoreWindowSession();
     }
 
@@ -224,6 +233,9 @@ namespace etabli {
                 saved);
             trash->setDefaultKeyboardCloseEnabled(false);
             window.addUiWindow(trash);
+            if (saved) {
+                trash->setScrollPosition(saved->scrollPosition);
+            }
             trash->subscribe(ui::UIEvent::OnClose, trash->id, [this](const auto &) {
                 trash->saveState();
                 const auto closing = std::exchange(trash, {});
@@ -250,6 +262,9 @@ namespace etabli {
                 appearance);
             settings->setDefaultKeyboardCloseEnabled(false);
             window.addUiWindow(settings);
+            if (saved) {
+                settings->setScrollPosition(saved->scrollPosition);
+            }
             settings->subscribe(ui::UIEvent::OnClose, settings->id, [this](const auto &) {
                 windowStates.save({"settings", ""}, getSettingsWindowState());
                 const auto closing = std::exchange(settings, {});
@@ -291,7 +306,13 @@ namespace etabli {
     }
 
     WindowState EtabliWindow::getSettingsWindowState() const {
-        return {settings->getRect(), settings->isListView(), settings->getZoom(), settings->showsHiddenFiles()};
+        return {
+            .rect = settings->getRect(),
+            .listView = settings->isListView(),
+            .zoom = settings->getZoom(),
+            .showHiddenFiles = settings->showsHiddenFiles(),
+            .scrollPosition = settings->getScrollPosition(),
+        };
     }
 
     WindowState EtabliWindow::getKeymapWindowState() const {
@@ -417,6 +438,9 @@ namespace etabli {
             appearance);
         category->setDefaultKeyboardCloseEnabled(false);
         window.addUiWindow(category);
+        if (saved) {
+            category->setScrollPosition(saved->scrollPosition);
+        }
         category->subscribe(
             ui::UIEvent::OnGotFocus,
             category->id,
@@ -462,20 +486,45 @@ namespace etabli {
     void EtabliWindow::saveCategoryState(const CategoryWindow &category) const {
         windowStates.save(
             {"category", std::string{category.getCategoryId()}},
-            {category.getRect(), category.isListView(), category.getZoom(), category.showsHiddenFiles()});
+            {
+                .rect = category.getRect(),
+                .listView = category.isListView(),
+                .zoom = category.getZoom(),
+                .showHiddenFiles = category.showsHiddenFiles(),
+                .scrollPosition = category.getScrollPosition(),
+            });
     }
 
     void EtabliWindow::restoreWindowSession() {
+        std::shared_ptr<ui::Window> focused;
         for (const auto &entry : windowStates.loadSession()) {
             const auto &id = entry.identity.key;
             if (entry.identity.kind == "settings") {
                 openSettings(entry.state);
+                if (entry.focused) {
+                    focused = settings;
+                }
             } else if (entry.identity.kind == "trash") {
                 openTrash(entry.state);
+                if (entry.focused) {
+                    focused = trash;
+                }
             } else if (entry.identity.kind == "keymap") {
                 openKeymap(entry.state);
+                if (entry.focused) {
+                    focused = keymapSettings;
+                }
             } else if (entry.identity.kind == "category") {
                 openCategory(id, entry.state);
+                if (entry.focused) {
+                    const auto category = std::ranges::find(
+                        categories,
+                        std::string_view{id},
+                        &CategoryWindow::getCategoryId);
+                    if (category != categories.end()) {
+                        focused = *category;
+                    }
+                }
             } else if (entry.identity.kind == "location") {
                 std::filesystem::path directory;
                 try {
@@ -504,11 +553,21 @@ namespace etabli {
                         openDirectory({id, title, disk->volumes, std::move(directory)}, entry.state);
                     }
                 }
+                if (entry.focused) {
+                    const auto restored = directories.find(id);
+                    if (restored != directories.end()) {
+                        focused = restored->second;
+                    }
+                }
             }
+        }
+        if (focused) {
+            window.activateUiWindow(focused);
         }
     }
 
     void EtabliWindow::saveWindowSession() const {
+        const auto focused = window.getUiFocusedWindow();
         std::vector<SessionWindow> session;
         session.reserve(categories.size() + directories.size());
         for (const auto &[id, directory] : directories) {
@@ -517,10 +576,14 @@ namespace etabli {
                 session.push_back({
                     {"location", id},
                     path->generic_u8string(),
-                    {directory->getRect(),
-                     directory->isListView(),
-                     directory->getZoom(),
-                     directory->showsHiddenFiles()},
+                    {
+                        .rect = directory->getRect(),
+                        .listView = directory->isListView(),
+                        .zoom = directory->getZoom(),
+                        .showHiddenFiles = directory->showsHiddenFiles(),
+                        .scrollPosition = directory->getScrollPosition(),
+                    },
+                    directory == focused,
                 });
             }
         }
@@ -529,22 +592,29 @@ namespace etabli {
             session.push_back({
                 {"category", std::string{category->getCategoryId()}},
                 {},
-                {category->getRect(), category->isListView(), category->getZoom(), category->showsHiddenFiles()},
+                {
+                    .rect = category->getRect(),
+                    .listView = category->isListView(),
+                    .zoom = category->getZoom(),
+                    .showHiddenFiles = category->showsHiddenFiles(),
+                    .scrollPosition = category->getScrollPosition(),
+                },
+                category == focused,
             });
         }
         if (settings) {
             const auto state = getSettingsWindowState();
             windowStates.save({"settings", ""}, state);
-            session.push_back({{"settings", ""}, {}, state});
+            session.push_back({{"settings", ""}, {}, state, settings == focused});
         }
         if (keymapSettings) {
             const auto state = getKeymapWindowState();
             windowStates.save({"keymap", ""}, state);
-            session.push_back({{"keymap", ""}, {}, state});
+            session.push_back({{"keymap", ""}, {}, state, keymapSettings == focused});
         }
         if (trash) {
             trash->saveState();
-            session.push_back({{"trash", ""}, {}, trash->getState()});
+            session.push_back({{"trash", ""}, {}, trash->getState(), trash == focused});
         }
         windowStates.saveSession(session);
     }

@@ -220,16 +220,19 @@ namespace etabli {
         const auto listView = isListView();
         const auto zoom = getZoom();
         const auto showHiddenFiles = showsHiddenFiles();
+        const auto scrollPosition = getScrollPosition();
         const auto geometryChanged = rect != lastSavedWindowRect;
         if (savedState && !geometryChanged && savedState->listView == listView && savedState->zoom == zoom &&
-            savedState->showHiddenFiles == showHiddenFiles) {
+            savedState->showHiddenFiles == showHiddenFiles && savedState->scrollPosition == scrollPosition) {
             return;
         }
         const WindowState state{
-            savedState && !geometryChanged ? savedState->rect : rect,
-            listView,
-            zoom,
-            showHiddenFiles};
+            .rect = savedState && !geometryChanged ? savedState->rect : rect,
+            .listView = listView,
+            .zoom = zoom,
+            .showHiddenFiles = showHiddenFiles,
+            .scrollPosition = scrollPosition,
+        };
         if (windowStates.save(currentStateKey(), state)) {
             savedState = state;
             lastSavedWindowRect = rect;
@@ -248,6 +251,7 @@ namespace etabli {
         setShowHiddenFiles(state.showHiddenFiles);
         watchDirectory();
         refresh();
+        setScrollPosition(state.scrollPosition);
     }
 
     void DirectoryWindow::navigate(const std::filesystem::path &path) {

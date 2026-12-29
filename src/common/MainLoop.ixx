@@ -10,6 +10,7 @@ import etabli.native_window;
 export namespace etabli {
     class MainLoop {
     public:
+        inline static const Signal<NativeWindow *> BEFORE_WINDOW_CLOSE;
         inline static const Signal<> QUIT;
         inline static const Signal<> PROCESS;
 
