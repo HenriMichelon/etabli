@@ -5,6 +5,7 @@ module;
 module etabli.app.window_state_store;
 
 import std;
+import etabli.app.desktop_bar_item;
 import etabli.geometry_2d;
 import etabli.preferences_store;
 
@@ -44,6 +45,7 @@ namespace etabli {
             const auto view = sqlite3_column_text(statement, column + 4);
             const auto zoom = static_cast<float>(sqlite3_column_double(statement, column + 5));
             const auto scrollPosition = static_cast<float>(sqlite3_column_double(statement, column + 8));
+            const auto bar = sqlite3_column_int(statement, column + 13);
             return {
                 rect,
                 view && std::string_view{reinterpret_cast<const char *>(view)} == "list",
@@ -55,6 +57,7 @@ namespace etabli {
                 sqlite3_column_int(statement, column + 10) != 0,
                 readText(statement, column + 11),
                 readText(statement, column + 12),
+                {.runningApplications = (bar & 1) != 0, .dateTime = (bar & 2) != 0, .dateTimeFirst = (bar & 4) != 0},
             };
         }
 
@@ -63,6 +66,9 @@ namespace etabli {
             int column,
             const WindowState &state) {
             const auto &rect = state.rect;
+            const auto bar = static_cast<int>(state.desktopBar.runningApplications) |
+                             (static_cast<int>(state.desktopBar.dateTime) << 1) |
+                             (static_cast<int>(state.desktopBar.dateTimeFirst) << 2);
             return sqlite3_bind_double(statement, column, rect.x) == SQLITE_OK &&
                    sqlite3_bind_double(statement, column + 1, rect.y) == SQLITE_OK &&
                    sqlite3_bind_double(statement, column + 2, rect.width) == SQLITE_OK &&
@@ -94,7 +100,8 @@ namespace etabli {
                        state.desktopTimeFormat.data(),
                        state.desktopTimeFormat.size(),
                        SQLITE_TRANSIENT,
-                       SQLITE_UTF8) == SQLITE_OK;
+                       SQLITE_UTF8) == SQLITE_OK &&
+                   sqlite3_bind_int(statement, column + 13, bar) == SQLITE_OK;
         }
     }
 
@@ -197,7 +204,8 @@ namespace etabli {
                 !addColumn(table, "sort_column", "INTEGER NOT NULL DEFAULT 0") ||
                 !addColumn(table, "sort_descending", "INTEGER NOT NULL DEFAULT 0") ||
                 !addColumn(table, "desktop_date_format", "TEXT NOT NULL DEFAULT ''") ||
-                !addColumn(table, "desktop_time_format", "TEXT NOT NULL DEFAULT ''")) {
+                !addColumn(table, "desktop_time_format", "TEXT NOT NULL DEFAULT ''") ||
+                !addColumn(table, "desktop_bar", "INTEGER NOT NULL DEFAULT 3")) {
                 return;
             }
         }
@@ -208,7 +216,7 @@ namespace etabli {
 
         constexpr auto
             select = "SELECT x, y, width, height, view, zoom, show_hidden_files, selection, scroll_position, "
-                     "sort_column, sort_descending, desktop_date_format, desktop_time_format FROM "
+                     "sort_column, sort_descending, desktop_date_format, desktop_time_format, desktop_bar FROM "
                      "window_state WHERE "
                      "kind = ?1 AND key = ?2";
         if (sqlite3_prepare_v2(connection, select, -1, &statement, nullptr) != SQLITE_OK) {
@@ -218,21 +226,21 @@ namespace etabli {
 
         constexpr auto upsert = R"sql(
             INSERT INTO window_state (kind, key, x, y, width, height, view, zoom, show_hidden_files, selection,
-                                      scroll_position, sort_column, sort_descending, desktop_date_format, desktop_time_format)
-            VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)
+                                      scroll_position, sort_column, sort_descending, desktop_date_format, desktop_time_format, desktop_bar)
+            VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)
             ON CONFLICT (kind, key) DO UPDATE SET
                 x = excluded.x, y = excluded.y, width = excluded.width,
                 height = excluded.height, view = excluded.view, zoom = excluded.zoom,
                 show_hidden_files = excluded.show_hidden_files, selection = excluded.selection,
                 scroll_position = excluded.scroll_position, sort_column = excluded.sort_column,
                 sort_descending = excluded.sort_descending, desktop_date_format = excluded.desktop_date_format,
-                desktop_time_format = excluded.desktop_time_format
+                desktop_time_format = excluded.desktop_time_format, desktop_bar = excluded.desktop_bar
             WHERE x <> excluded.x OR y <> excluded.y OR width <> excluded.width
                 OR height <> excluded.height OR view <> excluded.view OR zoom <> excluded.zoom
                 OR show_hidden_files <> excluded.show_hidden_files OR selection <> excluded.selection
                 OR scroll_position <> excluded.scroll_position OR sort_column <> excluded.sort_column
                 OR sort_descending <> excluded.sort_descending OR desktop_date_format <> excluded.desktop_date_format
-                OR desktop_time_format <> excluded.desktop_time_format
+                OR desktop_time_format <> excluded.desktop_time_format OR desktop_bar <> excluded.desktop_bar
         )sql";
         if (sqlite3_prepare_v2(connection, upsert, -1, &statement, nullptr) == SQLITE_OK) {
             storage->write.reset(statement);
@@ -307,7 +315,7 @@ namespace etabli {
         sqlite3_stmt *statement{};
         constexpr auto select = "SELECT kind, key, directory, x, y, width, height, view, zoom, show_hidden_files, "
                                 "selection, scroll_position, sort_column, sort_descending, desktop_date_format, "
-                                "desktop_time_format, focused FROM "
+                                "desktop_time_format, desktop_bar, focused FROM "
                                 "session_window "
                                 "ORDER BY position";
         if (sqlite3_prepare_v2(database->connection.get(), select, -1, &statement, nullptr) != SQLITE_OK) {
@@ -323,7 +331,7 @@ namespace etabli {
                     {readText(query.get(), 0), readText(query.get(), 1)},
                     std::u8string{directory.begin(), directory.end()},
                     state,
-                    sqlite3_column_int(query.get(), 16) != 0,
+                    sqlite3_column_int(query.get(), 17) != 0,
                 });
             }
         }
@@ -342,8 +350,8 @@ namespace etabli {
         constexpr auto
             insert = "INSERT INTO session_window (kind, key, directory, x, y, width, height, view, zoom, "
                      "show_hidden_files, selection, scroll_position, sort_column, sort_descending, "
-                     "desktop_date_format, desktop_time_format, position, focused)"
-                     " VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)";
+                     "desktop_date_format, desktop_time_format, desktop_bar, position, focused)"
+                     " VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)";
         if (sqlite3_prepare_v2(connection, insert, -1, &statement, nullptr) != SQLITE_OK) {
             return;
         }
@@ -372,8 +380,8 @@ namespace etabli {
                         SQLITE_TRANSIENT,
                         SQLITE_UTF8) == SQLITE_OK &&
                     bindState(query.get(), 4, state) &&
-                    sqlite3_bind_int64(query.get(), 17, static_cast<sqlite3_int64>(index)) == SQLITE_OK &&
-                    sqlite3_bind_int(query.get(), 18, entry.focused) == SQLITE_OK &&
+                    sqlite3_bind_int64(query.get(), 18, static_cast<sqlite3_int64>(index)) == SQLITE_OK &&
+                    sqlite3_bind_int(query.get(), 19, entry.focused) == SQLITE_OK &&
                     sqlite3_step(query.get()) == SQLITE_DONE;
             sqlite3_reset(query.get());
             sqlite3_clear_bindings(query.get());

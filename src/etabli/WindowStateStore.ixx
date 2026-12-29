@@ -1,6 +1,7 @@
 export module etabli.app.window_state_store;
 
 import std;
+import etabli.app.desktop_bar_item;
 import etabli.geometry_2d;
 
 export namespace etabli {
@@ -20,6 +21,7 @@ export namespace etabli {
         bool sortDescending{};
         std::string desktopDateFormat{};
         std::string desktopTimeFormat{};
+        DesktopBarConfiguration desktopBar{};
     };
 
     struct SessionWindow {

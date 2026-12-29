@@ -1,0 +1,33 @@
+export module etabli.app.desktop_bar_settings_window;
+
+import std;
+import etabli.app.desktop_bar_item;
+import etabli.app.settings_window;
+import etabli.app.theme;
+import etabli.geometry_2d;
+import etabli.ui.check_box;
+import etabli.ui.text;
+
+export namespace etabli {
+    class DesktopBarSettingsWindow : public SettingsWindow {
+    public:
+        DesktopBarSettingsWindow(
+            Rect workspace,
+            Rect rect,
+            DesktopBarConfiguration configuration,
+            const theme::Theme &appearance);
+
+        DesktopBarConfiguration getConfiguration() const { return configuration; }
+
+    protected:
+        void onAttach() override;
+
+    private:
+        DesktopBarConfiguration configuration;
+        std::array<std::shared_ptr<ui::CheckBox>, 2> checks;
+        std::array<std::shared_ptr<ui::Text>, 2> labels;
+
+        void updateRows();
+        void publishConfiguration();
+    };
+}

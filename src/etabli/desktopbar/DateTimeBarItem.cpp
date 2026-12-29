@@ -1,0 +1,112 @@
+module etabli.app.date_time_bar_item;
+
+import std;
+import etabli.app.desktop_date_format;
+import etabli.app.events;
+import etabli.event_manager;
+import etabli.locale;
+import etabli.main_loop;
+import etabli.resources.font;
+import etabli.signal_manager;
+import etabli.ui.alignment;
+import etabli.ui.panel;
+import etabli.ui.core;
+import etabli.ui.text;
+
+namespace etabli {
+    DateTimeBarItem::DateTimeBarItem(
+        std::string dateFormat,
+        std::string timeFormat)
+        : dateFormat{std::move(dateFormat)},
+          timeFormat{std::move(timeFormat)} {}
+
+    void DateTimeBarItem::onAttach() {
+        setDrawBackground(false);
+        clock = create<ui::Text>(ui::Alignment::RIGHTCENTER);
+        clockMetrics.reset();
+        displayedSecond.reset();
+        subscribe(DESKTOP_DATE_FORMAT_CHANGED, [this](const auto &event) {
+            dateFormat = event.payload;
+            clockMetrics.reset();
+            displayedSecond.reset();
+            updateClock();
+        });
+        subscribe(DESKTOP_TIME_FORMAT_CHANGED, [this](const auto &event) {
+            timeFormat = event.payload;
+            clockMetrics.reset();
+            displayedSecond.reset();
+            updateClock();
+        });
+        subscribe(MainLoop::PROCESS, [this](const auto &) { updateClock(); });
+        updateClock();
+    }
+
+    void DateTimeBarItem::eventAspectRatioChanged() {
+        ui::Panel::eventAspectRatioChanged();
+        displayedSecond.reset();
+    }
+
+    void DateTimeBarItem::updateClock() {
+        const auto now = std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now());
+        if (displayedSecond == now) {
+            return;
+        }
+
+        displayedSecond = now;
+        const auto date = desktopLocalTime(now);
+        auto effectiveDateFormat = dateFormat;
+        auto formatted = formatDesktopDate(effectiveDateFormat, date);
+        if (!formatted) {
+            effectiveDateFormat = defaultDesktopDateFormat();
+            formatted = formatDesktopDate(effectiveDateFormat, date);
+        }
+        auto effectiveTimeFormat = std::string_view{timeFormat};
+        auto time = formatDesktopTime(effectiveTimeFormat, date);
+        if (!time) {
+            effectiveTimeFormat = defaultDesktopTimeFormat;
+            time = formatDesktopTime(effectiveTimeFormat, date);
+        }
+        const auto text = std::format("{} {}", formatted.value_or(std::string{}), time.value_or(std::string{}));
+        if (clock->getText() != text) {
+            clock->setText(text);
+        }
+        updateClockWidth(effectiveDateFormat, effectiveTimeFormat, std::to_string(date.tm_year + 1900).size());
+    }
+
+    void DateTimeBarItem::updateClockWidth(
+        std::string_view effectiveDateFormat,
+        std::string_view effectiveTimeFormat,
+        std::size_t yearWidth) {
+        const auto font = clock->getFont();
+        const auto scale = clock->getFontScale();
+        const auto aspect = clock->getAspectRatio();
+        const auto direction = clock->getEffectiveLayoutDirection();
+        const auto metrics = std::tuple{font, scale, aspect, direction, Locale::getLocale(), yearWidth};
+        if (clockMetrics == metrics) {
+            return;
+        }
+        clockMetrics = metrics;
+
+        auto width = 0.0f;
+        for (const auto &part : desktopClockFormatParts(effectiveDateFormat, effectiveTimeFormat, yearWidth)) {
+            auto widest = 0.0f;
+            for (const auto &alternative : part) {
+                float measuredWidth{}, measuredHeight{};
+                font->getSize(alternative, scale, measuredWidth, measuredHeight, direction);
+                widest = std::max(widest, measuredWidth);
+            }
+            width += widest;
+        }
+        float textWidth{}, textHeight{};
+        clock->getSize(textWidth, textHeight);
+        clock->setSize(textWidth, textHeight);
+        const auto padding = getPadding();
+        setSize(
+            std::max(width / aspect, textWidth) + 2 * (padding + getHBorder()),
+            textHeight + 2 * (padding + getVBorder()));
+        if (auto *parent = getParent()) {
+            parent->resizeChildren();
+        }
+    }
+
+}

@@ -1,7 +1,9 @@
 export module etabli.app.desktop_settings_home_window;
 
+import std;
 import etabli.app.theme;
 import etabli.app.workbench_window;
+import etabli.event_manager;
 import etabli.geometry_2d;
 import etabli.types;
 import etabli.window_event;
@@ -21,10 +23,19 @@ export namespace etabli {
         bool shouldFocusFirstWidgetOnRestore() const override { return false; }
 
     private:
+        struct Entry {
+            std::string label;
+            const char *icon;
+            const Event<> *open;
+        };
+
+        std::vector<Entry> entries;
+
         bool onShortcutKey(const Key &key) override;
         void toggleView() override;
         void onZoomChanged() override;
-        void showEntry(int32 selection);
+        void showEntries(int32 selection);
+        void openEntry(int32 index) const;
 
         void onNameFilterChanged() override;
     };

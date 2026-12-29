@@ -1,4 +1,6 @@
 {
+    "etabli_desktop_bar_settings": "Desktop Bar",
+    "etabli_desktop_bar_running_applications": "Running applications",
     "etabli_running_application": "{} running application",
     "etabli_running_applications": "{} running applications",
     "etabli_running_applications_empty": "No running applications",

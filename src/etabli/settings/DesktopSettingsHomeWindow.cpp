@@ -13,6 +13,7 @@ import etabli.types;
 import etabli.ui.core;
 import etabli.ui.event;
 import etabli.ui.floating_window;
+import etabli.ui.floating_window;
 import etabli.ui.icon_grid;
 import etabli.ui.table;
 import etabli.ui.text;
@@ -49,12 +50,12 @@ namespace etabli {
 
         const auto open = [](const auto &event) {
             if (event.payload.item) {
-                ctx().events.push(OPEN_DATE_TIME_SETTINGS);
+                ctx().events.push(*event.payload.item->template getUserData<const Event<> *>());
             }
         };
         subscribe(ui::UIEvent::OnClickItem, iconGrid->id, open);
         subscribe(ui::UIEvent::OnClickItem, table->id, open);
-        showEntry(ui::IconGrid::NO_ITEM);
+        showEntries(ui::IconGrid::NO_ITEM);
     }
 
     bool DesktopSettingsHomeWindow::onShortcutKey(const Key &key) {
@@ -63,7 +64,7 @@ namespace etabli {
         }
         if (getFocusedWidget().get() == &activeView() && getSelectedIndex() >= 0 &&
             Keymap::instance().match(ShortcutContext::CONTROLS, key) == ShortcutCommand::ACTIVATE_CONTROL) {
-            ctx().events.push(OPEN_DATE_TIME_SETTINGS);
+            openEntry(getSelectedIndex());
             return true;
         }
         return false;
@@ -72,33 +73,53 @@ namespace etabli {
     void DesktopSettingsHomeWindow::toggleView() {
         const auto selection = getSelectedIndex();
         setListView(!isListView());
-        showEntry(selection);
+        showEntries(selection);
         activeView().setFocus();
         ctx().events.push(SETTINGS_VIEW_CHANGED, id);
     }
 
     void DesktopSettingsHomeWindow::onZoomChanged() { ctx().events.push(SETTINGS_VIEW_CHANGED, id); }
 
-    void DesktopSettingsHomeWindow::onNameFilterChanged() { showEntry(ui::IconGrid::NO_ITEM); }
+    void DesktopSettingsHomeWindow::onNameFilterChanged() { showEntries(ui::IconGrid::NO_ITEM); }
 
-    void DesktopSettingsHomeWindow::showEntry(int32 selection) {
-        if (!matchesNameFilter(_T("etabli_date_time_settings"))) {
-            table->setRowModel(0, {});
-            iconGrid->setItems({});
-            return;
+    void DesktopSettingsHomeWindow::showEntries(int32 selection) {
+        const std::array candidates{
+            Entry{_T("etabli_date_time_settings"), appearance.getDateTimeSettingsIcon(), &OPEN_DATE_TIME_SETTINGS},
+            Entry{
+                _T("etabli_desktop_bar_settings"),
+                appearance.getDesktopBarSettingsIcon(),
+                &OPEN_DESKTOP_BAR_SETTINGS},
+        };
+        entries.clear();
+        for (const auto &entry : candidates) {
+            if (matchesNameFilter(entry.label)) {
+                entries.push_back(entry);
+            }
         }
         if (isListView()) {
             table->setRowModel(
-                1,
-                [](int32, int32) { return std::make_shared<ui::Text>(_T("etabli_date_time_settings")); },
+                static_cast<int32>(entries.size()),
+                [this](int32 row, int32) {
+                    const auto &entry = entries[row];
+                    const auto label = std::make_shared<ui::Text>(entry.label);
+                    label->setUserData(entry.open);
+                    return label;
+                },
                 selection);
             return;
         }
 
-        iconGrid->setItems(
-            {{_T("etabli_date_time_settings"),
-              (getResourceDirectory() / "icons" / appearance.getDateTimeSettingsIcon()).string(),
-              {}}},
-            selection);
+        std::vector<ui::IconGridItem> items;
+        const auto icons = getResourceDirectory() / "icons";
+        for (const auto &entry : entries) {
+            items.push_back({entry.label, (icons / entry.icon).string(), entry.open});
+        }
+        iconGrid->setItems(std::move(items), selection);
+    }
+
+    void DesktopSettingsHomeWindow::openEntry(int32 index) const {
+        if (index >= 0 && static_cast<std::size_t>(index) < entries.size()) {
+            ctx().events.push(*entries[index].open);
+        }
     }
 }

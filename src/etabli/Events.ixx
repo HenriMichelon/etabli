@@ -1,6 +1,7 @@
 export module etabli.app.events;
 
 import std;
+import etabli.app.desktop_bar_item;
 import etabli.app.window_state_store;
 import etabli.event_manager;
 
@@ -19,6 +20,8 @@ export namespace etabli {
     inline constexpr Event<> OPEN_KEYMAP{};
     inline constexpr Event<> OPEN_DESKTOP_SETTINGS{};
     inline constexpr Event<> OPEN_DATE_TIME_SETTINGS{};
+    inline constexpr Event<> OPEN_DESKTOP_BAR_SETTINGS{};
+    inline constexpr Event<DesktopBarConfiguration> DESKTOP_BAR_CONFIGURATION_CHANGED{};
     inline constexpr Event<std::string> DESKTOP_DATE_FORMAT_CHANGED{};
     inline constexpr Event<std::string> DESKTOP_TIME_FORMAT_CHANGED{};
     inline constexpr Event<> QUIT{};

@@ -4,6 +4,7 @@ import std;
 import etabli.app.applications;
 import etabli.app.settings_home_window;
 import etabli.app.desktop_settings_home_window;
+import etabli.app.desktop_bar_settings_window;
 import etabli.app.desktop_settings_window;
 import etabli.app.keymap_window;
 import etabli.window_event;
@@ -43,6 +44,7 @@ export namespace etabli {
         std::shared_ptr<KeymapWindow> keymapSettings;
         std::shared_ptr<DesktopSettingsHomeWindow> desktopSettingsHome;
         std::shared_ptr<DesktopSettingsWindow> dateTimeSettings;
+        std::shared_ptr<DesktopBarSettingsWindow> desktopBarSettings;
         std::unordered_set<KeyCode> capturedKeys;
         EventSubscriptions subscriptions;
 
@@ -50,6 +52,8 @@ export namespace etabli {
         void openSettings(std::optional<WindowState> restoredState = {});
         void openKeymap(std::optional<WindowState> restoredState = {});
         void openDesktopSettings(std::optional<WindowState> restoredState = {});
+        void openDesktopBarSettings(std::optional<WindowState> restoredState = {});
+        WindowState getDesktopBarSettingsWindowState() const;
         void openDateTimeSettings(std::optional<WindowState> restoredState = {});
         WindowState getDesktopSettingsHomeState() const;
         WindowState getDateTimeSettingsWindowState() const;
