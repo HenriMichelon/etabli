@@ -34,7 +34,12 @@ namespace etabli {
                 static_cast<float>(sqlite3_column_double(statement, column + 3)),
             };
             const auto view = sqlite3_column_text(statement, column + 4);
-            return {rect, view && std::string_view{reinterpret_cast<const char *>(view)} == "list"};
+            const auto zoom = static_cast<float>(sqlite3_column_double(statement, column + 5));
+            return {
+                rect,
+                view && std::string_view{reinterpret_cast<const char *>(view)} == "list",
+                std::isfinite(zoom) && zoom > 0.0f ? zoom : 1.0f,
+            };
         }
 
         bool bindState(
@@ -47,7 +52,8 @@ namespace etabli {
                    sqlite3_bind_double(statement, column + 2, rect.width) == SQLITE_OK &&
                    sqlite3_bind_double(statement, column + 3, rect.height) == SQLITE_OK &&
                    sqlite3_bind_text(statement, column + 4, state.listView ? "list" : "icons", -1, SQLITE_STATIC) ==
-                       SQLITE_OK;
+                       SQLITE_OK &&
+                   sqlite3_bind_double(statement, column + 5, state.zoom) == SQLITE_OK;
         }
 
         std::string readText(
@@ -96,20 +102,14 @@ namespace etabli {
             return;
         }
         storage->read.reset(statement);
-        if (sqlite3_step(statement) != SQLITE_ROW) {
+        if (sqlite3_exec(connection, "BEGIN IMMEDIATE", nullptr, nullptr, nullptr) != SQLITE_OK ||
+            sqlite3_step(statement) != SQLITE_ROW) {
             return;
         }
-        auto version = sqlite3_column_int(statement, 0);
-        sqlite3_reset(statement);
+        const auto version = sqlite3_column_int(statement, 0);
+        storage->read.reset();
 
         if (version == 0) {
-            if (sqlite3_exec(connection, "BEGIN IMMEDIATE", nullptr, nullptr, nullptr) != SQLITE_OK ||
-                sqlite3_step(statement) != SQLITE_ROW) {
-                return;
-            }
-            version = sqlite3_column_int(statement, 0);
-            sqlite3_reset(statement);
-
             constexpr auto schema = R"sql(
                 CREATE TABLE window_state (
                     kind TEXT NOT NULL,
@@ -119,6 +119,7 @@ namespace etabli {
                     width REAL NOT NULL,
                     height REAL NOT NULL,
                     view TEXT NOT NULL,
+                    zoom REAL NOT NULL DEFAULT 1.0,
                     PRIMARY KEY (kind, key)
                 ) WITHOUT ROWID;
                 CREATE TABLE session_window (
@@ -130,31 +131,50 @@ namespace etabli {
                     y REAL NOT NULL,
                     width REAL NOT NULL,
                     height REAL NOT NULL,
-                    view TEXT NOT NULL
+                    view TEXT NOT NULL,
+                    zoom REAL NOT NULL DEFAULT 1.0
                 );
                 PRAGMA user_version = 1;
             )sql";
-            if ((version == 0 && sqlite3_exec(connection, schema, nullptr, nullptr, nullptr) != SQLITE_OK) ||
-                sqlite3_exec(connection, "COMMIT", nullptr, nullptr, nullptr) != SQLITE_OK) {
+            if (sqlite3_exec(connection, schema, nullptr, nullptr, nullptr) != SQLITE_OK) {
                 return;
             }
         }
-        storage->read.reset();
+        const auto addZoom = [connection](const char *table) {
+            if (sqlite3_table_column_metadata(
+                    connection,
+                    "main",
+                    table,
+                    "zoom",
+                    nullptr,
+                    nullptr,
+                    nullptr,
+                    nullptr,
+                    nullptr) == SQLITE_OK) {
+                return true;
+            }
+            const auto alter = std::format("ALTER TABLE {} ADD COLUMN zoom REAL NOT NULL DEFAULT 1.0", table);
+            return sqlite3_exec(connection, alter.c_str(), nullptr, nullptr, nullptr) == SQLITE_OK;
+        };
+        if (!addZoom("window_state") || !addZoom("session_window") ||
+            sqlite3_exec(connection, "COMMIT", nullptr, nullptr, nullptr) != SQLITE_OK) {
+            return;
+        }
 
-        constexpr auto select = "SELECT x, y, width, height, view FROM window_state WHERE kind = ?1 AND key = ?2";
+        constexpr auto select = "SELECT x, y, width, height, view, zoom FROM window_state WHERE kind = ?1 AND key = ?2";
         if (sqlite3_prepare_v2(connection, select, -1, &statement, nullptr) != SQLITE_OK) {
             return;
         }
         storage->read.reset(statement);
 
         constexpr auto upsert = R"sql(
-            INSERT INTO window_state (kind, key, x, y, width, height, view)
-            VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+            INSERT INTO window_state (kind, key, x, y, width, height, view, zoom)
+            VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
             ON CONFLICT (kind, key) DO UPDATE SET
                 x = excluded.x, y = excluded.y, width = excluded.width,
-                height = excluded.height, view = excluded.view
+                height = excluded.height, view = excluded.view, zoom = excluded.zoom
             WHERE x <> excluded.x OR y <> excluded.y OR width <> excluded.width
-                OR height <> excluded.height OR view <> excluded.view
+                OR height <> excluded.height OR view <> excluded.view OR zoom <> excluded.zoom
         )sql";
         if (sqlite3_prepare_v2(connection, upsert, -1, &statement, nullptr) == SQLITE_OK) {
             storage->write.reset(statement);
@@ -214,8 +234,8 @@ namespace etabli {
             return windows;
         }
         sqlite3_stmt *statement{};
-        constexpr auto
-            select = "SELECT kind, key, directory, x, y, width, height, view FROM session_window ORDER BY position";
+        constexpr auto select = "SELECT kind, key, directory, x, y, width, height, view, zoom FROM session_window "
+                                "ORDER BY position";
         if (sqlite3_prepare_v2(database->connection.get(), select, -1, &statement, nullptr) != SQLITE_OK) {
             return windows;
         }
@@ -244,8 +264,9 @@ namespace etabli {
         }
         auto *connection = database->connection.get();
         sqlite3_stmt *statement{};
-        constexpr auto insert = "INSERT INTO session_window (kind, key, directory, x, y, width, height, view, position)"
-                                " VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)";
+        constexpr auto
+            insert = "INSERT INTO session_window (kind, key, directory, x, y, width, height, view, zoom, position)"
+                     " VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)";
         if (sqlite3_prepare_v2(connection, insert, -1, &statement, nullptr) != SQLITE_OK) {
             return;
         }
@@ -266,7 +287,7 @@ namespace etabli {
                         SQLITE_TRANSIENT,
                         SQLITE_UTF8) == SQLITE_OK &&
                     bindState(query.get(), 4, entry.state) &&
-                    sqlite3_bind_int64(query.get(), 9, static_cast<sqlite3_int64>(index)) == SQLITE_OK &&
+                    sqlite3_bind_int64(query.get(), 10, static_cast<sqlite3_int64>(index)) == SQLITE_OK &&
                     sqlite3_step(query.get()) == SQLITE_DONE;
             sqlite3_reset(query.get());
             sqlite3_clear_bindings(query.get());

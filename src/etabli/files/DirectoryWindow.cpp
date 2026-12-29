@@ -23,6 +23,7 @@ import etabli.ui.icon_grid;
 import etabli.ui.icon_svg;
 import etabli.ui.menu;
 import etabli.ui.panel;
+import etabli.ui.ruler_popup;
 import etabli.ui.scroll_bar;
 import etabli.ui.value_select;
 import etabli.ui.text;
@@ -43,7 +44,7 @@ namespace etabli {
         const WindowStateStore &windowStates,
         WindowStateKey locationKey,
         std::optional<std::filesystem::path> initialDirectory,
-        std::optional<bool> initialListView)
+        std::optional<WindowState> initialState)
         : FloatingWindow{
               ui::FloatingWindowConfiguration{
                   .title = std::move(title),
@@ -58,7 +59,7 @@ namespace etabli {
           windowStates{windowStates},
           locationKey{std::move(locationKey)},
           initialDirectory{std::move(initialDirectory)},
-          initialListView{initialListView},
+          initialState{initialState},
           roots{std::move(roots)} {}
 
     void DirectoryWindow::onAttach() {
@@ -101,6 +102,8 @@ namespace etabli {
         });
         addButton("refresh.svg", [this] { refresh(); });
         addButton("plus.svg", [this] { runAction(Action::NEW_FOLDER); });
+        zoomButton = std::make_shared<ui::Button>();
+        addTitleAction(zoomButton, appearance.getTitleActionButtonResource());
         viewButton = std::make_shared<ui::Button>();
         addTitleAction(viewButton, appearance.getTitleActionButtonResource());
         viewGlyph = configureButton(viewButton, appearance.getTitleActionIconResource(), "view-list.svg", [this] {
@@ -134,6 +137,20 @@ namespace etabli {
                     descending = order;
                     presentEntries(selectedPath());
                 }
+            }
+        });
+        zoomButton->setName(_T("etabli_zoom"));
+        const auto zoomGlyph = zoomButton->create<ui::IconSVG>(
+            appearance.getTitleActionIconResource(),
+            ui::Alignment::CENTER,
+            (getResourceDirectory() / "icons" / "zoom.svg").string(),
+            0.0f);
+        zoomGlyph->setScale(appearance.getIconScale());
+        zoomButton->setVisible(view == View::ICONS);
+        subscribe(ui::UIEvent::OnClick, zoomButton->id, [this](const auto &) { toggleZoomPopup(); });
+        subscribe(ui::UIEvent::OnKeyDown, zoomButton->id, [this](const auto &event) {
+            if (event.payload.key == KeyCode::enter || event.payload.key == KeyCode::keypadEnter) {
+                toggleZoomPopup();
             }
         });
         iconGrid = content.create<ui::IconGrid>(
@@ -176,6 +193,8 @@ namespace etabli {
     void DirectoryWindow::onDetach() {
         subscriptions.clear();
         watcher.reset();
+        closeZoomPopup();
+        zoomButton.reset();
         viewButton.reset();
         viewGlyph.reset();
         iconGrid.reset();
@@ -221,10 +240,10 @@ namespace etabli {
         const auto rect = getRect();
         const auto listView = view == View::LIST;
         const auto geometryChanged = rect != lastSavedWindowRect;
-        if (savedState && !geometryChanged && savedState->listView == listView) {
+        if (savedState && !geometryChanged && savedState->listView == listView && savedState->zoom == zoom) {
             return;
         }
-        const WindowState state{savedState && !geometryChanged ? savedState->rect : rect, listView};
+        const WindowState state{savedState && !geometryChanged ? savedState->rect : rect, listView, zoom};
         if (windowStates.save(currentStateKey(), state)) {
             savedState = state;
             lastSavedWindowRect = rect;
@@ -236,8 +255,14 @@ namespace etabli {
         clearView();
         lastSavedWindowRect = getRect();
         savedState = windowStates.load(currentStateKey());
-        const auto listView = initialListView.value_or(savedState && savedState->listView);
-        initialListView.reset();
+        const auto state = initialState.value_or(savedState.value_or(WindowState{}));
+        initialState.reset();
+        const auto listView = state.listView;
+        zoom = std::clamp(
+            state.zoom,
+            theme::Theme::MIN_ICON_ZOOM_PERCENT / 100.0f,
+            theme::Theme::MAX_ICON_ZOOM_PERCENT / 100.0f);
+        iconGrid->setZoom(zoom);
         setView(listView ? View::LIST : View::ICONS);
         watchDirectory();
         refresh();
@@ -389,6 +414,48 @@ namespace etabli {
         return *iconGrid;
     }
 
+    void DirectoryWindow::toggleZoomPopup() {
+        if (view == View::LIST) {
+            return;
+        }
+        if (!zoomPopup.expired()) {
+            closeZoomPopup();
+            return;
+        }
+
+        const auto &button = zoomButton->getRect();
+        const auto &origin = getRect();
+        const auto popup = std::make_shared<ui::RulerPopup>(
+            Rect{origin.x + button.x, origin.y + button.y, button.width, button.height},
+            appearance.getZoomRulerPopupStyle(),
+            _T("etabli_zoom"),
+            theme::Theme::MIN_ICON_ZOOM_PERCENT,
+            theme::Theme::MAX_ICON_ZOOM_PERCENT,
+            zoom * 100.0f,
+            theme::Theme::ICON_ZOOM_STEP_PERCENT,
+            [self = weak_from_this()](float value) {
+                if (const auto owner = self.lock(); owner && owner->isAttached()) {
+                    auto &window = static_cast<DirectoryWindow &>(*owner);
+                    const auto factor = value / 100.0f;
+                    if (window.zoom != factor) {
+                        window.zoom = factor;
+                        window.iconGrid->setZoom(factor);
+                        window.saveState();
+                    }
+                }
+            });
+        popup->inheritStyle(*this);
+        zoomPopup = popup;
+        getNativeWindow().addUiWindow(popup);
+    }
+
+    void DirectoryWindow::closeZoomPopup() {
+        if (const auto popup = zoomPopup.lock()) {
+            popup->close();
+        }
+        zoomPopup.reset();
+    }
+
     void DirectoryWindow::toggleView() {
         const auto selection = selectedPath();
         setView(view == View::LIST ? View::ICONS : View::LIST);
@@ -405,6 +472,8 @@ namespace etabli {
         activeView().setVisible(false);
         view = newView;
         const auto showIcons = view == View::LIST;
+        zoomButton->setVisible(!showIcons);
+        closeZoomPopup();
         viewGlyph->setSVG(
             (getResourceDirectory() / "icons" / (showIcons ? "view-icons.svg" : "view-list.svg")).string(),
             appearance.getIconStrokeWidth());

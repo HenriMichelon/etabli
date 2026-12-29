@@ -179,7 +179,7 @@ namespace etabli {
             windowStates,
             locationKey,
             request.initialDirectory,
-            restoredState ? std::optional{restoredState->listView} : std::nullopt);
+            restoredState);
         directories.emplace(request.id, directory);
         window.addUiWindow(directory);
         directory->subscribe(
@@ -241,6 +241,7 @@ namespace etabli {
             getWorkspace(),
             rect,
             saved && saved->listView,
+            saved ? saved->zoom : 1.0f,
             appearance);
         window.addUiWindow(category);
         category->subscribe(
@@ -297,7 +298,7 @@ namespace etabli {
     void EtabliWindow::saveCategoryState(const CategoryWindow &category) const {
         windowStates.save(
             {"category", std::string{category.getCategoryId()}},
-            {category.getRect(), category.isListView()});
+            {category.getRect(), category.isListView(), category.getZoom()});
     }
 
     void EtabliWindow::restoreWindowSession() {
@@ -339,7 +340,7 @@ namespace etabli {
                 session.push_back({
                     {"location", id},
                     path->generic_u8string(),
-                    {directory->getRect(), directory->isListView()},
+                    {directory->getRect(), directory->isListView(), directory->getZoom()},
                 });
             }
         }
@@ -348,7 +349,7 @@ namespace etabli {
             session.push_back({
                 {"category", std::string{category->getCategoryId()}},
                 {},
-                {category->getRect(), category->isListView()},
+                {category->getRect(), category->isListView(), category->getZoom()},
             });
         }
         windowStates.saveSession(session);

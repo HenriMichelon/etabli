@@ -13,6 +13,7 @@ import etabli.types;
 import etabli.ui.core;
 import etabli.ui.button;
 import etabli.ui.icon_grid;
+import etabli.ui.ruler_popup;
 import etabli.ui.icon_svg;
 import etabli.ui.table;
 import etabli.window_event;
@@ -42,10 +43,11 @@ export namespace etabli {
             const WindowStateStore &windowStates,
             WindowStateKey locationKey,
             std::optional<std::filesystem::path> initialDirectory,
-            std::optional<bool> initialListView);
+            std::optional<WindowState> initialState);
 
         void saveState();
         std::optional<std::filesystem::path> getCurrentDirectory() const;
+        float getZoom() const { return zoom; }
         bool isListView() const { return view == View::LIST; }
 
         void onAttach() override;
@@ -63,7 +65,7 @@ export namespace etabli {
         const WindowStateStore &windowStates;
         WindowStateKey locationKey;
         std::optional<std::filesystem::path> initialDirectory;
-        std::optional<bool> initialListView;
+        std::optional<WindowState> initialState;
         std::vector<std::filesystem::path> roots;
         std::vector<std::filesystem::path> history;
         std::size_t historyIndex{};
@@ -80,6 +82,9 @@ export namespace etabli {
         std::shared_ptr<ui::Table> table;
         std::shared_ptr<ui::IconGrid> iconGrid;
         std::shared_ptr<ui::Button> viewButton;
+        std::shared_ptr<ui::Button> zoomButton;
+        std::weak_ptr<ui::RulerPopup> zoomPopup;
+        float zoom{1.0f};
         std::shared_ptr<ui::IconSVG> viewGlyph;
         std::vector<DirectoryEntry> entries;
         std::optional<std::filesystem::path> renameSource;
@@ -95,6 +100,8 @@ export namespace etabli {
         void showEntries(const std::filesystem::path &selected);
         void clearView();
         void toggleView();
+        void toggleZoomPopup();
+        void closeZoomPopup();
         ui::Widget &activeView() const;
         void watchDirectory();
         void showStatus(const std::string &message);

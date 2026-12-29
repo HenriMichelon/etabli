@@ -2,6 +2,7 @@ export module etabli.app.theme;
 
 import std;
 import etabli.ui.icon_grid;
+import etabli.ui.ruler_popup;
 import etabli.geometry_2d;
 import etabli.ui.core;
 import etabli.ui.floating_window;
@@ -58,6 +59,10 @@ export namespace etabli::theme {
 
     class Theme {
     public:
+        static constexpr float MIN_ICON_ZOOM_PERCENT = 50.0f;
+        static constexpr float MAX_ICON_ZOOM_PERCENT = 200.0f;
+        static constexpr float ICON_ZOOM_STEP_PERCENT = 5.0f;
+
         Theme(std::string_view id);
 
         const ThemeLayout &getLayout() const { return layout; }
@@ -77,6 +82,7 @@ export namespace etabli::theme {
         std::string getGlyphResource() const;
         std::string getTitleActionButtonResource() const;
         std::string getTitleActionIconResource() const;
+        ui::RulerPopupStyle getZoomRulerPopupStyle() const;
         std::string getDirectoryToolbarResource() const;
         std::string getDirectoryButtonResource() const;
         std::string getDirectoryInputResource() const;

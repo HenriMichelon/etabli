@@ -12,6 +12,7 @@ export namespace etabli {
     struct WindowState {
         Rect rect;
         bool listView{};
+        float zoom{1.0f};
     };
 
     struct SessionWindow {

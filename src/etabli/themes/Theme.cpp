@@ -2,6 +2,7 @@ module etabli.app.theme;
 
 import std;
 import etabli.ui.icon_grid;
+import etabli.ui.ruler_popup;
 import etabli.geometry_2d;
 import etabli.json;
 import etabli.ui.core;
@@ -182,6 +183,15 @@ namespace etabli::theme {
 
     std::string Theme::getTitleActionIconResource() const { return sizeResource(layout.categoryCloseIconSize); }
 
+    ui::RulerPopupStyle Theme::getZoomRulerPopupStyle() const {
+        return {
+            .width = layout.statusBarHeight * 2.0f / 3.0f,
+            .height = layout.statusBarHeight * 5.0f,
+            .panelResource = withColor("style=" + chrome.categoryFrame, categoryFrameBackground),
+            .backgroundOpacity = 0.5f,
+        };
+    }
+
     std::string Theme::getDirectoryToolbarResource() const { return std::format("height={}", layout.statusBarHeight); }
 
     std::string Theme::getDirectoryButtonResource() const {
@@ -198,7 +208,8 @@ namespace etabli::theme {
             .itemHeight = layout.desktopIconSize.height,
             .itemPadding = layout.iconPadding,
             .itemResource = getDesktopIconResource(),
-            .glyphResource = getGlyphResource(),
+            .glyphWidth = layout.glyphSize.width,
+            .glyphHeight = layout.glyphSize.height,
         };
     }
 

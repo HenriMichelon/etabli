@@ -19,7 +19,8 @@ export namespace etabli::ui {
         float itemHeight{};
         float itemPadding{};
         std::string itemResource;
-        std::string glyphResource;
+        float glyphWidth{};
+        float glyphHeight{};
     };
 
     class IconGrid final : public Panel {
@@ -32,6 +33,7 @@ export namespace etabli::ui {
         void setItems(
             std::vector<IconGridItem> items,
             int32 selection = NO_ITEM);
+        void setZoom(float factor);
         int32 getSelectedIndex() const { return selected; }
 
         void onAttach() override;
@@ -50,6 +52,7 @@ export namespace etabli::ui {
 
     private:
         IconGridStyle style;
+        float zoom{1.0f};
         std::shared_ptr<VScrollBar> scrollBar;
         std::vector<IconGridItem> items;
         std::vector<std::shared_ptr<DesktopIcon>> visibleIcons;

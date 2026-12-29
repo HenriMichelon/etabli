@@ -85,6 +85,7 @@ namespace etabli::ui {
         titleCell->setPadding(0.0f);
         titleCell->setDrawBackground(false);
         titleBar = titleCell->create<Box>(style.titleResource, Alignment::FILL);
+        titleBar->skipInvisibleChildren(true);
         layout->setRowHeight(0, titleBar->getRequestedHeight());
         titleBar->setPadding(style.titlePadding);
         const auto closeButton = titleBar->create<Button>(style.closeButtonResource, Alignment::LEFTCENTER);

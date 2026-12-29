@@ -56,9 +56,20 @@ namespace etabli::ui {
         }
     }
 
+    void IconGrid::setZoom(float factor) {
+        if (!std::isfinite(factor) || factor <= 0.0f || factor == zoom) {
+            return;
+        }
+        zoom = factor;
+        clicked = NO_ITEM;
+        if (isVisible()) {
+            updateLayout();
+        }
+    }
+
     void IconGrid::updateLayout() {
-        columns = std::max(1, static_cast<int32>(getWidth() / std::max(1.0f, style.itemWidth)));
-        visibleRows = std::max(1, static_cast<int32>(getHeight() / std::max(1.0f, style.itemHeight)));
+        columns = std::max(1, static_cast<int32>(getWidth() / std::max(1.0f, style.itemWidth * zoom)));
+        visibleRows = std::max(1, static_cast<int32>(getHeight() / std::max(1.0f, style.itemHeight * zoom)));
         const auto count = static_cast<int32>(items.size());
         const auto rows = count == 0 ? 0 : (count - 1) / columns + 1;
         scrollBar->setMax(static_cast<float>(std::max(0, rows - visibleRows)));
@@ -72,19 +83,21 @@ namespace etabli::ui {
         visibleIcons.clear();
         const auto count = static_cast<int32>(items.size());
         const auto end = std::min(count, (firstRow + visibleRows) * columns);
+        const auto glyphResource = std::format("width={};height={}", style.glyphWidth * zoom, style.glyphHeight * zoom);
         std::shared_ptr<Panel> row;
         for (auto index = firstRow * columns; index < end; ++index) {
             if (index % columns == 0) {
                 row = create<Panel>(Alignment::TOP);
                 row->setDrawBackground(false);
-                row->setHeight(style.itemHeight);
+                row->setHeight(style.itemHeight * zoom);
             }
             const auto &item = items[index];
             const auto icon = row->create<DesktopIcon>(style.itemResource, Alignment::LEFTTOP);
-            icon->setSize(style.itemWidth, style.itemHeight);
-            icon->setPadding(style.itemPadding);
+            icon->setSize(style.itemWidth * zoom, style.itemHeight * zoom);
+            icon->setPadding(style.itemPadding * zoom);
             icon->setTabStop(false);
-            icon->setContent(item.label, item.iconPath, style.glyphResource);
+            icon->setFontScale(getFontScale() * zoom);
+            icon->setContent(item.label, item.iconPath, glyphResource);
             icon->setUserData(item.userData);
             visibleIcons.push_back(icon);
         }
