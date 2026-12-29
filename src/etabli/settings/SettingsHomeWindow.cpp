@@ -20,6 +20,16 @@ import etabli.utils;
 import etabli.window_event;
 
 namespace etabli {
+    namespace {
+        void openEntry(int32 index) {
+            if (index == 0) {
+                ctx().events.push(OPEN_KEYMAP);
+            } else if (index == 1) {
+                ctx().events.push(OPEN_DESKTOP_SETTINGS);
+            }
+        }
+    }
+
     SettingsHomeWindow::SettingsHomeWindow(
         Rect workspace,
         Rect rect,
@@ -50,7 +60,7 @@ namespace etabli {
         const auto connect = [this](const ui::Widget &view) {
             subscribe(ui::UIEvent::OnClickItem, view.id, [](const auto &event) {
                 if (event.payload.item) {
-                    ctx().events.push(OPEN_KEYMAP);
+                    openEntry(event.payload.index);
                 }
             });
         };
@@ -65,7 +75,7 @@ namespace etabli {
         }
         if (getFocusedWidget().get() == &activeView() && getSelectedIndex() >= 0 &&
             Keymap::instance().match(ShortcutContext::CONTROLS, key) == ShortcutCommand::ACTIVATE_CONTROL) {
-            ctx().events.push(OPEN_KEYMAP);
+            openEntry(getSelectedIndex());
             return true;
         }
         return false;
@@ -84,14 +94,19 @@ namespace etabli {
     void SettingsHomeWindow::showEntries(int32 selection) {
         if (isListView()) {
             table->setRowModel(
-                1,
-                [](int32, int32) { return std::make_shared<ui::Text>(_T("etabli_keymap")); },
+                2,
+                [](int32 row, int32) {
+                    return std::make_shared<ui::Text>(_T(row == 0 ? "etabli_keymap" : "etabli_desktop_settings"));
+                },
                 selection);
             return;
         }
 
         iconGrid->setItems(
-            {{_T("etabli_keymap"), (getResourceDirectory() / "icons" / appearance.getKeymapIcon()).string(), {}}},
+            {{_T("etabli_keymap"), (getResourceDirectory() / "icons" / appearance.getKeymapIcon()).string(), {}},
+             {_T("etabli_desktop_settings"),
+              (getResourceDirectory() / "icons" / appearance.getDesktopSettingsIcon()).string(),
+              {}}},
             selection);
     }
 }

@@ -2,9 +2,12 @@ export module etabli.app.window;
 
 import std;
 import etabli.app.settings_home_window;
+import etabli.app.desktop_settings_home_window;
+import etabli.app.desktop_settings_window;
 import etabli.app.keymap_window;
 import etabli.window_event;
 import etabli.app.directory_window;
+import etabli.app.file_operations;
 import etabli.app.trash_window;
 import etabli.app.events;
 import etabli.app.storage_devices;
@@ -41,12 +44,18 @@ export namespace etabli {
         std::shared_ptr<SettingsHomeWindow> settings;
         std::shared_ptr<TrashWindow> trash;
         std::shared_ptr<KeymapWindow> keymapSettings;
+        std::shared_ptr<DesktopSettingsHomeWindow> desktopSettingsHome;
+        std::shared_ptr<DesktopSettingsWindow> dateTimeSettings;
         std::unordered_set<KeyCode> capturedKeys;
         EventSubscriptions subscriptions;
 
         void openTrash(std::optional<WindowState> restoredState = {});
         void openSettings(std::optional<WindowState> restoredState = {});
         void openKeymap(std::optional<WindowState> restoredState = {});
+        void openDesktopSettings(std::optional<WindowState> restoredState = {});
+        void openDateTimeSettings(std::optional<WindowState> restoredState = {});
+        WindowState getDesktopSettingsHomeState() const;
+        WindowState getDateTimeSettingsWindowState() const;
         WindowState getSettingsWindowState() const;
         WindowState getKeymapWindowState() const;
         void createDesktopIcons();

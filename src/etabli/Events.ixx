@@ -26,6 +26,10 @@ export namespace etabli {
     inline constexpr Event<> OPEN_TRASH{};
     inline constexpr Event<> OPEN_SETTINGS{};
     inline constexpr Event<> OPEN_KEYMAP{};
+    inline constexpr Event<> OPEN_DESKTOP_SETTINGS{};
+    inline constexpr Event<> OPEN_DATE_TIME_SETTINGS{};
+    inline constexpr Event<std::string> DESKTOP_DATE_FORMAT_CHANGED{};
+    inline constexpr Event<std::string> DESKTOP_TIME_FORMAT_CHANGED{};
     inline constexpr Event<> QUIT{};
     inline constexpr Event<> CATEGORY_VIEW_CHANGED{};
     inline constexpr Event<> SETTINGS_VIEW_CHANGED{};

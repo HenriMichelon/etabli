@@ -2,6 +2,10 @@ module etabli.app.window;
 
 import std;
 import etabli.app.desktop_window;
+import etabli.app.desktop_bar;
+import etabli.app.desktop_date_format;
+import etabli.app.desktop_settings_home_window;
+import etabli.app.desktop_settings_window;
 import etabli.app.settings_home_window;
 import etabli.app.keymap_window;
 import etabli.app.keymap;
@@ -20,14 +24,12 @@ import etabli.locale;
 import etabli.native_window;
 import etabli.resources.unique;
 import etabli.ui.alignment;
-import etabli.ui.box;
 import etabli.ui.button;
 import etabli.ui.core;
 import etabli.ui.event;
 import etabli.ui.floating_window;
 import etabli.ui.icon;
 import etabli.ui.panel;
-import etabli.ui.text;
 import etabli.utils;
 import etabli.window_event;
 import etabli.app.category_window;
@@ -51,21 +53,13 @@ namespace etabli {
         }
         window.setUiDefaultFontSdfEdgeWidth(appearance.getFontSdfEdgeWidth());
         desktop = window.addUiWindow(std::make_shared<DesktopWindow>(RECT_FULLSCREEN));
-        const auto &layout = appearance.getLayout();
-
-        const auto bar = desktop->create<ui::Box>(appearance.getStatusBarResource(), ui::Alignment::TOP);
-        bar->setPadding(layout.statusBarPadding);
-        bar->create<ui::Text>(ui::Alignment::LEFTCENTER, _T("etabli_title"));
-        const auto status = bar->create<ui::Text>(ui::Alignment::LEFTCENTER);
-        desktop->subscribe(TOOL_LAUNCH_FAILED, [status](const auto &event) {
-            const auto &failure = event.payload;
-            auto message = std::format("{} {}", _T("etabli_launch_failed"), _T(failure.label));
-            if (!failure.reason.empty()) {
-                message += " — " + failure.reason;
-            }
-            status->setText(message);
-        });
-        desktop->subscribe(TOOL_LAUNCHED, [status](const auto &) { status->setText({}); });
+        const auto desktopState = windowStates.load({"desktop_settings", ""});
+        desktop->create<DesktopBar>(
+            appearance.getStatusBarResource(),
+            ui::Alignment::TOP,
+            appearance,
+            desktopState ? desktopState->desktopDateFormat : defaultDesktopDateFormat(),
+            desktopState ? desktopState->desktopTimeFormat : std::string{defaultDesktopTimeFormat});
 
         disks = getStorageDevices();
         homeDirectory = getHomeDirectory();
@@ -76,6 +70,8 @@ namespace etabli {
         subscriptions.subscribe(OPEN_TRASH, [this](const auto &) { openTrash(); });
         subscriptions.subscribe(OPEN_SETTINGS, [this](const auto &) { openSettings(); });
         subscriptions.subscribe(OPEN_KEYMAP, [this](const auto &) { openKeymap(); });
+        subscriptions.subscribe(OPEN_DESKTOP_SETTINGS, [this](const auto &) { openDesktopSettings(); });
+        subscriptions.subscribe(OPEN_DATE_TIME_SETTINGS, [this](const auto &) { openDateTimeSettings(); });
         subscriptions.subscribe(KeyEvent::GLOBAL_SHORTCUT, [this](const auto &signal) {
             const auto &input = signal.payload;
             if (input.windowId != window.id || input.handled) {
@@ -298,6 +294,82 @@ namespace etabli {
         }
     }
 
+    void EtabliWindow::openDesktopSettings(std::optional<WindowState> restoredState) {
+        if (!desktopSettingsHome) {
+            const WindowStateKey key{"desktop_settings_home", ""};
+            const auto saved = restoredState ? restoredState : windowStates.load(key);
+            desktopSettingsHome = std::make_shared<DesktopSettingsHomeWindow>(
+                getWorkspace(),
+                getInitialWindowRect(saved),
+                saved && saved->listView,
+                saved ? saved->zoom : 1.0f,
+                saved && saved->showHiddenFiles,
+                appearance);
+            desktopSettingsHome->setDefaultKeyboardCloseEnabled(false);
+            window.addUiWindow(desktopSettingsHome);
+            if (saved) {
+                desktopSettingsHome->setScrollPosition(saved->scrollPosition);
+            }
+
+            const auto save = [this, key](const auto &) { windowStates.save(key, getDesktopSettingsHomeState()); };
+            desktopSettingsHome->subscribe(ui::FloatingWindow::OnGeometryCommitted, desktopSettingsHome->id, save);
+            desktopSettingsHome->subscribe(SETTINGS_VIEW_CHANGED, desktopSettingsHome->id, save);
+            desktopSettingsHome->subscribe(
+                ui::UIEvent::OnClose,
+                desktopSettingsHome->id,
+                [this, save](const auto &event) {
+                    save(event);
+                    const auto closing = std::exchange(desktopSettingsHome, {});
+                    closing->close();
+                });
+        }
+        window.activateUiWindow(desktopSettingsHome);
+    }
+
+    WindowState EtabliWindow::getDesktopSettingsHomeState() const {
+        return {
+            .rect = desktopSettingsHome->getRect(),
+            .listView = desktopSettingsHome->isListView(),
+            .zoom = desktopSettingsHome->getZoom(),
+            .showHiddenFiles = desktopSettingsHome->showsHiddenFiles(),
+            .scrollPosition = desktopSettingsHome->getScrollPosition(),
+        };
+    }
+
+    void EtabliWindow::openDateTimeSettings(std::optional<WindowState> restoredState) {
+        if (!dateTimeSettings) {
+            const WindowStateKey key{"desktop_settings", ""};
+            const auto saved = windowStates.load(key);
+            const auto &geometry = restoredState ? restoredState : saved;
+            const auto &preferences = saved ? saved : restoredState;
+            dateTimeSettings = std::make_shared<DesktopSettingsWindow>(
+                getWorkspace(),
+                getInitialWindowRect(geometry),
+                preferences ? preferences->desktopDateFormat : defaultDesktopDateFormat(),
+                preferences ? preferences->desktopTimeFormat : std::string{defaultDesktopTimeFormat},
+                appearance);
+            window.addUiWindow(dateTimeSettings);
+            const auto save = [this, key](const auto &) { windowStates.save(key, getDateTimeSettingsWindowState()); };
+            dateTimeSettings->subscribe(ui::FloatingWindow::OnGeometryCommitted, dateTimeSettings->id, save);
+            dateTimeSettings->subscribe(DESKTOP_DATE_FORMAT_CHANGED, save);
+            dateTimeSettings->subscribe(DESKTOP_TIME_FORMAT_CHANGED, save);
+            dateTimeSettings->subscribe(ui::UIEvent::OnClose, dateTimeSettings->id, [this, save](const auto &event) {
+                save(event);
+                const auto closing = std::exchange(dateTimeSettings, {});
+                closing->close();
+            });
+        }
+        window.activateUiWindow(dateTimeSettings);
+    }
+
+    WindowState EtabliWindow::getDateTimeSettingsWindowState() const {
+        return {
+            .rect = dateTimeSettings->getRect(),
+            .desktopDateFormat = dateTimeSettings->getDateFormat(),
+            .desktopTimeFormat = dateTimeSettings->getTimeFormat(),
+        };
+    }
+
     WindowState EtabliWindow::getSettingsWindowState() const {
         return {
             .rect = settings->getRect(),
@@ -324,7 +396,9 @@ namespace etabli {
         const auto &layout = appearance.getLayout();
         const auto windowCount = categories.size() + directories.size() +
                                  static_cast<std::size_t>(settings != nullptr) +
-                                 static_cast<std::size_t>(keymapSettings != nullptr);
+                                 static_cast<std::size_t>(keymapSettings != nullptr) +
+                                 static_cast<std::size_t>(desktopSettingsHome != nullptr) +
+                                 static_cast<std::size_t>(dateTimeSettings != nullptr);
         const auto offset = static_cast<float>(windowCount) * layout.categoryCascadeOffset;
         auto rect = layout.categoryInitialRect;
         rect.x += offset;
@@ -502,6 +576,16 @@ namespace etabli {
                 if (entry.focused) {
                     focused = keymapSettings;
                 }
+            } else if (entry.identity.kind == "desktop_settings_home") {
+                openDesktopSettings(entry.state);
+                if (entry.focused) {
+                    focused = desktopSettingsHome;
+                }
+            } else if (entry.identity.kind == "desktop_settings") {
+                openDateTimeSettings(entry.state);
+                if (entry.focused) {
+                    focused = dateTimeSettings;
+                }
             } else if (entry.identity.kind == "category") {
                 openCategory(id, entry.state);
                 if (entry.focused) {
@@ -599,6 +683,16 @@ namespace etabli {
             const auto state = getKeymapWindowState();
             windowStates.save({"keymap", ""}, state);
             session.push_back({{"keymap", ""}, {}, state, keymapSettings == focused});
+        }
+        if (desktopSettingsHome) {
+            const auto state = getDesktopSettingsHomeState();
+            windowStates.save({"desktop_settings_home", ""}, state);
+            session.push_back({{"desktop_settings_home", ""}, {}, state, desktopSettingsHome == focused});
+        }
+        if (dateTimeSettings) {
+            const auto state = getDateTimeSettingsWindowState();
+            windowStates.save({"desktop_settings", ""}, state);
+            session.push_back({{"desktop_settings", ""}, {}, state, dateTimeSettings == focused});
         }
         if (trash) {
             trash->saveState();

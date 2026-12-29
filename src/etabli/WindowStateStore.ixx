@@ -18,6 +18,8 @@ export namespace etabli {
         float scrollPosition{};
         int sortColumn{};
         bool sortDescending{};
+        std::string desktopDateFormat{};
+        std::string desktopTimeFormat{};
     };
 
     struct SessionWindow {
