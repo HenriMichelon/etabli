@@ -12,6 +12,7 @@ import etabli.app.desktop_settings_home_window;
 import etabli.app.desktop_settings_window;
 import etabli.app.logout_dialog;
 import etabli.app.session_actions;
+import etabli.app.session_actions_settings_window;
 import etabli.app.workbench_window;
 import etabli.app.settings_home_window;
 import etabli.app.keymap_window;
@@ -32,6 +33,7 @@ import etabli.native_window;
 import etabli.resources.unique;
 import etabli.ui.alignment;
 import etabli.ui.button;
+import etabli.ui.confirm_dialog;
 import etabli.ui.core;
 import etabli.ui.event;
 import etabli.ui.floating_window;
@@ -73,13 +75,17 @@ namespace etabli {
         desktop = window.addUiWindow(std::make_shared<DesktopWindow>(RECT_FULLSCREEN));
         const auto desktopState = windowStates.load({"desktop_settings", ""});
         const auto barState = windowStates.load({"desktop_bar_settings", ""});
+        auto barConfiguration = barState ? barState->desktopBar : DesktopBarConfiguration{};
+        if (const auto saved = windowStates.load({"session_actions_settings", ""})) {
+            barConfiguration.sessionActions = saved->desktopBar.sessionActions;
+        }
         desktop->create<DesktopBar>(
             appearance.getStatusBarResource(),
             ui::Alignment::TOP,
             appearance,
             desktopState ? desktopState->desktopDateFormat : defaultDesktopDateFormat(),
             desktopState ? desktopState->desktopTimeFormat : std::string{defaultDesktopTimeFormat},
-            barState ? barState->desktopBar : DesktopBarConfiguration{});
+            barConfiguration);
 
         disks = getStorageDevices();
         homeDirectory = getHomeDirectory();
@@ -91,6 +97,7 @@ namespace etabli {
         subscriptions.subscribe(OPEN_KEYMAP, [this](const auto &) { openKeymap(); });
         subscriptions.subscribe(OPEN_DESKTOP_SETTINGS, [this](const auto &) { openDesktopSettings(); });
         subscriptions.subscribe(OPEN_DESKTOP_BAR_SETTINGS, [this](const auto &) { openDesktopBarSettings(); });
+        subscriptions.subscribe(OPEN_SESSION_ACTIONS_SETTINGS, [this](const auto &) { openSessionActionsSettings(); });
         subscriptions.subscribe(OPEN_DATE_TIME_SETTINGS, [this](const auto &) { openDateTimeSettings(); });
         subscriptions.subscribe(KeyEvent::GLOBAL_SHORTCUT, [this](const auto &signal) {
             const auto &input = signal.payload;
@@ -172,7 +179,7 @@ namespace etabli {
     }
 
     void EtabliWindow::openLogoutDialog() {
-        if (logoutDialog) {
+        if (logoutDialog || sessionActionResult.valid()) {
             return;
         }
 
@@ -192,15 +199,26 @@ namespace etabli {
     }
 
     void EtabliWindow::requestSessionAction(SessionAction action) {
-        if (!logoutDialog || sessionActionResult.valid()) {
+        if (sessionActionResult.valid()) {
             return;
         }
 
         if (endsSession(action)) {
             skipAutomaticSessionSave = true;
         }
-        logoutDialog->setBusy();
-        sessionActionResult = runSessionTask([action] { return performSessionAction(action); });
+        const auto direct = !logoutDialog;
+        if (logoutDialog) {
+            logoutDialog->setBusy();
+        }
+        sessionActionResult = runSessionTask([action, direct]() -> std::optional<std::string> {
+            if (direct) {
+                const auto available = getAvailableSessionActions();
+                if (std::ranges::find(available, action) == available.end()) {
+                    return std::string{};
+                }
+            }
+            return performSessionAction(action);
+        });
     }
 
     void EtabliWindow::updateLogoutDialog() {
@@ -214,7 +232,22 @@ namespace etabli {
         if (sessionActionResult.valid() && sessionActionResult.wait_for(0s) == std::future_status::ready) {
             if (const auto error = sessionActionResult.get()) {
                 skipAutomaticSessionSave = false;
-                logoutDialog->showError(*error);
+                if (logoutDialog) {
+                    logoutDialog->showError(*error);
+                } else {
+                    const auto message = error->empty() ? _T("etabli_session_action_unavailable") : *error;
+                    const auto dialog = std::make_shared<ui::ConfirmDialog>(
+                        _T("etabli_logout_failed"),
+                        message,
+                        std::vector<std::string>{_T("etabli_logout_close")});
+                    dialog->setOnClose([weak = std::weak_ptr{dialog}](auto) {
+                        if (const auto confirmation = weak.lock()) {
+                            confirmation->close();
+                        }
+                    });
+                    dialog->add(*desktop);
+                    dialog->show();
+                }
             } else {
                 closeLogoutDialog();
             }
@@ -457,6 +490,51 @@ namespace etabli {
         return {.rect = desktopBarSettings->getRect(), .desktopBar = desktopBarSettings->getConfiguration()};
     }
 
+    void EtabliWindow::openSessionActionsSettings(std::optional<WindowState> restoredState) {
+        if (!sessionActionsSettings) {
+            const WindowStateKey key{"session_actions_settings", ""};
+            const auto saved = windowStates.load(key);
+            const auto &geometry = restoredState ? restoredState : saved;
+            auto preferences = saved ? saved : restoredState;
+            if (!preferences) {
+                preferences = windowStates.load({"desktop_bar_settings", ""});
+            }
+            sessionActionsSettings = std::make_shared<SessionActionsSettingsWindow>(
+                getWorkspace(),
+                getInitialWindowRect(geometry),
+                preferences ? preferences->desktopBar.sessionActions : SessionActionSelection{defaultSessionActionMask},
+                appearance);
+            window.addUiWindow(sessionActionsSettings);
+            const auto save = [this, key](const auto &) {
+                windowStates.save(key, getSessionActionsSettingsWindowState());
+            };
+            sessionActionsSettings->subscribe(
+                ui::FloatingWindow::OnGeometryCommitted,
+                sessionActionsSettings->id,
+                save);
+            sessionActionsSettings->subscribe(DESKTOP_SESSION_ACTIONS_CHANGED, save);
+            sessionActionsSettings->subscribe(
+                ui::UIEvent::OnClose,
+                sessionActionsSettings->id,
+                [this, save](const auto &event) {
+                    save(event);
+                    const auto closing = std::exchange(sessionActionsSettings, {});
+                    closing->close();
+                });
+            if (restoredState && !saved) {
+                ctx().events.push(DESKTOP_SESSION_ACTIONS_CHANGED, sessionActionsSettings->getActions());
+            }
+        }
+        window.activateUiWindow(sessionActionsSettings);
+    }
+
+    WindowState EtabliWindow::getSessionActionsSettingsWindowState() const {
+        return {
+            .rect = sessionActionsSettings->getRect(),
+            .desktopBar = {.sessionActions = sessionActionsSettings->getActions()},
+        };
+    }
+
     void EtabliWindow::openDateTimeSettings(std::optional<WindowState> restoredState) {
         if (!dateTimeSettings) {
             const WindowStateKey key{"desktop_settings", ""};
@@ -521,7 +599,8 @@ namespace etabli {
                                  static_cast<std::size_t>(keymapSettings != nullptr) +
                                  static_cast<std::size_t>(desktopSettingsHome != nullptr) +
                                  static_cast<std::size_t>(dateTimeSettings != nullptr) +
-                                 static_cast<std::size_t>(desktopBarSettings != nullptr);
+                                 static_cast<std::size_t>(desktopBarSettings != nullptr) +
+                                 static_cast<std::size_t>(sessionActionsSettings != nullptr);
         const auto offset = static_cast<float>(windowCount) * layout.categoryCascadeOffset;
         auto rect = layout.categoryInitialRect;
         rect.x += offset;
@@ -623,6 +702,11 @@ namespace etabli {
                 if (entry.focused) {
                     focused = desktopBarSettings;
                 }
+            } else if (entry.identity.kind == "session_actions_settings") {
+                openSessionActionsSettings(entry.state);
+                if (entry.focused) {
+                    focused = sessionActionsSettings;
+                }
             } else if (entry.identity.kind == "desktop_settings") {
                 openDateTimeSettings(entry.state);
                 if (entry.focused) {
@@ -716,6 +800,11 @@ namespace etabli {
             const auto state = getDesktopBarSettingsWindowState();
             windowStates.save({"desktop_bar_settings", ""}, state);
             session.push_back({{"desktop_bar_settings", ""}, {}, state, desktopBarSettings == focused});
+        }
+        if (sessionActionsSettings) {
+            const auto state = getSessionActionsSettingsWindowState();
+            windowStates.save({"session_actions_settings", ""}, state);
+            session.push_back({{"session_actions_settings", ""}, {}, state, sessionActionsSettings == focused});
         }
         if (dateTimeSettings) {
             const auto state = getDateTimeSettingsWindowState();

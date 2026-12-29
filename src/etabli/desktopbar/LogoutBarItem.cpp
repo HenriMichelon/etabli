@@ -1,0 +1,65 @@
+module etabli.app.logout_bar_item;
+
+import std;
+import etabli.app.events;
+import etabli.app.session_actions;
+import etabli.app.theme;
+import etabli.context;
+import etabli.event_manager;
+import etabli.locale;
+import etabli.ui.alignment;
+import etabli.ui.core;
+import etabli.ui.desktop_icon;
+import etabli.utils;
+
+namespace etabli {
+    LogoutBarItem::LogoutBarItem(
+        const theme::Theme &appearance,
+        SessionActionSelection actions)
+        : appearance{appearance},
+          actions{actions} {}
+
+    void LogoutBarItem::onAttach() {
+        setDrawBackground(false);
+        const auto icons = getResourceDirectory() / "icons";
+
+        for (const auto &entry : sessionActionAppearance) {
+            if (!actions.test(static_cast<std::size_t>(entry.action))) {
+                continue;
+            }
+
+            const auto icon = create<ui::DesktopIcon>(
+                ui::Alignment::LEFTCENTER,
+                std::nullopt,
+                ui::DesktopIcon::Presentation::ICON_ONLY);
+            icon->setName(_T(entry.label));
+            icon->setSecondaryActivationEnabled(true);
+            icon->setContent({}, (icons / entry.icon).string());
+            subscribe(ui::DesktopIcon::ACTIVATED, icon->id, [action = entry.action](const auto &) {
+                ctx().events.push(REQUEST_SESSION_ACTION, action);
+            });
+            subscribe(ui::DesktopIcon::SECONDARY_ACTIVATED, icon->id, [](const auto &) {
+                ctx().events.push(OPEN_LOGOUT);
+            });
+        }
+        resizeIcons();
+    }
+
+    void LogoutBarItem::eventAspectRatioChanged() {
+        resizeIcons();
+        ui::Widget::eventAspectRatioChanged();
+    }
+
+    void LogoutBarItem::resizeIcons() {
+        const auto *bar = getParent();
+        const auto inset = bar ? bar->getPadding() + bar->getVBorder() : 0.0f;
+        const auto height = std::max(0.0f, appearance.getLayout().statusBarHeight - 2 * inset);
+        const auto width = height / getAspectRatio();
+        const auto &icons = getChildren();
+        const auto count = static_cast<float>(icons.size());
+        setSize(count * width + std::max(0.0f, count - 1.0f), height);
+        for (const auto &icon : icons) {
+            icon->setSize(width, height);
+        }
+    }
+}

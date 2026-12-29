@@ -1,4 +1,6 @@
 {
+    "etabli_desktop_bar_session_actions": "Actions de session",
+    "etabli_session_action_unavailable": "Cette action de session est indisponible.",
     "etabli_logout": "Déconnexion",
     "etabli_logout_user": "Déconnecter {}",
     "etabli_logout_restart": "Redémarrer",

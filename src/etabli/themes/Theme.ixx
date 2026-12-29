@@ -1,6 +1,7 @@
 export module etabli.app.theme;
 
 import std;
+import etabli.app.session_actions;
 import etabli.ui.icon_grid;
 import etabli.ui.ruler_popup;
 import etabli.geometry_2d;
@@ -74,6 +75,9 @@ export namespace etabli::theme {
 
         float getDesktopBarSettingsMinimumHeight() const {
             return layout.categoryTitleHeight + 5 * getSettingsFieldHeight();
+        }
+        float getSessionActionsSettingsMinimumHeight() const {
+            return layout.categoryTitleHeight + (2 + sessionActionAppearance.size()) * getSettingsFieldHeight();
         }
         Size getLogoutDialogSize() const {
             return {layout.categoryMinimumSize.width + 5 * getSettingsFieldHeight(), 4 * getSettingsFieldHeight()};

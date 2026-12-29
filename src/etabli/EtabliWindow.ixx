@@ -8,6 +8,7 @@ import etabli.app.desktop_bar_settings_window;
 import etabli.app.desktop_settings_window;
 import etabli.app.logout_dialog;
 import etabli.app.session_actions;
+import etabli.app.session_actions_settings_window;
 import etabli.app.keymap_window;
 import etabli.window_event;
 import etabli.app.directory_window;
@@ -47,6 +48,7 @@ export namespace etabli {
         std::shared_ptr<DesktopSettingsHomeWindow> desktopSettingsHome;
         std::shared_ptr<DesktopSettingsWindow> dateTimeSettings;
         std::shared_ptr<DesktopBarSettingsWindow> desktopBarSettings;
+        std::shared_ptr<SessionActionsSettingsWindow> sessionActionsSettings;
         std::shared_ptr<LogoutDialog> logoutDialog;
         std::weak_ptr<ui::Window> logoutPreviousFocus;
         std::future<std::vector<SessionAction>> sessionActions;
@@ -65,6 +67,8 @@ export namespace etabli {
         void openDesktopSettings(std::optional<WindowState> restoredState = {});
         void openDesktopBarSettings(std::optional<WindowState> restoredState = {});
         WindowState getDesktopBarSettingsWindowState() const;
+        void openSessionActionsSettings(std::optional<WindowState> restoredState = {});
+        WindowState getSessionActionsSettingsWindowState() const;
         void openDateTimeSettings(std::optional<WindowState> restoredState = {});
         WindowState getDesktopSettingsHomeState() const;
         WindowState getDateTimeSettingsWindowState() const;

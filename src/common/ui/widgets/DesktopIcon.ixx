@@ -21,14 +21,17 @@ export namespace etabli::ui {
     class DesktopIcon final : public Box {
     public:
         inline static const Event<> ACTIVATED;
+        inline static const Event<> SECONDARY_ACTIVATED;
         inline static const Event<> POSITION_COMMITTED;
 
-        enum class Presentation { DESKTOP, BUTTON };
+        enum class Presentation { DESKTOP, BUTTON, ICON_ONLY };
 
         DesktopIcon(
             std::optional<float> dragThreshold = {},
             Presentation presentation = Presentation::DESKTOP)
-            : Box{presentation == Presentation::BUTTON ? BUTTON : BOX},
+            : Box{presentation == Presentation::ICON_ONLY ? WIDGET
+                  : presentation == Presentation::BUTTON  ? BUTTON
+                                                          : BOX},
               dragThreshold{dragThreshold},
               presentation{presentation} {
             allowFocus = true;
@@ -40,6 +43,8 @@ export namespace etabli::ui {
         }
 
         void setDefaultKeyboardActivationEnabled(bool enabled) { defaultKeyboardActivationEnabled = enabled; }
+
+        void setSecondaryActivationEnabled(bool enabled) { secondaryActivationEnabled = enabled; }
 
         void setHandCursorEnabled(bool enabled) {
             handCursorEnabled = enabled;
@@ -57,7 +62,10 @@ export namespace etabli::ui {
             const auto group = presentation == Presentation::BUTTON && !label.empty() ? create<Panel>(Alignment::CENTER)
                                                                                       : nullptr;
             auto &content = group ? static_cast<Widget &>(*group) : static_cast<Widget &>(*this);
-            const auto alignment = label.empty() ? Alignment::CENTER : Alignment::TOPCENTER;
+            auto alignment = label.empty() ? Alignment::CENTER : Alignment::TOPCENTER;
+            if (presentation == Presentation::ICON_ONLY && label.empty() && iconResource.empty()) {
+                alignment = Alignment::FILL;
+            }
             if (iconPath.ends_with(".png")) {
                 glyph = content.create<IconImage>(iconResource, alignment, iconPath);
             } else {
@@ -128,19 +136,25 @@ export namespace etabli::ui {
             });
         }
 
-        void onMouseLeave() override { resetHoverCursor(); }
+        void onMouseLeave() override {
+            secondaryPressed = false;
+            resetHoverCursor();
+        }
 
         void onHide() override {
+            secondaryPressed = false;
             finishDrag();
             resetHoverCursor();
         }
 
         void onDetach() override {
+            secondaryPressed = false;
             finishDrag();
             resetHoverCursor();
         }
 
         void onDisable() override {
+            secondaryPressed = false;
             finishDrag();
             resetHoverCursor();
         }
@@ -149,6 +163,10 @@ export namespace etabli::ui {
             MouseButton button,
             float x,
             float y) override {
+            if (secondaryActivationEnabled && button == MouseButton::right) {
+                secondaryPressed = isEnabled() && isVisible() && getRect().contains(x, y);
+                return secondaryPressed;
+            }
             if (button != MouseButton::left) {
                 return false;
             }
@@ -166,6 +184,14 @@ export namespace etabli::ui {
             MouseButton button,
             float x,
             float y) override {
+            if (secondaryActivationEnabled && button == MouseButton::right) {
+                const auto pressed = std::exchange(secondaryPressed, false);
+                if (!pressed || !isEnabled() || !isVisible() || !getRect().contains(x, y)) {
+                    return false;
+                }
+                ctx().events.push(SECONDARY_ACTIVATED, id);
+                return true;
+            }
             if (button != MouseButton::left || !isPushed()) {
                 return false;
             }
@@ -190,7 +216,7 @@ export namespace etabli::ui {
             return true;
         }
 
-        void onGotFocus() override { setDrawBackground(true); }
+        void onGotFocus() override { setDrawBackground(presentation != Presentation::ICON_ONLY); }
 
         void onLostFocus() override {
             finishDrag();
@@ -205,6 +231,8 @@ export namespace etabli::ui {
         Point2D initialPosition{};
         bool dragging{};
         bool defaultKeyboardActivationEnabled{true};
+        bool secondaryActivationEnabled{};
+        bool secondaryPressed{};
         bool handCursorEnabled{true};
         bool handCursorActive{};
 

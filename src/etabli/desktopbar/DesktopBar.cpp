@@ -5,17 +5,15 @@ import etabli.app.applications.events;
 import etabli.app.date_time_bar_item;
 import etabli.app.desktop_bar_item;
 import etabli.app.events;
+import etabli.app.logout_bar_item;
 import etabli.app.running_applications_bar_item;
 import etabli.app.theme;
-import etabli.context;
 import etabli.event_manager;
 import etabli.locale;
 import etabli.resources.font;
 import etabli.ui.alignment;
 import etabli.ui.core;
-import etabli.ui.desktop_icon;
 import etabli.ui.text;
-import etabli.utils;
 
 namespace etabli {
     DesktopBar::DesktopBar(
@@ -51,7 +49,12 @@ namespace etabli {
         subscribe(DESKTOP_DATE_FORMAT_CHANGED, [this](const auto &event) { dateFormat = event.payload; });
         subscribe(DESKTOP_TIME_FORMAT_CHANGED, [this](const auto &event) { timeFormat = event.payload; });
         subscribe(DESKTOP_BAR_CONFIGURATION_CHANGED, [this](const auto &event) {
-            configuration = event.payload;
+            configuration.items = event.payload.items;
+            configuration.enabledItems = event.payload.enabledItems;
+            updateItems();
+        });
+        subscribe(DESKTOP_SESSION_ACTIONS_CHANGED, [this](const auto &event) {
+            configuration.sessionActions = event.payload;
             updateItems();
         });
     }
@@ -74,23 +77,12 @@ namespace etabli {
             case DesktopBarItem::DATE_TIME:
                 widget = std::make_shared<DateTimeBarItem>(dateFormat, timeFormat);
                 break;
-            case DesktopBarItem::LOGOUT: {
-                const auto icon = addAfter(
-                    std::make_shared<ui::DesktopIcon>(),
-                    nullptr,
-                    ui::Alignment::RIGHTCENTER,
-                    appearance.getDirectoryButtonResource());
-                icon->setName(_T("etabli_logout"));
-                icon->setContent(
-                    {},
-                    (getResourceDirectory() / "icons" / "etabli-logout.svg").string(),
-                    appearance.getQuitIconResource());
-                icon->subscribe(ui::DesktopIcon::ACTIVATED, icon->id, [](const auto &) {
-                    ctx().events.push(OPEN_LOGOUT);
-                });
-                items.push_back(icon);
-                continue;
-            }
+            case DesktopBarItem::LOGOUT:
+                if (configuration.sessionActions.none()) {
+                    continue;
+                }
+                widget = std::make_shared<LogoutBarItem>(appearance, configuration.sessionActions);
+                break;
             }
             items.push_back(addAfter(widget, nullptr, ui::Alignment::RIGHTCENTER));
         }

@@ -22,21 +22,6 @@ import etabli.window_event;
 
 namespace etabli {
     namespace {
-        struct ActionAppearance {
-            const char *label;
-            const char *icon;
-        };
-
-        constexpr std::array actionAppearance{
-            ActionAppearance{"etabli_logout", "etabli-logout.svg"},
-            ActionAppearance{"etabli_logout_restart", "etabli-restart.svg"},
-            ActionAppearance{"etabli_logout_power_off", "etabli-power-off.svg"},
-            ActionAppearance{"etabli_logout_suspend", "etabli-suspend.svg"},
-            ActionAppearance{"etabli_logout_hibernate", "etabli-hibernate.svg"},
-            ActionAppearance{"etabli_logout_hybrid_sleep", "etabli-hybrid-sleep.svg"},
-            ActionAppearance{"etabli_logout_switch_user", "etabli-switch-user.svg"},
-        };
-
         void setStatus(
             ui::Text &status,
             const std::string &message,
@@ -136,7 +121,7 @@ namespace etabli {
             row->setSize(rowWidth(count), rowHeight);
 
             for (const auto action : std::span{actions}.subspan(first, count)) {
-                const auto &style = actionAppearance[static_cast<std::size_t>(action)];
+                const auto &style = sessionActionAppearance[static_cast<std::size_t>(action)];
                 const auto button = row->create<ui::DesktopIcon>(
                     buttonResource,
                     ui::Alignment::LEFTCENTER,

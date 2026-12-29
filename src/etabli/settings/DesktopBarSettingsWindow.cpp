@@ -23,8 +23,16 @@ import etabli.utils;
 
 namespace etabli {
     namespace {
-        const auto *getItemSettingsEvent(DesktopBarItem item) {
-            return item == DesktopBarItem::DATE_TIME ? &OPEN_DATE_TIME_SETTINGS : nullptr;
+        const Event<> *getItemSettingsEvent(DesktopBarItem item) {
+            switch (item) {
+            case DesktopBarItem::DATE_TIME:
+                return &OPEN_DATE_TIME_SETTINGS;
+            case DesktopBarItem::LOGOUT:
+                return &OPEN_SESSION_ACTIONS_SETTINGS;
+            case DesktopBarItem::RUNNING_APPLICATIONS:
+                return nullptr;
+            }
+            return nullptr;
         }
     }
 
@@ -108,7 +116,7 @@ namespace etabli {
                 labels[index]->setText(_T("etabli_date_time_settings"));
                 break;
             case DesktopBarItem::LOGOUT:
-                labels[index]->setText(_T("etabli_logout"));
+                labels[index]->setText(_T("etabli_desktop_bar_session_actions"));
                 break;
             }
             checks[index]->setState(configuration.enabled(item) ? ui::CheckWidget::CHECK : ui::CheckWidget::UNCHECK);

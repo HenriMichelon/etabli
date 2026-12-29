@@ -1,4 +1,6 @@
 {
+    "etabli_desktop_bar_session_actions": "Session actions",
+    "etabli_session_action_unavailable": "This session action is unavailable.",
     "etabli_logout": "Log out",
     "etabli_logout_user": "Log out {}",
     "etabli_logout_restart": "Restart",

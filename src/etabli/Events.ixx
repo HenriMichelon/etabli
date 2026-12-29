@@ -22,6 +22,8 @@ export namespace etabli {
     inline constexpr Event<> OPEN_DESKTOP_SETTINGS{};
     inline constexpr Event<> OPEN_DATE_TIME_SETTINGS{};
     inline constexpr Event<> OPEN_DESKTOP_BAR_SETTINGS{};
+    inline constexpr Event<> OPEN_SESSION_ACTIONS_SETTINGS{};
+    inline constexpr Event<SessionActionSelection> DESKTOP_SESSION_ACTIONS_CHANGED{};
     inline constexpr Event<DesktopBarConfiguration> DESKTOP_BAR_CONFIGURATION_CHANGED{};
     inline constexpr Event<std::string> DESKTOP_DATE_FORMAT_CHANGED{};
     inline constexpr Event<std::string> DESKTOP_TIME_FORMAT_CHANGED{};

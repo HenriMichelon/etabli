@@ -6,6 +6,7 @@ module etabli.app.window_state_store;
 
 import std;
 import etabli.app.desktop_bar_item;
+import etabli.app.session_actions;
 import etabli.geometry_2d;
 import etabli.preferences_store;
 
@@ -33,6 +34,8 @@ namespace etabli {
                         : std::string{};
         }
 
+        constexpr unsigned sessionActionsOffset = 6;
+
         WindowState readState(
             sqlite3_stmt *statement,
             int column) {
@@ -47,6 +50,8 @@ namespace etabli {
             const auto scrollPosition = static_cast<float>(sqlite3_column_double(statement, column + 8));
             const auto bar = sqlite3_column_int(statement, column + 13);
             DesktopBarConfiguration configuration;
+            configuration.sessionActions = SessionActionSelection{
+                (static_cast<unsigned>(bar) >> sessionActionsOffset) ^ defaultSessionActionMask};
             configuration.enabled(DesktopBarItem::RUNNING_APPLICATIONS) = (bar & 1) != 0;
             configuration.enabled(DesktopBarItem::DATE_TIME) = (bar & 2) != 0;
             configuration.enabled(DesktopBarItem::LOGOUT) = (bar & 8) == 0;
@@ -86,7 +91,10 @@ namespace etabli {
                              (static_cast<int>(configuration.enabled(DesktopBarItem::DATE_TIME)) << 1) |
                              (static_cast<int>(dateTime < applications) << 2) |
                              (static_cast<int>(!configuration.enabled(DesktopBarItem::LOGOUT)) << 3) |
-                             (static_cast<int>(configuration.items.end() - logout - 1) << 4);
+                             (static_cast<int>(configuration.items.end() - logout - 1) << 4) |
+                             static_cast<int>(
+                                 (configuration.sessionActions.to_ulong() ^ defaultSessionActionMask)
+                                 << sessionActionsOffset);
             return sqlite3_bind_double(statement, column, rect.x) == SQLITE_OK &&
                    sqlite3_bind_double(statement, column + 1, rect.y) == SQLITE_OK &&
                    sqlite3_bind_double(statement, column + 2, rect.width) == SQLITE_OK &&
