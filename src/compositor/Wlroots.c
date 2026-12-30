@@ -141,6 +141,7 @@ struct Server {
     struct wlr_foreign_toplevel_manager_v1 *foreign;
     struct wlr_scene_tree *layers[4], *windows, *fullscreen;
     struct wl_list outputs, views, layerSurfaces;
+    bool recoverWindowPositions;
     struct View *focused, *grabbed, *killConfirmation;
     struct wlr_surface *focusedLayerSurface;
     bool exclusiveLayerFocus;
@@ -292,6 +293,7 @@ static void outputDestroy(
     wl_list_remove(&output->requestState.link);
     wl_list_remove(&output->destroy.link);
     free(output);
+    server->recoverWindowPositions = true;
     arrange(server);
 }
 
@@ -1571,8 +1573,79 @@ static void createPopup(
     listen(&popup->events.destroy, &entry->destroy, popupDestroy);
 }
 
+static int clampPosition(
+    int position,
+    int minimum,
+    int maximum) {
+    if (position < minimum) {
+        return minimum;
+    }
+    return position > maximum ? maximum : position;
+}
+
+static void recoverWindowPosition(struct View *view) {
+    struct wlr_box box = viewBox(view);
+    box.x = view->tree->node.x;
+    box.y = view->tree->node.y;
+    if (box.width <= 0 || box.height <= 0) {
+        return;
+    }
+    const int border = viewBorderSize(view);
+    const int titleHeight = viewTitleHeight(view);
+    const int stripWidth = box.width + 2 * border;
+    const int stripHeight = titleHeight ? titleHeight : (box.height < 32 ? box.height : 32);
+    const int stripX = box.x - border;
+    const int stripY = box.y - titleHeight;
+    struct Output *nearest = NULL;
+    double nearestDistance = 0;
+    int moveX = 0, moveY = 0;
+    struct Output *output;
+    wl_list_for_each(output, &view->server->outputs, link) {
+        const struct wlr_box *usable = &output->usable;
+        if (!output->device->enabled || usable->width <= 0 || usable->height <= 0) {
+            continue;
+        }
+        int visibleWidth = stripWidth < 32 ? stripWidth : 32;
+        if (usable->width < visibleWidth) {
+            visibleWidth = usable->width;
+        }
+        const int visibleHeight = stripHeight < usable->height ? stripHeight : usable->height;
+        const int dx = clampPosition(
+                           stripX,
+                           usable->x + visibleWidth - stripWidth,
+                           usable->x + usable->width - visibleWidth) -
+                       stripX;
+        const int dy = clampPosition(stripY, usable->y, usable->y + usable->height - visibleHeight) - stripY;
+        const double distance = (double)dx * dx + (double)dy * dy;
+        if (!nearest || distance < nearestDistance || (distance == nearestDistance && output->device == view->output)) {
+            nearest = output;
+            nearestDistance = distance;
+            moveX = dx;
+            moveY = dy;
+        }
+    }
+    if (!nearest) {
+        return;
+    }
+    if (moveX || moveY) {
+        box.x += moveX;
+        box.y += moveY;
+        if (view->toplevel) {
+            wlr_scene_node_set_position(&view->tree->node, box.x, box.y);
+        } else {
+            configureView(view, &box);
+        }
+        if (view->server->grabbed == view) {
+            view->server->grabBox.x += moveX;
+            view->server->grabBox.y += moveY;
+        }
+    }
+    setViewOutput(view, nearest->device);
+}
+
 static void arrange(struct Server *server) {
     struct Output *output;
+    bool hasUsableOutput = false;
     wl_list_for_each(output, &server->outputs, link) {
         struct wlr_box full;
         wlr_output_layout_get_box(server->layout, output->device, &full);
@@ -1596,11 +1669,20 @@ static void arrange(struct Server *server) {
                 }
             }
         }
+        if (output->device->enabled && output->usable.width > 0 && output->usable.height > 0) {
+            hasUsableOutput = true;
+        }
+    }
+    const bool recover = server->recoverWindowPositions && hasUsableOutput;
+    if (recover) {
+        server->recoverWindowPositions = false;
     }
     struct View *view;
     wl_list_for_each(view, &server->views, link) {
         if (view->fullscreen || view->maximized) {
             fitView(view);
+        } else if (recover && view->mapped && managedView(view)) {
+            recoverWindowPosition(view);
         }
     }
 }
