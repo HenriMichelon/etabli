@@ -4,22 +4,22 @@ import std;
 import etabli.context;
 import etabli.event_manager;
 import etabli.geometry_2d;
+import etabli.main_loop;
 import etabli.native_window;
+import etabli.renderers.vector_2d;
 import etabli.resources.unique;
 import etabli.types;
 import etabli.ui.alignment;
 import etabli.ui.box;
-import etabli.ui.button;
 import etabli.ui.core;
 import etabli.ui.event;
 import etabli.ui.grid;
 import etabli.ui.grid_cell;
-import etabli.ui.icon_svg;
 import etabli.ui.panel;
-import etabli.ui.resize_grip;
 import etabli.ui.scroll_bar;
 import etabli.ui.value_select;
-import etabli.ui.text;
+import etabli.ui.window_resize_bar;
+import etabli.ui.window_title_bar;
 import etabli.utils;
 import etabli.window_event;
 
@@ -69,10 +69,22 @@ namespace etabli::ui {
     void FloatingWindow::addTitleAction(
         const std::shared_ptr<Widget> &action,
         const std::string &resource) {
-        titleBar->addAfter(action, nullptr, Alignment::RIGHTCENTER, resource);
+        titleBar->addAction(action, resource);
     }
 
     bool FloatingWindow::isFrameOutline(const Widget &widget) const { return frameOutline.get() == &widget; }
+
+    void FloatingWindow::sizeTitleActionIcon(const std::shared_ptr<Widget> &icon) const {
+        if (titleBar) {
+            titleBar->sizeControl(icon);
+        }
+    }
+
+    void FloatingWindow::setFrameSummary(const std::string &summary) {
+        if (resizeBar) {
+            resizeBar->setSummary(summary);
+        }
+    }
 
     void FloatingWindow::onAttach() {
         setWidget(std::make_shared<Panel>(), style.frameResource);
@@ -87,18 +99,21 @@ namespace etabli::ui {
             const auto titleCell = layout->getCell(0, 0);
             titleCell->setPadding(0.0f);
             titleCell->setDrawBackground(false);
-            titleBar = titleCell->create<Box>(style.titleResource, Alignment::FILL);
-            titleBar->skipInvisibleChildren(true);
+            titleBar = titleCell->create<WindowTitleBar>(
+                style.titleResource,
+                Alignment::FILL,
+                configuration.title,
+                WindowTitleBarStyle{
+                    .closeButtonResource = style.closeButtonResource,
+                    .closeIconResource = style.closeIconResource,
+                    .closeIcon = style.closeIcon,
+                    .padding = style.titlePadding,
+                    .controlsUsePixels = style.frameControlsUsePixels,
+                });
             layout->setRowHeight(0, titleBar->getRequestedHeight());
-            titleBar->setPadding(style.titlePadding);
-            const auto closeButton = titleBar->create<Button>(style.closeButtonResource, Alignment::LEFTCENTER);
-            closeButton->setTabStop(false);
-            closeButton->create<IconSVG>(style.closeIconResource, Alignment::CENTER, style.closeIcon);
-            caption = titleBar->create<Text>(Alignment::LEFTCENTER, configuration.title);
             updateTitleColor();
-            subscribe(UIEvent::OnClick, closeButton->id, [this](const auto &) { requestClose(); });
-            subscribe(UIEvent::OnKeyDown, closeButton->id, [this](const auto &event) {
-                if (defaultKeyboardCloseEnabled && event.payload.key == KeyCode::enter) {
+            subscribe(WindowTitleBar::OnCloseRequested, titleBar->id, [this](const auto &event) {
+                if (!event.payload || defaultKeyboardCloseEnabled) {
                     requestClose();
                 }
             });
@@ -115,6 +130,18 @@ namespace etabli::ui {
             scrollBar->setTabStop(false);
             scrollBar->setStep(1.0f);
             scrollBar->setResources(style.scrollStyle->trackResource, style.scrollStyle->thumbResource);
+            if (const auto widthPixels = style.scrollStyle->widthPixels) {
+                const auto updateWidth = [weak = std::weak_ptr{sideRail}, pixels = *widthPixels] {
+                    if (const auto rail = weak.lock(); rail && rail->isAttached()) {
+                        const auto width = static_cast<float>(pixels * rail->getRenderer().getPixelSize().x);
+                        if (width > 0.0f && rail->getRequestedWidth() != width) {
+                            rail->setWidth(width);
+                        }
+                    }
+                };
+                updateWidth();
+                sideRail->subscribe(MainLoop::PROCESS, [updateWidth](const auto &) { updateWidth(); });
+            }
         }
 
         content = body->create<Panel>(Alignment::FILL);
@@ -124,10 +151,25 @@ namespace etabli::ui {
             const auto resizeCell = layout->getCell(2, 0);
             resizeCell->setPadding(0.0f);
             resizeCell->setDrawBackground(false);
-            const auto resizeBar = resizeCell->create<Box>(style.resizeBarResource, Alignment::FILL);
-            layout->setRowHeight(2, resizeBar->getRequestedHeight());
-            resizeGrip = resizeBar->create<ResizeGrip>(style.gripResource, Alignment::RIGHTCENTER);
-            resizeGrip->create<IconSVG>(style.gripIconResource, Alignment::CENTER, style.gripIcon);
+            resizeBar = resizeCell->create<WindowResizeBar>(
+                Alignment::FILL,
+                WindowResizeBarStyle{
+                    .backgroundResource = style.resizeBarResource,
+                    .gripResource = style.gripResource,
+                    .gripIconResource = style.gripIconResource,
+                    .gripIcon = style.gripIcon,
+                    .summaryPadding = style.titlePadding,
+                    .controlsUsePixels = style.frameControlsUsePixels,
+                });
+            layout->setRowHeight(2, resizeBar->getPreferredHeight());
+            subscribe(
+                WindowResizeBar::OnHeightChanged,
+                resizeBar->id,
+                [weak = std::weak_ptr{layout}](const auto &event) {
+                    if (const auto grid = weak.lock()) {
+                        grid->setRowHeight(2, event.payload);
+                    }
+                });
 
             frameOutline = std::make_shared<Box>();
             frameOutline->setDrawBackground(false);
@@ -154,8 +196,7 @@ namespace etabli::ui {
         onLostFocus();
         titleBar.reset();
         frameOutline.reset();
-        caption.reset();
-        resizeGrip.reset();
+        resizeBar.reset();
         content.reset();
         scrollBar.reset();
         sideRail.reset();
@@ -204,9 +245,9 @@ namespace etabli::ui {
     }
 
     void FloatingWindow::updateTitleColor() {
-        if (caption) {
+        if (titleBar) {
             const auto &color = hasFocus ? style.activeTitleColor : style.inactiveTitleColor;
-            caption->setTextColor(color.value_or(getStyle().getTextColor()));
+            titleBar->setTitleColor(color.value_or(getStyle().getTextColor()));
         }
     }
 
@@ -246,7 +287,7 @@ namespace etabli::ui {
         if (!Rect{0.0f, 0.0f, getWidth(), getHeight()}.contains(x, y)) {
             return MouseCursor::arrow;
         }
-        if (resizeGrip && resizeGrip->isVisible() && resizeGrip->getRect().contains(x, y)) {
+        if (resizeBar && resizeBar->containsGrip(x, y)) {
             return MouseCursor::resizeDiagonalNWSE;
         }
         if (getResizeEdges(x, y) & RESIZEABLE_TOP) {
@@ -262,7 +303,7 @@ namespace etabli::ui {
             return RESIZEABLE_NONE;
         }
 
-        if (resizeGrip && resizeGrip->getRect().contains(x, y)) {
+        if (resizeBar && resizeBar->containsGrip(x, y)) {
             return RESIZEABLE_RIGHT | RESIZEABLE_BOTTOM;
         }
         uint32 edges = RESIZEABLE_NONE;

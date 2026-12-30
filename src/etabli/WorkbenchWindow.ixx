@@ -83,6 +83,7 @@ export namespace etabli {
         void closeZoomPopup();
         void updateViewButton();
         void updateDecorationSummary();
+        void setDecorationSummary(const std::string &summary);
         virtual std::optional<std::uintmax_t> getItemSize(int32) const { return std::nullopt; }
         virtual void toggleView() = 0;
         virtual void onZoomChanged() = 0;

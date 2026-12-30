@@ -9,6 +9,7 @@ export module etabli.compositor.window_decoration;
 
 import std;
 import etabli.locale;
+import etabli.window_decoration_metrics;
 
 namespace {
     using Color = std::array<double, 4>;
@@ -53,19 +54,10 @@ namespace {
         Color outlineVariant{0.113725, 0.149020, 0.219608, 1};
         bool material = false;
         Color inactive{0.767376, 0.826657, 0.886004, 1};
-        int resizeBarHeight = 18;
-        int resizeGripWidth = 20;
-        int resizeIconWidth = 8;
-        int resizeIconHeight = 10;
+        etabli::WindowDecorationMetrics<int> metrics;
         bool resizeBarRaised = true;
         std::string resizeIcon = "etabli-resize.svg";
         int height = 27;
-        int padding = 2;
-        int buttonGap = 2;
-        int buttonWidth = 18;
-        int buttonHeight = 18;
-        int iconWidth = 11;
-        int iconHeight = 11;
         double iconStroke = 1.5;
         double fontScale = 0.7;
         std::filesystem::path icons;
@@ -122,12 +114,12 @@ namespace {
         appearance.text = color(field(colors, "text"), appearance.text);
         appearance.inactive = color(field(field(desktop, "colors"), "inactiveTitleText"), appearance.text);
         appearance.height = length(field(layout, "categoryTitleHeight"), appearance.height);
-        appearance.padding = length(field(layout, "categoryTitlePadding"), appearance.padding);
-        appearance.resizeBarHeight = length(field(layout, "categoryGripHeight"), appearance.resizeBarHeight);
-        appearance.resizeGripWidth = length(field(layout, "categoryScrollWidth"), appearance.resizeGripWidth);
+        appearance.metrics.padding = length(field(layout, "categoryTitlePadding"), appearance.metrics.padding);
+        appearance.metrics.resizeBarHeight = length(
+            field(layout, "categoryGripHeight"),
+            appearance.metrics.resizeBarHeight);
         auto *resizeIconSize = field(layout, "categoryGripIconSize");
-        appearance.resizeIconWidth = length(item(resizeIconSize, 0), appearance.resizeIconWidth);
-        appearance.resizeIconHeight = length(item(resizeIconSize, 1), appearance.resizeIconHeight);
+        appearance.metrics.resizeIconSize = length(item(resizeIconSize, 1), appearance.metrics.resizeIconSize);
         if (const auto *relief = json_object_get_string(field(field(desktop, "chrome"), "categoryGrip"))) {
             appearance.resizeBarRaised = std::string_view{relief} == "RAISED";
         }
@@ -136,10 +128,8 @@ namespace {
         }
         auto *button = field(layout, "categoryCloseButtonSize");
         auto *icon = field(layout, "categoryCloseIconSize");
-        appearance.buttonWidth = length(item(button, 0), appearance.buttonWidth);
-        appearance.buttonHeight = length(item(button, 1), appearance.buttonHeight);
-        appearance.iconWidth = length(item(icon, 0), appearance.iconWidth);
-        appearance.iconHeight = length(item(icon, 1), appearance.iconHeight);
+        appearance.metrics.titleButtonSize = length(item(button, 1), appearance.metrics.titleButtonSize);
+        appearance.metrics.titleIconSize = length(item(icon, 1), appearance.metrics.titleIconSize);
         if (auto *stroke = field(field(theme.get(), "sizes"), "iconStrokeWidth")) {
             appearance.iconStroke = json_object_get_double(stroke);
         }
@@ -194,19 +184,17 @@ namespace {
         int buttonWidth) {
         const auto &style = appearance();
         if (action == 1) {
-            return style.padding;
+            return style.metrics.titleMargin();
         }
         const int positionFromRight = action >= 4 ? 9 - action : action - 1;
-        return width - style.padding - positionFromRight * buttonWidth - (positionFromRight - 1) * style.buttonGap;
+        return style.metrics.rightTitleButtonX(width, positionFromRight, buttonWidth);
     }
 
     int titleButtonWidth(
         int width,
         bool hasActions) {
         const auto &style = appearance();
-        const int count = hasActions ? 6 : 3;
-        const int available = width - style.padding * 2 - (count - 2) * style.buttonGap;
-        return std::clamp(available / count, 1, style.buttonWidth);
+        return style.metrics.titleButtonExtent(width, hasActions ? 5 : 2);
     }
 
     void drawIcon(
@@ -259,15 +247,15 @@ namespace {
         const char *icon) {
         const auto &style = appearance();
         const int x = buttonX(width, action, buttonWidth);
-        const int y = (style.height - style.buttonHeight) / 2;
-        drawButtonBackground(context, x, y, buttonWidth, style.buttonHeight);
+        const int y = style.metrics.titleButtonTop(style.height, buttonWidth);
+        drawButtonBackground(context, x, y, buttonWidth, buttonWidth);
         const RsvgRectangle viewport{
-            x + (buttonWidth - style.iconWidth) / 2.0,
-            y + (style.buttonHeight - style.iconHeight) / 2.0,
-            static_cast<double>(style.iconWidth),
-            static_cast<double>(style.iconHeight)};
+            x + (buttonWidth - style.metrics.titleIconSize) / 2.0,
+            y + (buttonWidth - style.metrics.titleIconSize) / 2.0,
+            static_cast<double>(style.metrics.titleIconSize),
+            static_cast<double>(style.metrics.titleIconSize)};
         cairo_save(context);
-        cairo_rectangle(context, x, y, buttonWidth, style.buttonHeight);
+        cairo_rectangle(context, x, y, buttonWidth, buttonWidth);
         cairo_clip(context);
         drawIcon(context, icon, viewport);
         cairo_restore(context);
@@ -275,7 +263,7 @@ namespace {
 
     int resizeBarProcessButtonWidth() {
         const auto &style = appearance();
-        return std::min(style.buttonWidth, style.resizeBarHeight);
+        return std::min(style.metrics.titleButtonSize, style.metrics.resizeBarHeight);
     }
 
     bool hasResizeBarProcessButtons(
@@ -283,8 +271,8 @@ namespace {
         bool resizable,
         bool canKill) {
         const auto &style = appearance();
-        const int gripWidth = resizable ? style.resizeGripWidth : 0;
-        return canKill && width - gripWidth >= 2 * resizeBarProcessButtonWidth() + 2 * style.padding;
+        const int gripWidth = resizable ? style.metrics.resizeGripSize() : 0;
+        return canKill && width - gripWidth >= 2 * resizeBarProcessButtonWidth() + 2 * style.metrics.padding;
     }
 
     void drawResizeBarProcessButton(
@@ -293,8 +281,8 @@ namespace {
         const char *icon) {
         const auto &style = appearance();
         const int width = resizeBarProcessButtonWidth();
-        const int y = (style.resizeBarHeight - width) / 2;
-        const int iconSize = std::min({width, style.iconWidth, style.iconHeight});
+        const int y = (style.metrics.resizeBarHeight - width) / 2;
+        const int iconSize = std::min(width, style.metrics.titleIconSize);
         drawButtonBackground(context, x, y, width, width);
         drawIcon(
             context,
@@ -319,9 +307,9 @@ namespace {
     }
 }
 
-extern "C" int etabli_resize_bar_height() { return appearance().resizeBarHeight; }
+extern "C" int etabli_resize_bar_height() { return appearance().metrics.resizeBarHeight; }
 
-extern "C" int etabli_resize_grip_width() { return appearance().resizeGripWidth; }
+extern "C" int etabli_resize_grip_width() { return appearance().metrics.resizeGripSize(); }
 
 extern "C" int etabli_resize_bar_process_action(
     int width,
@@ -356,7 +344,7 @@ extern "C" void etabli_draw_resize_bar(
     unsigned long long cpuSeconds,
     const char *summary) {
     const auto &style = appearance();
-    const int height = style.resizeBarHeight;
+    const int height = style.metrics.resizeBarHeight;
     auto *surface = cairo_image_surface_create_for_data(pixels, CAIRO_FORMAT_ARGB32, width, height, width * 4);
     auto *context = cairo_create(surface);
     if (style.resizeBarRaised) {
@@ -364,18 +352,17 @@ extern "C" void etabli_draw_resize_bar(
     } else {
         fill(context, 0, 0, width, height, style.title);
     }
-    const int gripWidth = resizable ? std::min(width, style.resizeGripWidth) : 0;
+    const int gripWidth = resizable ? std::min(width, style.metrics.resizeGripSize()) : 0;
     if (resizable) {
-        const int gripHeight = std::min(height, style.buttonHeight);
-        drawButtonBackground(context, width - gripWidth, (height - gripHeight) / 2, gripWidth, gripHeight);
+        drawButtonBackground(context, width - gripWidth, height - gripWidth, gripWidth, gripWidth);
         const RsvgRectangle viewport{
-            width - (gripWidth + style.resizeIconWidth) / 2.0,
-            (height - style.resizeIconHeight) / 2.0,
-            static_cast<double>(style.resizeIconWidth),
-            static_cast<double>(style.resizeIconHeight)};
+            width - (gripWidth + style.metrics.resizeIconSize) / 2.0,
+            (height - style.metrics.resizeIconSize) / 2.0,
+            static_cast<double>(style.metrics.resizeIconSize),
+            static_cast<double>(style.metrics.resizeIconSize)};
         drawIcon(context, style.resizeIcon.c_str(), viewport);
     }
-    int start = style.padding;
+    int start = style.metrics.padding;
     if (hasResizeBarProcessButtons(width, resizable, canKill)) {
         const int buttonWidth = resizeBarProcessButtonWidth();
         drawResizeBarProcessButton(context, 0, confirming ? "x.svg" : "etabli-force-stop.svg");
@@ -385,7 +372,7 @@ extern "C" void etabli_draw_resize_bar(
             start += buttonWidth;
         }
     }
-    const int available = width - gripWidth - start - style.padding;
+    const int available = width - gripWidth - start - style.metrics.padding;
     if ((showStats || summary) && available > 0) {
         std::string text;
         if (confirming) {
@@ -453,8 +440,8 @@ extern "C" int etabli_decoration_action(
     bool hasActions) {
     const auto &style = appearance();
     const int buttonWidth = titleButtonWidth(width, hasActions);
-    const int top = (style.height - style.buttonHeight) / 2;
-    if (y >= top && y < top + style.buttonHeight) {
+    const int top = style.metrics.titleButtonTop(style.height, buttonWidth);
+    if (y >= top && y < top + buttonWidth) {
         for (int action = 1; action <= (hasActions ? 6 : 3); ++action) {
             const int left = buttonX(width, action, buttonWidth);
             if (x >= left && x < left + buttonWidth) {
@@ -492,8 +479,8 @@ extern "C" void etabli_draw_decoration(
         drawButton(context, width, 5, buttonWidth, "zoom.svg");
         drawButton(context, width, 6, buttonWidth, listView ? "view-icons.svg" : "view-list.svg");
     }
-    const int start = style.padding * 2 + buttonWidth;
-    const int available = buttonX(width, hasActions ? 4 : 3, buttonWidth) - style.padding - start;
+    const int start = style.metrics.titleTextX(buttonWidth);
+    const int available = style.metrics.titleTextWidth(width, hasActions ? 5 : 2, buttonWidth);
     if (available > 0) {
         auto *layout = pango_cairo_create_layout(context);
         auto *font = pango_font_description_new();

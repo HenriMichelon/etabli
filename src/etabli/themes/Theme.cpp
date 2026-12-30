@@ -11,6 +11,7 @@ import etabli.ui.floating_window;
 import etabli.ui.icon_svg;
 import etabli.ui.monospace_font;
 import etabli.ui.theme_document;
+import etabli.window_decoration_metrics;
 
 namespace etabli::theme {
     namespace {
@@ -126,6 +127,16 @@ namespace etabli::theme {
 
         std::string sizeResource(Size size) { return std::format("width={};height={}", size.width, size.height); }
 
+        WindowDecorationMetrics<float> decorationMetrics(const ThemeLayout &layout) {
+            return {
+                .titleButtonSize = layout.categoryCloseButtonSize.height,
+                .titleIconSize = layout.categoryCloseIconSize.height,
+                .resizeBarHeight = layout.categoryGripHeight,
+                .resizeIconSize = layout.categoryGripIconSize.height,
+                .padding = layout.categoryTitlePadding,
+            };
+        }
+
         std::string withColor(
             std::string resource,
             const std::optional<Color> &color) {
@@ -193,9 +204,15 @@ namespace etabli::theme {
 
     std::string Theme::getGlyphResource() const { return sizeResource(layout.glyphSize); }
 
-    std::string Theme::getTitleActionButtonResource() const { return sizeResource(layout.categoryCloseButtonSize); }
+    std::string Theme::getTitleActionButtonResource() const {
+        const auto size = decorationMetrics(layout).titleButtonSize;
+        return sizeResource({size, size});
+    }
 
-    std::string Theme::getTitleActionIconResource() const { return sizeResource(layout.categoryCloseIconSize); }
+    std::string Theme::getTitleActionIconResource() const {
+        const auto size = decorationMetrics(layout).titleIconSize;
+        return sizeResource({size, size});
+    }
 
     ui::RulerPopupStyle Theme::getZoomRulerPopupStyle() const {
         return {
@@ -241,6 +258,7 @@ namespace etabli::theme {
     }
 
     ui::FloatingWindowStyle Theme::createWorkbenchWindowStyle(const std::filesystem::path &iconDirectory) const {
+        const auto metrics = decorationMetrics(layout);
         const auto buttonBackground = ui::ThemeDocument::readColor(document.getRoot()["colors"]["button"]);
         return {
             .frameResource = withColor(
@@ -253,23 +271,25 @@ namespace etabli::theme {
             .closeIconResource = getTitleActionIconResource(),
             .sideRailResource = std::format("width={}", layout.categoryScrollWidth),
             .resizeBarResource = withColor(
-                std::format("height={};style={}", layout.categoryGripHeight, chrome.categoryGrip),
+                std::format("height={};style={}", metrics.resizeBarHeight, chrome.categoryGrip),
                 categoryTitleBackground),
             .gripResource = withColor(
-                std::format("width={};height={};style=RAISED", layout.categoryScrollWidth, layout.categoryGripHeight),
+                sizeResource({metrics.resizeGripSize(), metrics.resizeGripSize()}) + ";style=RAISED",
                 buttonBackground ? buttonBackground : categoryTitleBackground),
-            .gripIconResource = sizeResource(layout.categoryGripIconSize),
+            .gripIconResource = sizeResource({metrics.resizeIconSize, metrics.resizeIconSize}),
             .closeIcon = ui::IconSVG::load((iconDirectory / chrome.categoryCloseIcon).string(), getIconStrokeWidth()),
             .gripIcon = ui::IconSVG::load((iconDirectory / chrome.categoryGripIcon).string(), getIconStrokeWidth()),
             .inactiveTitleColor = inactiveTitleText,
             .framePadding = layout.categoryFramePadding,
-            .titlePadding = layout.categoryTitlePadding,
+            .titlePadding = metrics.padding,
             .resizeEdge = layout.categoryResizeEdge,
             .scrollStyle =
                 ui::FloatingWindowScrollStyle{
                     .trackResource = "style=" + chrome.categoryScrollTrack,
                     .thumbResource = "style=" + chrome.categoryScrollThumb,
+                    .widthPixels = metrics.resizeBarHeight,
                 },
+            .frameControlsUsePixels = true,
         };
     }
 }

@@ -8,9 +8,9 @@ import etabli.types;
 import etabli.ui.box;
 import etabli.ui.core;
 import etabli.ui.panel;
-import etabli.ui.resize_grip;
 import etabli.ui.scroll_bar;
-import etabli.ui.text;
+import etabli.ui.window_resize_bar;
+import etabli.ui.window_title_bar;
 import etabli.window_event;
 
 export namespace etabli::ui {
@@ -25,6 +25,7 @@ export namespace etabli::ui {
     struct FloatingWindowScrollStyle {
         std::string trackResource;
         std::string thumbResource;
+        std::optional<float> widthPixels{};
     };
 
     struct FloatingWindowStyle {
@@ -44,6 +45,7 @@ export namespace etabli::ui {
         float titlePadding{};
         float resizeEdge{};
         std::optional<FloatingWindowScrollStyle> scrollStyle;
+        bool frameControlsUsePixels{};
     };
 
     struct FloatingWindowDrag {
@@ -92,14 +94,15 @@ export namespace etabli::ui {
         void addTitleAction(
             const std::shared_ptr<Widget> &action,
             const std::string &resource);
+        void sizeTitleActionIcon(const std::shared_ptr<Widget> &icon) const;
+        void setFrameSummary(const std::string &summary);
 
     private:
         FloatingWindowConfiguration configuration;
         FloatingWindowStyle style;
-        std::shared_ptr<Box> titleBar;
+        std::shared_ptr<WindowTitleBar> titleBar;
         std::shared_ptr<Box> frameOutline;
-        std::shared_ptr<ResizeGrip> resizeGrip;
-        std::shared_ptr<Text> caption;
+        std::shared_ptr<WindowResizeBar> resizeBar;
         std::shared_ptr<Panel> content;
         std::shared_ptr<Panel> sideRail;
         std::shared_ptr<VScrollBar> scrollBar;

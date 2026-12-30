@@ -55,6 +55,7 @@ namespace etabli {
 
     void WorkbenchWindow::onAttach() {
         FloatingWindow::onAttach();
+        subscribe(MainLoop::PROCESS, [this](const auto &) { updateDecorationSummary(); });
         auto &content = getContent();
         if (usesNativeFrame() &&
             getNativeWindow().setDecorationActions(
@@ -84,7 +85,6 @@ namespace etabli {
                         break;
                     }
                 })) {
-            subscribe(MainLoop::PROCESS, [this](const auto &) { updateDecorationSummary(); });
             nameFilter.attach(*this, content, appearance.getSettingsFieldHeight(), [this] { onNameFilterChanged(); });
             return;
         }
@@ -113,7 +113,6 @@ namespace etabli {
             ui::Alignment::CENTER,
             (iconDirectory / "window-preferences.svg").string(),
             0.0f);
-        preferencesGlyph->setScale(appearance.getIconScale());
         zoomButton = std::make_shared<ui::Button>();
         addAction(zoomButton);
         viewButton = std::make_shared<ui::Button>();
@@ -123,7 +122,6 @@ namespace etabli {
             ui::Alignment::CENTER,
             (iconDirectory / (listView ? "view-icons.svg" : "view-list.svg")).string(),
             appearance.getIconStrokeWidth());
-        viewGlyph->setScale(appearance.getIconScale());
         viewButton->setName(_T(listView ? "etabli_show_icons" : "etabli_show_list"));
         zoomButton->setName(_T("etabli_zoom"));
         const auto zoomGlyph = zoomButton->create<ui::IconSVG>(
@@ -131,7 +129,14 @@ namespace etabli {
             ui::Alignment::CENTER,
             (iconDirectory / "zoom.svg").string(),
             0.0f);
-        zoomGlyph->setScale(appearance.getIconScale());
+        if (usesNativeFrame()) {
+            preferencesGlyph->setScale(appearance.getIconScale());
+            viewGlyph->setScale(appearance.getIconScale());
+            zoomGlyph->setScale(appearance.getIconScale());
+        }
+        sizeTitleActionIcon(preferencesGlyph);
+        sizeTitleActionIcon(viewGlyph);
+        sizeTitleActionIcon(zoomGlyph);
 
         const auto connect = [this](const ui::Button &button, auto action) {
             subscribe(ui::UIEvent::OnClick, button.id, [this, action](const auto &) { (this->*action)(); });
@@ -195,7 +200,7 @@ namespace etabli {
         }
         decorationSummary = summary;
         if (selected.empty()) {
-            getNativeWindow().updateDecorationSummary(
+            setDecorationSummary(
                 std::vformat(
                     _T(count == 1 ? "etabli_summary_item" : "etabli_summary_items"),
                     std::make_format_args(count)));
@@ -208,7 +213,15 @@ namespace etabli {
         const auto key = knownCount == selectedCount ? "etabli_summary_selection_size"
                          : knownCount                ? "etabli_summary_selection_known_size"
                                                      : "etabli_summary_selection_unknown_size";
-        getNativeWindow().updateDecorationSummary(std::vformat(_T(key), std::make_format_args(selection, size)));
+        setDecorationSummary(std::vformat(_T(key), std::make_format_args(selection, size)));
+    }
+
+    void WorkbenchWindow::setDecorationSummary(const std::string &summary) {
+        if (usesNativeFrame()) {
+            getNativeWindow().updateDecorationSummary(summary);
+        } else {
+            setFrameSummary(summary);
+        }
     }
 
     void WorkbenchWindow::createViews(bool multiSelection) {
