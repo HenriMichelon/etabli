@@ -1,7 +1,11 @@
+#include <errno.h>
 #include <linux/input-event-codes.h>
 #include <signal.h>
+#include <spawn.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
+#include <sys/wait.h>
 #include <time.h>
 #include <wayland-server-core.h>
 #include <wlr/backend.h>
@@ -32,6 +36,17 @@
 #endif
 #include <xkbcommon/xkbcommon-keysyms.h>
 #include <xkbcommon/xkbcommon.h>
+
+extern char **environ;
+
+struct DesktopSession {
+    struct wl_display *display;
+    struct wl_list *outputs;
+    struct wl_event_source *watch;
+    const char *launcher;
+    pid_t pid;
+    int status;
+};
 
 struct Server {
     struct wl_display *display;
@@ -1483,11 +1498,84 @@ static bool publishSocket(
     return fclose(file) == 0 && written;
 }
 
-int etabli_run_wlroots(const char *displayFile) {
+static int spawnDesktop(struct DesktopSession *session) {
+    posix_spawnattr_t attributes;
+    int result = posix_spawnattr_init(&attributes);
+    if (result != 0) {
+        return result;
+    }
+    sigset_t signals;
+    sigemptyset(&signals);
+    result = posix_spawnattr_setsigmask(&attributes, &signals);
+    if (result == 0) {
+        result = posix_spawnattr_setflags(&attributes, POSIX_SPAWN_SETSIGMASK);
+    }
+    if (result == 0) {
+        char *const arguments[] = {(char *)session->launcher, "--start-desktop", NULL};
+        result = posix_spawn(&session->pid, session->launcher, NULL, &attributes, arguments, environ);
+    }
+    posix_spawnattr_destroy(&attributes);
+    return result;
+}
+
+static int watchDesktop(void *data) {
+    struct DesktopSession *session = data;
+    if (session->pid == 0 && !wl_list_empty(session->outputs)) {
+        const int error = spawnDesktop(session);
+        if (error != 0) {
+            wlr_log(WLR_ERROR, "Could not launch the Établi desktop: %s", strerror(error));
+            session->pid = 0;
+            session->status = 1;
+            wl_display_terminate(session->display);
+            return 0;
+        }
+    }
+    if (session->pid > 0) {
+        int status;
+        pid_t result = waitpid(session->pid, &status, WNOHANG);
+        if (result == session->pid) {
+            session->pid = 0;
+            session->status = WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status);
+            wl_display_terminate(session->display);
+            return 0;
+        }
+        if (result < 0 && errno != EINTR) {
+            wlr_log_errno(WLR_ERROR, "Could not wait for the Établi desktop");
+            session->pid = 0;
+            session->status = 1;
+            wl_display_terminate(session->display);
+            return 0;
+        }
+    }
+    if (wl_event_source_timer_update(session->watch, 250) < 0) {
+        session->status = 1;
+        wl_display_terminate(session->display);
+    }
+    return 0;
+}
+
+static void reapDesktop(pid_t pid) {
+    for (int attempt = 0; attempt < 20; ++attempt) {
+        pid_t result = waitpid(pid, NULL, WNOHANG);
+        if (result == pid || (result < 0 && errno != EINTR)) {
+            return;
+        }
+        struct timespec delay = {.tv_nsec = 25 * 1000 * 1000};
+        nanosleep(&delay, NULL);
+    }
+    kill(pid, SIGKILL);
+    while (waitpid(pid, NULL, 0) < 0 && errno == EINTR) {
+    }
+}
+
+int etabli_run_wlroots(
+    const char *displayFile,
+    const char *sessionLauncher) {
     struct Server server = {0};
     wl_list_init(&server.outputs);
     wl_list_init(&server.views);
     wl_list_init(&server.layerSurfaces);
+    struct DesktopSession desktop = {.outputs = &server.outputs, .launcher = sessionLauncher};
     int status = 1;
     struct wlr_backend *backend = NULL;
     wlr_log_init(WLR_INFO, NULL);
@@ -1567,15 +1655,31 @@ int etabli_run_wlroots(const char *displayFile) {
         wlr_log(WLR_INFO, "XWayland unavailable for this Établi session");
     }
 #endif
-    if (!publishSocket(displayFile, socket, xDisplay)) {
+    if (sessionLauncher) {
+        if (setenv("WAYLAND_DISPLAY", socket, 1) != 0 ||
+            (*xDisplay ? setenv("DISPLAY", xDisplay, 1) : unsetenv("DISPLAY")) != 0) {
+            goto cleanup;
+        }
+        desktop.display = server.display;
+        desktop.watch = wl_event_loop_add_timer(loop, watchDesktop, &desktop);
+        if (!desktop.watch || wl_event_source_timer_update(desktop.watch, 1) < 0) {
+            goto cleanup;
+        }
+    } else if (!publishSocket(displayFile, socket, xDisplay)) {
         goto cleanup;
     }
-    wl_display_run(server.display);
     status = 0;
+    wl_display_run(server.display);
 
 cleanup:
     if (status != 0) {
         wlr_log(WLR_ERROR, "Could not start the Établi compositor");
+    }
+    if (desktop.watch) {
+        wl_event_source_remove(desktop.watch);
+    }
+    if (desktop.pid > 0) {
+        kill(desktop.pid, SIGTERM);
     }
 #ifdef ETABLI_XWAYLAND
     if (server.xwayland) {
@@ -1607,5 +1711,8 @@ cleanup:
         wlr_renderer_destroy(server.renderer);
     }
     wl_display_destroy(server.display);
-    return status;
+    if (desktop.pid > 0) {
+        reapDesktop(desktop.pid);
+    }
+    return status != 0 ? status : desktop.status;
 }

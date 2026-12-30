@@ -1,9 +1,20 @@
 #!/bin/sh
 set -eu
 
-if ! command -v labwc >/dev/null 2>&1; then
-    printf '%s\n' 'Établi needs labwc to start a Wayland session.' >&2
-    exit 1
+launcher="$(readlink -f -- "$0")"
+bin_directory="${launcher%/*}"
+
+if [ "${1:-}" = --start-desktop ]; then
+    if command -v dbus-update-activation-environment >/dev/null 2>&1; then
+        if [ -d /run/systemd/system ]; then
+            set -- --systemd
+        else
+            set --
+        fi
+        dbus-update-activation-environment "$@" "DISPLAY=${DISPLAY:-}" WAYLAND_DISPLAY \
+            XDG_CURRENT_DESKTOP XDG_SESSION_DESKTOP XDG_SESSION_TYPE || :
+    fi
+    exec "$bin_directory/etabli" --desktop-session
 fi
 
 if [ -z "${XDG_RUNTIME_DIR:-}" ]; then
@@ -11,17 +22,13 @@ if [ -z "${XDG_RUNTIME_DIR:-}" ]; then
     exit 1
 fi
 
-launcher="$(readlink -f -- "$0")"
-bin_directory="${launcher%/*}"
-configuration="$bin_directory/@ETABLI_LABWC_CONFIG_RELATIVE_DIR@"
-. "$configuration/keyboard-environment.sh"
+. "$bin_directory/@ETABLI_SESSION_RELATIVE_DIR@/keyboard-environment.sh"
 
 PATH="$bin_directory:$PATH"
 XDG_CURRENT_DESKTOP=Etabli
 XDG_SESSION_DESKTOP=etabli
 XDG_SESSION_TYPE=wayland
-LABWC_UPDATE_ACTIVATION_ENV=1
-export PATH XDG_CURRENT_DESKTOP XDG_SESSION_DESKTOP XDG_SESSION_TYPE LABWC_UPDATE_ACTIVATION_ENV
+export PATH XDG_CURRENT_DESKTOP XDG_SESSION_DESKTOP XDG_SESSION_TYPE
 unset DISPLAY WAYLAND_DISPLAY WAYLAND_SOCKET WLR_BACKENDS
 
-exec labwc --config-dir "$configuration" --session 'etabli --desktop-session'
+exec "$bin_directory/etabli-compositor" --session "$launcher"

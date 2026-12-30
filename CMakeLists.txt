@@ -292,7 +292,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND USE_WAYLAND)
             USES_TERMINAL
             VERBATIM)
     else()
-        message(STATUS "wlroots-0.18 unavailable. Skipping etabli-compositor and etabli-nested.")
+        message(STATUS "wlroots-0.18 unavailable. Skipping the Établi Wayland session and etabli-nested.")
     endif()
 endif()
 
@@ -349,19 +349,20 @@ if(WIN32)
     ]=])
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     include(GNUInstallDirs)
-    if(USE_WAYLAND)
+    if(TARGET etabli-compositor)
         set(ETABLI_SESSION_SRC_DIR "${ETABLI_SRC_DIR}/session")
-        set(ETABLI_LABWC_CONFIG_INSTALL_DIR "${CMAKE_INSTALL_DATADIR}/etabli/labwc")
-        file(RELATIVE_PATH ETABLI_LABWC_CONFIG_RELATIVE_DIR
-                "${CMAKE_INSTALL_PREFIX}/bin" "${CMAKE_INSTALL_FULL_DATADIR}/etabli/labwc")
+        set(ETABLI_SESSION_INSTALL_DIR "${CMAKE_INSTALL_DATADIR}/etabli/session")
+        file(RELATIVE_PATH ETABLI_SESSION_RELATIVE_DIR
+                "${CMAKE_INSTALL_PREFIX}/bin" "${CMAKE_INSTALL_FULL_DATADIR}/etabli/session")
         configure_file("${ETABLI_SESSION_SRC_DIR}/etabli-session.in"
                 "${CMAKE_CURRENT_BINARY_DIR}/etabli-session" @ONLY)
+        install(TARGETS etabli-compositor RUNTIME DESTINATION bin CONFIGURATIONS Release)
         install(PROGRAMS "${CMAKE_CURRENT_BINARY_DIR}/etabli-session"
                 DESTINATION bin CONFIGURATIONS Release)
         install(FILES "${ETABLI_SESSION_SRC_DIR}/etabli-wayland.desktop"
                 DESTINATION "${CMAKE_INSTALL_DATADIR}/wayland-sessions" CONFIGURATIONS Release)
-        install(FILES "${ETABLI_SESSION_SRC_DIR}/rc.xml" "${ETABLI_SESSION_SRC_DIR}/keyboard-environment.sh"
-                DESTINATION "${ETABLI_LABWC_CONFIG_INSTALL_DIR}" CONFIGURATIONS Release)
+        install(FILES "${ETABLI_SESSION_SRC_DIR}/keyboard-environment.sh"
+                DESTINATION "${ETABLI_SESSION_INSTALL_DIR}" CONFIGURATIONS Release)
     endif()
     set(ETABLI_ICON_INSTALL_DIR "${CMAKE_INSTALL_DATADIR}/icons/hicolor/256x256/apps")
     target_link_libraries(edit PRIVATE liblzma)
