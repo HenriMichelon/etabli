@@ -23,10 +23,22 @@ import etabli.window_backend;
 import etabli.window_event;
 
 namespace etabli {
+    static std::string getToplevelTitle(const SessionToplevel &window) {
+        if (!window.title.empty()) {
+            return window.title;
+        }
+        if (!window.appId.empty()) {
+            return window.appId;
+        }
+        return _T("etabli_session_untitled_window");
+    }
+
     RunningApplicationsBarItem::RunningApplicationsBarItem(const theme::Theme &appearance) : appearance{appearance} {}
 
     void RunningApplicationsBarItem::onAttach() {
         setDrawBackground(false);
+        setPadding(0.0f);
+        moveChildrenOnPush = false;
         applicationsLabel = create<ui::Text>(ui::Alignment::CENTER);
         subscribe(ui::UIEvent::OnClick, id, [this](const auto &) { openApplications(); });
         if (getNativeWindow().supportsLayerPopup()) {
@@ -67,8 +79,7 @@ namespace etabli {
         const auto &nativeWindow = getNativeWindow();
         const auto session = nativeWindow.supportsLayerPopup();
         bool changed;
-        bool available;
-        std::size_t count;
+        std::string label;
         if (session) {
             const auto revision = nativeWindow.getSessionToplevelRevision();
             auto windows = nativeWindow.getSessionToplevels();
@@ -82,28 +93,53 @@ namespace etabli {
             changed = toplevelRevision.has_value() != revision.has_value() || windows != toplevels;
             toplevelRevision = revision;
             toplevels = std::move(windows);
-            available = toplevelRevision.has_value();
-            count = toplevels.size() - hasDesktop;
+            const auto firstWindow = toplevels.begin() + hasDesktop;
+            const auto active = std::ranges::find(firstWindow, toplevels.end(), true, &SessionToplevel::active);
+            label = active == toplevels.end() ? _T("etabli_title") : getToplevelTitle(*active);
         } else {
             auto current = getRunningApplications(nativeWindow.handles(), nativeWindow.getAppId());
             changed = applications != current;
             applications = std::move(current);
-            available = applications.has_value();
-            count = applications ? applications->size() : 0;
+            if (applications) {
+                const auto count = applications->size();
+                label = std::vformat(
+                    _T(count == 1 ? "etabli_running_application" : "etabli_running_applications"),
+                    std::make_format_args(count));
+            } else {
+                label = _T("etabli_running_applications_unavailable");
+            }
         }
-        const auto label = !available
-                               ? _T(session ? "etabli_session_windows_unavailable"
-                                            : "etabli_running_applications_unavailable")
-                               : std::vformat(
-                                     _T(session ? (count == 1 ? "etabli_session_window" : "etabli_session_windows")
-                                                : (count == 1 ? "etabli_running_application"
-                                                              : "etabli_running_applications")),
-                                     std::make_format_args(count));
         if (applicationsLabel->getText() != label) {
             applicationsLabel->setText(label);
-            const auto padding = appearance.getLayout().statusBarPadding;
-            setSize(applicationsLabel->getRequestedWidth() + 2 * padding, applicationsLabel->getRequestedHeight());
-            if (auto *parent = getParent()) {
+            const auto &layout = appearance.getLayout();
+            auto *parent = getParent();
+            const auto barInset = parent ? parent->getPadding() + parent->getVBorder() : 0.0f;
+            const auto buttonHeight = std::max(0.0f, layout.statusBarHeight - 2.0f * barInset);
+            setSize(
+                applicationsLabel->getRequestedWidth() + 2.0f * (layout.statusBarPadding + getHBorder()),
+                buttonHeight);
+
+            const auto font = applicationsLabel->getFont();
+            const auto scale = applicationsLabel->getFontScale() * static_cast<float>(font->getFontSize());
+            auto bottom = std::numeric_limits<float>::infinity();
+            auto top = -bottom;
+            for (const auto &glyph : font->shape(label, applicationsLabel->getEffectiveLayoutDirection())) {
+                const auto &bounds = font->getGlyphInfo(glyph.index).planeBounds;
+                if (bounds.top > bounds.bottom) {
+                    bottom = std::min(bottom, bounds.bottom + glyph.yOffset);
+                    top = std::max(top, bounds.top + glyph.yOffset);
+                }
+            }
+
+            const auto contentHeight = std::max(0.0f, getHeight() - 2.0f * getVBorder());
+            const auto labelHeight = std::min(applicationsLabel->getRequestedHeight(), contentHeight);
+            float offset = 0.0f;
+            if (bottom < top) {
+                const auto glyphCenter = scale * ((bottom + top) / 2.0f - font->getDescender());
+                offset = labelHeight / 2.0f - glyphCenter;
+            }
+            setChildrenOffset(0.0f, offset);
+            if (parent) {
                 parent->resizeChildren();
             }
         }
@@ -131,10 +167,7 @@ namespace etabli {
             }
             labels.reserve(toplevels.size());
             for (const auto &window : toplevels) {
-                auto title = window.title.empty() ? window.appId : window.title;
-                if (title.empty()) {
-                    title = _T("etabli_session_untitled_window");
-                }
+                auto title = getToplevelTitle(window);
                 labels.push_back(
                     window.active ? std::vformat(_T("etabli_session_active_window"), std::make_format_args(title))
                                   : std::move(title));

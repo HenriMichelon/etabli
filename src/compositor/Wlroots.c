@@ -1624,6 +1624,27 @@ static void activateView(
     }
 }
 
+static bool desktopPreviewHides(struct View *view) {
+    return view->server->cycleDesktop && managedView(view) && !desktopView(view);
+}
+
+static void updateViewVisibility(struct View *view) {
+    if (view->tree) {
+        wlr_scene_node_set_enabled(&view->tree->node, view->mapped && !view->minimized && !desktopPreviewHides(view));
+    }
+}
+
+static void setDesktopPreview(
+    struct Server *server,
+    bool active) {
+    if (server->cycleDesktop == active) {
+        return;
+    }
+    server->cycleDesktop = active;
+    struct View *view;
+    wl_list_for_each(view, &server->views, link) { updateViewVisibility(view); }
+}
+
 static void setMinimized(
     struct View *view,
     bool minimized) {
@@ -1634,7 +1655,7 @@ static void setMinimized(
         }
         cancelKillConfirmation(view);
     }
-    wlr_scene_node_set_enabled(&view->tree->node, view->mapped && !minimized);
+    updateViewVisibility(view);
 #ifdef ETABLI_XWAYLAND
     if (view->xsurface) {
         wlr_xwayland_surface_set_minimized(view->xsurface, minimized);
@@ -1673,7 +1694,7 @@ static void endWindowCycle(struct Server *server) {
         server->cycleKeyboard = NULL;
         server->cyclePreviewMinimized = false;
         const bool desktop = server->cycleDesktop;
-        server->cycleDesktop = false;
+        setDesktopPreview(server, false);
         if (server->focused && !desktop) {
             promoteView(server->focused);
         }
@@ -1742,11 +1763,13 @@ static bool managedView(struct View *view) {
 #endif
 }
 
-static void focusNext(struct Server *server) {
+static void focusNextVisible(
+    struct Server *server,
+    bool cycling) {
     struct View *view;
     wl_list_for_each(view, &server->views, link) {
-        if (view->mapped && !view->minimized && managedView(view)) {
-            focus(server, view, NULL);
+        if (view->mapped && !view->minimized && managedView(view) && !desktopPreviewHides(view)) {
+            setFocus(server, view, NULL, cycling);
             return;
         }
     }
@@ -1754,18 +1777,19 @@ static void focusNext(struct Server *server) {
     wl_list_for_each(layer, &server->layerSurfaces, link) {
         if (layer->mapped && layer->surface->current.layer == ZWLR_LAYER_SHELL_V1_LAYER_BACKGROUND &&
             layer->surface->current.keyboard_interactive != ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_NONE) {
-            focus(server, NULL, layer->surface->surface);
+            setFocus(server, NULL, layer->surface->surface, cycling);
             return;
         }
     }
-    focus(server, NULL, NULL);
+    setFocus(server, NULL, NULL, cycling);
 }
+
+static void focusNext(struct Server *server) { focusNextVisible(server, false); }
 
 static void showDesktop(struct Server *server) {
     if (server->locked || server->grabbed || exclusiveKeyboardLayer(server)) {
         return;
     }
-    endWindowCycle(server);
     struct View *view;
     wl_list_for_each(view, &server->views, link) {
         if (view->mapped && !view->minimized && managedView(view) && !desktopView(view)) {
@@ -1913,7 +1937,7 @@ static void viewMap(
     void *data) {
     struct View *view = wl_container_of(listener, view, map);
     view->mapped = true;
-    wlr_scene_node_set_enabled(&view->tree->node, true);
+    updateViewVisibility(view);
 #ifdef ETABLI_XWAYLAND
     if (view->xsurface && view->xsurface->override_redirect) {
         wlr_scene_node_set_position(&view->tree->node, view->xsurface->x, view->xsurface->y);
@@ -3082,8 +3106,13 @@ static bool cycleWindow(
         link = reverse ? link->prev : link->next;
         if (link == head) {
             if (server->desktopEntry && !desktop) {
+                if (server->cyclePreviewMinimized) {
+                    setMinimized(server->focused, true);
+                    server->cyclePreviewMinimized = false;
+                }
                 server->cycleKeyboard = input;
-                server->cycleDesktop = true;
+                setDesktopPreview(server, true);
+                focusNextVisible(server, true);
                 break;
             }
             continue;
@@ -3098,7 +3127,7 @@ static bool cycleWindow(
                 server->cyclePreviewMinimized = view->minimized;
             }
             server->cycleKeyboard = input;
-            server->cycleDesktop = false;
+            setDesktopPreview(server, false);
             setFocus(server, view, NULL, true);
             break;
         }
