@@ -15,11 +15,14 @@ import etabli.ui.alignment;
 import etabli.ui.button;
 import etabli.ui.check_box;
 import etabli.ui.check_widget;
+import etabli.ui.confirm_dialog;
 import etabli.ui.core;
+import etabli.ui.dialog_box;
 import etabli.ui.display_layout;
 import etabli.ui.drop_down_list;
 import etabli.ui.event;
 import etabli.ui.floating_window;
+import etabli.ui.modal_dialog;
 import etabli.ui.number_edit;
 import etabli.ui.panel;
 import etabli.ui.text;
@@ -157,19 +160,6 @@ namespace etabli {
             "etabli_display_identify",
             [this] { request(DisplaySettingsCommand::Identify); },
             ui::Alignment::LEFT);
-        confirmation = row();
-        button(
-            *confirmation,
-            "etabli_display_revert",
-            [this] { request(DisplaySettingsCommand::Revert); },
-            ui::Alignment::LEFT);
-        button(
-            *confirmation,
-            "etabli_display_confirm",
-            [this] { request(DisplaySettingsCommand::Confirm); },
-            ui::Alignment::RIGHT);
-        confirmation->setVisible(false);
-
         profileField = field("etabli_display_profile")->create<ui::DropDownList>(ui::Alignment::FILL);
         const auto profileActions = row();
         button(
@@ -309,6 +299,7 @@ namespace etabli {
     }
 
     void DisplaySettingsWindow::onDetach() {
+        closeConfirmation();
         if (pollTimer) {
             pollTimer->stop();
         }
@@ -324,6 +315,51 @@ namespace etabli {
         quickLayout->setFocus();
     }
 
+    void DisplaySettingsWindow::showConfirmation() {
+        const auto dialog = std::make_shared<ui::ConfirmDialog>(
+            _T("etabli_display_settings"),
+            getConfirmationMessage(),
+            std::vector<std::string>{_T("etabli_display_confirm"), _T("etabli_display_revert")});
+        dialog->setOnClose([self = weak_from_this(), source = std::weak_ptr{dialog}](auto button) {
+            const auto owner = self.lock();
+            const auto active = source.lock();
+            if (!owner || !active) {
+                return;
+            }
+            auto &window = static_cast<DisplaySettingsWindow &>(*owner);
+            if (window.confirmation != active) {
+                return;
+            }
+            window.closeConfirmation();
+            if (window.preview) {
+                window.request(
+                    button == ui::ConfirmDialog::BUTTON_CONFIRM ? DisplaySettingsCommand::Confirm
+                                                                : DisplaySettingsCommand::Revert);
+            }
+        });
+        confirmation = dialog;
+        dialog->setCloseButtonVisible(true);
+        dialog->add(static_cast<const ui::Window &>(*this));
+        dialog->getDialog().setDefaultButton(1);
+        dialog->show();
+    }
+
+    void DisplaySettingsWindow::closeConfirmation() {
+        if (const auto dialog = std::exchange(confirmation, {})) {
+            dialog->setOnClose({});
+            dialog->close();
+        }
+    }
+
+    std::string DisplaySettingsWindow::getConfirmationMessage() const {
+        const auto remaining = std::chrono::ceil<std::chrono::seconds>(
+            previewExpires - std::chrono::steady_clock::now());
+        return std::format(
+            "{} ({} s)",
+            _T("etabli_display_preview_message"),
+            std::max<std::chrono::seconds::rep>(0, remaining.count()));
+    }
+
     void DisplaySettingsWindow::poll() {
         connection.poll();
         if (const auto result = connection.takeResult()) {
@@ -334,18 +370,14 @@ namespace etabli {
         if (const auto payload = connection.takeState()) {
             receive(*payload);
         }
-        if (preview) {
-            const auto remaining = std::chrono::ceil<std::chrono::seconds>(
-                previewExpires - std::chrono::steady_clock::now());
-            status->setText(
-                std::format(
-                    "{} ({} s)",
-                    _T("etabli_display_preview_message"),
-                    std::max<std::chrono::seconds::rep>(0, remaining.count())));
+        if (confirmation) {
+            confirmation->setMessage(getConfirmationMessage());
         }
         if (connection.connected()) {
             pollTimer = ctx().timers.create(0.25f, [this] { poll(); });
         } else {
+            closeConfirmation();
+            preview = false;
             status->setText(_T("etabli_display_unavailable"));
         }
     }
@@ -369,9 +401,6 @@ namespace etabli {
             const bool first = !revision;
             const bool wasPreview = preview;
             preview = activePreview;
-            if (preview && !wasPreview) {
-                previewExpires = std::chrono::steady_clock::now() + std::chrono::seconds{15};
-            }
             revision = currentRevision;
             outputs.clear();
             std::vector<std::string> names;
@@ -421,7 +450,12 @@ namespace etabli {
             outputField->setItems(names, outputs.empty() ? "" : outputLabel(outputs[selection]));
             updateLayout();
             updateControls();
-            if ((!preview && wasPreview) || (first && status->getText() == _T("etabli_display_unavailable"))) {
+            if (preview && !wasPreview) {
+                previewExpires = std::chrono::steady_clock::now() + std::chrono::seconds{15};
+                showConfirmation();
+            } else if (!preview && wasPreview) {
+                closeConfirmation();
+            } else if (first && status->getText() == _T("etabli_display_unavailable")) {
                 status->setText("");
             }
         }
@@ -478,7 +512,6 @@ namespace etabli {
         outputField->setEnabled(editable);
         applyButton->setEnabled(editable);
         quickLayout->setEnabled(editable && outputs.size() > 1);
-        confirmation->setVisible(preview);
         for (const auto &control : std::array<std::shared_ptr<ui::Widget>, 6>{
                  modeField,
                  transformField,

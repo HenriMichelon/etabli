@@ -81,7 +81,7 @@ export namespace etabli::theme {
         }
         float getDisplaySettingsButtonWidth() const { return 4.5f * getSettingsFieldHeight(); }
         float getDisplaySettingsMinimumHeight() const {
-            return layout.categoryTitleHeight + getDisplayLayoutHeight() + 17 * getSettingsFieldHeight();
+            return layout.categoryTitleHeight + getDisplayLayoutHeight() + 16 * getSettingsFieldHeight();
         }
 
         float getDesktopBarSettingsMinimumHeight() const {

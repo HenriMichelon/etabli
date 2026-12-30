@@ -9,6 +9,7 @@ import etabli.platform.wayland.display_settings;
 import etabli.timer;
 import etabli.ui.button;
 import etabli.ui.check_box;
+import etabli.ui.confirm_dialog;
 import etabli.ui.display_layout;
 import etabli.ui.drop_down_list;
 import etabli.ui.number_edit;
@@ -86,9 +87,12 @@ export namespace etabli {
         std::shared_ptr<ui::CheckBox> primaryField;
         std::shared_ptr<ui::CheckBox> promptField;
         std::shared_ptr<ui::Text> status;
-        std::shared_ptr<ui::Panel> confirmation;
+        std::shared_ptr<ui::ConfirmDialog> confirmation;
         std::shared_ptr<ui::Button> applyButton;
 
+        void showConfirmation();
+        void closeConfirmation();
+        std::string getConfirmationMessage() const;
         void poll();
         void receive(const std::string &payload);
         void selectOutput(std::size_t index);
