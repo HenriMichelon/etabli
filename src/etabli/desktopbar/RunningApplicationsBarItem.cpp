@@ -19,6 +19,7 @@ import etabli.ui.menu;
 import etabli.ui.panel;
 import etabli.ui.popup;
 import etabli.ui.text;
+import etabli.window_backend;
 import etabli.window_event;
 
 namespace etabli {
@@ -71,11 +72,18 @@ namespace etabli {
         if (session) {
             const auto revision = nativeWindow.getSessionToplevelRevision();
             auto windows = nativeWindow.getSessionToplevels();
+            const auto desktop = std::ranges::find_if(windows, [](const SessionToplevel &window) {
+                return window.appId == "etabli.show-desktop";
+            });
+            const auto hasDesktop = desktop != windows.end();
+            if (hasDesktop) {
+                std::rotate(windows.begin(), desktop, std::next(desktop));
+            }
             changed = toplevelRevision.has_value() != revision.has_value() || windows != toplevels;
             toplevelRevision = revision;
             toplevels = std::move(windows);
             available = toplevelRevision.has_value();
-            count = toplevels.size();
+            count = toplevels.size() - hasDesktop;
         } else {
             auto current = getRunningApplications(nativeWindow.handles(), nativeWindow.getAppId());
             changed = applications != current;

@@ -185,6 +185,9 @@ struct Server {
     struct wlr_cursor *cursor;
     struct wlr_xcursor_manager *cursorTheme;
     struct wlr_foreign_toplevel_manager_v1 *foreign;
+    struct wlr_foreign_toplevel_handle_v1 *desktopEntry;
+    struct wl_listener desktopActivate;
+    pid_t desktopOwner;
     struct wlr_scene_tree *layers[4], *windows, *fullscreen;
     struct wlr_scene_tree *desktopScene, *dragIcon, *lockScene;
     struct wlr_scene_rect *lockBackground;
@@ -208,7 +211,7 @@ struct Server {
     unsigned menuEnabled;
     bool menuGrab;
     struct InputDevice *cycleKeyboard;
-    bool cyclePreviewMinimized;
+    bool cyclePreviewMinimized, cycleDesktop;
     double titleClickX, titleClickY;
     uint32_t titleClickTime;
     bool titleClickPressed, titleClickDouble;
@@ -1055,12 +1058,17 @@ static pid_t viewProcessId(const struct View *view) {
     return pid;
 }
 
+static bool desktopView(const struct View *view) {
+    const pid_t owner = view->server->desktopOwner;
+    const pid_t desktopPid = owner > 0 ? owner : view->server->desktopSession->pid;
+    return desktopPid > 0 && viewProcessId(view) == desktopPid;
+}
+
 static bool showProcessStats(const struct View *view) {
     if (view->toplevel && view->toplevel->app_id && strcmp(view->toplevel->app_id, "etabli") == 0) {
         return false;
     }
-    const pid_t desktopPid = view->server->desktopSession->pid;
-    return desktopPid <= 0 || viewProcessId(view) != desktopPid;
+    return !desktopView(view);
 }
 
 static int viewResizeBarHeight(const struct View *view) {
@@ -1664,7 +1672,9 @@ static void endWindowCycle(struct Server *server) {
     if (server->cycleKeyboard) {
         server->cycleKeyboard = NULL;
         server->cyclePreviewMinimized = false;
-        if (server->focused) {
+        const bool desktop = server->cycleDesktop;
+        server->cycleDesktop = false;
+        if (server->focused && !desktop) {
             promoteView(server->focused);
         }
     }
@@ -1699,6 +1709,9 @@ static void setFocus(
         updateDecoration(previous);
     }
     if (view) {
+        if (server->desktopEntry && !desktopView(view)) {
+            wlr_foreign_toplevel_handle_v1_set_activated(server->desktopEntry, false);
+        }
         if (view->minimized) {
             setMinimized(view, false);
         }
@@ -1746,6 +1759,31 @@ static void focusNext(struct Server *server) {
         }
     }
     focus(server, NULL, NULL);
+}
+
+static void showDesktop(struct Server *server) {
+    if (server->locked || server->grabbed || exclusiveKeyboardLayer(server)) {
+        return;
+    }
+    endWindowCycle(server);
+    struct View *view;
+    wl_list_for_each(view, &server->views, link) {
+        if (view->mapped && !view->minimized && managedView(view) && !desktopView(view)) {
+            setMinimized(view, true);
+        }
+    }
+    focusNext(server);
+    wlr_foreign_toplevel_handle_v1_set_activated(server->desktopEntry, true);
+}
+
+static void activateDesktop(
+    struct wl_listener *listener,
+    void *data) {
+    struct Server *server = wl_container_of(listener, server, desktopActivate);
+    struct wlr_foreign_toplevel_handle_v1_activated_event *event = data;
+    if (event->seat == server->seat) {
+        showDesktop(server);
+    }
 }
 
 static void minimizeView(
@@ -2455,11 +2493,47 @@ static void layoutChanged(
     }
 }
 
+static void updateDesktopEntry(struct Server *server) {
+    const pid_t sessionPid = server->desktopSession->pid;
+    pid_t owner = 0;
+    struct Layer *layer;
+    wl_list_for_each(layer, &server->layerSurfaces, link) {
+        if (!layer->mapped || layer->surface->current.layer != ZWLR_LAYER_SHELL_V1_LAYER_BACKGROUND ||
+            strcmp(layer->surface->namespace, "etabli-desktop") != 0) {
+            continue;
+        }
+        pid_t pid = 0;
+        wl_client_get_credentials(wl_resource_get_client(layer->surface->resource), &pid, NULL, NULL);
+        if (pid > 0 && (sessionPid <= 0 || pid == sessionPid)) {
+            owner = pid;
+            break;
+        }
+    }
+
+    server->desktopOwner = owner;
+    if (owner > 0 && !server->desktopEntry) {
+        server->desktopEntry = wlr_foreign_toplevel_handle_v1_create(server->foreign);
+        if (server->desktopEntry) {
+            wlr_foreign_toplevel_handle_v1_set_app_id(server->desktopEntry, "etabli.show-desktop");
+            wlr_foreign_toplevel_handle_v1_set_title(server->desktopEntry, "Établi");
+            listen(&server->desktopEntry->events.request_activate, &server->desktopActivate, activateDesktop);
+        }
+    } else if (owner == 0 && server->desktopEntry) {
+        if (server->cycleDesktop) {
+            endWindowCycle(server);
+        }
+        wl_list_remove(&server->desktopActivate.link);
+        wlr_foreign_toplevel_handle_v1_destroy(server->desktopEntry);
+        server->desktopEntry = NULL;
+    }
+}
+
 static void layerMap(
     struct wl_listener *listener,
     void *data) {
     struct Layer *layer = wl_container_of(listener, layer, map);
     layer->mapped = true;
+    updateDesktopEntry(layer->server);
     arrange(layer->server);
     if (layer->surface->current.keyboard_interactive == ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_EXCLUSIVE ||
         (!layer->server->focused && !layer->server->focusedLayerSurface &&
@@ -2473,6 +2547,7 @@ static void layerUnmap(
     void *data) {
     struct Layer *layer = wl_container_of(listener, layer, unmap);
     layer->mapped = false;
+    updateDesktopEntry(layer->server);
     arrange(layer->server);
     if (layer->server->focusedLayerSurface == layer->surface->surface) {
         focusNext(layer->server);
@@ -2524,6 +2599,7 @@ static void layerDestroy(
     wl_list_remove(&layer->commit.link);
     wl_list_remove(&layer->popup.link);
     wl_list_remove(&layer->destroy.link);
+    updateDesktopEntry(server);
     if (server->focusedLayerSurface == layer->surface->surface) {
         focusNext(server);
     }
@@ -2998,20 +3074,31 @@ static bool cycleWindow(
     }
     closeWindowMenu(server);
     struct wl_list *head = &server->views;
-    struct wl_list *start = server->focused ? &server->focused->link : head;
+    const bool desktop = server->desktopEntry &&
+                         (server->cycleDesktop || !server->focused || desktopView(server->focused));
+    struct wl_list *start = server->focused && !desktop ? &server->focused->link : head;
     struct wl_list *link = start;
     do {
         link = reverse ? link->prev : link->next;
         if (link == head) {
+            if (server->desktopEntry && !desktop) {
+                server->cycleKeyboard = input;
+                server->cycleDesktop = true;
+                break;
+            }
             continue;
         }
         struct View *view = wl_container_of(link, view, link);
-        if (view->mapped && managedView(view) && view != server->focused) {
-            if (server->cyclePreviewMinimized && server->focused) {
+        if (view->mapped && managedView(view) && (!server->desktopEntry || !desktopView(view)) &&
+            (view != server->focused || server->cycleDesktop)) {
+            if (view != server->focused && server->cyclePreviewMinimized && server->focused) {
                 setMinimized(server->focused, true);
             }
+            if (view != server->focused) {
+                server->cyclePreviewMinimized = view->minimized;
+            }
             server->cycleKeyboard = input;
-            server->cyclePreviewMinimized = view->minimized;
+            server->cycleDesktop = false;
             setFocus(server, view, NULL, true);
             break;
         }
@@ -3100,6 +3187,9 @@ static void keyboardModifiers(
     struct InputDevice *input = wl_container_of(listener, input, modifiers);
     struct Server *server = input->server;
     if (server->cycleKeyboard == input && !(wlr_keyboard_get_modifiers(input->keyboard) & WLR_MODIFIER_ALT)) {
+        if (server->cycleDesktop) {
+            showDesktop(server);
+        }
         endWindowCycle(server);
     }
     wlr_seat_set_keyboard(server->seat, input->keyboard);
