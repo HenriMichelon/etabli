@@ -17,6 +17,7 @@ export namespace etabli {
             bool listView,
             float zoom,
             bool showHiddenFiles,
+            bool displaySettingsAvailable,
             const theme::Theme &appearance);
 
         void onAttach() override;
@@ -30,6 +31,7 @@ export namespace etabli {
         };
 
         std::vector<Entry> entries;
+        bool displaySettingsAvailable;
 
         bool onShortcutKey(const Key &key) override;
         void toggleView() override;

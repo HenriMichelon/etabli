@@ -27,6 +27,7 @@ namespace etabli {
         bool listView,
         float zoom,
         bool showHiddenFiles,
+        bool displaySettingsAvailable,
         const theme::Theme &appearance)
         : WorkbenchWindow{
               ui::FloatingWindowConfiguration{
@@ -38,7 +39,8 @@ namespace etabli {
               appearance,
               listView,
               zoom,
-              showHiddenFiles} {}
+              showHiddenFiles},
+          displaySettingsAvailable{displaySettingsAvailable} {}
 
     void DesktopSettingsHomeWindow::onAttach() {
         WorkbenchWindow::onAttach();
@@ -88,10 +90,11 @@ namespace etabli {
                 _T("etabli_desktop_bar_settings"),
                 appearance.getDesktopBarSettingsIcon(),
                 &OPEN_DESKTOP_BAR_SETTINGS},
+            Entry{_T("etabli_display_settings"), appearance.getDisplaySettingsIcon(), &OPEN_DISPLAY_SETTINGS},
         };
         entries.clear();
         for (const auto &entry : candidates) {
-            if (matchesNameFilter(entry.label)) {
+            if ((entry.open != &OPEN_DISPLAY_SETTINGS || displaySettingsAvailable) && matchesNameFilter(entry.label)) {
                 entries.push_back(entry);
             }
         }

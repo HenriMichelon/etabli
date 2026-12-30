@@ -1,6 +1,10 @@
+#include "etabli-display-settings-server-protocol.h"
 #include "etabli-window-actions-server-protocol.h"
+#include <cairo.h>
 #include <drm_fourcc.h>
+#include <pango/pangocairo.h>
 #include <errno.h>
+#include <json-c/json.h>
 #include <linux/input-event-codes.h>
 #include <math.h>
 #include <signal.h>
@@ -70,6 +74,19 @@
 #include <xkbcommon/xkbcommon.h>
 
 extern char **environ;
+
+extern void *etabli_display_profiles_create(bool nested);
+extern void etabli_display_profiles_destroy(void *profiles);
+extern const char *etabli_display_profiles_find(const void *profiles, const char *key);
+extern bool etabli_display_profiles_save(void *profiles, const char *key, const char *value);
+extern bool etabli_display_profiles_edit(
+    void *profiles,
+    const char *key,
+    const char *renamed,
+    const char *selectionKey,
+    const char *selectionValue);
+extern void etabli_display_profiles_visit(
+    const void *profiles, const char *prefix, void (*callback)(void *, const char *), void *data);
 
 extern int etabli_decoration_height(void);
 extern int etabli_resize_bar_height(void);
@@ -181,6 +198,20 @@ struct Server {
     struct wlr_output_manager_v1 *outputManager;
     struct wl_event_source *outputConfigurationIdle;
     bool applyingOutputConfiguration;
+    bool outputTopologyChanged;
+    bool newDisplayConnected;
+    bool displayTopologyPublished;
+    struct wl_list displaySettingsResources;
+    bool restoringDisplayProfile;
+    void *displayProfiles;
+    struct wl_resource *displayPreviewOwner;
+    struct wl_event_source *displayPreviewTimer;
+    struct wlr_output_configuration_v1 *displayPreviewPrevious;
+    struct wlr_output *primaryOutput;
+    struct wlr_output *displayPreviewPrimary;
+    struct wlr_scene_tree *displayIdentification;
+    struct wl_event_source *displayIdentificationTimer;
+    uint32_t displaySettingsRevision;
     struct wlr_scene *scene;
     struct wlr_output_layout *layout;
     struct wlr_scene_output_layout *sceneLayout;
@@ -258,6 +289,8 @@ struct Output {
     struct wlr_box usable;
     int layoutX, layoutY;
     struct wlr_scene_output *sceneOutput;
+    struct wlr_scene_buffer *displayLabel;
+    bool displayLabelOverlaps;
     struct LockSurface *lockSurface;
     uint32_t lockCommitSeq;
     bool renderLock, frameFailed, renderingLockFrame, lockCommitPending, lockPresented;
@@ -352,12 +385,22 @@ struct Layer {
     struct wlr_layer_surface_v1 *surface;
     struct wlr_scene_layer_surface_v1 *scene;
     bool mapped;
+    bool automaticOutput;
     struct wl_list link;
     struct wl_listener map, unmap, commit, popup, destroy;
 };
 
 static void arrange(struct Server *server);
 static void scheduleOutputConfiguration(struct Server *server);
+static bool restoreDisplayProfile(struct Server *server);
+static void moveAutomaticLayers(struct Server *server);
+static struct Output *findOutput(
+    struct Server *server,
+    struct wlr_output *preferred);
+static void finishDisplayPreview(struct Server *server, bool revert);
+static void clearDisplayIdentification(struct Server *server);
+static bool identifyDisplays(struct Server *server);
+
 static bool synchronizeOutputLayout(
     struct Server *server,
     const struct wlr_output_configuration_v1 *positions);
@@ -410,6 +453,14 @@ static void outputFrame(
     struct wl_listener *listener,
     void *data) {
     struct Output *output = wl_container_of(listener, output, frame);
+    if (output->server->displayIdentification) {
+        struct Output *other;
+        wl_list_for_each(other, &output->server->outputs, link) {
+            if (other->displayLabel && other->displayLabelOverlaps) {
+                wlr_scene_node_set_enabled(&other->displayLabel->node, other == output);
+            }
+        }
+    }
     wlr_scene_output_for_each_buffer(output->sceneOutput, notifyFractionalScale, output->sceneOutput);
     bool fullscreenVisible = false;
     struct View *view;
@@ -496,7 +547,13 @@ static void detachOutputContent(struct Output *output) {
     struct Layer *layer, *next;
     wl_list_for_each_safe(layer, next, &server->layerSurfaces, link) {
         if (layer->output == output) {
-            wlr_layer_surface_v1_destroy(layer->surface);
+            if (layer->automaticOutput) {
+                layer->output = NULL;
+                layer->surface->output = NULL;
+                wlr_scene_node_set_enabled(&layer->scene->tree->node, false);
+            } else {
+                wlr_layer_surface_v1_destroy(layer->surface);
+            }
         }
     }
     struct View *view;
@@ -516,11 +573,33 @@ static void outputDestroy(
     struct Output *output = wl_container_of(listener, output, destroy);
     struct Server *server = output->server;
     closeWindowMenu(server);
+    clearDisplayIdentification(server);
+    if (server->primaryOutput == output->device) {
+        server->primaryOutput = NULL;
+    }
     wl_list_remove(&output->link);
+    server->outputTopologyChanged = true;
+    ++server->displaySettingsRevision;
     if (output->lockSurface) {
         destroyLockSurface(output->lockSurface);
     }
     detachOutputContent(output);
+    moveAutomaticLayers(server);
+    finishDisplayPreview(server, true);
+    if (server->outputManager && !findOutput(server, NULL) && !wl_list_empty(&server->outputs)) {
+        struct Output *fallback = wl_container_of(server->outputs.next, fallback, link);
+        struct wlr_output_state state;
+        wlr_output_state_init(&state);
+        wlr_output_state_set_enabled(&state, true);
+        struct wlr_output_mode *mode = wlr_output_preferred_mode(fallback->device);
+        if (mode) {
+            wlr_output_state_set_mode(&state, mode);
+        }
+        if (commitBackendOutputState(fallback, &state)) {
+            synchronizeOutputLayout(server, NULL);
+        }
+        wlr_output_state_finish(&state);
+    }
     wl_list_remove(&output->frame.link);
     wl_list_remove(&output->precommit.link);
     wl_list_remove(&output->present.link);
@@ -567,7 +646,10 @@ static void newOutput(
     addSignalListener(&device->events.present, &output->present, outputPresent);
     addSignalListener(&device->events.request_state, &output->requestState, outputRequestState);
     addSignalListener(&device->events.destroy, &output->destroy, outputDestroy);
+    finishDisplayPreview(server, true);
     wl_list_insert(server->outputs.prev, &output->link);
+    server->outputTopologyChanged = true;
+    server->newDisplayConnected = true;
     synchronizeOutputLayout(server, NULL);
 }
 
@@ -595,7 +677,7 @@ static struct Output *findOutput(
         if (output->device == preferred) {
             return output;
         }
-        if (!fallback) {
+        if (!fallback || output->device == server->primaryOutput) {
             fallback = output;
         }
     }
@@ -624,6 +706,23 @@ static struct wlr_output_configuration_v1 *currentOutputConfiguration(struct Ser
 static void publishOutputConfiguration(void *data) {
     struct Server *server = data;
     server->outputConfigurationIdle = NULL;
+    if (server->outputTopologyChanged) {
+        server->outputTopologyChanged = false;
+        server->restoringDisplayProfile = true;
+        const bool restored = restoreDisplayProfile(server);
+        server->restoringDisplayProfile = false;
+        const char *prompt = server->displayProfiles
+                                 ? etabli_display_profiles_find(server->displayProfiles, "prompt-new-outputs")
+                                 : NULL;
+        if (!restored && server->displayTopologyPublished && server->newDisplayConnected && prompt && *prompt == '1') {
+            struct wl_resource *resource;
+            wl_resource_for_each(resource, &server->displaySettingsResources) {
+                etabli_display_settings_manager_v1_send_new_display(resource);
+            }
+        }
+        server->newDisplayConnected = false;
+        server->displayTopologyPublished = true;
+    }
     struct wlr_output_configuration_v1 *config = currentOutputConfiguration(server);
     if (config) {
         wlr_output_manager_v1_set_configuration(server->outputManager, config);
@@ -631,7 +730,7 @@ static void publishOutputConfiguration(void *data) {
 }
 
 static void scheduleOutputConfiguration(struct Server *server) {
-    if (server->outputManager && !server->outputConfigurationIdle) {
+    if (server->outputManager && !server->outputConfigurationIdle && !server->restoringDisplayProfile) {
         server->outputConfigurationIdle = wl_event_loop_add_idle(
             wl_display_get_event_loop(server->display),
             publishOutputConfiguration,
@@ -657,15 +756,24 @@ static bool synchronizeOutputLayout(
     struct Server *server,
     const struct wlr_output_configuration_v1 *positions) {
     bool complete = true;
+    clearDisplayIdentification(server);
     server->applyingOutputConfiguration = true;
     struct Output *output;
     wl_list_for_each(output, &server->outputs, link) {
         struct wlr_output_layout_output *layoutOutput = wlr_output_layout_get(server->layout, output->device);
-        if (!output->device->enabled && layoutOutput) {
-            output->layoutX = layoutOutput->x;
-            output->layoutY = layoutOutput->y;
-            detachOutputContent(output);
-            wlr_output_layout_remove(server->layout, output->device);
+        if (!output->device->enabled) {
+            const struct wlr_output_head_v1_state *head = findOutputHead(positions, output->device);
+            if (head) {
+                output->layoutX = head->x;
+                output->layoutY = head->y;
+            } else if (layoutOutput) {
+                output->layoutX = layoutOutput->x;
+                output->layoutY = layoutOutput->y;
+            }
+            if (layoutOutput) {
+                detachOutputContent(output);
+                wlr_output_layout_remove(server->layout, output->device);
+            }
         }
     }
     wl_list_for_each(output, &server->outputs, link) {
@@ -694,7 +802,9 @@ static bool synchronizeOutputLayout(
         wlr_damage_ring_add_whole(&output->sceneOutput->damage_ring);
         wlr_output_schedule_frame(output->device);
     }
+    moveAutomaticLayers(server);
     server->applyingOutputConfiguration = false;
+    ++server->displaySettingsRevision;
     server->recoverWindowPositions = true;
     closeWindowMenu(server);
     arrange(server);
@@ -709,6 +819,7 @@ static bool validOutputConfiguration(
         return false;
     }
     double left = INT32_MAX, top = INT32_MAX, right = INT32_MIN, bottom = INT32_MIN;
+    bool enabled = false;
     const struct wlr_output_configuration_head_v1 *head;
     wl_list_for_each(head, &config->heads, link) {
         const struct wlr_output_head_v1_state *state = &head->state;
@@ -718,6 +829,7 @@ static bool validOutputConfiguration(
         if (!state->enabled) {
             continue;
         }
+        enabled = true;
         if (!isfinite(state->scale) || state->scale <= 0 ||
             (unsigned)state->transform > WL_OUTPUT_TRANSFORM_FLIPPED_270) {
             return false;
@@ -738,7 +850,7 @@ static bool validOutputConfiguration(
         right = endX > right ? endX : right;
         bottom = endY > bottom ? endY : bottom;
     }
-    return right - left <= INT32_MAX && bottom - top <= INT32_MAX;
+    return enabled && right - left <= INT32_MAX && bottom - top <= INT32_MAX;
 }
 
 static bool prepareBlackOutput(
@@ -855,49 +967,687 @@ static bool commitOutputConfiguration(
     return ok;
 }
 
+static bool applyOutputConfiguration(
+    struct Server *server,
+    const struct wlr_output_configuration_v1 *config) {
+    if (!validOutputConfiguration(server, config) || !commitOutputConfiguration(server, config, false, NULL)) {
+        return false;
+    }
+    struct wlr_output_configuration_v1 *previous = currentOutputConfiguration(server);
+    if (!previous) {
+        return false;
+    }
+    bool commitAttempted = false;
+    server->applyingOutputConfiguration = true;
+    bool ok = commitOutputConfiguration(server, config, true, &commitAttempted);
+    if (ok) {
+        ok = synchronizeOutputLayout(server, config);
+    }
+    if (!ok) {
+        if (commitAttempted) {
+            bool rollbackAttempted = false;
+            server->applyingOutputConfiguration = true;
+            if (!commitOutputConfiguration(server, previous, true, &rollbackAttempted)) {
+                wlr_log(WLR_ERROR, "Could not restore the previous output configuration");
+            }
+        }
+        synchronizeOutputLayout(server, previous);
+    }
+    wlr_output_configuration_v1_destroy(previous);
+    return ok;
+}
+
+struct DisplayProfileOutput {
+    struct wlr_output *device;
+    char *identity;
+};
+
+static const char *outputIdentityPart(const char *part) { return part ? part : ""; }
+
+static bool sameOutputIdentity(
+    const struct wlr_output *first,
+    const struct wlr_output *second) {
+    return strcmp(outputIdentityPart(first->make), outputIdentityPart(second->make)) == 0 &&
+           strcmp(outputIdentityPart(first->model), outputIdentityPart(second->model)) == 0 &&
+           strcmp(outputIdentityPart(first->serial), outputIdentityPart(second->serial)) == 0;
+}
+
+static int compareDisplayProfileOutputs(
+    const void *left,
+    const void *right) {
+    const struct DisplayProfileOutput *first = left;
+    const struct DisplayProfileOutput *second = right;
+    return strcmp(first->identity, second->identity);
+}
+
+static struct json_object *displayProfileTopology(
+    struct Server *server,
+    struct DisplayProfileOutput *outputs,
+    size_t count) {
+    struct json_object *topology = json_object_new_array();
+    if (!topology) {
+        return NULL;
+    }
+    size_t index = 0;
+    struct Output *output;
+    wl_list_for_each(output, &server->outputs, link) {
+        struct wlr_output *device = output->device;
+        bool useConnector = !*outputIdentityPart(device->serial);
+        struct Output *other;
+        wl_list_for_each(other, &server->outputs, link) {
+            if (other != output && sameOutputIdentity(device, other->device)) {
+                useConnector = true;
+                break;
+            }
+        }
+        struct json_object *identity = json_object_new_array();
+        if (identity) {
+            json_object_array_add(identity, json_object_new_string(outputIdentityPart(device->make)));
+            json_object_array_add(identity, json_object_new_string(outputIdentityPart(device->model)));
+            json_object_array_add(identity, json_object_new_string(outputIdentityPart(device->serial)));
+            json_object_array_add(identity, json_object_new_string(useConnector ? device->name : ""));
+            outputs[index].identity = strdup(json_object_to_json_string_ext(identity, JSON_C_TO_STRING_PLAIN));
+            json_object_put(identity);
+        }
+        if (!outputs[index].identity) {
+            json_object_put(topology);
+            return NULL;
+        }
+        outputs[index++].device = device;
+    }
+    qsort(outputs, count, sizeof(*outputs), compareDisplayProfileOutputs);
+    for (size_t i = 0; i < count; ++i) {
+        if (json_object_array_add(topology, json_object_new_string(outputs[i].identity)) != 0) {
+            json_object_put(topology);
+            return NULL;
+        }
+    }
+    return topology;
+}
+
+static void destroyDisplayProfileOutputs(
+    struct DisplayProfileOutput *outputs,
+    size_t count) {
+    for (size_t i = 0; i < count; ++i) {
+        free(outputs[i].identity);
+    }
+    free(outputs);
+}
+
+static struct json_object *serializeDisplayConfiguration(
+    struct Server *server,
+    const struct DisplayProfileOutput *outputs,
+    size_t count) {
+    struct json_object *settings = json_object_new_array();
+    struct wlr_output_configuration_v1 *current = currentOutputConfiguration(server);
+    bool complete = settings && current;
+    for (size_t i = 0; complete && i < count; ++i) {
+        const struct wlr_output_head_v1_state *head = findOutputHead(current, outputs[i].device);
+        struct json_object *entry = json_object_new_array();
+        if (!entry || !head) {
+            json_object_put(entry);
+            complete = false;
+            break;
+        }
+        const int fields[] = {
+            head->enabled,
+            head->x,
+            head->y,
+            head->mode ? head->mode->width : head->custom_mode.width,
+            head->mode ? head->mode->height : head->custom_mode.height,
+            head->mode ? head->mode->refresh : head->custom_mode.refresh,
+            head->transform,
+            head->adaptive_sync_enabled,
+            head->mode != NULL,
+        };
+        for (size_t field = 0; field < sizeof(fields) / sizeof(*fields); ++field) {
+            json_object_array_add(entry, json_object_new_int(fields[field]));
+        }
+        json_object_array_add(entry, json_object_new_double(head->scale));
+        json_object_array_add(entry, json_object_new_int(head->enabled && server->primaryOutput == outputs[i].device));
+        complete = json_object_array_add(settings, entry) == 0;
+        if (!complete) {
+            json_object_put(entry);
+        }
+    }
+    if (current) {
+        wlr_output_configuration_v1_destroy(current);
+    }
+    if (!complete) {
+        json_object_put(settings);
+        return NULL;
+    }
+    return settings;
+}
+
+static char *displayProfileKey(const char *topology, const char *name) {
+    const size_t size = strlen(topology) + strlen(name) + 2;
+    char *key = malloc(size);
+    if (key) {
+        snprintf(key, size, "%s\n%s", topology, name);
+    }
+    return key;
+}
+
+static bool saveDisplayProfile(struct Server *server, const char *name) {
+    const size_t count = wl_list_length(&server->outputs);
+    if (!server->displayProfiles || !count) {
+        return false;
+    }
+    struct DisplayProfileOutput *outputs = calloc(count, sizeof(*outputs));
+    if (!outputs) {
+        return false;
+    }
+    struct json_object *topology = displayProfileTopology(server, outputs, count);
+    struct json_object *settings = topology ? serializeDisplayConfiguration(server, outputs, count) : NULL;
+    const char *base = topology ? json_object_to_json_string_ext(topology, JSON_C_TO_STRING_PLAIN) : NULL;
+    char *key = name && base ? displayProfileKey(base, name) : NULL;
+    const bool saved = settings && (!name || key) && etabli_display_profiles_save(
+        server->displayProfiles, name ? key : base, json_object_to_json_string_ext(settings, JSON_C_TO_STRING_PLAIN));
+    free(key);
+    json_object_put(settings);
+    json_object_put(topology);
+    destroyDisplayProfileOutputs(outputs, count);
+    return saved;
+}
+
+static bool readDisplayProfileHead(
+    struct wlr_output_configuration_v1 *configuration,
+    struct wlr_output *device,
+    struct json_object *entry) {
+    int fields[9];
+    if (!json_object_is_type(entry, json_type_array) || (json_object_array_length(entry) != 10 && json_object_array_length(entry) != 11)) {
+        return false;
+    }
+    for (size_t i = 0; i < sizeof(fields) / sizeof(*fields); ++i) {
+        struct json_object *field = json_object_array_get_idx(entry, i);
+        if (!json_object_is_type(field, json_type_int)) {
+            return false;
+        }
+        const int64_t value = json_object_get_int64(field);
+        if (value < INT32_MIN || value > INT32_MAX) {
+            return false;
+        }
+        fields[i] = value;
+    }
+    struct json_object *scale = json_object_array_get_idx(entry, 9);
+    if (!json_object_is_type(scale, json_type_double) && !json_object_is_type(scale, json_type_int)) {
+        return false;
+    }
+    struct wlr_output_configuration_head_v1 *head = wlr_output_configuration_head_v1_create(configuration, device);
+    if (!head) {
+        return false;
+    }
+    head->state.enabled = fields[0];
+    head->state.x = fields[1];
+    head->state.y = fields[2];
+    if (!head->state.enabled) {
+        return true;
+    }
+    head->state.transform = fields[6];
+    head->state.adaptive_sync_enabled = fields[7];
+    head->state.scale = json_object_get_double(scale);
+    head->state.mode = NULL;
+    if (fields[8]) {
+        struct wlr_output_mode *mode;
+        wl_list_for_each(mode, &device->modes, link) {
+            if (mode->width == fields[3] && mode->height == fields[4] && mode->refresh == fields[5]) {
+                head->state.mode = mode;
+                return true;
+            }
+        }
+        return false;
+    }
+    head->state.custom_mode.width = fields[3];
+    head->state.custom_mode.height = fields[4];
+    head->state.custom_mode.refresh = fields[5];
+    return fields[3] > 0 && fields[4] > 0 && fields[5] >= 0;
+}
+
+static struct wlr_output_configuration_v1 *parseDisplayConfiguration(
+    const struct DisplayProfileOutput *outputs,
+    size_t count,
+    const char *saved,
+    struct wlr_output **primary) {
+    struct json_object *document = json_tokener_parse(saved);
+    struct json_object *settings = document;
+    if (json_object_is_type(document, json_type_object)) {
+        json_object_object_get_ex(document, "outputs", &settings);
+    }
+    *primary = NULL;
+    struct wlr_output_configuration_v1 *configuration = wlr_output_configuration_v1_create();
+    bool complete = configuration && json_object_is_type(settings, json_type_array) &&
+                    json_object_array_length(settings) == count;
+    bool enabled = false;
+    for (size_t i = 0; complete && i < count; ++i) {
+        complete = readDisplayProfileHead(configuration, outputs[i].device, json_object_array_get_idx(settings, i));
+        if (complete && findOutputHead(configuration, outputs[i].device)->enabled) {
+            enabled = true;
+            if (json_object_get_int(json_object_array_get_idx(json_object_array_get_idx(settings, i), 10))) {
+                if (*primary) {
+                    complete = false;
+                } else {
+                    *primary = outputs[i].device;
+                }
+            }
+        }
+    }
+    json_object_put(document);
+    if ((!complete || !enabled) && configuration) {
+        wlr_output_configuration_v1_destroy(configuration);
+        configuration = NULL;
+    }
+    return configuration;
+}
+
+static char *displayAutomaticKey(const char *topology) {
+    return displayProfileKey(topology, "");
+}
+
+static bool restoreDisplayProfile(struct Server *server) {
+    const size_t count = wl_list_length(&server->outputs);
+    if (!server->displayProfiles || !count) {
+        return false;
+    }
+    struct DisplayProfileOutput *outputs = calloc(count, sizeof(*outputs));
+    if (!outputs) {
+        return false;
+    }
+    bool restored = false;
+    struct json_object *topology = displayProfileTopology(server, outputs, count);
+    if (topology) {
+        const char *base = json_object_to_json_string_ext(topology, JSON_C_TO_STRING_PLAIN);
+        char *automaticKey = displayAutomaticKey(base);
+        const char *automatic = automaticKey ? etabli_display_profiles_find(server->displayProfiles, automaticKey) : NULL;
+        const bool lastLayout = !automatic || strcmp(automatic, "\t") == 0;
+        char *key = !lastLayout && *automatic ? displayProfileKey(base, automatic) : NULL;
+        const char *saved = key          ? etabli_display_profiles_find(server->displayProfiles, key)
+                            : lastLayout ? etabli_display_profiles_find(server->displayProfiles, base)
+                                         : NULL;
+        if (saved) {
+            struct wlr_output *primary;
+            struct wlr_output_configuration_v1 *configuration = parseDisplayConfiguration(outputs, count, saved, &primary);
+            struct wlr_output *previousPrimary = server->primaryOutput;
+            server->primaryOutput = primary;
+            restored = configuration && applyOutputConfiguration(server, configuration);
+            if (!restored) {
+                server->primaryOutput = previousPrimary;
+                wlr_log(WLR_ERROR, "Could not restore the saved display profile");
+            }
+            if (configuration) {
+                wlr_output_configuration_v1_destroy(configuration);
+            }
+        }
+        free(key);
+        free(automaticKey);
+    }
+    json_object_put(topology);
+    destroyDisplayProfileOutputs(outputs, count);
+    return restored;
+}
+
+static void finishDisplayPreview(struct Server *server, bool revert) {
+    if (!server->displayPreviewOwner) {
+        return;
+    }
+    wl_event_source_remove(server->displayPreviewTimer);
+    struct wlr_output_configuration_v1 *previous = server->displayPreviewPrevious;
+    server->displayPreviewOwner = NULL;
+    server->displayPreviewTimer = NULL;
+    server->displayPreviewPrevious = NULL;
+    struct wlr_output *primary = server->primaryOutput;
+    if (revert) {
+        struct wlr_output_configuration_v1 *remaining = currentOutputConfiguration(server);
+        bool hasEnabled = false;
+        if (remaining) {
+            struct wlr_output_configuration_head_v1 *head;
+            wl_list_for_each(head, &remaining->heads, link) {
+                const struct wlr_output_head_v1_state *saved = findOutputHead(previous, head->state.output);
+                if (saved) {
+                    head->state = *saved;
+                }
+                hasEnabled |= head->state.enabled;
+            }
+        }
+        struct Output *oldPrimary = lookupOutput(server, server->displayPreviewPrimary);
+        server->primaryOutput = oldPrimary ? oldPrimary->device : NULL;
+        if (remaining && hasEnabled && !applyOutputConfiguration(server, remaining)) {
+            server->primaryOutput = primary;
+            wlr_log(WLR_ERROR, "Could not revert the display preview");
+        }
+        if (remaining) {
+            wlr_output_configuration_v1_destroy(remaining);
+        }
+    }
+    server->displayPreviewPrimary = NULL;
+    wlr_output_configuration_v1_destroy(previous);
+}
+
+static int expireDisplayPreview(void *data) {
+    finishDisplayPreview(data, true);
+    return 0;
+}
+
+static bool startDisplayPreview(
+    struct Server *server,
+    struct wl_resource *resource,
+    const struct wlr_output_configuration_v1 *configuration,
+    struct wlr_output *primary) {
+    if (server->locked || server->displayPreviewOwner || !configuration || server->outputTopologyChanged) {
+        return false;
+    }
+    struct wlr_output_configuration_v1 *previous = currentOutputConfiguration(server);
+    if (!previous) {
+        return false;
+    }
+    struct wl_event_source *timer = wl_event_loop_add_timer(
+        wl_display_get_event_loop(server->display), expireDisplayPreview, server);
+    struct wlr_output *previousPrimary = server->primaryOutput;
+    server->primaryOutput = primary;
+    if (!timer || wl_event_source_timer_update(timer, 15000) != 0 ||
+        !applyOutputConfiguration(server, configuration)) {
+        if (timer) {
+            wl_event_source_remove(timer);
+        }
+        server->primaryOutput = previousPrimary;
+        wlr_output_configuration_v1_destroy(previous);
+        return false;
+    }
+    server->displayPreviewPrimary = previousPrimary;
+    server->displayPreviewOwner = resource;
+    server->displayPreviewTimer = timer;
+    server->displayPreviewPrevious = previous;
+    return true;
+}
+
+static void addDisplayProfileName(void *data, const char *name) {
+    if (*name) {
+        json_object_array_add(data, json_object_new_string(name));
+    }
+}
+
+static void displaySettingsState(struct wl_client *client, struct wl_resource *resource) {
+    struct Server *server = wl_resource_get_user_data(resource);
+    const size_t count = wl_list_length(&server->outputs);
+    struct DisplayProfileOutput *outputs = calloc(count, sizeof(*outputs));
+    struct json_object *snapshot = json_object_new_object();
+    struct json_object *topology = outputs ? displayProfileTopology(server, outputs, count) : NULL;
+    if (!snapshot) {
+        goto cleanup;
+    }
+    if (topology) {
+        const char *base = json_object_to_json_string_ext(topology, JSON_C_TO_STRING_PLAIN);
+        char *automaticKey = displayAutomaticKey(base);
+        const char *automatic = automaticKey && server->displayProfiles ?
+            etabli_display_profiles_find(server->displayProfiles, automaticKey) : NULL;
+        json_object_object_add(snapshot, "automatic", json_object_new_string(automatic ? automatic : "\t"));
+        struct json_object *profiles = json_object_new_array();
+        if (profiles && automaticKey && server->displayProfiles) {
+            etabli_display_profiles_visit(server->displayProfiles, automaticKey, addDisplayProfileName, profiles);
+        }
+        free(automaticKey);
+        json_object_object_add(snapshot, "profiles", profiles);
+        json_object_object_add(snapshot, "settings", serializeDisplayConfiguration(server, outputs, count));
+        struct json_object *devices = json_object_new_array();
+        if (devices) {
+            for (size_t i = 0; i < count; ++i) {
+                struct wlr_output *device = outputs[i].device;
+                struct json_object *entry = json_object_new_object();
+                struct json_object *modes = json_object_new_array();
+                if (entry && modes) {
+                    struct wlr_output_mode *mode;
+                    wl_list_for_each(mode, &device->modes, link) {
+                        struct json_object *dimensions = json_object_new_array();
+                        if (dimensions) {
+                            json_object_array_add(dimensions, json_object_new_int(mode->width));
+                            json_object_array_add(dimensions, json_object_new_int(mode->height));
+                            json_object_array_add(dimensions, json_object_new_int(mode->refresh));
+                            json_object_array_add(modes, dimensions);
+                        }
+                    }
+                    json_object_object_add(entry, "name", json_object_new_string(device->name));
+                    json_object_object_add(entry, "description",
+                        json_object_new_string(outputIdentityPart(device->description)));
+                    json_object_object_add(entry, "modes", modes);
+                    json_object_array_add(devices, entry);
+                } else {
+                    json_object_put(entry);
+                    json_object_put(modes);
+                }
+            }
+        }
+        json_object_object_add(snapshot, "devices", devices);
+    }
+    const char *prompt = server->displayProfiles
+                             ? etabli_display_profiles_find(server->displayProfiles, "prompt-new-outputs")
+                             : NULL;
+    json_object_object_add(snapshot, "prompt", json_object_new_boolean(prompt && *prompt == '1'));
+    json_object_object_add(snapshot, "preview", json_object_new_boolean(server->displayPreviewOwner == resource));
+    const char *payload = json_object_to_json_string_ext(snapshot, JSON_C_TO_STRING_PLAIN);
+    if (payload) {
+        size_t remaining = strlen(payload);
+        while (remaining) {
+            const size_t size = remaining > 3000 ? 3000 : remaining;
+            struct wl_array part = {.size = size, .alloc = size, .data = (void *)payload};
+            etabli_display_settings_manager_v1_send_state_part(resource, &part);
+            payload += size;
+            remaining -= size;
+        }
+    }
+    etabli_display_settings_manager_v1_send_state_done(resource, server->displaySettingsRevision);
+cleanup:
+    json_object_put(snapshot);
+    json_object_put(topology);
+    if (outputs) {
+        destroyDisplayProfileOutputs(outputs, count);
+    }
+}
+
+static void displaySettingsPreview(
+    struct wl_client *client, struct wl_resource *resource, uint32_t revision, const char *payload) {
+    struct Server *server = wl_resource_get_user_data(resource);
+    const size_t count = wl_list_length(&server->outputs);
+    bool ok = false;
+    if (count && revision == server->displaySettingsRevision) {
+        struct DisplayProfileOutput *outputs = calloc(count, sizeof(*outputs));
+        if (outputs) {
+            struct json_object *topology = displayProfileTopology(server, outputs, count);
+            struct wlr_output *primary = NULL;
+            struct wlr_output_configuration_v1 *configuration =
+                topology ? parseDisplayConfiguration(outputs, count, payload, &primary) : NULL;
+            ok = startDisplayPreview(server, resource, configuration, primary);
+            if (configuration) {
+                wlr_output_configuration_v1_destroy(configuration);
+            }
+            json_object_put(topology);
+            destroyDisplayProfileOutputs(outputs, count);
+        }
+    }
+    etabli_display_settings_manager_v1_send_result(resource, ok);
+}
+
+static void displaySettingsConfirm(struct wl_client *client, struct wl_resource *resource) {
+    struct Server *server = wl_resource_get_user_data(resource);
+    bool ok = server->displayPreviewOwner == resource;
+    if (ok) {
+        ok = saveDisplayProfile(server, NULL);
+        finishDisplayPreview(server, !ok);
+    }
+    etabli_display_settings_manager_v1_send_result(resource, ok);
+}
+
+static void displaySettingsRevert(struct wl_client *client, struct wl_resource *resource) {
+    struct Server *server = wl_resource_get_user_data(resource);
+    const bool ok = server->displayPreviewOwner == resource;
+    if (ok) {
+        finishDisplayPreview(server, true);
+    }
+    etabli_display_settings_manager_v1_send_result(resource, ok);
+}
+
+static void displaySettingsIdentify(struct wl_client *client, struct wl_resource *resource) {
+    struct Server *server = wl_resource_get_user_data(resource);
+    etabli_display_settings_manager_v1_send_result(resource, identifyDisplays(server));
+}
+
+static bool validDisplayProfileName(const char *name) {
+    return name && *name && strlen(name) <= 128 && !strchr(name, '\n') && !strchr(name, '\r') && !strchr(name, '\t');
+}
+
+static void displaySettingsSave(
+    struct wl_client *client, struct wl_resource *resource, const char *name) {
+    struct Server *server = wl_resource_get_user_data(resource);
+    const bool ok = !server->displayPreviewOwner && validDisplayProfileName(name) && saveDisplayProfile(server, name);
+    etabli_display_settings_manager_v1_send_result(resource, ok);
+}
+
+enum DisplayProfileAction {
+    DISPLAY_PROFILE_LOAD,
+    DISPLAY_PROFILE_RENAME,
+    DISPLAY_PROFILE_DELETE,
+    DISPLAY_PROFILE_AUTOMATIC,
+};
+
+static bool manageDisplayProfile(
+    struct wl_resource *resource, enum DisplayProfileAction action, const char *name, const char *newName) {
+    struct Server *server = wl_resource_get_user_data(resource);
+    const size_t count = wl_list_length(&server->outputs);
+    const bool automaticDefault = action == DISPLAY_PROFILE_AUTOMATIC && (!*name || strcmp(name, "\t") == 0);
+    if (!server->displayProfiles || !count || server->displayPreviewOwner ||
+        (!validDisplayProfileName(name) && !automaticDefault) ||
+        (action == DISPLAY_PROFILE_RENAME && !validDisplayProfileName(newName))) {
+        return false;
+    }
+    struct DisplayProfileOutput *outputs = calloc(count, sizeof(*outputs));
+    if (!outputs) {
+        return false;
+    }
+    bool ok = false;
+    struct json_object *topology = displayProfileTopology(server, outputs, count);
+    if (topology) {
+        const char *base = json_object_to_json_string_ext(topology, JSON_C_TO_STRING_PLAIN);
+        char *key = displayProfileKey(base, name);
+        char *automaticKey = displayAutomaticKey(base);
+        const char *saved = key && *name ? etabli_display_profiles_find(server->displayProfiles, key) : NULL;
+        const char *automatic = automaticKey ? etabli_display_profiles_find(server->displayProfiles, automaticKey) : NULL;
+        const bool selected = automatic && strcmp(automatic, name) == 0;
+        if (action == DISPLAY_PROFILE_AUTOMATIC && automaticKey && (saved || automaticDefault)) {
+            ok = etabli_display_profiles_save(server->displayProfiles, automaticKey, name);
+        } else if (saved && action == DISPLAY_PROFILE_LOAD) {
+            struct wlr_output *primary;
+            struct wlr_output_configuration_v1 *configuration = parseDisplayConfiguration(outputs, count, saved, &primary);
+            ok = startDisplayPreview(server, resource, configuration, primary);
+            if (configuration) {
+                wlr_output_configuration_v1_destroy(configuration);
+            }
+        } else if (saved && action == DISPLAY_PROFILE_DELETE) {
+            ok = etabli_display_profiles_edit(server->displayProfiles, key, NULL, selected ? automaticKey : NULL, "");
+        } else if (saved && action == DISPLAY_PROFILE_RENAME) {
+            char *renamed = displayProfileKey(base, newName);
+            ok = renamed && etabli_display_profiles_edit(
+                                server->displayProfiles,
+                                key,
+                                renamed,
+                                selected ? automaticKey : NULL,
+                                newName);
+            free(renamed);
+        }
+        free(automaticKey);
+        free(key);
+    }
+    json_object_put(topology);
+    destroyDisplayProfileOutputs(outputs, count);
+    return ok;
+}
+
+static void displaySettingsLoad(
+    struct wl_client *client, struct wl_resource *resource, const char *name) {
+    etabli_display_settings_manager_v1_send_result(resource, manageDisplayProfile(resource, DISPLAY_PROFILE_LOAD, name, NULL));
+}
+
+static void displaySettingsRename(
+    struct wl_client *client, struct wl_resource *resource, const char *name, const char *newName) {
+    etabli_display_settings_manager_v1_send_result(resource, manageDisplayProfile(resource, DISPLAY_PROFILE_RENAME, name, newName));
+}
+
+static void displaySettingsDelete(
+    struct wl_client *client, struct wl_resource *resource, const char *name) {
+    etabli_display_settings_manager_v1_send_result(resource, manageDisplayProfile(resource, DISPLAY_PROFILE_DELETE, name, NULL));
+}
+
+static void displaySettingsAutomatic(
+    struct wl_client *client, struct wl_resource *resource, const char *name) {
+    etabli_display_settings_manager_v1_send_result(resource, manageDisplayProfile(resource, DISPLAY_PROFILE_AUTOMATIC, name, NULL));
+}
+
+static void displaySettingsPrompt(
+    struct wl_client *client,
+    struct wl_resource *resource,
+    uint32_t enabled) {
+    struct Server *server = wl_resource_get_user_data(resource);
+    const bool ok = server->displayProfiles &&
+                    etabli_display_profiles_save(server->displayProfiles, "prompt-new-outputs", enabled ? "1" : "0");
+    etabli_display_settings_manager_v1_send_result(resource, ok);
+}
+
+static void displaySettingsDestroy(struct wl_client *client, struct wl_resource *resource) {
+    wl_resource_destroy(resource);
+}
+
+static void displaySettingsDisconnected(struct wl_resource *resource) {
+    wl_list_remove(wl_resource_get_link(resource));
+    struct Server *server = wl_resource_get_user_data(resource);
+    if (server->displayPreviewOwner == resource) {
+        finishDisplayPreview(server, true);
+    }
+}
+
+static void bindDisplaySettings(struct wl_client *client, void *data, uint32_t version, uint32_t id) {
+    struct wl_resource *resource = wl_resource_create(client, &etabli_display_settings_manager_v1_interface, version, id);
+    if (!resource) {
+        wl_client_post_no_memory(client);
+        return;
+    }
+    static const struct etabli_display_settings_manager_v1_interface implementation = {
+        .destroy = displaySettingsDestroy,
+        .get_state = displaySettingsState,
+        .preview = displaySettingsPreview,
+        .confirm = displaySettingsConfirm,
+        .revert = displaySettingsRevert,
+        .identify = displaySettingsIdentify,
+        .save_profile = displaySettingsSave,
+        .load_profile = displaySettingsLoad,
+        .rename_profile = displaySettingsRename,
+        .delete_profile = displaySettingsDelete,
+        .set_automatic_profile = displaySettingsAutomatic,
+        .set_prompt = displaySettingsPrompt,
+    };
+    struct Server *server = data;
+    wl_list_insert(&server->displaySettingsResources, wl_resource_get_link(resource));
+    wl_resource_set_implementation(resource, &implementation, data, displaySettingsDisconnected);
+}
+
 static void handleOutputConfiguration(
     struct Server *server,
     struct wlr_output_configuration_v1 *config,
     bool apply) {
-    bool ok = validOutputConfiguration(server, config);
-    bool publish = false;
-    if (ok && !apply) {
-        ok = commitOutputConfiguration(server, config, false, NULL);
-    } else if (ok) {
-        struct wlr_output_configuration_v1 *previous = currentOutputConfiguration(server);
-        if (!previous) {
-            ok = false;
-        } else {
-            bool commitAttempted = false;
-            server->applyingOutputConfiguration = true;
-            ok = commitOutputConfiguration(server, config, true, &commitAttempted);
-            if (ok) {
-                ok = synchronizeOutputLayout(server, config);
-            }
-            if (!ok) {
-                if (commitAttempted) {
-                    bool rollbackAttempted = false;
-                    server->applyingOutputConfiguration = true;
-                    if (!commitOutputConfiguration(server, previous, true, &rollbackAttempted)) {
-                        wlr_log(WLR_ERROR, "Could not restore the previous output configuration");
-                    }
-                }
-                synchronizeOutputLayout(server, previous);
-            }
-            publish = true;
-            wlr_output_configuration_v1_destroy(previous);
-        }
-    }
+    const bool ok = apply ? !server->displayPreviewOwner && applyOutputConfiguration(server, config)
+                          : validOutputConfiguration(server, config) &&
+                                commitOutputConfiguration(server, config, false, NULL);
     if (ok) {
+        if (apply) {
+            server->outputTopologyChanged = false;
+            if (!saveDisplayProfile(server, NULL)) {
+                wlr_log(WLR_ERROR, "Could not save the display profile");
+            }
+        }
         wlr_output_configuration_v1_send_succeeded(config);
     } else {
         wlr_output_configuration_v1_send_failed(config);
     }
     wlr_output_configuration_v1_destroy(config);
-    if (publish) {
-        if (server->outputConfigurationIdle) {
-            wl_event_source_remove(server->outputConfigurationIdle);
-        }
+    if (apply && server->outputConfigurationIdle) {
+        wl_event_source_remove(server->outputConfigurationIdle);
         publishOutputConfiguration(server);
     }
 }
@@ -974,6 +1724,133 @@ static const struct wlr_buffer_impl decorationBufferImpl = {
     .begin_data_ptr_access = accessDecorationBuffer,
     .end_data_ptr_access = endDecorationBufferAccess,
 };
+
+static void clearDisplayIdentification(struct Server *server) {
+    if (server->displayIdentificationTimer) {
+        wl_event_source_remove(server->displayIdentificationTimer);
+        server->displayIdentificationTimer = NULL;
+    }
+    if (server->displayIdentification) {
+        struct Output *output;
+        wl_list_for_each(output, &server->outputs, link) {
+            output->displayLabel = NULL;
+            output->displayLabelOverlaps = false;
+        }
+        wlr_scene_node_destroy(&server->displayIdentification->node);
+        server->displayIdentification = NULL;
+    }
+}
+
+static int expireDisplayIdentification(void *data) {
+    clearDisplayIdentification(data);
+    return 0;
+}
+
+static bool displayLabelAcceptsInput(
+    struct wlr_scene_buffer *buffer,
+    double *x,
+    double *y) {
+    return false;
+}
+
+static bool identifyDisplays(struct Server *server) {
+    clearDisplayIdentification(server);
+    const size_t count = wl_list_length(&server->outputs);
+    if (server->locked || !count) {
+        return false;
+    }
+    struct DisplayProfileOutput *outputs = calloc(count, sizeof(*outputs));
+    if (!outputs) {
+        return false;
+    }
+    struct json_object *topology = displayProfileTopology(server, outputs, count);
+    bool drawn = false;
+    if (!topology) {
+        destroyDisplayProfileOutputs(outputs, count);
+        return false;
+    }
+    server->displayIdentification = wlr_scene_tree_create(server->desktopScene);
+    if (server->displayIdentification) {
+        for (size_t i = 0; i < count; ++i) {
+            struct wlr_output *device = outputs[i].device;
+            if (!device->enabled) {
+                continue;
+            }
+            struct wlr_box box;
+            wlr_output_layout_get_box(server->layout, device, &box);
+            const int width = box.width < 360 ? box.width : 360;
+            const int height = box.height < 48 ? box.height : 48;
+            if (width <= 0 || height <= 0) {
+                continue;
+            }
+            struct DecorationBuffer *buffer = calloc(1, sizeof(*buffer) + (size_t)width * height * 4);
+            if (!buffer) {
+                continue;
+            }
+            char label[256];
+            snprintf(label, sizeof(label), "%zu · %s · %d × %d", i + 1, device->name, device->width, device->height);
+            cairo_surface_t *surface =
+                cairo_image_surface_create_for_data(buffer->pixels, CAIRO_FORMAT_ARGB32, width, height, width * 4);
+            cairo_t *cr = cairo_create(surface);
+            cairo_set_source_rgb(cr, 0.12, 0.18, 0.26);
+            cairo_paint(cr);
+            PangoLayout *layout = pango_cairo_create_layout(cr);
+            PangoFontDescription *font = pango_font_description_from_string("Sans Bold 15");
+            pango_layout_set_font_description(layout, font);
+            pango_layout_set_text(layout, label, -1);
+            pango_layout_set_width(layout, width * PANGO_SCALE);
+            pango_layout_set_alignment(layout, PANGO_ALIGN_CENTER);
+            pango_layout_set_ellipsize(layout, PANGO_ELLIPSIZE_END);
+            int textHeight;
+            pango_layout_get_pixel_size(layout, NULL, &textHeight);
+            cairo_set_source_rgb(cr, 1, 1, 1);
+            cairo_move_to(cr, 0, (height - textHeight) / 2);
+            pango_cairo_show_layout(cr, layout);
+            pango_font_description_free(font);
+            g_object_unref(layout);
+            cairo_destroy(cr);
+            cairo_surface_flush(surface);
+            cairo_surface_destroy(surface);
+            wlr_buffer_init(&buffer->base, &decorationBufferImpl, width, height);
+            struct wlr_scene_buffer *scene = wlr_scene_buffer_create(server->displayIdentification, &buffer->base);
+            wlr_buffer_drop(&buffer->base);
+            if (scene) {
+                scene->point_accepts_input = displayLabelAcceptsInput;
+                const struct wlr_box labelBox = {
+                    .x = box.x + (box.width - width) / 2,
+                    .y = box.y + box.height - height,
+                    .width = width,
+                    .height = height};
+                wlr_scene_node_set_position(&scene->node, labelBox.x, labelBox.y);
+                struct Output *output = lookupOutput(server, device);
+                output->displayLabel = scene;
+                struct Output *other;
+                wl_list_for_each(other, &server->outputs, link) {
+                    struct wlr_box otherBox, overlap;
+                    if (other != output && other->device->enabled) {
+                        wlr_output_layout_get_box(server->layout, other->device, &otherBox);
+                        if (wlr_box_intersection(&overlap, &labelBox, &otherBox)) {
+                            output->displayLabelOverlaps = true;
+                            break;
+                        }
+                    }
+                }
+                drawn = true;
+            }
+        }
+    }
+    json_object_put(topology);
+    destroyDisplayProfileOutputs(outputs, count);
+    if (drawn) {
+        server->displayIdentificationTimer = wl_event_loop_add_timer(
+            wl_display_get_event_loop(server->display), expireDisplayIdentification, server);
+        if (server->displayIdentificationTimer && wl_event_source_timer_update(server->displayIdentificationTimer, 4000) == 0) {
+            return true;
+        }
+    }
+    clearDisplayIdentification(server);
+    return false;
+}
 
 static bool createDecoration(struct View *view) {
     view->decoration = wlr_scene_tree_create(view->tree);
@@ -2648,12 +3525,40 @@ static void layerDestroy(
     arrange(server);
 }
 
+static void moveAutomaticLayers(struct Server *server) {
+    struct Output *primary = lookupOutput(server, server->primaryOutput);
+    if (primary && !primary->device->enabled) {
+        primary = NULL;
+    }
+    struct Layer *layer;
+    wl_list_for_each(layer, &server->layerSurfaces, link) {
+        if (!layer->automaticOutput) {
+            continue;
+        }
+        struct Output *output = layer->output;
+        if (primary) {
+            output = primary;
+        } else if (!output || !output->device->enabled) {
+            output = findOutput(server, NULL);
+        }
+        if (layer->output != output) {
+            layer->output = output;
+            layer->surface->output = output ? output->device : NULL;
+            wlr_scene_node_set_enabled(&layer->scene->tree->node, output != NULL);
+            if (output) {
+                wlr_fractional_scale_v1_notify_scale(layer->surface->surface, output->device->scale);
+            }
+        }
+    }
+}
+
 static void newLayer(
     struct wl_listener *listener,
     void *data) {
     struct Server *server = wl_container_of(listener, server, layer);
     struct wlr_layer_surface_v1 *surface = data;
-    struct wlr_output *preferred = surface->output;
+    const bool automaticOutput = !surface->output;
+    struct wlr_output *preferred = automaticOutput ? server->primaryOutput : surface->output;
     if (!preferred) {
         preferred = wlr_output_layout_output_at(server->layout, server->cursor->x, server->cursor->y);
     }
@@ -2677,6 +3582,7 @@ static void newLayer(
     }
     layer->server = server;
     layer->output = output;
+    layer->automaticOutput = automaticOutput;
     layer->surface = surface;
     wl_list_insert(server->layerSurfaces.prev, &layer->link);
     addSignalListener(&surface->surface->events.map, &layer->map, layerMap);
@@ -4731,6 +5637,8 @@ static void newSessionLock(
     if (server->grabbed) {
         finishGrab(server, 0);
     }
+    finishDisplayPreview(server, true);
+    clearDisplayIdentification(server);
     const bool enteringLock = !server->locked;
     server->locked = true;
     resetLockInput(server);
@@ -4998,6 +5906,7 @@ int etabli_run_wlroots(
     const char *sessionLauncher) {
     struct Server server = {.killProcessFd = -1};
     wl_list_init(&server.outputs);
+    wl_list_init(&server.displaySettingsResources);
     wl_list_init(&server.views);
     wl_list_init(&server.layerSurfaces);
     wl_list_init(&server.inputs);
@@ -5012,6 +5921,7 @@ int etabli_run_wlroots(
     if (!server.display) {
         return status;
     }
+    server.displayProfiles = etabli_display_profiles_create(!sessionLauncher);
     struct wl_event_loop *loop = wl_display_get_event_loop(server.display);
     backend = wlr_backend_autocreate(loop, NULL);
     server.backend = backend;
@@ -5088,6 +5998,9 @@ int etabli_run_wlroots(
     addSignalListener(&shell->events.new_toplevel, &server.toplevel, newToplevel);
     addSignalListener(&decorations->events.new_toplevel_decoration, &server.decoration, newDecoration);
     if (!wl_global_create(server.display, &etabli_window_actions_manager_v1_interface, 2, &server, bindWindowActions)) {
+        goto cleanup;
+    }
+    if (!wl_global_create(server.display, &etabli_display_settings_manager_v1_interface, 1, &server, bindDisplaySettings)) {
         goto cleanup;
     }
     addSignalListener(&server.cursor->events.motion, &server.motion, cursorMotion);
@@ -5177,8 +6090,13 @@ cleanup:
 #endif
     if (server.outputConfigurationIdle) {
         wl_event_source_remove(server.outputConfigurationIdle);
+        server.outputConfigurationIdle = NULL;
     }
     server.outputManager = NULL;
+    finishDisplayPreview(&server, false);
+    clearDisplayIdentification(&server);
+    etabli_display_profiles_destroy(server.displayProfiles);
+    server.displayProfiles = NULL;
     if (server.killConfirmation) {
         cancelKillConfirmation(server.killConfirmation);
     }

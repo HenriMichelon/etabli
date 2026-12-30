@@ -70,8 +70,19 @@ export namespace etabli::theme {
         const char *getSettingsIcon() const { return "etabli-settings.svg"; }
         const char *getDesktopBarSettingsIcon() const { return "etabli-desktop-bar.svg"; }
         const char *getDesktopSettingsIcon() const { return "etabli-desktop-settings.svg"; }
+        const char *getDisplaySettingsIcon() const { return "etabli-display-settings.svg"; }
         const char *getKeymapIcon() const { return "etabli-keyboard.svg"; }
         float getSettingsFieldHeight() const { return layout.categoryTitleHeight; }
+
+        float getDisplayLayoutHeight() const { return 4 * getSettingsFieldHeight(); }
+        float getDisplaySettingsLabelWidth() const { return 7.5f * getSettingsFieldHeight(); }
+        float getDisplaySettingsMinimumWidth() const {
+            return getDisplaySettingsLabelWidth() + 6 * getSettingsFieldHeight();
+        }
+        float getDisplaySettingsButtonWidth() const { return 4.5f * getSettingsFieldHeight(); }
+        float getDisplaySettingsMinimumHeight() const {
+            return layout.categoryTitleHeight + getDisplayLayoutHeight() + 17 * getSettingsFieldHeight();
+        }
 
         float getDesktopBarSettingsMinimumHeight() const {
             return layout.categoryTitleHeight + 5 * getSettingsFieldHeight();

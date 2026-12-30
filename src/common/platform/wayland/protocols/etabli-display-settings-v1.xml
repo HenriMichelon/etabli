@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<protocol name="etabli_display_settings_v1">
+  <interface name="etabli_display_settings_manager_v1" version="1">
+    <request name="destroy" type="destructor"/>
+    <request name="get_state"/>
+    <request name="preview">
+      <arg name="revision" type="uint"/>
+      <arg name="configuration" type="string"/>
+    </request>
+    <request name="confirm"/>
+    <request name="revert"/>
+    <request name="identify"/>
+    <request name="save_profile">
+      <arg name="name" type="string"/>
+    </request>
+    <request name="load_profile">
+      <arg name="name" type="string"/>
+    </request>
+    <request name="rename_profile">
+      <arg name="name" type="string"/>
+      <arg name="new_name" type="string"/>
+    </request>
+    <request name="delete_profile">
+      <arg name="name" type="string"/>
+    </request>
+    <request name="set_automatic_profile">
+      <arg name="name" type="string"/>
+    </request>
+    <request name="set_prompt">
+      <arg name="enabled" type="uint"/>
+    </request>
+    <event name="new_display"/>
+    <event name="state_part">
+      <arg name="part" type="array"/>
+    </event>
+    <event name="state_done">
+      <arg name="revision" type="uint"/>
+    </event>
+    <event name="result">
+      <arg name="success" type="uint"/>
+    </event>
+  </interface>
+</protocol>

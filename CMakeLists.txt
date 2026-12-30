@@ -99,6 +99,8 @@ target_include_directories(etabli_core SYSTEM PRIVATE
 add_dependencies(etabli_core etabli_shaders)
 
 include(cmake/native_window.cmake)
+target_sources(etabli_core PUBLIC FILE_SET display_settings_backend TYPE CXX_MODULES FILES
+    "${SRC_DIR}/platform/wayland/WaylandDisplaySettings.ixx")
 
 if(WIN32)
     target_link_libraries(etabli_core PRIVATE dwmapi shell32)
@@ -269,6 +271,21 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND USE_WAYLAND)
         DEPENDS "${window_actions_code}" "${window_actions_client}" "${window_actions_server}")
     add_dependencies(etabli_core etabli-window-actions-protocol)
     target_sources(etabli_core PRIVATE "${window_actions_code}" "${window_actions_client}")
+    set(display_settings_xml "${SRC_DIR}/platform/wayland/protocols/etabli-display-settings-v1.xml")
+    set(display_settings_code "${CMAKE_CURRENT_BINARY_DIR}/etabli-display-settings-protocol.c")
+    set(display_settings_client "${CMAKE_CURRENT_BINARY_DIR}/etabli-display-settings-client-protocol.h")
+    set(display_settings_server "${CMAKE_CURRENT_BINARY_DIR}/etabli-display-settings-server-protocol.h")
+    add_custom_command(
+        OUTPUT "${display_settings_code}" "${display_settings_client}" "${display_settings_server}"
+        COMMAND "${WAYLAND_SCANNER}" private-code "${display_settings_xml}" "${display_settings_code}"
+        COMMAND "${WAYLAND_SCANNER}" client-header "${display_settings_xml}" "${display_settings_client}"
+        COMMAND "${WAYLAND_SCANNER}" server-header "${display_settings_xml}" "${display_settings_server}"
+        DEPENDS "${display_settings_xml}"
+        VERBATIM)
+    add_custom_target(etabli-display-settings-protocol
+        DEPENDS "${display_settings_code}" "${display_settings_client}" "${display_settings_server}")
+    add_dependencies(etabli_core etabli-display-settings-protocol)
+    target_sources(etabli_core PRIVATE "${display_settings_code}" "${display_settings_client}")
     pkg_check_modules(ETABLI_WLROOTS QUIET IMPORTED_TARGET wlroots-0.18)
     if(ETABLI_WLROOTS_FOUND)
         pkg_check_modules(ETABLI_WAYLAND_SERVER REQUIRED IMPORTED_TARGET wayland-server)
@@ -327,13 +344,14 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND USE_WAYLAND)
             "${compositor_tablet_header}"
             "${window_actions_code}"
             "${window_actions_server}")
-        add_dependencies(etabli-compositor etabli-window-actions-protocol)
+        add_dependencies(etabli-compositor etabli-window-actions-protocol etabli-display-settings-protocol)
         if(TARGET etabli-lock)
             add_dependencies(etabli-compositor etabli-lock)
             target_compile_definitions(etabli-compositor PRIVATE ETABLI_SESSION_LOCK)
         endif()
         target_sources(etabli-compositor PRIVATE FILE_SET CXX_MODULES FILES
-            "${compositor_dir}/Compositor.ixx" "${compositor_dir}/WindowDecoration.ixx")
+            "${compositor_dir}/Compositor.ixx" "${compositor_dir}/DisplayProfiles.ixx"
+            "${compositor_dir}/WindowDecoration.ixx")
         target_compile_features(etabli-compositor PRIVATE cxx_std_23)
         set_target_properties(etabli-compositor PROPERTIES CXX_EXTENSIONS OFF)
         target_compile_options(etabli-compositor PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:-stdlib=libc++>")

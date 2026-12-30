@@ -7,6 +7,7 @@ import etabli.app.desktop_window;
 import etabli.app.desktop_bar;
 import etabli.app.desktop_bar_item;
 import etabli.app.desktop_bar_settings_window;
+import etabli.app.display_settings_window;
 import etabli.app.desktop_date_format;
 import etabli.app.desktop_settings_home_window;
 import etabli.app.etabli_settings_window;
@@ -25,6 +26,7 @@ import etabli.app.file_operations;
 import etabli.app.storage_devices;
 import etabli.app.window_state_store;
 import etabli.main_loop;
+import etabli.platform.wayland.display_settings;
 import etabli.signal_manager;
 import etabli.event_subscriptions;
 import etabli.context;
@@ -134,6 +136,7 @@ namespace etabli {
         subscriptions.subscribe(OPEN_KEYMAP, [this](const auto &) { openKeymap(); });
         subscriptions.subscribe(OPEN_DESKTOP_SETTINGS, [this](const auto &) { openDesktopSettings(); });
         subscriptions.subscribe(OPEN_ETABLI_SETTINGS, [this](const auto &) { openEtabliSettings(); });
+        subscriptions.subscribe(OPEN_DISPLAY_SETTINGS, [this](const auto &) { openDisplaySettings(); });
         subscriptions.subscribe(OPEN_DESKTOP_BAR_SETTINGS, [this](const auto &) { openDesktopBarSettings(); });
         subscriptions.subscribe(OPEN_SESSION_ACTIONS_SETTINGS, [this](const auto &) { openSessionActionsSettings(); });
         subscriptions.subscribe(OPEN_DATE_TIME_SETTINGS, [this](const auto &) { openDateTimeSettings(); });
@@ -212,6 +215,10 @@ namespace etabli {
         subscriptions.subscribe(REQUEST_SESSION_ACTION, [this](const auto &event) {
             requestSessionAction(event.payload);
         });
+        if (sessionMode != SessionMode::APPLICATION) {
+            displayWatcher = std::make_unique<WaylandDisplaySettings>();
+            subscriptions.subscribe(MainLoop::PROCESS, [this](const auto &) { pollDisplaySettings(); });
+        }
         subscriptions.subscribe(MainLoop::PROCESS, [this](const auto &) { updateLogoutDialog(); });
         subscriptions.subscribe(MainLoop::BEFORE_WINDOW_CLOSE, [this](const auto &event) {
             if (event.payload == &window && !skipAutomaticSessionSave) {
@@ -536,6 +543,7 @@ namespace etabli {
                 saved && saved->listView,
                 saved ? saved->zoom : 1.0f,
                 saved && saved->showHiddenFiles,
+                sessionMode != SessionMode::APPLICATION,
                 appearance);
             desktopSettingsHome->setDefaultKeyboardCloseEnabled(false);
             sessionWindows.attach(desktopSettingsHome, key);
@@ -620,6 +628,50 @@ namespace etabli {
 
     WindowState EtabliWindow::getDesktopBarSettingsWindowState() const {
         return {.rect = desktopBarSettings->getRect(), .desktopBar = desktopBarSettings->getConfiguration()};
+    }
+
+    void EtabliWindow::openDisplaySettings(std::optional<WindowState> restoredState) {
+        if (sessionMode == SessionMode::APPLICATION) {
+            return;
+        }
+        if (!displaySettings) {
+            const WindowStateKey key{"display_settings", ""};
+            const auto saved = restoredState ? restoredState : windowStates.load(key);
+            displaySettings = std::make_shared<DisplaySettingsWindow>(
+                getWorkspace(),
+                getInitialWindowRect(saved),
+                saved ? saved->selection : std::string{},
+                appearance);
+            sessionWindows.attach(displaySettings, key);
+            const auto save = [this, key](const auto &) { windowStates.save(key, getDisplaySettingsWindowState()); };
+            displaySettings->subscribe(ui::FloatingWindow::OnGeometryCommitted, displaySettings->id, save);
+            displaySettings->subscribe(DisplaySettingsWindow::OnSelectionChanged, displaySettings->id, save);
+            displaySettings->subscribe(ui::UIEvent::OnClose, displaySettings->id, [this, save](const auto &event) {
+                save(event);
+                const auto closing = std::exchange(displaySettings, {});
+                closing->close();
+            });
+        }
+        sessionWindows.activate(displaySettings);
+    }
+
+    void EtabliWindow::pollDisplaySettings() {
+        const auto now = std::chrono::steady_clock::now();
+        if (now < nextDisplayPoll || !displayWatcher->connected()) {
+            return;
+        }
+        nextDisplayPoll = now + std::chrono::milliseconds{250};
+        displayWatcher->poll(false);
+        if (displayWatcher->takeNewDisplay()) {
+            openDisplaySettings();
+            if (displaySettings) {
+                displaySettings->showNewDisplay();
+            }
+        }
+    }
+
+    WindowState EtabliWindow::getDisplaySettingsWindowState() const {
+        return {.rect = displaySettings->getRect(), .selection = displaySettings->getSelection()};
     }
 
     void EtabliWindow::openSessionActionsSettings(std::optional<WindowState> restoredState) {
@@ -734,6 +786,7 @@ namespace etabli {
                                  static_cast<std::size_t>(etabliSettings != nullptr) +
                                  static_cast<std::size_t>(dateTimeSettings != nullptr) +
                                  static_cast<std::size_t>(desktopBarSettings != nullptr) +
+                                 static_cast<std::size_t>(displaySettings != nullptr) +
                                  static_cast<std::size_t>(sessionActionsSettings != nullptr);
         const auto offset = static_cast<float>(windowCount) * layout.categoryCascadeOffset;
         auto rect = layout.categoryInitialRect;
@@ -835,6 +888,11 @@ namespace etabli {
                 openDesktopSettings(entry.state);
                 if (entry.focused) {
                     focused = desktopSettingsHome;
+                }
+            } else if (entry.identity.kind == "display_settings") {
+                openDisplaySettings(entry.state);
+                if (entry.focused) {
+                    focused = displaySettings;
                 }
             } else if (entry.identity.kind == "desktop_bar_settings") {
                 openDesktopBarSettings(entry.state);
@@ -940,6 +998,11 @@ namespace etabli {
             const auto state = getDesktopSettingsHomeState();
             windowStates.save({"desktop_settings_home", ""}, state);
             session.push_back({{"desktop_settings_home", ""}, {}, state, desktopSettingsHome == focused});
+        }
+        if (displaySettings) {
+            const auto state = getDisplaySettingsWindowState();
+            windowStates.save({"display_settings", ""}, state);
+            session.push_back({{"display_settings", ""}, {}, state, displaySettings == focused});
         }
         if (desktopBarSettings) {
             const auto state = getDesktopBarSettingsWindowState();
