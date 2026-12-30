@@ -5,6 +5,7 @@ import etabli.context;
 import etabli.directory_watcher;
 import etabli.event_manager;
 import etabli.edit.events;
+import etabli.edit.ui.panel.filesystem;
 import etabli.edit.ui.panel.source_tree;
 import etabli.edit.ui.theme;
 import etabli.native_window;
@@ -55,7 +56,7 @@ namespace etabli::edit {
         const auto filesIcon = widgets.createIcon("folder.svg");
         const auto symbolsIcon = widgets.createIcon("symbol-tree.svg");
         const auto gitIcon = widgets.createIcon("git-commit-horizontal.svg");
-        files = std::make_shared<FileSystemPanel>();
+        files = std::make_shared<FileSystemPanel>(theme, tooltips);
         const auto symbols = std::make_shared<SourceTreePanel>(theme, preferences, tooltips);
         git = std::make_shared<GitPanel>(theme, tooltips, root, openFile);
         addTab(filesIcon, files);

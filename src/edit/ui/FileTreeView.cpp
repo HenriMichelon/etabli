@@ -21,6 +21,7 @@ import etabli.ui.popup;
 import etabli.ui.selection;
 import etabli.ui.text;
 import etabli.ui.tree_view;
+import etabli.utils;
 import etabli.window_event;
 
 namespace etabli::edit {
@@ -305,7 +306,7 @@ namespace etabli::edit {
             for (const auto &item : items) {
                 const auto entry = std::any_cast<FileTreeEntry>(&item->getUserData());
                 if (entry && entry->directory) {
-                    if (item->expanded) {
+                    if (isFiltered() ? item->expandedBeforeFilter : item->expanded) {
                         directories.insert(entry->path.lexically_relative(root));
                     }
                     self(self, item->children);
@@ -314,6 +315,19 @@ namespace etabli::edit {
         };
         collect(collect, getItems());
         return directories;
+    }
+
+    void FileTreeView::setNameFilter(const std::string &text) {
+        if (text.empty()) {
+            removeFilter();
+            return;
+        }
+        expandingAll = false;
+        setFilter([query = to_lower(text)](const Item &item) {
+            const auto entry = std::any_cast<FileTreeEntry>(&item.getUserData());
+            return entry && to_lower(utf8(entry->path.filename().u8string())).contains(query);
+        });
+        loadFilterDirectories(getItems());
     }
 
     void FileTreeView::setIgnorePatterns(std::shared_ptr<const IgnoreRules> rules) {
@@ -401,12 +415,17 @@ namespace etabli::edit {
                 if (entry.directory) {
                     addItem(item, std::make_shared<ui::Text>("…"));
                     if (pendingExpansion.erase(entry.path.lexically_relative(root))) {
+                        if (isFiltered()) {
+                            item->expandedBeforeFilter = true;
+                        }
                         expand(item);
                         requestListing(entry.path);
                     }
                 }
             }
-            if (expandingAll && (!parent || parent->expanded)) {
+            if (isFiltered()) {
+                loadFilterDirectories(items);
+            } else if (expandingAll && (!parent || parent->expanded)) {
                 expandDirectories(items);
             }
         });
@@ -438,6 +457,10 @@ namespace etabli::edit {
     }
 
     void FileTreeView::setAllExpanded(const bool expanded) {
+        if (isFiltered()) {
+            expandAll(expanded);
+            return;
+        }
         expandingAll = expanded;
         if (!expanded) {
             pendingExpansion.clear();
@@ -447,6 +470,20 @@ namespace etabli::edit {
         updateItems([this] { expandDirectories(getItems()); });
         if (pending.empty()) {
             expandingAll = false;
+        }
+    }
+
+    void FileTreeView::loadFilterDirectories(const std::list<std::shared_ptr<Item>> &items) {
+        for (const auto &item : items) {
+            const auto entry = std::any_cast<FileTreeEntry>(&item->getUserData());
+            if (!entry || !entry->directory) {
+                continue;
+            }
+            if (loaded.contains(entry->path)) {
+                loadFilterDirectories(item->children);
+            } else if (!pending.contains(entry->path)) {
+                requestListing(entry->path);
+            }
         }
     }
 

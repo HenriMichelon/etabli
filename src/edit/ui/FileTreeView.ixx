@@ -36,6 +36,7 @@ export namespace etabli::edit {
             std::shared_ptr<const IgnoreRules> rules,
             std::set<std::filesystem::path> expandedDirectories);
         std::set<std::filesystem::path> getExpandedDirectories() const;
+        void setNameFilter(const std::string &text);
         void setIgnorePatterns(std::shared_ptr<const IgnoreRules> rules);
         void refreshDirectories(const std::set<std::filesystem::path> &directories);
         void refreshLoadedDirectories();
@@ -68,6 +69,7 @@ export namespace etabli::edit {
             std::size_t request,
             const std::vector<FileTreeEntry> &entries);
         void expandDirectories(const std::list<std::shared_ptr<Item>> &items);
+        void loadFilterDirectories(const std::list<std::shared_ptr<Item>> &items);
         void forgetDirectory(const std::filesystem::path &directory);
         std::shared_ptr<Item> findDirectory(const std::filesystem::path &directory) const;
     };

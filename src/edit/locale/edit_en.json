@@ -140,6 +140,7 @@
     "open_project": "Open Project…",
     "recent_projects": "Recent Projects",
     "files_tab": "Files",
+    "files_filter": "Filter files and folders by name",
     "tab_terminal": "Terminal",
     "hint_terminal_clear": "Clear terminal screen and scrollback",
     "hint_terminal_restart": "Restart terminal session",
