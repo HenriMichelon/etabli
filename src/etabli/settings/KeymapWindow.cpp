@@ -27,6 +27,28 @@ namespace etabli {
             std::pair{ShortcutContext::NAME_INPUT, "etabli_keymap_name_input"},
             std::pair{ShortcutContext::LOCATION_INPUT, "etabli_keymap_location_input"},
         };
+
+        std::string bindingLabel(const ShortcutBinding &binding) {
+            if (const auto *chord = std::get_if<KeyChord>(&binding)) {
+                return chord->shortcut();
+            }
+            const auto &modifiers = std::get<ClickChord>(binding).modifiers;
+            std::string label;
+            if (modifiers.ctrl) {
+                label += "Ctrl+";
+            }
+            if (modifiers.shift) {
+                label += "Shift+";
+            }
+            if (modifiers.alt) {
+                label += "Alt+";
+            }
+            if (modifiers.super) {
+                label += "Super+";
+            }
+            label += _T("etabli_keymap_click");
+            return label;
+        }
     }
 
     KeymapWindow::KeymapWindow(
@@ -89,12 +111,15 @@ namespace etabli {
             if (captureIndex) {
                 showCurrent();
             } else if ((captureIndex = selectedBinding())) {
-                status->setText(_T("etabli_keymap_capture"));
+                const auto &entry = Keymap::instance().getEntries()[*captureIndex];
+                status->setText(
+                    std::holds_alternative<ClickChord>(entry.defaultBinding) ? _T("etabli_keymap_capture_click")
+                                                                             : _T("etabli_keymap_capture"));
             }
         });
         connect(*clear, [this] {
             if (const auto index = selectedBinding()) {
-                const auto result = Keymap::instance().setChord(*index, {});
+                const auto result = Keymap::instance().setBinding(*index, {});
                 showCurrent();
                 if (result == ShortcutUpdate::SAVE_FAILED) {
                     status->setText(_T("etabli_keymap_save_failed"));
@@ -129,7 +154,7 @@ namespace etabli {
                 const auto &entry = entries[index];
                 if (entry.context == groups[group].first) {
                     visibleBindings.push_back(index);
-                    labels.push_back(std::format("{} ({})", _T(entry.label), entry.defaultChord.shortcut()));
+                    labels.push_back(std::format("{} ({})", _T(entry.label), bindingLabel(entry.defaultBinding)));
                     if (entry.id == restoredSelection) {
                         selected = labels.back();
                     }
@@ -162,8 +187,8 @@ namespace etabli {
         captureIndex.reset();
         status->setText({});
         if (const auto index = selectedBinding()) {
-            const auto &chord = Keymap::instance().getEntries()[*index].chord;
-            current->setText(chord ? chord->shortcut() : _T("etabli_keymap_unassigned"));
+            const auto &binding = Keymap::instance().getEntries()[*index].binding;
+            current->setText(binding ? bindingLabel(*binding) : _T("etabli_keymap_unassigned"));
         } else {
             current->setText({});
         }
@@ -177,8 +202,19 @@ namespace etabli {
         if (input.code == KeyCode::keypadEnter) {
             input.code = KeyCode::enter;
         }
-        if (const auto chord = KeyChord::fromInput(input)) {
-            switch (Keymap::instance().setChord(*captureIndex, chord)) {
+        constexpr auto spaceKey = static_cast<KeyCode>(57);
+        const auto &entry = Keymap::instance().getEntries()[*captureIndex];
+        std::optional<ShortcutBinding> binding;
+        if (std::holds_alternative<ClickChord>(entry.defaultBinding)) {
+            if (input.code != spaceKey) {
+                return true;
+            }
+            binding = ClickChord{input.modifiers};
+        } else if (const auto chord = KeyChord::fromInput(input)) {
+            binding = *chord;
+        }
+        if (binding) {
+            switch (Keymap::instance().setBinding(*captureIndex, binding)) {
             case ShortcutUpdate::SAVED:
                 showCurrent();
                 break;

@@ -14,6 +14,7 @@ export namespace etabli {
         FORWARD,
         PARENT,
         OPEN,
+        OPEN_IN_CURRENT_WINDOW,
         COPY,
         CUT,
         PASTE,
@@ -28,13 +29,19 @@ export namespace etabli {
     };
     enum class ShortcutUpdate { SAVED, CONFLICT, SAVE_FAILED };
 
+    struct ClickChord {
+        KeyModifiers modifiers;
+    };
+
+    using ShortcutBinding = std::variant<KeyChord, ClickChord>;
+
     struct ShortcutEntry {
         ShortcutContext context;
         ShortcutCommand command;
         const char *id;
         const char *label;
-        KeyChord defaultChord;
-        std::optional<KeyChord> chord{defaultChord};
+        ShortcutBinding defaultBinding;
+        std::optional<ShortcutBinding> binding{defaultBinding};
     };
 
     class Keymap {
@@ -45,9 +52,12 @@ export namespace etabli {
         ShortcutCommand match(
             ShortcutContext context,
             const Key &key) const;
-        ShortcutUpdate setChord(
+        ShortcutCommand matchClick(
+            ShortcutContext context,
+            const KeyModifiers &modifiers) const;
+        ShortcutUpdate setBinding(
             std::size_t index,
-            std::optional<KeyChord> chord);
+            std::optional<ShortcutBinding> binding);
         bool reset();
 
     private:

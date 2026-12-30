@@ -150,9 +150,12 @@ namespace etabli {
         const auto connectView = [this](const ui::Widget &widget) {
             subscribe(ui::UIEvent::OnClickItem, widget.id, [this](const auto &event) {
                 if (event.payload.item) {
+                    const auto command = Keymap::instance().matchClick(
+                        ShortcutContext::FILE_SELECTION,
+                        event.payload.modifiers);
                     activate(
                         event.payload.item->template getUserData<std::filesystem::path>(),
-                        event.payload.modifiers.alt ? Activation::OPEN : Activation::ITEM_CLICK);
+                        command == ShortcutCommand::OPEN_IN_CURRENT_WINDOW ? Activation::OPEN : Activation::ITEM_CLICK);
                 }
             });
             subscribe(ui::UIEvent::OnMouseDown, widget.id, [this](const auto &event) {

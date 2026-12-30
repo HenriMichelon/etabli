@@ -9,52 +9,109 @@ import etabli.window_event;
 namespace etabli {
     namespace {
         constexpr ShortcutEntry defaults[]{
-            {ShortcutContext::APPLICATIONS, ShortcutCommand::LAUNCH, "launch", "etabli_open", {KeyCode::enter}},
-            {ShortcutContext::FILES, ShortcutCommand::REFRESH, "refresh", "etabli_refresh", {KeyCode::f5}},
-            {ShortcutContext::FILES, ShortcutCommand::BACK, "back", "etabli_back", {KeyCode::left, {.alt = true}}},
+            {ShortcutContext::APPLICATIONS, ShortcutCommand::LAUNCH, "launch", "etabli_open", KeyChord{KeyCode::enter}},
+            {ShortcutContext::FILES, ShortcutCommand::REFRESH, "refresh", "etabli_refresh", KeyChord{KeyCode::f5}},
+            {ShortcutContext::FILES,
+             ShortcutCommand::BACK,
+             "back",
+             "etabli_back",
+             KeyChord{KeyCode::left, {.alt = true}}},
             {ShortcutContext::FILES,
              ShortcutCommand::FORWARD,
              "forward",
              "etabli_forward",
-             {KeyCode::right, {.alt = true}}},
-            {ShortcutContext::FILES, ShortcutCommand::PARENT, "parent", "etabli_parent", {KeyCode::up, {.alt = true}}},
-            {ShortcutContext::FILE_SELECTION, ShortcutCommand::OPEN, "open", "etabli_open", {KeyCode::enter}},
-            {ShortcutContext::FILE_SELECTION, ShortcutCommand::COPY, "copy", "etabli_copy", {U'C', {.ctrl = true}}},
-            {ShortcutContext::FILE_SELECTION, ShortcutCommand::CUT, "cut", "etabli_cut", {U'X', {.ctrl = true}}},
-            {ShortcutContext::FILE_SELECTION, ShortcutCommand::PASTE, "paste", "etabli_paste", {U'V', {.ctrl = true}}},
+             KeyChord{KeyCode::right, {.alt = true}}},
+            {ShortcutContext::FILES,
+             ShortcutCommand::PARENT,
+             "parent",
+             "etabli_parent",
+             KeyChord{KeyCode::up, {.alt = true}}},
+            {ShortcutContext::FILE_SELECTION, ShortcutCommand::OPEN, "open", "etabli_open", KeyChord{KeyCode::enter}},
+            {ShortcutContext::FILE_SELECTION,
+             ShortcutCommand::OPEN_IN_CURRENT_WINDOW,
+             "open_in_current_window",
+             "etabli_open_in_current_window",
+             ClickChord{{.super = true}}},
+            {ShortcutContext::FILE_SELECTION,
+             ShortcutCommand::COPY,
+             "copy",
+             "etabli_copy",
+             KeyChord{U'C', {.ctrl = true}}},
+            {ShortcutContext::FILE_SELECTION,
+             ShortcutCommand::CUT,
+             "cut",
+             "etabli_cut",
+             KeyChord{U'X', {.ctrl = true}}},
+            {ShortcutContext::FILE_SELECTION,
+             ShortcutCommand::PASTE,
+             "paste",
+             "etabli_paste",
+             KeyChord{U'V', {.ctrl = true}}},
             {ShortcutContext::FILE_SELECTION,
              ShortcutCommand::NEW_FOLDER,
              "new_folder",
              "etabli_new_folder",
-             {KeyCode::insert}},
-            {ShortcutContext::FILE_SELECTION, ShortcutCommand::RENAME, "rename", "etabli_rename", {KeyCode::f2}},
-            {ShortcutContext::FILE_SELECTION, ShortcutCommand::TRASH, "trash", "etabli_trash", {KeyCode::deleteKey}},
+             KeyChord{KeyCode::insert}},
+            {ShortcutContext::FILE_SELECTION,
+             ShortcutCommand::RENAME,
+             "rename",
+             "etabli_rename",
+             KeyChord{KeyCode::f2}},
+            {ShortcutContext::FILE_SELECTION,
+             ShortcutCommand::TRASH,
+             "trash",
+             "etabli_trash",
+             KeyChord{KeyCode::deleteKey}},
             {ShortcutContext::WINDOWS,
              ShortcutCommand::CLOSE_WINDOW,
              "close_window",
              "etabli_close_window",
-             {U'W', {.ctrl = true}}},
+             KeyChord{U'W', {.ctrl = true}}},
             {ShortcutContext::CONTROLS,
              ShortcutCommand::ACTIVATE_CONTROL,
              "activate_control",
              "etabli_activate_control",
-             {KeyCode::enter}},
+             KeyChord{KeyCode::enter}},
             {ShortcutContext::NAME_INPUT,
              ShortcutCommand::CONFIRM_NAME,
              "confirm_name",
              "etabli_confirm_name",
-             {KeyCode::enter}},
+             KeyChord{KeyCode::enter}},
             {ShortcutContext::NAME_INPUT,
              ShortcutCommand::CANCEL_NAME,
              "cancel_name",
              "etabli_cancel_name",
-             {KeyCode::escape}},
+             KeyChord{KeyCode::escape}},
             {ShortcutContext::LOCATION_INPUT,
              ShortcutCommand::CONFIRM_LOCATION,
              "confirm_location",
              "etabli_confirm_location",
-             {KeyCode::enter}},
+             KeyChord{KeyCode::enter}},
         };
+
+        std::optional<ShortcutBinding> decodeBinding(
+            const std::string &value,
+            const ShortcutBinding &defaultBinding) {
+            if (std::holds_alternative<ClickChord>(defaultBinding)) {
+                if (value.size() == 2 && value[0] == 'm' && value[1] >= 'A' && value[1] <= 'P') {
+                    const auto mask = value[1] - 'A';
+                    return ClickChord{{bool(mask & 1), bool(mask & 2), bool(mask & 4), bool(mask & 8)}};
+                }
+            } else if (const auto chord = decodeChord(value)) {
+                return *chord;
+            }
+            return {};
+        }
+
+        std::string encodeBinding(const std::optional<ShortcutBinding> &binding) {
+            if (!binding) {
+                return {};
+            }
+            if (const auto *click = std::get_if<ClickChord>(&*binding)) {
+                return {'m', static_cast<char>('A' + modifierMask(click->modifiers))};
+            }
+            return encodeChord(std::get<KeyChord>(*binding));
+        }
 
         bool applies(
             ShortcutContext entry,
@@ -94,9 +151,9 @@ namespace etabli {
                 if (value.isString()) {
                     const auto encoded = value.getString();
                     if (encoded.empty()) {
-                        entry.chord.reset();
-                    } else if (const auto chord = decodeChord(encoded)) {
-                        entry.chord = chord;
+                        entry.binding.reset();
+                    } else if (const auto binding = decodeBinding(encoded, entry.defaultBinding)) {
+                        entry.binding = binding;
                     }
                 }
             }
@@ -117,27 +174,43 @@ namespace etabli {
             input.code = KeyCode::enter;
         }
         for (const auto &entry : entries) {
-            if (applies(entry.context, context) && entry.chord && entry.chord->matches(input)) {
-                return entry.command;
+            if (entry.binding && applies(entry.context, context)) {
+                if (const auto *chord = std::get_if<KeyChord>(&*entry.binding); chord && chord->matches(input)) {
+                    return entry.command;
+                }
             }
         }
         return ShortcutCommand::NONE;
     }
 
-    ShortcutUpdate Keymap::setChord(
+    ShortcutCommand Keymap::matchClick(
+        ShortcutContext context,
+        const KeyModifiers &modifiers) const {
+        for (const auto &entry : entries) {
+            if (entry.binding && applies(entry.context, context)) {
+                if (const auto *click = std::get_if<ClickChord>(&*entry.binding);
+                    click && modifierMask(click->modifiers) == modifierMask(modifiers)) {
+                    return entry.command;
+                }
+            }
+        }
+        return ShortcutCommand::NONE;
+    }
+
+    ShortcutUpdate Keymap::setBinding(
         std::size_t index,
-        std::optional<KeyChord> chord) {
+        std::optional<ShortcutBinding> binding) {
         const auto &selected = entries.at(index);
-        if (chord) {
+        if (binding) {
             for (const auto &entry : entries) {
-                if (&entry != &selected && entry.chord && overlaps(entry.context, selected.context) &&
-                    encodeChord(entry.chord) == encodeChord(chord)) {
+                if (&entry != &selected && entry.binding && overlaps(entry.context, selected.context) &&
+                    encodeBinding(entry.binding) == encodeBinding(binding)) {
                     return ShortcutUpdate::CONFLICT;
                 }
             }
         }
         auto updated = entries;
-        updated[index].chord = chord;
+        updated[index].binding = binding;
         return save(std::move(updated)) ? ShortcutUpdate::SAVED : ShortcutUpdate::SAVE_FAILED;
     }
 
@@ -149,7 +222,7 @@ namespace etabli {
             const auto document = store.load();
             const auto root = document.getRoot();
             for (const auto &entry : updated) {
-                root.set(entry.id, encodeChord(entry.chord));
+                root.set(entry.id, encodeBinding(entry.binding));
             }
             store.save(document);
             entries = std::move(updated);
