@@ -349,6 +349,7 @@ namespace etabli {
                     navigate(path);
                 }
             } else {
+                ctx().events.push(SHOW_WAIT_CURSOR);
                 openFile(path);
             }
         } catch (const std::exception &error) {

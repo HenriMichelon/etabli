@@ -19,6 +19,7 @@ export namespace etabli {
     };
 
     inline constexpr Event<DirectoryRequest> OPEN_DIRECTORY{};
+    inline constexpr Event<> SHOW_WAIT_CURSOR{};
     inline constexpr Event<> OPEN_TRASH{};
     inline constexpr Event<> OPEN_SETTINGS{};
     inline constexpr Event<> OPEN_SCREENSHOT{};

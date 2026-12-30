@@ -42,9 +42,10 @@ namespace etabli {
             openCategory(request.id, {}, request.source ? this->windows.find(*request.source) : nullptr);
         });
         subscriptions.subscribe(LAUNCH_TOOL, [this](const auto &event) { launch(event.payload); });
+        subscriptions.subscribe(SHOW_WAIT_CURSOR, [this](const auto &) { showWaitCursor(); });
         subscriptions.subscribe(MainLoop::PROCESS, [this](const auto &) {
-            if (launchCursorDeadline && std::chrono::steady_clock::now() >= *launchCursorDeadline) {
-                clearLaunchCursor();
+            if (waitCursorDeadline && std::chrono::steady_clock::now() >= *waitCursorDeadline) {
+                clearWaitCursor();
             }
         });
     }
@@ -106,7 +107,7 @@ namespace etabli {
     void Applications::launch(const std::string &id) {
         const auto *entry = catalog.find(DesktopEntryKind::TOOL, id);
         if (!entry) {
-            clearLaunchCursor();
+            clearWaitCursor();
             ctx().events.push(TOOL_LAUNCH_FAILED, {id, {}});
             return;
         }
@@ -119,16 +120,21 @@ namespace etabli {
         try {
             catalog.launch(*entry);
         } catch (const std::exception &error) {
-            clearLaunchCursor();
+            clearWaitCursor();
             ctx().events.push(TOOL_LAUNCH_FAILED, {entry->label, error.what()});
             return;
         }
-        launchCursorDeadline = std::chrono::steady_clock::now() + std::chrono::seconds{1};
+        showWaitCursor();
         ctx().events.push(TOOL_LAUNCHED);
     }
 
-    void Applications::clearLaunchCursor() {
-        launchCursorDeadline.reset();
+    void Applications::showWaitCursor() {
+        windows.setMouseCursorOverride(MouseCursor::wait);
+        waitCursorDeadline = std::chrono::steady_clock::now() + std::chrono::seconds{1};
+    }
+
+    void Applications::clearWaitCursor() {
+        waitCursorDeadline.reset();
         windows.setMouseCursorOverride(std::nullopt);
     }
 
