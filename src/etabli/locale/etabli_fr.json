@@ -238,6 +238,7 @@
     "etabli_file": "Fichier",
     "etabli_show_icons": "Afficher les icônes",
     "etabli_show_list": "Afficher la liste",
+    "etabli_utilities": "Utilitaires",
     "etabli_screenshot": "Capture d’écran",
     "etabli_screenshot_print": "Capture d’écran · Impr. écran",
     "etabli_keymap_desktop": "Bureau",
@@ -253,6 +254,5 @@
     "etabli_screenshot_window": "Fenêtre",
     "etabli_screenshot_rectangle": "Rectangle",
     "etabli_screenshot_delay": "Délai avant la capture",
-    "etabli_screenshot_seconds": "secondes",
-    "etabli_screenshot_cancel": "Annuler"
+    "etabli_screenshot_seconds": "secondes"
 }

@@ -1,6 +1,5 @@
 module;
 #include <cerrno>
-#include <gtk/gtk.h>
 #include <poll.h>
 #include <sys/mman.h>
 #include <unistd.h>
@@ -9,7 +8,6 @@ module;
 module etabli.screenshot.wayland;
 
 import std;
-import etabli.locale;
 import etabli.screenshot.capture;
 
 extern "C" {
@@ -530,190 +528,55 @@ namespace etabli {
             }
         };
 
-        struct Picker {
-            const Desktop &desktop;
-            std::vector<Area> windows;
-            GtkDialog *dialog{};
-            bool windowMode{};
-            bool dragging{};
-            int startX{};
-            int startY{};
-            std::optional<Area> selection;
-            double scale{1.0};
-            double offsetX{};
-            double offsetY{};
-
-            std::pair<
-                int,
-                int>
-            position(
-                double x,
-                double y) const {
-                const auto &bounds = desktop.area;
-                return {
-                    bounds.x + int(std::clamp((x - offsetX) / scale, 0.0, double(bounds.width))),
-                    bounds.y + int(std::clamp((y - offsetY) / scale, 0.0, double(bounds.height)))};
-            }
-
-            void update(
-                double x,
-                double y) {
-                const auto [px, py] = position(x, y);
-                if (windowMode) {
-                    if (x < offsetX || y < offsetY || x >= offsetX + desktop.area.width * scale ||
-                        y >= offsetY + desktop.area.height * scale) {
-                        selection.reset();
-                        return;
-                    }
-                    const auto match = std::ranges::find_if(windows, [=](const auto &area) {
-                        return area.contains(px, py);
-                    });
-                    selection = match == windows.end() ? std::nullopt
-                                                       : std::optional{intersection(*match, desktop.area)};
-                } else if (dragging) {
-                    selection = Area{
-                        std::min(startX, px),
-                        std::min(startY, py),
-                        std::abs(startX - px),
-                        std::abs(startY - py)};
-                }
-            }
-        };
-
-        std::optional<Area> pickArea(
-            Desktop &desktop,
-            std::vector<Area> windows,
-            bool windowMode) {
-            auto *dialog = GTK_DIALOG(gtk_dialog_new());
-            gtk_window_set_title(
-                GTK_WINDOW(dialog),
-                _T(windowMode ? "etabli_screenshot_window" : "etabli_screenshot_rectangle").c_str());
-            gtk_window_set_default_size(GTK_WINDOW(dialog), 960, 640);
-            gtk_window_set_icon_name(GTK_WINDOW(dialog), "etabli-screenshot");
-            gtk_dialog_add_button(dialog, _T("etabli_trash_cancel").c_str(), GTK_RESPONSE_CANCEL);
-            auto *content = GTK_BOX(gtk_dialog_get_content_area(dialog));
-            auto *image = gtk_drawing_area_new();
-            gtk_box_pack_start(content, image, TRUE, TRUE, 0);
-            gtk_widget_add_events(image, GDK_BUTTON_PRESS_MASK | GDK_BUTTON_RELEASE_MASK | GDK_POINTER_MOTION_MASK);
-            Picker picker{desktop, std::move(windows), dialog, windowMode};
-
-            const auto draw = +[](GtkWidget *widget, cairo_t *cr, gpointer data) -> gboolean {
-                auto &picker = *static_cast<Picker *>(data);
-                const auto &desktop = picker.desktop;
-                const auto &area = desktop.area;
-                const auto width = gtk_widget_get_allocated_width(widget);
-                const auto height = gtk_widget_get_allocated_height(widget);
-                picker.scale = std::min(double(width) / area.width, double(height) / area.height);
-                picker.offsetX = (width - area.width * picker.scale) * 0.5;
-                picker.offsetY = (height - area.height * picker.scale) * 0.5;
-                cairo_translate(cr, picker.offsetX, picker.offsetY);
-                cairo_scale(cr, picker.scale, picker.scale);
-                const std::unique_ptr<cairo_surface_t, decltype(&cairo_surface_destroy)> surface{
-                    cairo_image_surface_create_for_data(
-                        const_cast<unsigned char *>(desktop.pixels.data()),
-                        CAIRO_FORMAT_ARGB32,
-                        desktop.width,
-                        desktop.height,
-                        desktop.width * 4),
-                    cairo_surface_destroy};
-                cairo_save(cr);
-                cairo_scale(cr, double(area.width) / desktop.width, double(area.height) / desktop.height);
-                cairo_set_source_surface(cr, surface.get(), 0, 0);
-                cairo_paint(cr);
-                cairo_restore(cr);
-                if (picker.selection && picker.selection->valid()) {
-                    const auto &selection = *picker.selection;
-                    cairo_set_line_width(cr, 2.0 / picker.scale);
-                    cairo_set_source_rgb(cr, 1.0, 1.0, 1.0);
-                    cairo_rectangle(cr, selection.x - area.x, selection.y - area.y, selection.width, selection.height);
-                    cairo_stroke(cr);
-                }
-                return TRUE;
-            };
-
-            const auto motion = +[](GtkWidget *widget, GdkEventMotion *event, gpointer data) -> gboolean {
-                static_cast<Picker *>(data)->update(event->x, event->y);
-                gtk_widget_queue_draw(widget);
-                return TRUE;
-            };
-
-            const auto press = +[](GtkWidget *, GdkEventButton *event, gpointer data) -> gboolean {
-                auto &picker = *static_cast<Picker *>(data);
-                if (event->button == 1) {
-                    if (!picker.windowMode) {
-                        std::tie(picker.startX, picker.startY) = picker.position(event->x, event->y);
-                        picker.dragging = true;
-                    }
-                    picker.update(event->x, event->y);
-                }
-                return TRUE;
-            };
-
-            const auto release = +[](GtkWidget *, GdkEventButton *event, gpointer data) -> gboolean {
-                auto &picker = *static_cast<Picker *>(data);
-                if (event->button == 1) {
-                    picker.update(event->x, event->y);
-                    picker.dragging = false;
-                    if (picker.selection && picker.selection->valid()) {
-                        gtk_dialog_response(picker.dialog, GTK_RESPONSE_ACCEPT);
-                    }
-                }
-                return TRUE;
-            };
-
-            g_signal_connect(image, "draw", G_CALLBACK(draw), &picker);
-            g_signal_connect(image, "motion-notify-event", G_CALLBACK(motion), &picker);
-            g_signal_connect(image, "button-press-event", G_CALLBACK(press), &picker);
-            g_signal_connect(image, "button-release-event", G_CALLBACK(release), &picker);
-            gtk_widget_show_all(GTK_WIDGET(dialog));
-            const auto response = gtk_dialog_run(dialog);
-            gtk_widget_destroy(GTK_WIDGET(dialog));
-            return response == GTK_RESPONSE_ACCEPT ? picker.selection : std::nullopt;
-        }
     }
 
-    ScreenshotResult captureWayland(
-        ScreenshotOptions options,
+    std::expected<
+        WaylandScreenshotPreview,
+        ScreenshotResult>
+    captureWaylandPreview(
+        ScreenshotMode mode,
         const std::optional<std::string> &windows,
-        const std::filesystem::path &path,
-        std::stop_token stop) {
-        const bool windowMode = options.mode == ScreenshotMode::WINDOW;
-        std::vector<Area> candidates;
-        if (windowMode) {
+        const std::filesystem::path &path) {
+        std::optional<std::vector<ScreenshotRegion>> targets;
+        if (mode == ScreenshotMode::WINDOW) {
             if (!windows) {
-                return ScreenshotResult::FAILED;
+                return std::unexpected{ScreenshotResult::FAILED};
             }
+            targets.emplace();
             std::istringstream rectangles{*windows};
-            Area candidate;
+            ScreenshotRegion candidate{};
             char comma{};
             char separator{};
             while (rectangles >> candidate.x >> comma >> candidate.y >> candidate.width >> separator >>
                    candidate.height) {
-                if (comma == ',' && separator == 'x' && candidate.valid()) {
-                    candidates.push_back(candidate);
+                if (comma == ',' && separator == 'x' && candidate.width > 0 && candidate.height > 0) {
+                    targets->push_back(candidate);
                 }
             }
-            if (candidates.empty()) {
-                return ScreenshotResult::CANCELLED;
+            if (targets->empty()) {
+                return std::unexpected{ScreenshotResult::CANCELLED};
             }
         }
 
-        std::optional<Area> selection;
-        if (options.mode != ScreenshotMode::SCREEN) {
-            CaptureConnection connection;
-            if (!gtk_init_check(nullptr, nullptr) || !connection.connect()) {
-                return ScreenshotResult::FAILED;
-            }
-            auto desktop = connection.capture({}, stop);
-            if (!desktop) {
-                return stop.stop_requested() ? ScreenshotResult::CANCELLED : ScreenshotResult::FAILED;
-            }
-            selection = pickArea(*desktop, std::move(candidates), windowMode);
-            if (!selection || !waitForScreenshot(std::chrono::milliseconds{150}, stop)) {
-                return ScreenshotResult::CANCELLED;
-            }
+        CaptureConnection connection;
+        if (!connection.connect()) {
+            return std::unexpected{ScreenshotResult::FAILED};
         }
+        const auto desktop = connection.capture({}, {});
+        if (!desktop || !writeScreenshotPng(path, desktop->width, desktop->height, desktop->pixels)) {
+            return std::unexpected{ScreenshotResult::FAILED};
+        }
+        const auto &area = desktop->area;
+        return WaylandScreenshotPreview{{area.x, area.y, area.width, area.height}, std::move(targets)};
+    }
 
+    ScreenshotResult captureWayland(
+        ScreenshotOptions options,
+        const std::optional<ScreenshotRegion> &region,
+        const std::filesystem::path &path,
+        std::stop_token stop) {
+        const auto selection = region ? std::optional{Area{region->x, region->y, region->width, region->height}}
+                                      : std::nullopt;
         if (!waitForScreenshot(std::chrono::seconds{options.delay}, stop)) {
             return ScreenshotResult::CANCELLED;
         }

@@ -130,7 +130,7 @@ namespace etabli {
     ScreenshotResult captureScreenshot(
         ScreenshotOptions options,
         WindowSystem,
-        const std::optional<std::string> &,
+        const std::optional<ScreenshotRegion> &,
         const std::filesystem::path &path,
         std::stop_token stop) {
         if (stop.stop_requested()) {

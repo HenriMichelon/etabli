@@ -46,8 +46,12 @@ namespace etabli::edit {
         updateButtons();
 
         const auto run = [this](const auto &) {
-            if (const auto *command = selectedCommand(); runButton->isEnabled() && command) {
-                ctx().events.push(GO_RUN, command->name, projectId);
+            if (runButton->isEnabled()) {
+                if (const auto *command = selectedCommand()) {
+                    ctx().events.push(GO_RUN, command->name, projectId);
+                } else if (canRunFile) {
+                    ctx().events.push(GO_RUN, std::string{}, projectId);
+                }
             }
         };
         subscribe(ui::UIEvent::OnClick, runButton->id, run);
@@ -73,9 +77,10 @@ namespace etabli::edit {
             }
         });
         subscribe(GO_STATE_CHANGED, projectId, [this](const auto &event) {
-            const auto &[state, name, loading, failed, ready, target, locked] = event.payload;
+            const auto &[state, name, loading, failed, ready, target, locked, fileReady] = event.payload;
             stopTarget = target;
             canLaunch = ready;
+            canRunFile = fileReady;
             selector->setPlaceHolder(
                 locked && !name.empty() ? name
                                         : _T(loading  ? "toolbar_go_discovering"
@@ -109,6 +114,7 @@ namespace etabli::edit {
         debugButton.reset();
         stopButton.reset();
         commands.clear();
+        canRunFile = false;
     }
 
     void GoToolBar::resizeControls() {
@@ -124,7 +130,7 @@ namespace etabli::edit {
     }
 
     void GoToolBar::updateButtons() const {
-        runButton->setEnabled(canLaunch);
+        runButton->setEnabled(canLaunch || canRunFile);
         debugButton->setEnabled(canLaunch);
         const auto command = std::ranges::find(commands, stopTarget, &GoCommandState::name);
         stopButton->setEnabled(

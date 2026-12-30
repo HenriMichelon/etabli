@@ -14,6 +14,9 @@ export namespace etabli {
         std::string category;
     };
 
+    inline constexpr std::string_view UTILITIES_CATEGORY_ID = "etabli.utilities";
+    inline constexpr std::string_view SCREENSHOT_TOOL_ID = "etabli.screenshot";
+
     class ToolCatalog {
     public:
         ToolCatalog();
@@ -28,5 +31,7 @@ export namespace etabli {
 
     private:
         std::vector<DesktopEntry> entries;
+
+        void loadPlatformEntries();
     };
 }

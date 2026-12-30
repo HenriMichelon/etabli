@@ -12,6 +12,13 @@ export namespace etabli {
         int delay{};
     };
 
+    struct ScreenshotRegion {
+        int x;
+        int y;
+        int width;
+        int height;
+    };
+
     void openScreenshotFile(const std::filesystem::path &path);
     std::filesystem::path createScreenshotPath();
     void removeScreenshot(const std::filesystem::path &path);
@@ -26,7 +33,7 @@ export namespace etabli {
     ScreenshotResult captureScreenshot(
         ScreenshotOptions options,
         WindowSystem system,
-        const std::optional<std::string> &windows,
+        const std::optional<ScreenshotRegion> &region,
         const std::filesystem::path &path,
         std::stop_token stop);
     std::filesystem::path chooseScreenshotDestination(const std::filesystem::path &suggested);

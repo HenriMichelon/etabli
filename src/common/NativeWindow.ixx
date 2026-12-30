@@ -47,6 +47,7 @@ export namespace etabli {
         NativeWindow *popupParent = nullptr;
         Rect popupAnchor;
         bool paceWaylandFrames = false;
+        bool resizable = true;
     };
 
     class NativeWindow : public UniqueResource {

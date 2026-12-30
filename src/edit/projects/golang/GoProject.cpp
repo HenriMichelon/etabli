@@ -16,6 +16,7 @@ import etabli.edit.projects.golang.output_panel;
 import etabli.edit.projects.golang.toolbar;
 import etabli.edit.sources.debug_panel;
 import etabli.edit.sources.debug_session;
+import etabli.edit.sources.lsp_types;
 import etabli.edit.ui.panel.bottom;
 import etabli.native_window;
 import etabli.edit.ui.theme;
@@ -26,6 +27,7 @@ import etabli.locale;
 import etabli.log;
 import etabli.process_runner;
 import etabli.resources.unique;
+import etabli.signal_manager;
 import etabli.timer;
 import etabli.timers;
 import etabli.ui.core;
@@ -84,6 +86,12 @@ namespace etabli::edit {
         });
         subscriptions.subscribe(GO_RUN, eventTarget.id, [this](const auto &event) {
             launchSelected(event.payload, false);
+        });
+        subscriptions.subscribe(SOURCE_CARET_MOVED, [this](const auto &event) {
+            if (event.windowId == windowId && active && discovered && !discovery && commands.empty() &&
+                (!launchProfiles || !launchProfiles->getSelected())) {
+                publishState();
+            }
         });
         subscriptions.subscribe(GO_BUILD_FINISHED, eventTarget.id, [this](const auto &event) {
             const auto &[name, code] = event.payload;
@@ -151,6 +159,24 @@ namespace etabli::edit {
             .targets = commands};
     }
 
+    std::optional<LaunchProfile> GoProject::getActiveFileProfile() const {
+        if (!discovered || discovery || !commands.empty() || (launchProfiles && launchProfiles->getSelected())) {
+            return std::nullopt;
+        }
+        std::optional<SymbolLocation> source;
+        ctx().signals.fire(QUERY_ACTIVE_SOURCE, {windowId, source});
+        if (!source || source->path.extension() != ".go" ||
+            source->path.filename().u8string().ends_with(u8"_test.go")) {
+            return std::nullopt;
+        }
+        const auto relative = source->path.lexically_relative(directory);
+        if (relative.empty() || *relative.begin() == "..") {
+            return std::nullopt;
+        }
+        const auto path = source->path.u8string();
+        return LaunchProfile{.target = std::string{path.begin(), path.end()}, .directory = source->path.parent_path()};
+    }
+
     void GoProject::launchSelected(
         const std::string &name,
         const bool debug) {
@@ -158,6 +184,12 @@ namespace etabli::edit {
             return;
         }
         try {
+            if (!debug) {
+                if (const auto file = getActiveFileProfile()) {
+                    run(*file, true, true);
+                    return;
+                }
+            }
             const auto defaults = LaunchProfile{.target = name, .directory = directory};
             auto profile = launchProfiles ? launchProfiles->resolve(defaults) : defaults;
             if (executions.contains(profile.target) || !std::ranges::binary_search(commands, profile.target)) {
@@ -200,13 +232,19 @@ namespace etabli::edit {
     void GoProject::publishState() const {
         const auto profile = launchProfiles ? launchProfiles->getSelected() : nullptr;
         const auto &target = profile ? profile->target : selectedCommand;
+        const auto file = getActiveFileProfile();
+        auto stopTarget = file && executions.contains(file->target) ? file->target : target;
+        if (!profile && commands.empty() && !executions.empty() && !executions.contains(stopTarget)) {
+            stopTarget = executions.begin()->first;
+        }
         GoToolbarState state{
             .selection = target,
             .discovering = static_cast<bool>(discovery),
             .discoveryFailed = discoveryFailed,
             .canLaunch = !discovery && std::ranges::binary_search(commands, target) && !executions.contains(target),
-            .stopTarget = target,
-            .commandLocked = profile != nullptr};
+            .stopTarget = std::move(stopTarget),
+            .commandLocked = profile != nullptr,
+            .canRunFile = file && !executions.contains(file->target)};
         for (const auto &name : commands) {
             const auto execution = executions.find(name);
             state.commands.push_back(
@@ -338,9 +376,10 @@ namespace etabli::edit {
 
     void GoProject::run(
         const LaunchProfile &profile,
-        const bool revealOutput) {
+        const bool revealOutput,
+        const bool activeFile) {
         const auto &name = profile.target;
-        if (executions.contains(name) || !std::ranges::binary_search(commands, name)) {
+        if (executions.contains(name) || (!activeFile && !std::ranges::binary_search(commands, name))) {
             publishState();
             return;
         }
@@ -350,7 +389,7 @@ namespace etabli::edit {
         output->showCommand(name);
         try {
             auto execution = GoExecution{.profile = profile};
-            const auto customDirectory = profile.directory != directory;
+            const auto customDirectory = !activeFile && profile.directory != directory;
             if (customDirectory) {
                 execution.artifactDirectory = std::make_unique<LaunchOutputDirectory>();
             }

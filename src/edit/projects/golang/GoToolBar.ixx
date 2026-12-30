@@ -30,6 +30,7 @@ export namespace etabli::edit {
         std::shared_ptr<ui::Button> stopButton;
         std::vector<GoCommandState> commands;
         bool canLaunch{};
+        bool canRunFile{};
         std::string stopTarget;
 
         void resizeControls();

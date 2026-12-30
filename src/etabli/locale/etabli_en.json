@@ -238,6 +238,7 @@
     "etabli_file": "File",
     "etabli_show_icons": "Show icons",
     "etabli_show_list": "Show list",
+    "etabli_utilities": "Utilities",
     "etabli_screenshot": "Screenshot",
     "etabli_screenshot_print": "Screenshot · Print Screen",
     "etabli_keymap_desktop": "Desktop",
@@ -253,6 +254,5 @@
     "etabli_screenshot_window": "Window",
     "etabli_screenshot_rectangle": "Rectangle",
     "etabli_screenshot_delay": "Delay before capturing",
-    "etabli_screenshot_seconds": "seconds",
-    "etabli_screenshot_cancel": "Cancel"
+    "etabli_screenshot_seconds": "seconds"
 }

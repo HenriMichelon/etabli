@@ -187,7 +187,7 @@ namespace etabli {
     ScreenshotResult captureScreenshot(
         ScreenshotOptions options,
         WindowSystem system,
-        const std::optional<std::string> &windows,
+        [[maybe_unused]] const std::optional<ScreenshotRegion> &region,
         const std::filesystem::path &path,
         std::stop_token stop) {
         if (stop.stop_requested()) {
@@ -195,7 +195,7 @@ namespace etabli {
         }
         if (system == WindowSystem::wayland) {
 #ifdef ETABLI_SCREENSHOT_WAYLAND
-            return captureWayland(options, windows, path, stop);
+            return captureWayland(options, region, path, stop);
 #else
             return ScreenshotResult::FAILED;
 #endif

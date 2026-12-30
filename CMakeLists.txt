@@ -154,8 +154,7 @@ file(GLOB ETABLI_ICONS
         "${ETABLI_ICON_SRC_DIR}/*.svg"
         "${ETABLI_ICON_SRC_DIR}/cursors/*/*.svg"
         "${ETABLI_ICON_SRC_DIR}/edit.png"
-        "${ETABLI_ICON_SRC_DIR}/etabli.png"
-        "${ETABLI_ICON_SRC_DIR}/etabli-screenshot.png")
+        "${ETABLI_ICON_SRC_DIR}/etabli.png")
 foreach(ETABLI_ICON IN LISTS ETABLI_ICONS)
     etabli_copy_resource("${ETABLI_ICON_SRC_DIR}/${ETABLI_ICON}" "${ETABLI_ICON_DIR}/${ETABLI_ICON}")
 endforeach()
@@ -255,18 +254,13 @@ target_link_libraries(edit PRIVATE CURL::libcurl MbedTLS::mbedcrypto miniz)
 
 etabli_add_application(etabli "${ETABLI_SRC_DIR}" Etabli.rc)
 add_etabli_sqlite(etabli)
-target_link_libraries(etabli PRIVATE etabli_sqlite)
-set(SCREENSHOT_SRC_DIR "${CMAKE_CURRENT_SOURCE_DIR}/src/screenshot")
-etabli_add_application(etabli-screenshot "${SCREENSHOT_SRC_DIR}" Screenshot.rc)
-target_link_libraries(etabli-screenshot PRIVATE PNG::PNG)
-add_dependencies(etabli etabli-screenshot)
+target_link_libraries(etabli PRIVATE etabli_sqlite PNG::PNG)
+set(SCREENSHOT_SRC_DIR "${ETABLI_SRC_DIR}/screenshot")
 if(WIN32)
-    target_link_libraries(etabli PRIVATE user32)
-    target_link_libraries(etabli-screenshot PRIVATE user32 gdi32 dwmapi comdlg32 shell32)
+    target_link_libraries(etabli PRIVATE user32 gdi32 dwmapi comdlg32)
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     pkg_check_modules(ETABLI_SCREENSHOT_X11 REQUIRED IMPORTED_TARGET x11)
-    target_link_libraries(etabli PRIVATE PkgConfig::APPLICATIONS_XCB)
-    target_link_libraries(etabli-screenshot PRIVATE PkgConfig::ETABLI_SCREENSHOT_X11)
+    target_link_libraries(etabli PRIVATE PkgConfig::APPLICATIONS_XCB PkgConfig::ETABLI_SCREENSHOT_X11)
     if(NOT USE_WAYLAND)
         set_source_files_properties("${SCREENSHOT_SRC_DIR}/platform/linux/WaylandCapture.cpp" PROPERTIES HEADER_FILE_ONLY TRUE)
     endif()
@@ -284,10 +278,10 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND USE_WAYLAND)
             COMMAND "${WAYLAND_SCANNER}" private-code "${protocol}" "${protocol_code}"
             DEPENDS "${protocol}"
             VERBATIM)
-        target_sources(etabli-screenshot PRIVATE "${protocol_code}")
+        target_sources(etabli PRIVATE "${protocol_code}")
     endforeach()
-    target_compile_definitions(etabli-screenshot PRIVATE ETABLI_SCREENSHOT_WAYLAND)
-    target_link_libraries(etabli-screenshot PRIVATE PkgConfig::WAYLAND)
+    target_compile_definitions(etabli PRIVATE ETABLI_SCREENSHOT_WAYLAND)
+    target_link_libraries(etabli PRIVATE PkgConfig::WAYLAND)
 
     set(window_actions_xml "${SRC_DIR}/platform/wayland/protocols/etabli-window-actions-v1.xml")
     set(window_actions_code "${CMAKE_CURRENT_BINARY_DIR}/etabli-window-actions-protocol.c")
@@ -452,7 +446,6 @@ else()
 endif()
 add_dependencies(edit etabli_resources)
 add_dependencies(etabli etabli_resources)
-add_dependencies(etabli-screenshot etabli_resources)
 if(TARGET etabli-compositor)
     add_dependencies(etabli-compositor etabli_resources)
     set_target_properties(etabli-compositor PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${ETABLI_BUILD_ROOT}/bin")
@@ -460,9 +453,9 @@ if(TARGET etabli-compositor)
         set_target_properties(etabli-lock PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${ETABLI_BUILD_ROOT}/bin")
     endif()
 endif()
-set_target_properties(edit etabli etabli-screenshot PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${ETABLI_BUILD_ROOT}/bin")
+set_target_properties(edit etabli PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${ETABLI_BUILD_ROOT}/bin")
 
-install(TARGETS edit etabli etabli-screenshot RUNTIME DESTINATION bin CONFIGURATIONS Release)
+install(TARGETS edit etabli RUNTIME DESTINATION bin CONFIGURATIONS Release)
 install(DIRECTORY "${ETABLI_LOCALE_DIR}" "${SHADERS_BUILD_DIR}" "${ETABLI_THEME_DIR}" "${ETABLI_ICON_DIR}"
         DESTINATION . CONFIGURATIONS Release)
 
@@ -482,7 +475,7 @@ if(WIN32)
                     $shell = New-Object -ComObject WScript.Shell
                     New-Item -ItemType Directory -Force -Path $folder | Out-Null
                     $binPath = [IO.Path]::GetFullPath($env:ETABLI_INSTALL_BIN)
-                    foreach ($application in @(@{Name='Etabli'; Executable='etabli.exe'}, @{Name='Edit'; Executable='edit.exe'}, @{Name='Capture d’écran'; Executable='etabli-screenshot.exe'})) {
+                    foreach ($application in @(@{Name='Etabli'; Executable='etabli.exe'}, @{Name='Edit'; Executable='edit.exe'})) {
                         $target = Join-Path $binPath $application.Executable
                         $shortcut = $shell.CreateShortcut((Join-Path $folder ($application.Name + '.lnk')))
                         $shortcut.TargetPath = $target
@@ -518,11 +511,6 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     target_link_libraries(edit PRIVATE liblzma)
     pkg_check_modules(ETABLI_APPLICATION_MENU REQUIRED IMPORTED_TARGET gio-unix-2.0 gtk+-3.0)
     target_link_libraries(etabli PRIVATE PkgConfig::ETABLI_APPLICATION_MENU)
-    target_link_libraries(etabli-screenshot PRIVATE PkgConfig::ETABLI_APPLICATION_MENU)
-    install(FILES "${SCREENSHOT_SRC_DIR}/etabli-screenshot.desktop"
-            DESTINATION "${CMAKE_INSTALL_DATADIR}/applications" CONFIGURATIONS Release)
-    install(FILES "${ETABLI_ICON_SRC_DIR}/etabli-screenshot.svg"
-            DESTINATION "${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps" CONFIGURATIONS Release)
     install(FILES "${EDIT_SRC_DIR}/edit.desktop"
             DESTINATION "${CMAKE_INSTALL_DATADIR}/applications" CONFIGURATIONS Release RENAME etabli-edit.desktop)
     install(FILES "${ETABLI_ICON_SRC_DIR}/edit.png"

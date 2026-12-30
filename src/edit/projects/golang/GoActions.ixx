@@ -21,6 +21,7 @@ export namespace etabli::edit {
         bool canLaunch{};
         std::string stopTarget;
         bool commandLocked{};
+        bool canRunFile{};
     };
 
     struct GoOutputLine {

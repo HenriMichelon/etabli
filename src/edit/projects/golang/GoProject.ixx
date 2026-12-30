@@ -80,6 +80,7 @@ export namespace etabli::edit {
         bool refreshPending{};
         std::string reloadAfterDiscovery;
 
+        std::optional<LaunchProfile> getActiveFileProfile() const;
         void publishState() const;
         void refreshCommands();
         void completeDiscovery(const GoDiscovery &result);
@@ -94,7 +95,8 @@ export namespace etabli::edit {
         void selectCommand(const std::string &name);
         void run(
             const LaunchProfile &profile,
-            bool revealOutput);
+            bool revealOutput,
+            bool activeFile = false);
         void stop(const std::string &name);
     };
 }

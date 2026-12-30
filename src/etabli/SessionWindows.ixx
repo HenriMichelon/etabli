@@ -56,8 +56,9 @@ export namespace etabli {
             config.title = content->getTitle();
             config.role = NativeWindowRole::TOPLEVEL;
             config.rendererConfiguration.canvasUnitsPerPixel = VECTOR_2D_SCREEN_SIZE / std::max(1, desktopSize.height);
-            config.mode = saved && saved->selection == "maximized" ? NativeWindowMode::MAXIMIZED
-                                                                   : NativeWindowMode::NORMAL;
+            config.resizable = content->isResizable();
+            config.mode = config.resizable && saved && saved->selection == "maximized" ? NativeWindowMode::MAXIMIZED
+                                                                                       : NativeWindowMode::NORMAL;
             config.size = {
                 static_cast<int>(std::clamp(width, 1.0f, 65535.0f)),
                 static_cast<int>(std::clamp(height, 1.0f, 65535.0f)),

@@ -6,6 +6,9 @@ import etabli.app.desktop_bar;
 import etabli.app.settings_home_window;
 import etabli.app.session_windows;
 import etabli.app.screenshot_shortcuts;
+import etabli.screenshot.capture;
+import etabli.screenshot.selection_window;
+import etabli.screenshot.window;
 import etabli.app.desktop_settings_home_window;
 import etabli.app.hardware_settings_home_window;
 import etabli.app.power_settings_window;
@@ -42,6 +45,8 @@ export namespace etabli {
             const theme::Theme &appearance,
             SessionMode sessionMode);
 
+        ~EtabliWindow();
+
         int run(
             MainLoop &mainLoop,
             const std::function<bool()> &isInterrupted);
@@ -65,6 +70,14 @@ export namespace etabli {
         std::shared_ptr<SettingsHomeWindow> settings;
         std::shared_ptr<TrashWindow> trash;
         ScreenshotShortcuts screenshotShortcuts;
+        std::shared_ptr<ScreenshotWindow> screenshot;
+        std::shared_ptr<ScreenshotSelectionWindow> screenshotSelection;
+        std::optional<ScreenshotOptions> pendingScreenshot;
+        std::optional<ScreenshotRegion> pendingScreenshotRegion;
+        std::chrono::steady_clock::time_point screenshotReadyAt;
+        std::jthread screenshotWorker;
+        std::future<ScreenshotResult> screenshotResult;
+        std::filesystem::path screenshotPath;
         std::shared_ptr<KeymapWindow> keymapSettings;
         std::shared_ptr<DesktopSettingsHomeWindow> desktopSettingsHome;
         std::shared_ptr<EtabliSettingsWindow> etabliSettings;
@@ -90,7 +103,17 @@ export namespace etabli {
         void closeLogoutDialog();
         void requestSessionAction(SessionAction action);
         void updateLogoutDialog();
-        void openScreenshot();
+        void openScreenshot(
+            std::optional<WindowState> restoredState = {},
+            std::filesystem::path image = {},
+            bool failed = false);
+        void closeScreenshot();
+        WindowState getScreenshotState() const;
+        void updateScreenshotCapture();
+        void openScreenshotSelection(
+            ScreenshotRegion desktop,
+            std::optional<std::vector<ScreenshotRegion>> targets);
+        void closeScreenshotSelection();
         void updateScreenshotShortcuts();
         void openTrash(std::optional<WindowState> restoredState = {});
         void openSettings(std::optional<WindowState> restoredState = {});

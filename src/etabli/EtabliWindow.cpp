@@ -20,6 +20,12 @@ import etabli.app.logout_dialog;
 import etabli.app.session_actions;
 import etabli.app.session_windows;
 import etabli.app.screenshot_shortcuts;
+import etabli.screenshot.capture;
+import etabli.screenshot.selection_window;
+import etabli.screenshot.window;
+#ifdef ETABLI_SCREENSHOT_WAYLAND
+import etabli.screenshot.wayland;
+#endif
 import etabli.ui.key_chord;
 import etabli.app.session_actions_settings_window;
 import etabli.app.workbench_window;
@@ -51,7 +57,6 @@ import etabli.ui.event;
 import etabli.ui.floating_window;
 import etabli.ui.icon;
 import etabli.ui.panel;
-import etabli.tool_launcher;
 import etabli.utils;
 import etabli.window_event;
 import etabli.window_handles;
@@ -272,6 +277,7 @@ namespace etabli {
         subscriptions.subscribe(MainLoop::PROCESS, [this](const auto &) {
             updateLogoutDialog();
             updateScreenshotShortcuts();
+            updateScreenshotCapture();
         });
         subscriptions.subscribe(MainLoop::BEFORE_WINDOW_CLOSE, [this](const auto &event) {
             if (event.payload == &window && !skipAutomaticSessionSave) {
@@ -506,22 +512,205 @@ namespace etabli {
         addIcon("settings", _T("etabli_settings"), appearance.getSettingsIcon(), [] {
             ctx().events.push(OPEN_SETTINGS);
         });
-        addIcon("screenshot", _T("etabli_screenshot"), "etabli-screenshot.svg", [] {
-            ctx().events.push(OPEN_SCREENSHOT);
-        });
         addIcon("trash", _T("etabli_trash_window"), "etabli-trash.svg", [] { ctx().events.push(OPEN_TRASH); });
     }
 
-    void EtabliWindow::openScreenshot() {
-        auto executable = getResourceDirectory() / "bin" / "etabli-screenshot";
-#ifdef _WIN32
-        executable.replace_extension(".exe");
+    EtabliWindow::~EtabliWindow() {
+        if (screenshotWorker.joinable()) {
+            screenshotWorker.request_stop();
+            screenshotWorker.join();
+        }
+        removeScreenshot(screenshotPath);
+    }
+
+    WindowState EtabliWindow::getScreenshotState() const {
+        const auto options = screenshot->getOptions();
+        return {
+            .rect = screenshot->getRect(),
+            .selection = std::format("{}:{}", static_cast<int>(options.mode), options.delay)};
+    }
+
+    void EtabliWindow::openScreenshot(
+        std::optional<WindowState> restoredState,
+        std::filesystem::path image,
+        bool failed) {
+        if (screenshotSelection) {
+            sessionWindows.activate(screenshotSelection);
+            return;
+        }
+        if (pendingScreenshot || screenshotResult.valid()) {
+            return;
+        }
+        NativeWindow *source{};
+        if (const auto focused = sessionWindows.getFocused(); focused && focused->isAttached()) {
+            source = &focused->getNativeWindow();
+        }
+        if (!screenshot) {
+            const WindowStateKey key{"screenshot", ""};
+            const auto saved = restoredState ? restoredState : windowStates.load(key);
+            ScreenshotOptions options;
+            if (saved) {
+                const auto fields = split(saved->selection, ':');
+                if (fields.size() == 2) {
+                    const auto read = [](std::string_view text, int limit) {
+                        int value{};
+                        const auto end = text.data() + text.size();
+                        const auto parsed = std::from_chars(text.data(), end, value);
+                        return parsed.ec == std::errc{} && parsed.ptr == end ? std::clamp(value, 0, limit) : 0;
+                    };
+                    options.mode = static_cast<ScreenshotMode>(
+                        read(fields[0], static_cast<int>(ScreenshotMode::RECTANGLE)));
+                    options.delay = read(fields[1], 60);
+                }
+            }
+            screenshot = std::make_shared<ScreenshotWindow>(
+                getWorkspace(),
+                getInitialWindowRect(saved),
+                appearance,
+                options,
+                std::move(image),
+                failed);
+            sessionWindows.attach(screenshot, key);
+            screenshot->subscribe(ui::FloatingWindow::OnGeometryCommitted, screenshot->id, [this, key](const auto &) {
+                windowStates.save(key, getScreenshotState());
+            });
+            screenshot->subscribe(ui::UIEvent::OnClose, screenshot->id, [this](const auto &) { closeScreenshot(); });
+            screenshot->subscribe(ScreenshotWindow::RESTART, screenshot->id, [this](const auto &) {
+                closeScreenshot();
+                openScreenshot();
+            });
+            screenshot->subscribe(ScreenshotWindow::CAPTURE, screenshot->id, [this](const auto &event) {
+                pendingScreenshot = event.payload;
+                screenshotReadyAt = std::chrono::steady_clock::now() + std::chrono::milliseconds{200};
+                closeScreenshot();
+            });
+        }
+        sessionWindows.activate(screenshot, source);
+    }
+
+    void EtabliWindow::closeScreenshot() {
+        if (screenshot) {
+            windowStates.save({"screenshot", ""}, getScreenshotState());
+            sessionWindows.saveGeometry();
+            const auto closing = std::exchange(screenshot, {});
+            closing->close();
+        }
+    }
+
+    void EtabliWindow::openScreenshotSelection(
+        ScreenshotRegion desktop,
+        std::optional<std::vector<ScreenshotRegion>> targets) {
+        const WindowStateKey key{"screenshot_selection", ""};
+        const auto saved = windowStates.load(key);
+        const auto workspace = getWorkspace();
+        auto rect = getInitialWindowRect(saved);
+        if (!saved) {
+            rect.width = workspace.width * 0.8f;
+            rect.height = workspace.height * 0.8f;
+            rect.x = workspace.x + (workspace.width - rect.width) * 0.5f;
+            rect.y = workspace.y + (workspace.height - rect.height) * 0.5f;
+        }
+        screenshotSelection = std::make_shared<ScreenshotSelectionWindow>(
+            workspace,
+            rect,
+            appearance,
+            screenshotPath,
+            desktop,
+            std::move(targets));
+        sessionWindows.attach(screenshotSelection, key);
+        screenshotSelection->subscribe(
+            ui::FloatingWindow::OnGeometryCommitted,
+            screenshotSelection->id,
+            [this, key](const auto &) { windowStates.save(key, {.rect = screenshotSelection->getRect()}); });
+        screenshotSelection->subscribe(
+            ScreenshotSelectionWindow::SELECTED,
+            screenshotSelection->id,
+            [this](const auto &event) {
+                pendingScreenshotRegion = event.payload;
+                screenshotReadyAt = std::chrono::steady_clock::now() + std::chrono::milliseconds{200};
+                closeScreenshotSelection();
+            });
+        screenshotSelection->subscribe(ui::UIEvent::OnClose, screenshotSelection->id, [this](const auto &) {
+            closeScreenshotSelection();
+            pendingScreenshot.reset();
+            removeScreenshot(std::exchange(screenshotPath, {}));
+            openScreenshot();
+        });
+        sessionWindows.activate(screenshotSelection);
+    }
+
+    void EtabliWindow::closeScreenshotSelection() {
+        if (screenshotSelection) {
+            windowStates.save({"screenshot_selection", ""}, {.rect = screenshotSelection->getRect()});
+            sessionWindows.saveGeometry();
+            const auto closing = std::exchange(screenshotSelection, {});
+            closing->close();
+        }
+    }
+
+    void EtabliWindow::updateScreenshotCapture() {
+        if (screenshotSelection) {
+            return;
+        }
+        if (pendingScreenshot && std::chrono::steady_clock::now() >= screenshotReadyAt) {
+            const auto options = *pendingScreenshot;
+            const auto system = window.handles().system;
+            if (screenshotPath.empty()) {
+                screenshotPath = createScreenshotPath();
+            }
+            if (screenshotPath.empty()) {
+                pendingScreenshot.reset();
+                pendingScreenshotRegion.reset();
+                openScreenshot({}, {}, true);
+                return;
+            }
+#ifdef ETABLI_SCREENSHOT_WAYLAND
+            if (system == WindowSystem::wayland && options.mode != ScreenshotMode::SCREEN && !pendingScreenshotRegion) {
+                auto failure = ScreenshotResult::FAILED;
+                try {
+                    const auto windows = options.mode == ScreenshotMode::WINDOW ? window.getScreenshotWindows()
+                                                                                : std::nullopt;
+                    auto preview = captureWaylandPreview(options.mode, windows, screenshotPath);
+                    if (preview) {
+                        openScreenshotSelection(preview->desktop, std::move(preview->targets));
+                        return;
+                    }
+                    failure = preview.error();
+                } catch (const std::exception &error) {
+                    Log::warning(error.what());
+                    closeScreenshotSelection();
+                }
+                pendingScreenshot.reset();
+                removeScreenshot(std::exchange(screenshotPath, {}));
+                openScreenshot({}, {}, failure == ScreenshotResult::FAILED);
+                return;
+            }
 #endif
+            const auto region = std::exchange(pendingScreenshotRegion, {});
+            pendingScreenshot.reset();
+            std::packaged_task<ScreenshotResult(std::stop_token)> task{
+                [options, system, region, path = screenshotPath](std::stop_token stop) {
+                    return captureScreenshot(options, system, region, path, stop);
+                }};
+            screenshotResult = task.get_future();
+            screenshotWorker = std::jthread{[task = std::move(task)](std::stop_token stop) mutable { task(stop); }};
+        }
+        if (!screenshotResult.valid() ||
+            screenshotResult.wait_for(std::chrono::seconds{0}) != std::future_status::ready) {
+            return;
+        }
+        auto result = ScreenshotResult::FAILED;
         try {
-            launchTool(executable);
+            result = screenshotResult.get();
         } catch (const std::exception &error) {
             Log::warning(error.what());
         }
+        auto path = std::exchange(screenshotPath, {});
+        if (result != ScreenshotResult::CAPTURED) {
+            removeScreenshot(path);
+            path.clear();
+        }
+        openScreenshot({}, std::move(path), result == ScreenshotResult::FAILED);
     }
 
     void EtabliWindow::updateScreenshotShortcuts() {
@@ -951,6 +1140,7 @@ namespace etabli {
         const auto windowCount = applications.getWindowCount() + directories.size() +
                                  static_cast<std::size_t>(settings != nullptr) +
                                  static_cast<std::size_t>(keymapSettings != nullptr) +
+                                 static_cast<std::size_t>(screenshot != nullptr) +
                                  static_cast<std::size_t>(desktopSettingsHome != nullptr) +
                                  static_cast<std::size_t>(etabliSettings != nullptr) +
                                  static_cast<std::size_t>(dateTimeSettings != nullptr) +
@@ -1036,7 +1226,12 @@ namespace etabli {
         std::shared_ptr<ui::Window> focused;
         for (const auto &entry : windowStates.loadSession()) {
             const auto &id = entry.identity.key;
-            if (entry.identity.kind == "settings") {
+            if (entry.identity.kind == "screenshot") {
+                openScreenshot(entry.state);
+                if (entry.focused) {
+                    focused = screenshot;
+                }
+            } else if (entry.identity.kind == "settings") {
                 openSettings(entry.state);
                 if (entry.focused) {
                     focused = settings;
@@ -1168,6 +1363,11 @@ namespace etabli {
             }
         }
         applications.appendSession(session, focused);
+        if (screenshot) {
+            const auto state = getScreenshotState();
+            windowStates.save({"screenshot", ""}, state);
+            session.push_back({{"screenshot", ""}, {}, state, screenshot == focused});
+        }
         if (settings) {
             const auto state = getSettingsWindowState();
             windowStates.save({"settings", ""}, state);

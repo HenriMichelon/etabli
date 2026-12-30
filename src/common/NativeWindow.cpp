@@ -172,6 +172,7 @@ namespace etabli {
                 maximized,
                 configuration.appId,
                 fullscreen,
+                configuration.resizable,
                 configuration.role,
                 popupParent,
                 configuration.popupAnchor,
@@ -189,7 +190,8 @@ namespace etabli {
                         configuration.withUi,
                         maximized,
                         configuration.appId,
-                        fullscreen);
+                        fullscreen,
+                        configuration.resizable);
                     return;
                 } catch (const std::runtime_error &) {
                     if (!std::getenv("DISPLAY")) {
@@ -205,7 +207,8 @@ namespace etabli {
                 configuration.withUi,
                 maximized,
                 configuration.appId,
-                fullscreen);
+                fullscreen,
+                configuration.resizable);
             return;
 #endif
         }

@@ -51,6 +51,9 @@ namespace etabli {
         const auto &id = this->category.id;
         if (id.empty()) {
             tools = {ALL_APPLICATIONS_ENTRY, CATEGORIES_ENTRY};
+            if (const auto *utilities = catalog.find(DesktopEntryKind::CATEGORY, UTILITIES_CATEGORY_ID)) {
+                tools.push_back(*utilities);
+            }
         } else {
             std::unordered_set<std::string_view> applicationIds;
             for (const auto &entry : catalog.getEntries()) {
@@ -59,7 +62,8 @@ namespace etabli {
                         tools.push_back(entry);
                     }
                 } else if (id == CATEGORIES_ENTRY.id) {
-                    if (entry.kind == DesktopEntryKind::CATEGORY && entry.category.empty()) {
+                    if (entry.kind == DesktopEntryKind::CATEGORY && entry.category.empty() &&
+                        entry.id != UTILITIES_CATEGORY_ID) {
                         tools.push_back(entry);
                     }
                 } else if (entry.category == id) {

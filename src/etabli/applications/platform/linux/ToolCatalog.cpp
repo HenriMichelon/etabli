@@ -50,7 +50,7 @@ namespace etabli {
         };
     }
 
-    ToolCatalog::ToolCatalog() {
+    void ToolCatalog::loadPlatformEntries() {
         const MenuResources resources;
         if (auto menu = loadXdgMenu()) {
             entries = std::move(*menu);

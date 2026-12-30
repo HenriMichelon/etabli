@@ -4,6 +4,7 @@ import std;
 import etabli.app.applications.category_window;
 import etabli.app.applications.events;
 import etabli.app.applications.tool_catalog;
+import etabli.app.events;
 import etabli.app.theme;
 import etabli.app.window_state_store;
 import etabli.context;
@@ -110,6 +111,10 @@ namespace etabli {
             return;
         }
 
+        if (id == SCREENSHOT_TOOL_ID) {
+            ctx().events.push(OPEN_SCREENSHOT);
+            return;
+        }
         windows.setMouseCursorOverride(MouseCursor::wait);
         try {
             catalog.launch(*entry);

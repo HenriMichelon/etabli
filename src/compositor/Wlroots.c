@@ -2229,6 +2229,12 @@ static struct ResizeLimits viewResizeLimits(const struct View *view) {
     return limits;
 }
 
+static bool viewHasFixedSize(const struct View *view) {
+    const struct ResizeLimits limits = viewResizeLimits(view);
+    return limits.maxWidth > 0 && limits.maxWidth == limits.minWidth && limits.maxHeight > 0 &&
+           limits.maxHeight == limits.minHeight;
+}
+
 static uint32_t resizeGripEdges(const struct View *view) {
     if (view->maximized || view->fullscreen) {
         return 0;
@@ -2736,6 +2742,9 @@ static void setViewState(
     bool maximized,
     bool fullscreen,
     struct wlr_output *output) {
+    if ((maximized || fullscreen) && viewHasFixedSize(view)) {
+        return;
+    }
     bool wasFixed = view->maximized || view->fullscreen;
     bool fixed = maximized || fullscreen;
     if (fixed && !wasFixed) {
@@ -3800,6 +3809,7 @@ static void beginGrab(
     struct Server *server = view->server;
     struct wlr_surface *pointerSurface = server->seat->pointer_state.focused_surface;
     if (server->locked || !view->mapped || view->minimized || view->maximized || view->fullscreen ||
+        (edges && viewHasFixedSize(view)) ||
         (!fromDecoration && (!pointerSurface || wlr_surface_get_root_surface(pointerSurface) != view->surface))) {
         return;
     }
@@ -4777,6 +4787,9 @@ static void openWindowMenu(
     }
     if (!resizeGripEdges(view)) {
         server->menuEnabled &= ~(1u << WINDOW_MENU_RESIZE);
+    }
+    if (viewHasFixedSize(view)) {
+        server->menuEnabled &= ~((1u << WINDOW_MENU_MAXIMIZE) | (1u << WINDOW_MENU_FULLSCREEN));
     }
     server->titleClickView = NULL;
     if (!drawWindowMenu(server, -1)) {
@@ -7103,9 +7116,7 @@ static void listScreenshotWindows(
     if (!server->locked && uid == getuid()) {
         struct View *view;
         wl_list_for_each(view, &server->views, link) {
-            const char *appId = view->toplevel ? view->toplevel->app_id : NULL;
-            if (view->tree && view->mapped && !view->minimized && managedView(view) && !desktopPreviewHides(view) &&
-                (!appId || strcmp(appId, "etabli-screenshot") != 0)) {
+            if (view->tree && view->mapped && !view->minimized && managedView(view) && !desktopPreviewHides(view)) {
                 const struct wlr_box box = viewBox(view);
                 if (box.width > 0 && box.height > 0) {
                     const int border = viewBorderSize(view);

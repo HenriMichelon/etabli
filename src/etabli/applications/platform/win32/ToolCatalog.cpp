@@ -172,7 +172,7 @@ namespace etabli {
         }
     }
 
-    ToolCatalog::ToolCatalog() {
+    void ToolCatalog::loadPlatformEntries() {
         const ShellApartment apartment;
         if (!apartment.isAvailable()) {
             return;

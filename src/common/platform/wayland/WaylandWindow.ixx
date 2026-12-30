@@ -97,13 +97,14 @@ export namespace etabli {
             bool maximized = false,
             const std::string &appId = {},
             bool fullscreen = false,
+            bool resizable = true,
             NativeWindowRole role = NativeWindowRole::TOPLEVEL,
             WaylandWindow *popupParent = nullptr,
             const Rect &popupAnchor = {},
             bool paceFrames = false)
             : display{popupParent ? popupParent->display
                                   : std::shared_ptr<wl_display>{wl_display_connect(nullptr), wl_display_disconnect}},
-              screenshotClient{role == NativeWindowRole::DESKTOP || appId == "etabli-screenshot"},
+              screenshotClient{role == NativeWindowRole::DESKTOP || appId == "etabli"},
               useVulkan{useVulkan},
               trackToplevels{role == NativeWindowRole::TOP_BAR},
               isPopup{role == NativeWindowRole::POPUP},
@@ -146,7 +147,7 @@ export namespace etabli {
             wl_surface_add_listener(surface.get(), &surfaceScaleListener, this);
 #endif
             if (role == NativeWindowRole::TOPLEVEL) {
-                configureToplevel(title, appId, maximized, fullscreen);
+                configureToplevel(title, appId, maximized, fullscreen, resizable);
             } else if (role == NativeWindowRole::POPUP) {
                 if (!popupParent) {
                     throw std::invalid_argument("Wayland popup requires a parent bar");
@@ -571,7 +572,8 @@ export namespace etabli {
             const std::string &title,
             const std::string &appId,
             bool maximized,
-            bool fullscreen) {
+            bool fullscreen,
+            bool resizable) {
             shellSurface.reset(xdg_wm_base_get_xdg_surface(shell.get(), surface.get()));
             if (!shellSurface) {
                 throw std::runtime_error("Cannot create xdg_surface");
@@ -599,9 +601,13 @@ export namespace etabli {
                 zxdg_toplevel_decoration_v1_add_listener(decoration.get(), &listener, this);
                 zxdg_toplevel_decoration_v1_set_mode(decoration.get(), ZXDG_TOPLEVEL_DECORATION_V1_MODE_SERVER_SIDE);
             }
-            if (fullscreen) {
+            if (!resizable) {
+                xdg_toplevel_set_min_size(toplevel.get(), width, height);
+                xdg_toplevel_set_max_size(toplevel.get(), width, height);
+            }
+            if (resizable && fullscreen) {
                 xdg_toplevel_set_fullscreen(toplevel.get(), nullptr);
-            } else if (maximized) {
+            } else if (resizable && maximized) {
                 xdg_toplevel_set_maximized(toplevel.get());
             }
         }

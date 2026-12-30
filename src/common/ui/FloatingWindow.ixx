@@ -20,6 +20,7 @@ export namespace etabli::ui {
         Rect workspace;
         float minimumWidth{2.0f};
         float minimumHeight{2.0f};
+        bool resizable{true};
     };
 
     struct FloatingWindowScrollStyle {
@@ -62,6 +63,7 @@ export namespace etabli::ui {
             FloatingWindowConfiguration configuration,
             FloatingWindowStyle style);
 
+        bool isResizable() const { return configuration.resizable; }
         bool hasWindowFocus() const { return hasFocus; }
         bool isFrameOutline(const Widget &widget) const;
         bool isTitleBar(const Widget &widget) const { return titleBar.get() == &widget; }

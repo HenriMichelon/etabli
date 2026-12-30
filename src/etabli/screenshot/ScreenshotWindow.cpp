@@ -1,6 +1,7 @@
 module etabli.screenshot.window;
 
 import std;
+import etabli.app.theme;
 import etabli.screenshot.capture;
 import etabli.context;
 import etabli.event_manager;
@@ -23,42 +24,42 @@ import etabli.ui.text;
 import etabli.ui.text_edit;
 import etabli.ui.value_select;
 import etabli.window_event;
+import etabli.utils;
 
 namespace etabli {
     namespace {
-        constexpr float contentPadding = 32.0f;
-        constexpr float fieldHeight = 56.0f;
-        constexpr float actionHeight = 66.0f;
-        constexpr float buttonWidth = 228.0f;
-        constexpr float delayWidth = 130.0f;
+        constexpr float buttonWidthInRows = 4.0f;
+        constexpr float paddingInRows = 0.6f;
         constexpr int maximumDelay = 60;
+
+        ui::FloatingWindowStyle screenshotStyle(const theme::Theme &appearance) {
+            auto style = appearance.createWorkbenchWindowStyle(getResourceDirectory() / "icons");
+            style.scrollStyle.reset();
+            style.sideRailResource.clear();
+            return style;
+        }
     }
 
     ScreenshotWindow::ScreenshotWindow(
+        Rect workspace,
+        Rect rect,
+        const theme::Theme &appearance,
         ScreenshotOptions options,
         std::filesystem::path image,
         bool failed)
         : ui::FloatingWindow{
               ui::FloatingWindowConfiguration{
                   .title = _T("etabli_screenshot"),
-                  .initialRect =
-                      Rect{
-                          0,
-                          0,
-                          600,
-                          450},
-                  .workspace =
-                      Rect{
-                          0,
-                          0,
-                          600,
-                          450}},
-              {}},
+                  .initialRect = rect,
+                  .workspace = workspace,
+                  .minimumWidth = appearance.getSettingsFieldHeight() * (3 * buttonWidthInRows + 2 * paddingInRows),
+                  .minimumHeight = appearance.getSettingsFieldHeight() * 11.0f,
+                  .resizable = false},
+              screenshotStyle(appearance)},
+          appearance{appearance},
           options{options},
           image{std::move(image)},
-          failed{failed} {
-        useNativeFrame();
-    }
+          failed{failed} {}
 
     ScreenshotWindow::~ScreenshotWindow() {
         if (!opened) {
@@ -89,11 +90,17 @@ namespace etabli {
     void ScreenshotWindow::onAttach() {
         ui::FloatingWindow::onAttach();
         auto &content = getContent();
-        content.setPadding(contentPadding);
+        const auto themeRowHeight = appearance.getSettingsFieldHeight();
+        const auto fieldHeight = themeRowHeight * 1.35f;
+        const auto delayWidth = themeRowHeight * 2.75f;
+        const auto buttonWidth = themeRowHeight * buttonWidthInRows;
+        content.setPadding(themeRowHeight * paddingInRows);
         const auto field = std::format("height={}", fieldHeight);
-        const auto actions = content.create<ui::Panel>(std::format("height={}", actionHeight), ui::Alignment::BOTTOM);
+        const auto actions = content.create<ui::Panel>(
+            std::format("height={}", themeRowHeight * 1.6f),
+            ui::Alignment::BOTTOM);
         actions->setDrawBackground(false);
-        const auto addButton = [this, &actions](const char *label, auto action) {
+        const auto addButton = [this, &actions, buttonWidth](const char *label, auto action) {
             const auto button = actions->create<ui::Button>(std::format("width={}", buttonWidth), ui::Alignment::RIGHT);
             button->create<ui::Text>(ui::Alignment::CENTER, _T(label));
             subscribe(ui::UIEvent::OnClick, button->id, [action](const auto &) { action(); });
@@ -136,20 +143,32 @@ namespace etabli {
         }
 
         addButton("etabli_screenshot_capture", [this] { ctx().events.push(CAPTURE, getOptions(), id); });
-        addButton("etabli_screenshot_cancel", [this] { requestClose(); });
 
         content.create<ui::Text>(ui::Alignment::TOP, _T("etabli_screenshot_mode"));
         constexpr std::array modes{
             std::pair{ScreenshotMode::SCREEN, "etabli_screenshot_screen"},
             std::pair{ScreenshotMode::WINDOW, "etabli_screenshot_window"},
             std::pair{ScreenshotMode::RECTANGLE, "etabli_screenshot_rectangle"}};
+        const auto &style = content.getStyle();
+        const auto foreground = style.getOption("color_foreground_up");
+        const auto checkedColor = style.getOption("color_foreground_down");
+        auto radioResource = std::string{};
+        if (!foreground.empty() && foreground == checkedColor) {
+            auto background = style.getOption("color_tree_background");
+            if (background.empty() || background == checkedColor) {
+                background = style.getOption("color_text");
+            }
+            if (!background.empty() && background != checkedColor) {
+                radioResource = "color=" + background;
+            }
+        }
         std::array<std::shared_ptr<ui::RadioButton>, modes.size()> radios;
         std::array<std::shared_ptr<ui::Text>, modes.size()> labels;
         for (std::size_t index = 0; index < modes.size(); ++index) {
             const auto row = content.create<ui::Panel>(field, ui::Alignment::TOP);
             row->setDrawBackground(false);
             auto &radio = radios[index];
-            radio = row->create<ui::RadioButton>("height=28", ui::Alignment::LEFTCENTER);
+            radio = row->create<ui::RadioButton>(radioResource, ui::Alignment::LEFTCENTER);
             radio->setState(modes[index].first == options.mode ? ui::CheckWidget::CHECK : ui::CheckWidget::UNCHECK);
             labels[index] = row->create<ui::Text>(ui::Alignment::LEFTCENTER, _T(modes[index].second));
         }

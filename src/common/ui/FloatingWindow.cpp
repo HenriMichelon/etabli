@@ -89,7 +89,8 @@ namespace etabli::ui {
     void FloatingWindow::onAttach() {
         setWidget(std::make_shared<Panel>(), style.frameResource);
 
-        const auto layout = create<Grid>("style=FLAT", Alignment::FILL, nativeFrame ? 1 : 3, 1);
+        const auto customFrameRows = isResizable() ? 3 : 2;
+        const auto layout = create<Grid>("style=FLAT", Alignment::FILL, nativeFrame ? 1 : customFrameRows, 1);
         layout->setDrawBackground(false);
         layout->setGridVisible(false);
         layout->setPadding(style.framePadding);
@@ -147,7 +148,7 @@ namespace etabli::ui {
         content = body->create<Panel>(Alignment::FILL);
         content->setDrawBackground(false);
 
-        if (!nativeFrame) {
+        if (!nativeFrame && isResizable()) {
             const auto resizeCell = layout->getCell(2, 0);
             resizeCell->setPadding(0.0f);
             resizeCell->setDrawBackground(false);
@@ -170,7 +171,9 @@ namespace etabli::ui {
                         grid->setRowHeight(2, event.payload);
                     }
                 });
+        }
 
+        if (!nativeFrame) {
             frameOutline = std::make_shared<Box>();
             frameOutline->setDrawBackground(false);
             add(frameOutline, Alignment::FILL, style.frameResource, true);
@@ -299,7 +302,7 @@ namespace etabli::ui {
     uint32 FloatingWindow::getResizeEdges(
         float x,
         float y) const {
-        if (nativeFrame) {
+        if (nativeFrame || !isResizable()) {
             return RESIZEABLE_NONE;
         }
 
