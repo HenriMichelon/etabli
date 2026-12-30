@@ -142,6 +142,8 @@ struct Server {
     struct wlr_scene_tree *layers[4], *windows, *fullscreen;
     struct wl_list outputs, views, layerSurfaces;
     struct View *focused, *grabbed, *killConfirmation;
+    struct wlr_surface *focusedLayerSurface;
+    bool exclusiveLayerFocus;
     struct View *titleClickView;
     double titleClickX, titleClickY;
     uint32_t titleClickTime;
@@ -223,6 +225,7 @@ struct Layer {
     struct Output *output;
     struct wlr_layer_surface_v1 *surface;
     struct wlr_scene_layer_surface_v1 *scene;
+    bool mapped;
     struct wl_list link;
     struct wl_listener map, unmap, commit, popup, destroy;
 };
@@ -1033,10 +1036,35 @@ static void setMinimized(
     }
 }
 
+static struct Layer *exclusiveKeyboardLayer(struct Server *server) {
+    struct Layer *selected = NULL;
+    struct Layer *layer;
+    wl_list_for_each(layer, &server->layerSurfaces, link) {
+        const struct wlr_layer_surface_v1_state *state = &layer->surface->current;
+        if (!layer->mapped || state->layer < ZWLR_LAYER_SHELL_V1_LAYER_TOP ||
+            state->keyboard_interactive != ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_EXCLUSIVE) {
+            continue;
+        }
+        if (!selected || state->layer > selected->surface->current.layer ||
+            (state->layer == selected->surface->current.layer &&
+             layer->surface->surface == server->focusedLayerSurface)) {
+            selected = layer;
+        }
+    }
+    return selected;
+}
+
 static void focus(
     struct Server *server,
     struct View *view,
     struct wlr_surface *surface) {
+    struct Layer *exclusive = exclusiveKeyboardLayer(server);
+    if (exclusive) {
+        view = NULL;
+        surface = exclusive->surface->surface;
+    }
+    server->focusedLayerSurface = view ? NULL : surface;
+    server->exclusiveLayerFocus = exclusive != NULL;
     struct View *previous = server->focused;
     server->focused = view;
     if (previous && previous != view) {
@@ -1076,7 +1104,7 @@ static void focusNext(struct Server *server) {
     }
     struct Layer *layer;
     wl_list_for_each(layer, &server->layerSurfaces, link) {
-        if (layer->surface->surface->mapped && layer->surface->current.layer == ZWLR_LAYER_SHELL_V1_LAYER_BACKGROUND &&
+        if (layer->mapped && layer->surface->current.layer == ZWLR_LAYER_SHELL_V1_LAYER_BACKGROUND &&
             layer->surface->current.keyboard_interactive != ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_NONE) {
             focus(server, NULL, layer->surface->surface);
             return;
@@ -1588,9 +1616,10 @@ static void layerMap(
     struct wl_listener *listener,
     void *data) {
     struct Layer *layer = wl_container_of(listener, layer, map);
+    layer->mapped = true;
     arrange(layer->server);
     if (layer->surface->current.keyboard_interactive == ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_EXCLUSIVE ||
-        (!layer->server->seat->keyboard_state.focused_surface &&
+        (!layer->server->focused && !layer->server->focusedLayerSurface &&
          layer->surface->current.keyboard_interactive == ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_ON_DEMAND)) {
         focus(layer->server, NULL, layer->surface->surface);
     }
@@ -1600,8 +1629,9 @@ static void layerUnmap(
     struct wl_listener *listener,
     void *data) {
     struct Layer *layer = wl_container_of(listener, layer, unmap);
+    layer->mapped = false;
     arrange(layer->server);
-    if (layer->server->seat->keyboard_state.focused_surface == layer->surface->surface) {
+    if (layer->server->focusedLayerSurface == layer->surface->surface) {
         focusNext(layer->server);
     }
 }
@@ -1616,6 +1646,20 @@ static void layerCommit(
             wlr_scene_node_reparent(&layer->scene->tree->node, parent);
         }
         arrange(layer->server);
+        struct Server *server = layer->server;
+        if (layer->mapped) {
+            struct Layer *exclusive = exclusiveKeyboardLayer(server);
+            if (exclusive) {
+                if (server->focusedLayerSurface != exclusive->surface->surface || !server->exclusiveLayerFocus) {
+                    focus(server, NULL, exclusive->surface->surface);
+                }
+            } else if (
+                server->focusedLayerSurface == layer->surface->surface &&
+                (server->exclusiveLayerFocus ||
+                 layer->surface->current.keyboard_interactive == ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_NONE)) {
+                focusNext(server);
+            }
+        }
     }
 }
 
@@ -1637,6 +1681,9 @@ static void layerDestroy(
     wl_list_remove(&layer->commit.link);
     wl_list_remove(&layer->popup.link);
     wl_list_remove(&layer->destroy.link);
+    if (server->focusedLayerSurface == layer->surface->surface) {
+        focusNext(server);
+    }
     free(layer);
     arrange(server);
 }
@@ -2036,6 +2083,7 @@ static void newInput(
         listen(&entry->keyboard->events.modifiers, &entry->modifiers, keyboardModifiers);
         listen(&device->events.destroy, &entry->destroy, keyboardDestroy);
         wlr_seat_set_keyboard(server->seat, entry->keyboard);
+        keyboardFocus(server, server->focused ? server->focused->surface : server->focusedLayerSurface);
     }
 }
 
