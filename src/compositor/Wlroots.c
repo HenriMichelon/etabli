@@ -2,8 +2,10 @@
 #include <drm_fourcc.h>
 #include <errno.h>
 #include <linux/input-event-codes.h>
+#include <math.h>
 #include <signal.h>
 #include <spawn.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -20,15 +22,23 @@
 #include <wlr/types/wlr_cursor.h>
 #include <wlr/types/wlr_data_device.h>
 #include <wlr/types/wlr_foreign_toplevel_management_v1.h>
+#include <wlr/types/wlr_input_device.h>
 #include <wlr/types/wlr_keyboard.h>
 #include <wlr/types/wlr_layer_shell_v1.h>
 #include <wlr/types/wlr_output.h>
 #include <wlr/types/wlr_output_layout.h>
 #include <wlr/types/wlr_pointer.h>
+#include <wlr/types/wlr_pointer_gestures_v1.h>
+#include <wlr/types/wlr_primary_selection.h>
+#include <wlr/types/wlr_primary_selection_v1.h>
 #include <wlr/types/wlr_scene.h>
 #include <wlr/types/wlr_seat.h>
 #include <wlr/types/wlr_server_decoration.h>
 #include <wlr/types/wlr_subcompositor.h>
+#include <wlr/types/wlr_tablet_pad.h>
+#include <wlr/types/wlr_tablet_tool.h>
+#include <wlr/types/wlr_tablet_v2.h>
+#include <wlr/types/wlr_touch.h>
 #include <wlr/types/wlr_xcursor_manager.h>
 #include <wlr/types/wlr_xdg_activation_v1.h>
 #include <wlr/types/wlr_xdg_decoration_v1.h>
@@ -140,7 +150,11 @@ struct Server {
     struct wlr_xcursor_manager *cursorTheme;
     struct wlr_foreign_toplevel_manager_v1 *foreign;
     struct wlr_scene_tree *layers[4], *windows, *fullscreen;
-    struct wl_list outputs, views, layerSurfaces;
+    struct wlr_scene_tree *desktopScene, *dragIcon;
+    struct wlr_pointer_gestures_v1 *gestures;
+    struct wlr_tablet_manager_v2 *tabletManager;
+    struct wl_list outputs, views, layerSurfaces, inputs, contacts;
+    uint32_t nextContactId;
     bool recoverWindowPositions;
     struct View *focused, *grabbed, *killConfirmation;
     struct wlr_surface *focusedLayerSurface;
@@ -163,6 +177,10 @@ struct Server {
     struct wl_listener outputLayout, layer, activation;
     struct wl_listener output, input, toplevel, decoration;
     struct wl_listener motion, absoluteMotion, button, axis, frame, selection, cursorRequest;
+    struct wl_listener primarySelection, dragRequest, dragStart, dragIconDestroy;
+    struct wl_listener touchDown, touchUp, touchMotion, touchCancel, touchFrame;
+    struct wl_listener swipeBegin, swipeUpdate, swipeEnd, pinchBegin, pinchUpdate, pinchEnd, holdBegin, holdEnd;
+    struct wl_listener tabletAxis, tabletProximity, tabletTip, tabletButton;
 };
 
 struct Output {
@@ -174,11 +192,36 @@ struct Output {
     struct wl_listener frame, requestState, destroy;
 };
 
-struct Keyboard {
+struct InputDevice {
     struct Server *server;
+    struct wlr_input_device *device;
     struct wlr_keyboard *keyboard;
+    struct wlr_tablet_v2_tablet *tablet, *padTablet;
+    struct wlr_tablet_v2_tablet_pad *pad;
+    struct wlr_surface *padSurface;
+    bool padAttached;
+    struct wl_list link;
     struct wl_listener key, modifiers, destroy;
+    struct wl_listener padAttach, padButton, padRing, padStrip, padSurfaceDestroy;
     uint32_t shortcutKey;
+};
+
+struct TouchContact {
+    struct wlr_touch *touch;
+    struct wlr_touch_point *point;
+    struct wlr_scene_node *node;
+    int32_t deviceId;
+    double x, y;
+    struct wl_list link;
+    struct wl_listener destroy, nodeDestroy;
+};
+
+struct TabletTool {
+    struct Server *server;
+    struct wlr_tablet_v2_tablet_tool *tool;
+    struct wlr_scene_node *node;
+    struct wl_listener destroy, cursor, nodeDestroy;
+    double tiltX, tiltY;
 };
 
 struct ResizeLimits {
@@ -233,6 +276,9 @@ struct Layer {
 
 static void arrange(struct Server *server);
 static bool managedView(struct View *view);
+static void updateTabletPads(
+    struct Server *server,
+    struct wlr_surface *surface);
 static void updateDecoration(struct View *view);
 static void fitView(struct View *view);
 static void createPopup(
@@ -1089,6 +1135,7 @@ static void focus(
         surface = view->surface;
     }
     keyboardFocus(server, surface);
+    updateTabletPads(server, surface);
 }
 
 static bool managedView(struct View *view) {
@@ -2166,7 +2213,7 @@ static void updateGrab(struct Server *server) {
 static void keyboardKey(
     struct wl_listener *listener,
     void *data) {
-    struct Keyboard *keyboard = wl_container_of(listener, keyboard, key);
+    struct InputDevice *keyboard = wl_container_of(listener, keyboard, key);
     struct wlr_keyboard_key_event *event = data;
     wlr_seat_set_keyboard(keyboard->server->seat, keyboard->keyboard);
     if (event->state == WL_KEYBOARD_KEY_STATE_RELEASED && keyboard->shortcutKey == event->keycode + 1) {
@@ -2174,7 +2221,7 @@ static void keyboardKey(
         return;
     }
     struct View *view = keyboard->server->focused;
-    if (view && event->state == WL_KEYBOARD_KEY_STATE_PRESSED &&
+    if (view && !keyboard->server->seat->drag && event->state == WL_KEYBOARD_KEY_STATE_PRESSED &&
         (wlr_keyboard_get_modifiers(keyboard->keyboard) & WLR_MODIFIER_ALT)) {
         xkb_keysym_t symbol = xkb_state_key_get_one_sym(keyboard->keyboard->xkb_state, event->keycode + 8);
         switch (symbol) {
@@ -2204,19 +2251,276 @@ static void keyboardKey(
 static void keyboardModifiers(
     struct wl_listener *listener,
     void *data) {
-    struct Keyboard *keyboard = wl_container_of(listener, keyboard, modifiers);
+    struct InputDevice *keyboard = wl_container_of(listener, keyboard, modifiers);
     wlr_seat_set_keyboard(keyboard->server->seat, keyboard->keyboard);
     wlr_seat_keyboard_notify_modifiers(keyboard->server->seat, &keyboard->keyboard->modifiers);
 }
 
-static void keyboardDestroy(
+static void updateInputCapabilities(struct Server *server) {
+    uint32_t capabilities = 0;
+    struct InputDevice *input;
+    wl_list_for_each(input, &server->inputs, link) {
+        switch (input->device->type) {
+        case WLR_INPUT_DEVICE_KEYBOARD:
+            capabilities |= WL_SEAT_CAPABILITY_KEYBOARD;
+            break;
+        case WLR_INPUT_DEVICE_POINTER:
+            capabilities |= WL_SEAT_CAPABILITY_POINTER;
+            break;
+        case WLR_INPUT_DEVICE_TOUCH:
+            capabilities |= WL_SEAT_CAPABILITY_TOUCH;
+            break;
+        default:
+            break;
+        }
+    }
+    wlr_seat_set_capabilities(server->seat, capabilities);
+}
+
+static struct TouchContact *findTouchContact(
+    struct Server *server,
+    struct wlr_touch *touch,
+    int32_t deviceId) {
+    struct TouchContact *contact;
+    wl_list_for_each(contact, &server->contacts, link) {
+        if (contact->touch == touch && contact->deviceId == deviceId) {
+            return contact;
+        }
+    }
+    return NULL;
+}
+
+static void destroyTouchContact(struct TouchContact *contact) {
+    wl_list_remove(&contact->destroy.link);
+    wl_list_remove(&contact->nodeDestroy.link);
+    wl_list_remove(&contact->link);
+    free(contact);
+}
+
+static void touchPointDestroy(
     struct wl_listener *listener,
     void *data) {
-    struct Keyboard *keyboard = wl_container_of(listener, keyboard, destroy);
-    wl_list_remove(&keyboard->key.link);
-    wl_list_remove(&keyboard->modifiers.link);
-    wl_list_remove(&keyboard->destroy.link);
-    free(keyboard);
+    struct TouchContact *contact = wl_container_of(listener, contact, destroy);
+    destroyTouchContact(contact);
+}
+
+static void touchNodeDestroy(
+    struct wl_listener *listener,
+    void *data) {
+    struct TouchContact *contact = wl_container_of(listener, contact, nodeDestroy);
+    wl_list_remove(&contact->nodeDestroy.link);
+    wl_list_init(&contact->nodeDestroy.link);
+    contact->node = NULL;
+}
+
+static void clearTouchPoint(
+    struct Server *server,
+    struct wlr_touch_point *point) {
+    if (point->client) {
+        wlr_seat_touch_notify_cancel(server->seat, point->client);
+    } else {
+        struct timespec time;
+        clock_gettime(CLOCK_MONOTONIC, &time);
+        wlr_seat_touch_notify_up(server->seat, time.tv_sec * 1000 + time.tv_nsec / 1000000, point->touch_id);
+    }
+}
+
+static void setPadFocus(
+    struct InputDevice *input,
+    struct wlr_surface *surface) {
+    if (!input->padTablet || (surface && !wlr_surface_accepts_tablet_v2(input->padTablet, surface))) {
+        surface = NULL;
+    }
+    if (input->padSurface == surface) {
+        return;
+    }
+    if (input->padSurface) {
+        wlr_tablet_v2_tablet_pad_notify_leave(input->pad, input->padSurface);
+        wl_list_remove(&input->padSurfaceDestroy.link);
+    }
+    input->padSurface = NULL;
+    if (surface && wlr_tablet_v2_tablet_pad_notify_enter(input->pad, input->padTablet, surface)) {
+        input->padSurface = surface;
+        wl_signal_add(&surface->events.destroy, &input->padSurfaceDestroy);
+    }
+}
+
+static void padSurfaceDestroy(
+    struct wl_listener *listener,
+    void *data) {
+    struct InputDevice *input = wl_container_of(listener, input, padSurfaceDestroy);
+    setPadFocus(input, NULL);
+}
+
+static struct wlr_surface *inputFocusSurface(struct Server *server) {
+    return server->focused ? server->focused->surface : server->focusedLayerSurface;
+}
+
+static void updateTabletPads(
+    struct Server *server,
+    struct wlr_surface *surface) {
+    struct InputDevice *input;
+    wl_list_for_each(input, &server->inputs, link) {
+        if (input->pad) {
+            setPadFocus(input, surface);
+        }
+    }
+}
+
+static void padAttach(
+    struct wl_listener *listener,
+    void *data) {
+    struct InputDevice *input = wl_container_of(listener, input, padAttach);
+    struct InputDevice *tablet;
+    wl_list_for_each(tablet, &input->server->inputs, link) {
+        if (tablet->tablet && tablet->device == data) {
+            setPadFocus(input, NULL);
+            input->padAttached = true;
+            input->padTablet = tablet->tablet;
+            setPadFocus(input, inputFocusSurface(input->server));
+            return;
+        }
+    }
+}
+
+static void padButton(
+    struct wl_listener *listener,
+    void *data) {
+    struct InputDevice *input = wl_container_of(listener, input, padButton);
+    struct wlr_tablet_pad_button_event *event = data;
+    setPadFocus(input, inputFocusSurface(input->server));
+    if (event->group < input->pad->group_count) {
+        wlr_tablet_v2_tablet_pad_notify_mode(input->pad, event->group, event->mode, event->time_msec);
+    }
+    wlr_tablet_v2_tablet_pad_notify_button(
+        input->pad,
+        event->button,
+        event->time_msec,
+        event->state == WLR_BUTTON_PRESSED ? ZWP_TABLET_PAD_V2_BUTTON_STATE_PRESSED
+                                           : ZWP_TABLET_PAD_V2_BUTTON_STATE_RELEASED);
+}
+
+static void padRing(
+    struct wl_listener *listener,
+    void *data) {
+    struct InputDevice *input = wl_container_of(listener, input, padRing);
+    struct wlr_tablet_pad_ring_event *event = data;
+    setPadFocus(input, inputFocusSurface(input->server));
+    wlr_tablet_v2_tablet_pad_notify_ring(
+        input->pad,
+        event->ring,
+        event->position,
+        event->source == WLR_TABLET_PAD_RING_SOURCE_FINGER,
+        event->time_msec);
+}
+
+static void padStrip(
+    struct wl_listener *listener,
+    void *data) {
+    struct InputDevice *input = wl_container_of(listener, input, padStrip);
+    struct wlr_tablet_pad_strip_event *event = data;
+    setPadFocus(input, inputFocusSurface(input->server));
+    wlr_tablet_v2_tablet_pad_notify_strip(
+        input->pad,
+        event->strip,
+        event->position,
+        event->source == WLR_TABLET_PAD_STRIP_SOURCE_FINGER,
+        event->time_msec);
+}
+
+static void refreshPadTablets(struct Server *server) {
+    struct InputDevice *input;
+    struct wlr_tablet_v2_tablet *onlyTablet = NULL;
+    wl_list_for_each(input, &server->inputs, link) {
+        if (input->tablet) {
+            if (onlyTablet) {
+                onlyTablet = NULL;
+                break;
+            }
+            onlyTablet = input->tablet;
+        }
+    }
+    wl_list_for_each(input, &server->inputs, link) {
+        if (input->pad && !input->padAttached && input->padTablet != onlyTablet) {
+            setPadFocus(input, NULL);
+            input->padTablet = onlyTablet;
+            setPadFocus(input, inputFocusSurface(server));
+        }
+    }
+}
+
+static void inputDestroy(
+    struct wl_listener *listener,
+    void *data) {
+    struct InputDevice *input = wl_container_of(listener, input, destroy);
+    struct Server *server = input->server;
+    wl_list_remove(&input->link);
+    wl_list_remove(&input->destroy.link);
+    if (input->keyboard) {
+        wl_list_remove(&input->key.link);
+        wl_list_remove(&input->modifiers.link);
+        if (wlr_seat_get_keyboard(server->seat) == input->keyboard) {
+            struct wlr_keyboard *replacement = NULL;
+            struct InputDevice *candidate;
+            wl_list_for_each(candidate, &server->inputs, link) {
+                if (candidate->keyboard) {
+                    replacement = candidate->keyboard;
+                    break;
+                }
+            }
+            wlr_seat_set_keyboard(server->seat, replacement);
+            keyboardFocus(server, inputFocusSurface(server));
+        }
+    } else if (input->device->type == WLR_INPUT_DEVICE_TOUCH) {
+        struct wlr_touch *touch = wlr_touch_from_input_device(input->device);
+        struct wl_list *link = server->contacts.next;
+        while (link != &server->contacts) {
+            struct TouchContact *contact = wl_container_of(link, contact, link);
+            if (contact->touch == touch) {
+                struct wlr_touch_point *point = contact->point;
+                destroyTouchContact(contact);
+                clearTouchPoint(server, point);
+                link = server->contacts.next;
+            } else {
+                link = link->next;
+            }
+        }
+    } else if (input->pad) {
+        setPadFocus(input, NULL);
+        wl_list_remove(&input->padAttach.link);
+        wl_list_remove(&input->padButton.link);
+        wl_list_remove(&input->padRing.link);
+        wl_list_remove(&input->padStrip.link);
+    } else if (input->tablet) {
+        struct InputDevice *pad;
+        wl_list_for_each(pad, &server->inputs, link) {
+            if (pad->padTablet == input->tablet) {
+                setPadFocus(pad, NULL);
+                pad->padTablet = NULL;
+                pad->padAttached = false;
+            }
+        }
+        refreshPadTablets(server);
+    }
+    updateInputCapabilities(server);
+    free(input);
+}
+
+static bool configureKeyboard(struct InputDevice *input) {
+    struct wlr_keyboard *keyboard = wlr_keyboard_from_input_device(input->device);
+    struct xkb_context *context = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
+    struct xkb_keymap *keymap = context ? xkb_keymap_new_from_names(context, NULL, XKB_KEYMAP_COMPILE_NO_FLAGS) : NULL;
+    const bool configured = keymap && wlr_keyboard_set_keymap(keyboard, keymap);
+    xkb_keymap_unref(keymap);
+    xkb_context_unref(context);
+    if (!configured) {
+        return false;
+    }
+    input->keyboard = keyboard;
+    wlr_keyboard_set_repeat_info(keyboard, 25, 600);
+    listen(&keyboard->events.key, &input->key, keyboardKey);
+    listen(&keyboard->events.modifiers, &input->modifiers, keyboardModifiers);
+    return true;
 }
 
 static void newInput(
@@ -2224,31 +2528,387 @@ static void newInput(
     void *data) {
     struct Server *server = wl_container_of(listener, server, input);
     struct wlr_input_device *device = data;
-    if (device->type == WLR_INPUT_DEVICE_POINTER) {
+    if (device->type == WLR_INPUT_DEVICE_SWITCH) {
+        return;
+    }
+    struct InputDevice *input = calloc(1, sizeof(*input));
+    if (!input) {
+        return;
+    }
+    input->server = server;
+    input->device = device;
+    if (device->type == WLR_INPUT_DEVICE_KEYBOARD && !configureKeyboard(input)) {
+        free(input);
+        return;
+    }
+    wl_list_insert(&server->inputs, &input->link);
+    listen(&device->events.destroy, &input->destroy, inputDestroy);
+    switch (device->type) {
+    case WLR_INPUT_DEVICE_KEYBOARD:
+        wlr_seat_set_keyboard(server->seat, input->keyboard);
+        break;
+    case WLR_INPUT_DEVICE_TABLET:
+        input->tablet = wlr_tablet_create(server->tabletManager, server->seat, device);
+        wlr_tablet_from_input_device(device)->data = input->tablet;
         wlr_cursor_attach_input_device(server->cursor, device);
-    } else if (device->type == WLR_INPUT_DEVICE_KEYBOARD) {
-        struct Keyboard *entry = calloc(1, sizeof(*entry));
-        if (!entry) {
+        refreshPadTablets(server);
+        break;
+    case WLR_INPUT_DEVICE_TABLET_PAD: {
+        struct wlr_tablet_pad *pad = wlr_tablet_pad_from_input_device(device);
+        input->pad = wlr_tablet_pad_create(server->tabletManager, server->seat, device);
+        if (input->pad) {
+            input->padSurfaceDestroy.notify = padSurfaceDestroy;
+            listen(&pad->events.attach_tablet, &input->padAttach, padAttach);
+            listen(&pad->events.button, &input->padButton, padButton);
+            listen(&pad->events.ring, &input->padRing, padRing);
+            listen(&pad->events.strip, &input->padStrip, padStrip);
+            refreshPadTablets(server);
+        }
+        break;
+    }
+    default:
+        wlr_cursor_attach_input_device(server->cursor, device);
+        break;
+    }
+    updateInputCapabilities(server);
+    if (input->keyboard) {
+        keyboardFocus(server, inputFocusSurface(server));
+    }
+}
+
+static struct wlr_scene_surface *sceneSurfaceAt(
+    struct Server *server,
+    double x,
+    double y,
+    double *sx,
+    double *sy) {
+    struct wlr_scene_node *node = wlr_scene_node_at(&server->desktopScene->node, x, y, sx, sy);
+    if (!node || node->type != WLR_SCENE_NODE_BUFFER) {
+        return NULL;
+    }
+    return wlr_scene_surface_try_from_buffer(wlr_scene_buffer_from_node(node));
+}
+
+static struct View *focusSurface(
+    struct Server *server,
+    struct wlr_surface *surface) {
+    surface = wlr_surface_get_root_surface(surface);
+    struct wlr_xdg_surface *xdg = wlr_xdg_surface_try_from_wlr_surface(surface);
+    while (xdg && xdg->role == WLR_XDG_SURFACE_ROLE_POPUP && xdg->popup->parent) {
+        surface = xdg->popup->parent;
+        xdg = wlr_xdg_surface_try_from_wlr_surface(surface);
+    }
+    struct View *view;
+    wl_list_for_each(view, &server->views, link) {
+        if (view->mapped && view->surface == surface && managedView(view)) {
+            focus(server, view, NULL);
+            return view;
+        }
+    }
+    struct wlr_layer_surface_v1 *layer = wlr_layer_surface_v1_try_from_wlr_surface(surface);
+    if (layer && layer->current.keyboard_interactive != ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_NONE) {
+        focus(server, NULL, surface);
+    }
+    return NULL;
+}
+
+static void moveDragIcon(
+    struct Server *server,
+    double x,
+    double y) {
+    if (server->dragIcon) {
+        wlr_scene_node_set_position(&server->dragIcon->node, x, y);
+    }
+}
+
+static void touchDown(
+    struct wl_listener *listener,
+    void *data) {
+    struct Server *server = wl_container_of(listener, server, touchDown);
+    struct wlr_touch_down_event *event = data;
+    if (findTouchContact(server, event->touch, event->touch_id) || wl_list_empty(&server->outputs)) {
+        return;
+    }
+    double x, y, sx, sy;
+    wlr_cursor_absolute_to_layout_coords(server->cursor, &event->touch->base, event->x, event->y, &x, &y);
+    struct wlr_scene_surface *target = sceneSurfaceAt(server, x, y, &sx, &sy);
+    if (!target) {
+        return;
+    }
+    struct TouchContact *contact = calloc(1, sizeof(*contact));
+    if (!contact) {
+        return;
+    }
+    int32_t id;
+    do {
+        id = (int32_t)(server->nextContactId++ & INT32_MAX);
+    } while (wlr_seat_touch_get_point(server->seat, id));
+    focusSurface(server, target->surface);
+    wlr_seat_touch_notify_down(server->seat, target->surface, event->time_msec, id, sx, sy);
+    contact->point = wlr_seat_touch_get_point(server->seat, id);
+    if (!contact->point) {
+        free(contact);
+        return;
+    }
+    contact->touch = event->touch;
+    contact->deviceId = event->touch_id;
+    contact->x = x;
+    contact->y = y;
+    contact->node = &target->buffer->node;
+    wl_list_insert(&server->contacts, &contact->link);
+    listen(&contact->point->events.destroy, &contact->destroy, touchPointDestroy);
+    listen(&contact->node->events.destroy, &contact->nodeDestroy, touchNodeDestroy);
+}
+
+static void touchMotion(
+    struct wl_listener *listener,
+    void *data) {
+    struct Server *server = wl_container_of(listener, server, touchMotion);
+    struct wlr_touch_motion_event *event = data;
+    struct TouchContact *contact = findTouchContact(server, event->touch, event->touch_id);
+    if (!contact || wl_list_empty(&server->outputs)) {
+        return;
+    }
+    const int32_t id = contact->point->touch_id;
+    double x, y, sx = 0, sy = 0;
+    wlr_cursor_absolute_to_layout_coords(server->cursor, &event->touch->base, event->x, event->y, &x, &y);
+    contact->x = x;
+    contact->y = y;
+    struct wlr_drag *drag = server->seat->drag;
+    if (drag && drag->grab_type == WLR_DRAG_GRAB_KEYBOARD_TOUCH && drag->grab_touch_id == id) {
+        moveDragIcon(server, x, y);
+        struct wlr_scene_surface *target = sceneSurfaceAt(server, x, y, &sx, &sy);
+        if (target) {
+            wlr_seat_touch_point_focus(server->seat, target->surface, event->time_msec, id, sx, sy);
+        } else {
+            wlr_seat_touch_point_clear_focus(server->seat, event->time_msec, id);
+        }
+    } else if (contact->node) {
+        int left, top;
+        wlr_scene_node_coords(contact->node, &left, &top);
+        sx = x - left;
+        sy = y - top;
+    } else {
+        return;
+    }
+    wlr_seat_touch_notify_motion(server->seat, event->time_msec, id, sx, sy);
+}
+
+static void touchUp(
+    struct wl_listener *listener,
+    void *data) {
+    struct Server *server = wl_container_of(listener, server, touchUp);
+    struct wlr_touch_up_event *event = data;
+    struct TouchContact *contact = findTouchContact(server, event->touch, event->touch_id);
+    if (contact) {
+        wlr_seat_touch_notify_up(server->seat, event->time_msec, contact->point->touch_id);
+    }
+}
+
+static void touchCancel(
+    struct wl_listener *listener,
+    void *data) {
+    struct Server *server = wl_container_of(listener, server, touchCancel);
+    struct wlr_touch_cancel_event *event = data;
+    struct TouchContact *contact = findTouchContact(server, event->touch, event->touch_id);
+    if (contact) {
+        clearTouchPoint(server, contact->point);
+    }
+}
+
+static void touchFrame(
+    struct wl_listener *listener,
+    void *data) {
+    struct Server *server = wl_container_of(listener, server, touchFrame);
+    wlr_seat_touch_notify_frame(server->seat);
+}
+
+static void tabletNodeDestroy(
+    struct wl_listener *listener,
+    void *data) {
+    struct TabletTool *tool = wl_container_of(listener, tool, nodeDestroy);
+    wl_list_remove(&tool->nodeDestroy.link);
+    wl_list_init(&tool->nodeDestroy.link);
+    tool->node = NULL;
+}
+
+static void tabletSetNode(
+    struct TabletTool *tool,
+    struct wlr_scene_node *node) {
+    wl_list_remove(&tool->nodeDestroy.link);
+    wl_list_init(&tool->nodeDestroy.link);
+    tool->node = node;
+    if (node) {
+        listen(&node->events.destroy, &tool->nodeDestroy, tabletNodeDestroy);
+    }
+}
+
+static void tabletToolDestroy(
+    struct wl_listener *listener,
+    void *data) {
+    struct TabletTool *tool = wl_container_of(listener, tool, destroy);
+    tabletSetNode(tool, NULL);
+    wl_list_remove(&tool->cursor.link);
+    wl_list_remove(&tool->destroy.link);
+    free(tool);
+}
+
+static void tabletSetCursor(
+    struct wl_listener *listener,
+    void *data) {
+    struct TabletTool *tool = wl_container_of(listener, tool, cursor);
+    struct wlr_tablet_v2_event_cursor *event = data;
+    if (tool->tool->focused_surface && event->seat_client &&
+        wl_resource_get_client(tool->tool->focused_surface->resource) == event->seat_client->client) {
+        wlr_cursor_set_surface(tool->server->cursor, event->surface, event->hotspot_x, event->hotspot_y);
+    }
+}
+
+static void tabletPosition(
+    struct TabletTool *tool,
+    struct wlr_tablet *tablet,
+    double x,
+    double y) {
+    struct Server *server = tool->server;
+    if (!tablet->data || wl_list_empty(&server->outputs)) {
+        return;
+    }
+    wlr_cursor_warp_absolute(server->cursor, &tablet->base, x, y);
+    const double layoutX = server->cursor->x;
+    const double layoutY = server->cursor->y;
+    if (tool->node && wlr_tablet_tool_v2_has_implicit_grab(tool->tool)) {
+        int left, top;
+        wlr_scene_node_coords(tool->node, &left, &top);
+        wlr_tablet_v2_tablet_tool_notify_motion(tool->tool, layoutX - left, layoutY - top);
+        return;
+    }
+    double sx, sy;
+    struct wlr_scene_surface *target = sceneSurfaceAt(server, layoutX, layoutY, &sx, &sy);
+    if (!target || !wlr_surface_accepts_tablet_v2(tablet->data, target->surface)) {
+        wlr_tablet_v2_tablet_tool_notify_proximity_out(tool->tool);
+        tabletSetNode(tool, NULL);
+        wlr_cursor_set_xcursor(server->cursor, server->cursorTheme, "default");
+        return;
+    }
+    if (tool->tool->focused_surface != target->surface) {
+        wlr_cursor_set_xcursor(server->cursor, server->cursorTheme, "default");
+        wlr_tablet_v2_tablet_tool_notify_proximity_in(tool->tool, tablet->data, target->surface);
+    }
+    if (tool->node != &target->buffer->node) {
+        tabletSetNode(tool, &target->buffer->node);
+    }
+    wlr_tablet_v2_tablet_tool_notify_motion(tool->tool, sx, sy);
+}
+
+static void tabletProximity(
+    struct wl_listener *listener,
+    void *data) {
+    struct Server *server = wl_container_of(listener, server, tabletProximity);
+    struct wlr_tablet_tool_proximity_event *event = data;
+    struct TabletTool *tool = event->tool->data;
+    if (event->state == WLR_TABLET_TOOL_PROXIMITY_OUT) {
+        if (tool) {
+            wlr_tablet_v2_tablet_tool_notify_proximity_out(tool->tool);
+            tabletSetNode(tool, NULL);
+            wlr_cursor_set_xcursor(server->cursor, server->cursorTheme, "default");
+        }
+        return;
+    }
+    if (!tool && event->tablet->data) {
+        tool = calloc(1, sizeof(*tool));
+        if (!tool) {
             return;
         }
-        entry->server = server;
-        entry->keyboard = wlr_keyboard_from_input_device(device);
-        struct xkb_context *context = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
-        struct xkb_keymap *keymap = context ? xkb_keymap_new_from_names(context, NULL, XKB_KEYMAP_COMPILE_NO_FLAGS)
-                                            : NULL;
-        bool configured = keymap && wlr_keyboard_set_keymap(entry->keyboard, keymap);
-        xkb_keymap_unref(keymap);
-        xkb_context_unref(context);
-        if (!configured) {
-            free(entry);
+        tool->server = server;
+        wl_list_init(&tool->nodeDestroy.link);
+        listen(&event->tool->events.destroy, &tool->destroy, tabletToolDestroy);
+        tool->tool = wlr_tablet_tool_create(server->tabletManager, server->seat, event->tool);
+        if (!tool->tool) {
+            wl_list_remove(&tool->destroy.link);
+            free(tool);
             return;
         }
-        wlr_keyboard_set_repeat_info(entry->keyboard, 25, 600);
-        listen(&entry->keyboard->events.key, &entry->key, keyboardKey);
-        listen(&entry->keyboard->events.modifiers, &entry->modifiers, keyboardModifiers);
-        listen(&device->events.destroy, &entry->destroy, keyboardDestroy);
-        wlr_seat_set_keyboard(server->seat, entry->keyboard);
-        keyboardFocus(server, server->focused ? server->focused->surface : server->focusedLayerSurface);
+        event->tool->data = tool;
+        listen(&tool->tool->events.set_cursor, &tool->cursor, tabletSetCursor);
+    }
+    if (tool) {
+        tabletPosition(tool, event->tablet, event->x, event->y);
+    }
+}
+
+static void tabletAxis(
+    struct wl_listener *listener,
+    void *data) {
+    struct wlr_tablet_tool_axis_event *event = data;
+    struct TabletTool *tool = event->tool->data;
+    if (!tool) {
+        return;
+    }
+    const uint32_t axes = event->updated_axes;
+    if (axes & (WLR_TABLET_TOOL_AXIS_X | WLR_TABLET_TOOL_AXIS_Y)) {
+        tabletPosition(
+            tool,
+            event->tablet,
+            axes & WLR_TABLET_TOOL_AXIS_X ? event->x : NAN,
+            axes & WLR_TABLET_TOOL_AXIS_Y ? event->y : NAN);
+    }
+    if (axes & WLR_TABLET_TOOL_AXIS_PRESSURE) {
+        wlr_tablet_v2_tablet_tool_notify_pressure(tool->tool, event->pressure);
+    }
+    if (axes & WLR_TABLET_TOOL_AXIS_DISTANCE) {
+        wlr_tablet_v2_tablet_tool_notify_distance(tool->tool, event->distance);
+    }
+    if (axes & WLR_TABLET_TOOL_AXIS_TILT_X) {
+        tool->tiltX = event->tilt_x;
+    }
+    if (axes & WLR_TABLET_TOOL_AXIS_TILT_Y) {
+        tool->tiltY = event->tilt_y;
+    }
+    if (axes & (WLR_TABLET_TOOL_AXIS_TILT_X | WLR_TABLET_TOOL_AXIS_TILT_Y)) {
+        wlr_tablet_v2_tablet_tool_notify_tilt(tool->tool, tool->tiltX, tool->tiltY);
+    }
+    if (axes & WLR_TABLET_TOOL_AXIS_ROTATION) {
+        wlr_tablet_v2_tablet_tool_notify_rotation(tool->tool, event->rotation);
+    }
+    if (axes & WLR_TABLET_TOOL_AXIS_SLIDER) {
+        wlr_tablet_v2_tablet_tool_notify_slider(tool->tool, event->slider);
+    }
+    if (axes & WLR_TABLET_TOOL_AXIS_WHEEL) {
+        wlr_tablet_v2_tablet_tool_notify_wheel(tool->tool, event->wheel_delta, 0);
+    }
+}
+
+static void tabletTip(
+    struct wl_listener *listener,
+    void *data) {
+    struct wlr_tablet_tool_tip_event *event = data;
+    struct TabletTool *tool = event->tool->data;
+    if (!tool) {
+        return;
+    }
+    tabletPosition(tool, event->tablet, event->x, event->y);
+    if (event->state == WLR_TABLET_TOOL_TIP_DOWN) {
+        if (tool->tool->focused_surface) {
+            focusSurface(tool->server, tool->tool->focused_surface);
+            wlr_tablet_v2_tablet_tool_notify_down(tool->tool);
+            wlr_tablet_tool_v2_start_implicit_grab(tool->tool);
+        }
+    } else {
+        wlr_tablet_v2_tablet_tool_notify_up(tool->tool);
+    }
+}
+
+static void tabletButton(
+    struct wl_listener *listener,
+    void *data) {
+    struct wlr_tablet_tool_button_event *event = data;
+    struct TabletTool *tool = event->tool->data;
+    if (tool) {
+        wlr_tablet_v2_tablet_tool_notify_button(
+            tool->tool,
+            event->button,
+            event->state == WLR_BUTTON_PRESSED ? ZWP_TABLET_PAD_V2_BUTTON_STATE_PRESSED
+                                               : ZWP_TABLET_PAD_V2_BUTTON_STATE_RELEASED);
     }
 }
 
@@ -2265,6 +2925,9 @@ static uint32_t resizeBarEdgesAt(
 static void cursorMoved(
     struct Server *server,
     uint32_t time) {
+    if (server->seat->drag && server->seat->drag->grab_type == WLR_DRAG_GRAB_KEYBOARD_POINTER) {
+        moveDragIcon(server, server->cursor->x, server->cursor->y);
+    }
     if (server->titleClickView && server->titleClickPressed) {
         const double dx = server->cursor->x - server->titleClickX;
         const double dy = server->cursor->y - server->titleClickY;
@@ -2278,7 +2941,7 @@ static void cursorMoved(
     }
     double x, y;
     struct wlr_scene_node
-        *node = wlr_scene_node_at(&server->scene->tree.node, server->cursor->x, server->cursor->y, &x, &y);
+        *node = wlr_scene_node_at(&server->desktopScene->node, server->cursor->x, server->cursor->y, &x, &y);
     if (node && node->type == WLR_SCENE_NODE_BUFFER) {
         struct wlr_scene_surface *sceneSurface = wlr_scene_surface_try_from_buffer(wlr_scene_buffer_from_node(node));
         if (sceneSurface) {
@@ -2374,7 +3037,7 @@ static bool decorationButton(
     uint32_t time) {
     double x, y;
     struct wlr_scene_node
-        *node = wlr_scene_node_at(&server->scene->tree.node, server->cursor->x, server->cursor->y, &x, &y);
+        *node = wlr_scene_node_at(&server->desktopScene->node, server->cursor->x, server->cursor->y, &x, &y);
     if (!node) {
         return false;
     }
@@ -2491,7 +3154,7 @@ static void cursorButton(
         }
         return;
     }
-    if (event->state == WL_POINTER_BUTTON_STATE_PRESSED && !server->grabbed) {
+    if (event->state == WL_POINTER_BUTTON_STATE_PRESSED && !server->grabbed && !server->seat->drag) {
         cursorMoved(server, event->time_msec);
         if (decorationButton(server, event->button, event->time_msec)) {
             return;
@@ -2499,29 +3162,9 @@ static void cursorButton(
         server->titleClickView = NULL;
         struct wlr_surface *surface = server->seat->pointer_state.focused_surface;
         if (surface) {
-            surface = wlr_surface_get_root_surface(surface);
-            struct wlr_xdg_surface *xdg = wlr_xdg_surface_try_from_wlr_surface(surface);
-            while (xdg && xdg->role == WLR_XDG_SURFACE_ROLE_POPUP && xdg->popup->parent) {
-                surface = xdg->popup->parent;
-                xdg = wlr_xdg_surface_try_from_wlr_surface(surface);
-            }
-            struct View *view;
-            wl_list_for_each(view, &server->views, link) {
-                if (!view->mapped || view->surface != surface) {
-                    continue;
-                }
-                if (!managedView(view)) {
-                    break;
-                }
-                focus(server, view, NULL);
-                if (shortcutGrab(server, view, event->button)) {
-                    return;
-                }
-                break;
-            }
-            struct wlr_layer_surface_v1 *layer = wlr_layer_surface_v1_try_from_wlr_surface(surface);
-            if (layer && layer->current.keyboard_interactive != ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_NONE) {
-                focus(server, NULL, surface);
+            struct View *view = focusSurface(server, surface);
+            if (view && shortcutGrab(server, view, event->button)) {
+                return;
             }
         }
     }
@@ -2570,6 +3213,134 @@ static void setSelection(
     struct Server *server = wl_container_of(listener, server, selection);
     struct wlr_seat_request_set_selection_event *event = data;
     wlr_seat_set_selection(server->seat, event->source, event->serial);
+}
+
+static void swipeBegin(
+    struct wl_listener *listener,
+    void *data) {
+    struct Server *server = wl_container_of(listener, server, swipeBegin);
+    struct wlr_pointer_swipe_begin_event *event = data;
+    wlr_pointer_gestures_v1_send_swipe_begin(server->gestures, server->seat, event->time_msec, event->fingers);
+}
+
+static void swipeUpdate(
+    struct wl_listener *listener,
+    void *data) {
+    struct Server *server = wl_container_of(listener, server, swipeUpdate);
+    struct wlr_pointer_swipe_update_event *event = data;
+    wlr_pointer_gestures_v1_send_swipe_update(server->gestures, server->seat, event->time_msec, event->dx, event->dy);
+}
+
+static void swipeEnd(
+    struct wl_listener *listener,
+    void *data) {
+    struct Server *server = wl_container_of(listener, server, swipeEnd);
+    struct wlr_pointer_swipe_end_event *event = data;
+    wlr_pointer_gestures_v1_send_swipe_end(server->gestures, server->seat, event->time_msec, event->cancelled);
+}
+
+static void pinchBegin(
+    struct wl_listener *listener,
+    void *data) {
+    struct Server *server = wl_container_of(listener, server, pinchBegin);
+    struct wlr_pointer_pinch_begin_event *event = data;
+    wlr_pointer_gestures_v1_send_pinch_begin(server->gestures, server->seat, event->time_msec, event->fingers);
+}
+
+static void pinchUpdate(
+    struct wl_listener *listener,
+    void *data) {
+    struct Server *server = wl_container_of(listener, server, pinchUpdate);
+    struct wlr_pointer_pinch_update_event *event = data;
+    wlr_pointer_gestures_v1_send_pinch_update(
+        server->gestures,
+        server->seat,
+        event->time_msec,
+        event->dx,
+        event->dy,
+        event->scale,
+        event->rotation);
+}
+
+static void pinchEnd(
+    struct wl_listener *listener,
+    void *data) {
+    struct Server *server = wl_container_of(listener, server, pinchEnd);
+    struct wlr_pointer_pinch_end_event *event = data;
+    wlr_pointer_gestures_v1_send_pinch_end(server->gestures, server->seat, event->time_msec, event->cancelled);
+}
+
+static void holdBegin(
+    struct wl_listener *listener,
+    void *data) {
+    struct Server *server = wl_container_of(listener, server, holdBegin);
+    struct wlr_pointer_hold_begin_event *event = data;
+    wlr_pointer_gestures_v1_send_hold_begin(server->gestures, server->seat, event->time_msec, event->fingers);
+}
+
+static void holdEnd(
+    struct wl_listener *listener,
+    void *data) {
+    struct Server *server = wl_container_of(listener, server, holdEnd);
+    struct wlr_pointer_hold_end_event *event = data;
+    wlr_pointer_gestures_v1_send_hold_end(server->gestures, server->seat, event->time_msec, event->cancelled);
+}
+
+static void setPrimarySelection(
+    struct wl_listener *listener,
+    void *data) {
+    struct Server *server = wl_container_of(listener, server, primarySelection);
+    struct wlr_seat_request_set_primary_selection_event *event = data;
+    wlr_seat_set_primary_selection(server->seat, event->source, event->serial);
+}
+
+static void requestStartDrag(
+    struct wl_listener *listener,
+    void *data) {
+    struct Server *server = wl_container_of(listener, server, dragRequest);
+    struct wlr_seat_request_start_drag_event *event = data;
+    struct wlr_touch_point *point = NULL;
+    if (!server->grabbed && wlr_seat_validate_pointer_grab_serial(server->seat, event->origin, event->serial)) {
+        wlr_seat_start_pointer_drag(server->seat, event->drag, event->serial);
+    } else if (wlr_seat_validate_touch_grab_serial(server->seat, event->origin, event->serial, &point)) {
+        wlr_seat_start_touch_drag(server->seat, event->drag, event->serial, point);
+    } else if (event->drag->source) {
+        wlr_data_source_destroy(event->drag->source);
+    }
+}
+
+static void dragIconDestroy(
+    struct wl_listener *listener,
+    void *data) {
+    struct Server *server = wl_container_of(listener, server, dragIconDestroy);
+    wl_list_remove(&server->dragIconDestroy.link);
+    server->dragIcon = NULL;
+}
+
+static void startDrag(
+    struct wl_listener *listener,
+    void *data) {
+    struct Server *server = wl_container_of(listener, server, dragStart);
+    struct wlr_drag *drag = data;
+    if (!drag->icon) {
+        return;
+    }
+    server->dragIcon = wlr_scene_drag_icon_create(&server->scene->tree, drag->icon);
+    if (!server->dragIcon) {
+        return;
+    }
+    listen(&server->dragIcon->node.events.destroy, &server->dragIconDestroy, dragIconDestroy);
+    if (drag->grab_type == WLR_DRAG_GRAB_KEYBOARD_TOUCH) {
+        struct TouchContact *contact;
+        wl_list_for_each(contact, &server->contacts, link) {
+            if (contact->point->touch_id == drag->grab_touch_id) {
+                moveDragIcon(server, contact->x, contact->y);
+                break;
+            }
+        }
+    } else {
+        moveDragIcon(server, server->cursor->x, server->cursor->y);
+    }
 }
 
 static int terminate(
@@ -2668,6 +3439,8 @@ int etabli_run_wlroots(
     wl_list_init(&server.outputs);
     wl_list_init(&server.views);
     wl_list_init(&server.layerSurfaces);
+    wl_list_init(&server.inputs);
+    wl_list_init(&server.contacts);
     struct DesktopSession desktop = {.outputs = &server.outputs, .launcher = sessionLauncher};
     server.desktopSession = &desktop;
     int status = 1;
@@ -2703,18 +3476,25 @@ int etabli_run_wlroots(
     struct wlr_compositor *compositor = wlr_compositor_create(server.display, 5, server.renderer);
     struct wlr_xdg_activation_v1 *activation = wlr_xdg_activation_v1_create(server.display);
     server.foreign = wlr_foreign_toplevel_manager_v1_create(server.display);
+    server.gestures = wlr_pointer_gestures_v1_create(server.display);
+    server.tabletManager = wlr_tablet_v2_create(server.display);
     if (!server.sceneLayout || !shell || !decorations || !legacyDecorations || !layerShell || !compositor ||
-        !activation || !server.foreign || !wlr_subcompositor_create(server.display) ||
-        !wlr_data_device_manager_create(server.display)) {
+        !activation || !server.foreign || !server.gestures || !server.tabletManager ||
+        !wlr_subcompositor_create(server.display) || !wlr_data_device_manager_create(server.display) ||
+        !wlr_primary_selection_v1_device_manager_create(server.display)) {
         goto cleanup;
     }
     wlr_server_decoration_manager_set_default_mode(legacyDecorations, WLR_SERVER_DECORATION_MANAGER_MODE_SERVER);
-    server.layers[ZWLR_LAYER_SHELL_V1_LAYER_BACKGROUND] = wlr_scene_tree_create(&server.scene->tree);
-    server.layers[ZWLR_LAYER_SHELL_V1_LAYER_BOTTOM] = wlr_scene_tree_create(&server.scene->tree);
-    server.windows = wlr_scene_tree_create(&server.scene->tree);
-    server.layers[ZWLR_LAYER_SHELL_V1_LAYER_TOP] = wlr_scene_tree_create(&server.scene->tree);
-    server.fullscreen = wlr_scene_tree_create(&server.scene->tree);
-    server.layers[ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY] = wlr_scene_tree_create(&server.scene->tree);
+    server.desktopScene = wlr_scene_tree_create(&server.scene->tree);
+    if (!server.desktopScene) {
+        goto cleanup;
+    }
+    server.layers[ZWLR_LAYER_SHELL_V1_LAYER_BACKGROUND] = wlr_scene_tree_create(server.desktopScene);
+    server.layers[ZWLR_LAYER_SHELL_V1_LAYER_BOTTOM] = wlr_scene_tree_create(server.desktopScene);
+    server.windows = wlr_scene_tree_create(server.desktopScene);
+    server.layers[ZWLR_LAYER_SHELL_V1_LAYER_TOP] = wlr_scene_tree_create(server.desktopScene);
+    server.fullscreen = wlr_scene_tree_create(server.desktopScene);
+    server.layers[ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY] = wlr_scene_tree_create(server.desktopScene);
     if (!server.layers[0] || !server.layers[1] || !server.layers[2] || !server.layers[3] || !server.windows ||
         !server.fullscreen) {
         goto cleanup;
@@ -2723,7 +3503,6 @@ int etabli_run_wlroots(
     listen(&layerShell->events.new_surface, &server.layer, newLayer);
     listen(&activation->events.request_activate, &server.activation, requestActivation);
     wlr_cursor_attach_output_layout(server.cursor, server.layout);
-    wlr_seat_set_capabilities(server.seat, WL_SEAT_CAPABILITY_POINTER | WL_SEAT_CAPABILITY_KEYBOARD);
     listen(&backend->events.new_output, &server.output, newOutput);
     listen(&backend->events.new_input, &server.input, newInput);
     listen(&shell->events.new_toplevel, &server.toplevel, newToplevel);
@@ -2738,6 +3517,26 @@ int etabli_run_wlroots(
     listen(&server.cursor->events.frame, &server.frame, cursorFrame);
     listen(&server.seat->events.request_set_cursor, &server.cursorRequest, setCursor);
     listen(&server.seat->events.request_set_selection, &server.selection, setSelection);
+    listen(&server.seat->events.request_set_primary_selection, &server.primarySelection, setPrimarySelection);
+    listen(&server.seat->events.request_start_drag, &server.dragRequest, requestStartDrag);
+    listen(&server.seat->events.start_drag, &server.dragStart, startDrag);
+    listen(&server.cursor->events.touch_down, &server.touchDown, touchDown);
+    listen(&server.cursor->events.touch_up, &server.touchUp, touchUp);
+    listen(&server.cursor->events.touch_motion, &server.touchMotion, touchMotion);
+    listen(&server.cursor->events.touch_cancel, &server.touchCancel, touchCancel);
+    listen(&server.cursor->events.touch_frame, &server.touchFrame, touchFrame);
+    listen(&server.cursor->events.tablet_tool_axis, &server.tabletAxis, tabletAxis);
+    listen(&server.cursor->events.tablet_tool_proximity, &server.tabletProximity, tabletProximity);
+    listen(&server.cursor->events.tablet_tool_tip, &server.tabletTip, tabletTip);
+    listen(&server.cursor->events.tablet_tool_button, &server.tabletButton, tabletButton);
+    listen(&server.cursor->events.swipe_begin, &server.swipeBegin, swipeBegin);
+    listen(&server.cursor->events.swipe_update, &server.swipeUpdate, swipeUpdate);
+    listen(&server.cursor->events.swipe_end, &server.swipeEnd, swipeEnd);
+    listen(&server.cursor->events.pinch_begin, &server.pinchBegin, pinchBegin);
+    listen(&server.cursor->events.pinch_update, &server.pinchUpdate, pinchUpdate);
+    listen(&server.cursor->events.pinch_end, &server.pinchEnd, pinchEnd);
+    listen(&server.cursor->events.hold_begin, &server.holdBegin, holdBegin);
+    listen(&server.cursor->events.hold_end, &server.holdEnd, holdEnd);
 
     const char *socket = wl_display_add_socket_auto(server.display);
     if (!socket || !wl_event_loop_add_signal(loop, SIGINT, terminate, server.display) ||

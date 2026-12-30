@@ -277,18 +277,25 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND USE_WAYLAND)
         set(compositor_protocol_dir "${CMAKE_CURRENT_BINARY_DIR}/compositor")
         set(compositor_xdg_header "${compositor_protocol_dir}/xdg-shell-protocol.h")
         set(compositor_layer_header "${compositor_protocol_dir}/wlr-layer-shell-unstable-v1-protocol.h")
+        set(compositor_tablet_header "${compositor_protocol_dir}/tablet-v2-protocol.h")
+        set(compositor_tablet_xml "${WAYLAND_PROTOCOLS_DIR}/stable/tablet/tablet-v2.xml")
+        if(NOT EXISTS "${compositor_tablet_xml}")
+            set(compositor_tablet_xml "${WAYLAND_PROTOCOLS_DIR}/unstable/tablet/tablet-unstable-v2.xml")
+        endif()
         add_custom_command(
-            OUTPUT "${compositor_xdg_header}" "${compositor_layer_header}"
+            OUTPUT "${compositor_xdg_header}" "${compositor_layer_header}" "${compositor_tablet_header}"
             COMMAND "${CMAKE_COMMAND}" -E make_directory "${compositor_protocol_dir}"
             COMMAND "${WAYLAND_SCANNER}" server-header "${xdg_shell_xml}" "${compositor_xdg_header}"
             COMMAND "${WAYLAND_SCANNER}" server-header "${layer_shell_xml}" "${compositor_layer_header}"
-            DEPENDS "${xdg_shell_xml}" "${layer_shell_xml}"
+            COMMAND "${WAYLAND_SCANNER}" server-header "${compositor_tablet_xml}" "${compositor_tablet_header}"
+            DEPENDS "${xdg_shell_xml}" "${layer_shell_xml}" "${compositor_tablet_xml}"
             VERBATIM)
         add_executable(etabli-compositor
             "${compositor_dir}/Main.cpp"
             "${compositor_dir}/Wlroots.c"
             "${compositor_xdg_header}"
             "${compositor_layer_header}"
+            "${compositor_tablet_header}"
             "${window_actions_code}"
             "${window_actions_server}")
         add_dependencies(etabli-compositor etabli-window-actions-protocol)
