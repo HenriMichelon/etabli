@@ -236,6 +236,7 @@ static bool managedView(struct View *view);
 static void updateDecoration(struct View *view);
 static void fitView(struct View *view);
 static void createPopup(
+    struct Server *server,
     struct wlr_xdg_popup *popup,
     struct wlr_scene_tree *parent);
 
@@ -1419,9 +1420,12 @@ static void viewResize(
     }
 }
 
-static void newPopup(
+static void viewPopup(
     struct wl_listener *listener,
-    void *data);
+    void *data) {
+    struct View *view = wl_container_of(listener, view, popup);
+    createPopup(view->server, data, view->tree);
+}
 
 static void viewDestroy(
     struct wl_listener *listener,
@@ -1506,7 +1510,7 @@ static void newToplevel(
     listen(&view->surface->events.map, &view->map, viewMap);
     listen(&view->surface->events.unmap, &view->unmap, viewUnmap);
     listen(&view->surface->events.commit, &view->commit, viewCommit);
-    listen(&toplevel->base->events.new_popup, &view->popup, newPopup);
+    listen(&toplevel->base->events.new_popup, &view->popup, viewPopup);
     listen(&toplevel->events.request_maximize, &view->maximize, viewMaximize);
     listen(&toplevel->events.request_fullscreen, &view->full, viewFullscreen);
     listen(&toplevel->events.request_minimize, &view->minimize, viewMinimize);
@@ -1518,17 +1522,94 @@ static void newToplevel(
 }
 
 struct Popup {
+    struct Server *server;
     struct wlr_xdg_popup *popup;
-    struct wl_listener commit, child, destroy;
+    struct wlr_scene_tree *parent;
+    struct wl_listener commit, child, reposition, destroy;
 };
+
+static void configurePopup(struct Popup *entry) {
+    struct wlr_xdg_popup *popup = entry->popup;
+    const struct wlr_xdg_positioner_rules *rules = &popup->scheduled.rules;
+    int parentX, parentY;
+    wlr_scene_node_coords(&entry->parent->node, &parentX, &parentY);
+    const struct wlr_box *anchor = &rules->anchor_rect;
+    double x = (double)parentX + anchor->x;
+    double y = (double)parentY + anchor->y;
+    switch (rules->anchor) {
+    case XDG_POSITIONER_ANCHOR_TOP_RIGHT:
+    case XDG_POSITIONER_ANCHOR_RIGHT:
+    case XDG_POSITIONER_ANCHOR_BOTTOM_RIGHT:
+        x += anchor->width;
+        break;
+    case XDG_POSITIONER_ANCHOR_TOP_LEFT:
+    case XDG_POSITIONER_ANCHOR_LEFT:
+    case XDG_POSITIONER_ANCHOR_BOTTOM_LEFT:
+        break;
+    default:
+        x += anchor->width / 2;
+        break;
+    }
+    switch (rules->anchor) {
+    case XDG_POSITIONER_ANCHOR_BOTTOM_LEFT:
+    case XDG_POSITIONER_ANCHOR_BOTTOM:
+    case XDG_POSITIONER_ANCHOR_BOTTOM_RIGHT:
+        y += anchor->height;
+        break;
+    case XDG_POSITIONER_ANCHOR_TOP_LEFT:
+    case XDG_POSITIONER_ANCHOR_TOP:
+    case XDG_POSITIONER_ANCHOR_TOP_RIGHT:
+        break;
+    default:
+        y += anchor->height / 2;
+        break;
+    }
+
+    struct wlr_box constraint = {0};
+    double nearestDistance = 0;
+    struct Output *output;
+    wl_list_for_each(output, &entry->server->outputs, link) {
+        struct wlr_box box;
+        wlr_output_layout_get_box(entry->server->layout, output->device, &box);
+        if (!output->device->enabled || wlr_box_empty(&box)) {
+            continue;
+        }
+        if (wlr_box_contains_point(&box, x, y)) {
+            constraint = box;
+            break;
+        }
+        double closestX, closestY;
+        wlr_box_closest_point(&box, x, y, &closestX, &closestY);
+        const double dx = closestX - x;
+        const double dy = closestY - y;
+        const double distance = dx * dx + dy * dy;
+        if (wlr_box_empty(&constraint) || distance < nearestDistance) {
+            constraint = box;
+            nearestDistance = distance;
+        }
+    }
+    if (!wlr_box_empty(&constraint)) {
+        constraint.x -= parentX;
+        constraint.y -= parentY;
+        wlr_xdg_positioner_rules_unconstrain_box(rules, &constraint, &popup->scheduled.geometry);
+    }
+    wlr_xdg_surface_schedule_configure(popup->base);
+}
 
 static void popupCommit(
     struct wl_listener *listener,
     void *data) {
     struct Popup *popup = wl_container_of(listener, popup, commit);
     if (popup->popup->base->initial_commit) {
-        wlr_xdg_surface_schedule_configure(popup->popup->base);
+        configurePopup(popup);
     }
+}
+
+static void popupReposition(
+    struct wl_listener *listener,
+    void *data) {
+    struct Popup *popup = wl_container_of(listener, popup, reposition);
+    configurePopup(popup);
 }
 
 static void popupDestroy(
@@ -1537,23 +1618,20 @@ static void popupDestroy(
     struct Popup *popup = wl_container_of(listener, popup, destroy);
     wl_list_remove(&popup->commit.link);
     wl_list_remove(&popup->child.link);
+    wl_list_remove(&popup->reposition.link);
     wl_list_remove(&popup->destroy.link);
     free(popup);
 }
 
-static void newPopup(
+static void childPopup(
     struct wl_listener *listener,
     void *data) {
-    struct wlr_xdg_popup *popup = data;
-    struct wlr_xdg_surface *parent = wlr_xdg_surface_try_from_wlr_surface(popup->parent);
-    if (!parent || !parent->data) {
-        wlr_xdg_popup_destroy(popup);
-        return;
-    }
-    createPopup(popup, parent->data);
+    struct Popup *parent = wl_container_of(listener, parent, child);
+    createPopup(parent->server, data, parent->popup->base->data);
 }
 
 static void createPopup(
+    struct Server *server,
     struct wlr_xdg_popup *popup,
     struct wlr_scene_tree *parent) {
     struct Popup *entry = calloc(1, sizeof(*entry));
@@ -1567,9 +1645,12 @@ static void createPopup(
         wl_resource_post_no_memory(popup->resource);
         return;
     }
+    entry->server = server;
     entry->popup = popup;
+    entry->parent = parent;
     listen(&popup->base->surface->events.commit, &entry->commit, popupCommit);
-    listen(&popup->base->events.new_popup, &entry->child, newPopup);
+    listen(&popup->base->events.new_popup, &entry->child, childPopup);
+    listen(&popup->events.reposition, &entry->reposition, popupReposition);
     listen(&popup->events.destroy, &entry->destroy, popupDestroy);
 }
 
@@ -1749,7 +1830,7 @@ static void layerPopup(
     struct wl_listener *listener,
     void *data) {
     struct Layer *layer = wl_container_of(listener, layer, popup);
-    createPopup(data, layer->scene->tree);
+    createPopup(layer->server, data, layer->scene->tree);
 }
 
 static void layerDestroy(
