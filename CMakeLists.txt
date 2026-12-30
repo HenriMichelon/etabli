@@ -306,6 +306,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND USE_WAYLAND)
     if(ETABLI_WLROOTS_FOUND)
         pkg_check_modules(ETABLI_INPUT REQUIRED IMPORTED_TARGET libinput libudev)
         pkg_check_modules(ETABLI_WAYLAND_SERVER REQUIRED IMPORTED_TARGET wayland-server)
+        pkg_check_modules(ETABLI_PIXMAN REQUIRED IMPORTED_TARGET pixman-1)
         pkg_check_modules(ETABLI_DECORATION REQUIRED IMPORTED_TARGET pangocairo librsvg-2.0>=2.48 json-c libdrm)
         find_path(ETABLI_PAM_INCLUDE_DIR security/pam_appl.h)
         find_library(ETABLI_PAM_LIBRARY pam)
@@ -340,18 +341,23 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND USE_WAYLAND)
         set(compositor_protocol_dir "${CMAKE_CURRENT_BINARY_DIR}/compositor")
         set(compositor_xdg_header "${compositor_protocol_dir}/xdg-shell-protocol.h")
         set(compositor_layer_header "${compositor_protocol_dir}/wlr-layer-shell-unstable-v1-protocol.h")
+        set(compositor_constraints_header "${compositor_protocol_dir}/pointer-constraints-unstable-v1-protocol.h")
+        set(compositor_constraints_xml
+            "${WAYLAND_PROTOCOLS_DIR}/unstable/pointer-constraints/pointer-constraints-unstable-v1.xml")
         set(compositor_tablet_header "${compositor_protocol_dir}/tablet-v2-protocol.h")
         set(compositor_tablet_xml "${WAYLAND_PROTOCOLS_DIR}/stable/tablet/tablet-v2.xml")
         if(NOT EXISTS "${compositor_tablet_xml}")
             set(compositor_tablet_xml "${WAYLAND_PROTOCOLS_DIR}/unstable/tablet/tablet-unstable-v2.xml")
         endif()
         add_custom_command(
-            OUTPUT "${compositor_xdg_header}" "${compositor_layer_header}" "${compositor_tablet_header}"
+            OUTPUT "${compositor_xdg_header}" "${compositor_layer_header}"
+                "${compositor_tablet_header}" "${compositor_constraints_header}"
             COMMAND "${CMAKE_COMMAND}" -E make_directory "${compositor_protocol_dir}"
             COMMAND "${WAYLAND_SCANNER}" server-header "${xdg_shell_xml}" "${compositor_xdg_header}"
             COMMAND "${WAYLAND_SCANNER}" server-header "${layer_shell_xml}" "${compositor_layer_header}"
             COMMAND "${WAYLAND_SCANNER}" server-header "${compositor_tablet_xml}" "${compositor_tablet_header}"
-            DEPENDS "${xdg_shell_xml}" "${layer_shell_xml}" "${compositor_tablet_xml}"
+            COMMAND "${WAYLAND_SCANNER}" server-header "${compositor_constraints_xml}" "${compositor_constraints_header}"
+            DEPENDS "${xdg_shell_xml}" "${layer_shell_xml}" "${compositor_tablet_xml}" "${compositor_constraints_xml}"
             VERBATIM)
         add_executable(etabli-compositor
             "${compositor_dir}/Main.cpp"
@@ -359,6 +365,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND USE_WAYLAND)
             "${compositor_xdg_header}"
             "${compositor_layer_header}"
             "${compositor_tablet_header}"
+            "${compositor_constraints_header}"
             "${window_actions_code}"
             "${window_actions_server}")
         add_dependencies(etabli-compositor etabli-window-actions-protocol etabli-display-settings-protocol
@@ -378,7 +385,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND USE_WAYLAND)
         target_include_directories(etabli-compositor PRIVATE "${compositor_protocol_dir}" "${CMAKE_CURRENT_BINARY_DIR}")
         target_link_libraries(etabli-compositor PRIVATE
             PkgConfig::ETABLI_WLROOTS PkgConfig::ETABLI_WAYLAND_SERVER PkgConfig::XKBCOMMON
-            PkgConfig::ETABLI_DECORATION PkgConfig::ETABLI_INPUT etabli_core)
+            PkgConfig::ETABLI_DECORATION PkgConfig::ETABLI_INPUT PkgConfig::ETABLI_PIXMAN etabli_core)
         pkg_get_variable(ETABLI_WLROOTS_XWAYLAND wlroots-0.18 have_xwayland)
         if(ETABLI_WLROOTS_XWAYLAND)
             pkg_check_modules(ETABLI_XWAYLAND_XCB REQUIRED IMPORTED_TARGET xcb-icccm xcb-ewmh)

@@ -16,9 +16,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#ifdef ETABLI_SESSION_LOCK
 #include <sys/socket.h>
-#endif
 #include <sys/syscall.h>
 #include <sys/wait.h>
 #include <time.h>
@@ -41,6 +39,7 @@
 #include <wlr/types/wlr_idle_inhibit_v1.h>
 #include <wlr/types/wlr_idle_notify_v1.h>
 #include <wlr/types/wlr_input_device.h>
+#include <wlr/types/wlr_input_method_v2.h>
 #include <wlr/types/wlr_keyboard.h>
 #include <wlr/types/wlr_layer_shell_v1.h>
 #include <wlr/types/wlr_output.h>
@@ -48,9 +47,11 @@
 #include <wlr/types/wlr_output_management_v1.h>
 #include <wlr/types/wlr_output_swapchain_manager.h>
 #include <wlr/types/wlr_pointer.h>
+#include <wlr/types/wlr_pointer_constraints_v1.h>
 #include <wlr/types/wlr_pointer_gestures_v1.h>
 #include <wlr/types/wlr_primary_selection.h>
 #include <wlr/types/wlr_primary_selection_v1.h>
+#include <wlr/types/wlr_relative_pointer_v1.h>
 #include <wlr/types/wlr_scene.h>
 #include <wlr/types/wlr_screencopy_v1.h>
 #include <wlr/types/wlr_seat.h>
@@ -61,6 +62,7 @@
 #include <wlr/types/wlr_tablet_pad.h>
 #include <wlr/types/wlr_tablet_tool.h>
 #include <wlr/types/wlr_tablet_v2.h>
+#include <wlr/types/wlr_text_input_v3.h>
 #include <wlr/types/wlr_touch.h>
 #include <wlr/types/wlr_viewporter.h>
 #include <wlr/types/wlr_xcursor_manager.h>
@@ -70,6 +72,7 @@
 #include <wlr/util/box.h>
 #include <wlr/util/edges.h>
 #include <wlr/util/log.h>
+#include <wlr/util/region.h>
 #ifdef ETABLI_XWAYLAND
 #include <wlr/xwayland/server.h>
 #include <wlr/xwayland/shell.h>
@@ -88,8 +91,13 @@ extern char **environ;
 extern void *etabli_display_profiles_create(bool nested);
 extern void *etabli_input_profiles_create(bool nested);
 extern void etabli_display_profiles_destroy(void *profiles);
-extern const char *etabli_display_profiles_find(const void *profiles, const char *key);
-extern bool etabli_display_profiles_save(void *profiles, const char *key, const char *value);
+extern const char *etabli_display_profiles_find(
+    const void *profiles,
+    const char *key);
+extern bool etabli_display_profiles_save(
+    void *profiles,
+    const char *key,
+    const char *value);
 extern bool etabli_display_profiles_edit(
     void *profiles,
     const char *key,
@@ -97,7 +105,12 @@ extern bool etabli_display_profiles_edit(
     const char *selectionKey,
     const char *selectionValue);
 extern void etabli_display_profiles_visit(
-    const void *profiles, const char *prefix, void (*callback)(void *, const char *), void *data);
+    const void *profiles,
+    const char *prefix,
+    void (*callback)(
+        void *,
+        const char *),
+    void *data);
 
 extern int etabli_decoration_height(void);
 extern int etabli_resize_bar_height(void);
@@ -203,6 +216,29 @@ struct DesktopSession {
     int status;
 };
 
+struct TextInput {
+    struct Server *server;
+    struct wlr_text_input_v3 *input;
+    struct wl_list link;
+    struct wl_listener enable, disable, commit, destroy;
+};
+
+struct InputPopup {
+    struct Server *server;
+    struct wlr_input_popup_surface_v2 *popup;
+    struct wlr_scene_tree *tree;
+    struct wl_list link;
+    struct wl_listener commit, destroy;
+    struct wlr_box rectangle;
+    bool rectangleSent;
+};
+
+struct SurfacePosition {
+    struct wlr_surface *surface;
+    int x, y;
+    bool found;
+};
+
 struct Server {
     struct wl_display *display;
     struct wlr_backend *backend;
@@ -237,6 +273,23 @@ struct Server {
     struct wlr_renderer *renderer;
     struct wlr_seat *seat;
     struct wlr_cursor *cursor;
+    struct wlr_relative_pointer_manager_v1 *relativePointer;
+    struct wlr_pointer_constraints_v1 *pointerConstraints;
+    struct wlr_pointer_constraint_v1 *pointerConstraint;
+    struct wl_listener newPointerConstraint, constraintRegion, constraintDestroy, pointerFocus;
+    struct wlr_input_method_v2 *inputMethod;
+    const char *inputMethodPath;
+    struct wl_client *inputMethodClient;
+    struct wl_event_source *inputMethodWatch;
+    struct wl_listener inputMethodClientDestroy, inputMethodGrabDestroy;
+    pid_t inputMethodPid;
+    uint64_t inputMethodGrabGeneration;
+    struct TextInput *activeTextInput;
+    struct wl_list textInputs, inputPopups;
+    struct wlr_scene_tree *inputPopupScene;
+    uint32_t inputMethodSerial, inputMethodActivation;
+    struct wl_listener textInput, keyboardTextFocus, newInputMethod;
+    struct wl_listener inputMethodCommit, inputMethodPopup, inputMethodGrab, inputMethodDestroy;
     struct wlr_xcursor_manager *cursorTheme;
     struct wlr_foreign_toplevel_manager_v1 *foreign;
     struct wlr_foreign_toplevel_handle_v1 *desktopEntry;
@@ -339,6 +392,7 @@ struct InputDevice {
     struct wl_listener key, modifiers, destroy, toggle;
     struct wl_listener padAttach, padButton, padRing, padStrip, padSurfaceDestroy;
     bool consumedKeys[KEY_MAX + 1];
+    uint64_t inputMethodKeys[KEY_MAX + 1];
     struct libinput_device *libinput;
     uint32_t settingsId;
     bool touchpad;
@@ -416,13 +470,16 @@ struct Layer {
 };
 
 static void arrange(struct Server *server);
+static void updateInputPopups(struct Server *server);
 static void scheduleOutputConfiguration(struct Server *server);
 static bool restoreDisplayProfile(struct Server *server);
 static void moveAutomaticLayers(struct Server *server);
 static struct Output *findOutput(
     struct Server *server,
     struct wlr_output *preferred);
-static void finishDisplayPreview(struct Server *server, bool revert);
+static void finishDisplayPreview(
+    struct Server *server,
+    bool revert);
 static void clearDisplayIdentification(struct Server *server);
 static bool identifyDisplays(struct Server *server);
 
@@ -437,9 +494,7 @@ static void notifyActivity(struct Server *server);
 #ifdef ETABLI_SESSION_LOCK
 static void startManagedLock(struct Server *server);
 #endif
-static bool outputEnabled(const struct Output *output) {
-    return output->device->enabled || output->powerOff;
-}
+static bool outputEnabled(const struct Output *output) { return output->device->enabled || output->powerOff; }
 static void updateLockLayout(struct Server *server);
 static void maybeConfirmLock(struct Server *server);
 static void destroyLockSurface(struct LockSurface *entry);
@@ -1090,9 +1145,7 @@ static bool applyOutputConfiguration(
     bool ok = commitOutputConfiguration(server, config, true, &commitAttempted);
     if (ok) {
         struct Output *output;
-        wl_list_for_each(output, &server->outputs, link) {
-            output->powerOff = false;
-        }
+        wl_list_for_each(output, &server->outputs, link) { output->powerOff = false; }
         ok = synchronizeOutputLayout(server, config);
     }
     if (!ok) {
@@ -1236,7 +1289,9 @@ static struct json_object *serializeDisplayConfiguration(
     return settings;
 }
 
-static char *displayProfileKey(const char *topology, const char *name) {
+static char *displayProfileKey(
+    const char *topology,
+    const char *name) {
     const size_t size = strlen(topology) + strlen(name) + 2;
     char *key = malloc(size);
     if (key) {
@@ -1245,7 +1300,9 @@ static char *displayProfileKey(const char *topology, const char *name) {
     return key;
 }
 
-static bool saveDisplayProfile(struct Server *server, const char *name) {
+static bool saveDisplayProfile(
+    struct Server *server,
+    const char *name) {
     const size_t count = wl_list_length(&server->outputs);
     if (!server->displayProfiles || !count) {
         return false;
@@ -1258,8 +1315,11 @@ static bool saveDisplayProfile(struct Server *server, const char *name) {
     struct json_object *settings = topology ? serializeDisplayConfiguration(server, outputs, count) : NULL;
     const char *base = topology ? json_object_to_json_string_ext(topology, JSON_C_TO_STRING_PLAIN) : NULL;
     char *key = name && base ? displayProfileKey(base, name) : NULL;
-    const bool saved = settings && (!name || key) && etabli_display_profiles_save(
-        server->displayProfiles, name ? key : base, json_object_to_json_string_ext(settings, JSON_C_TO_STRING_PLAIN));
+    const bool saved = settings && (!name || key) &&
+                       etabli_display_profiles_save(
+                           server->displayProfiles,
+                           name ? key : base,
+                           json_object_to_json_string_ext(settings, JSON_C_TO_STRING_PLAIN));
     free(key);
     json_object_put(settings);
     json_object_put(topology);
@@ -1272,7 +1332,8 @@ static bool readDisplayProfileHead(
     struct wlr_output *device,
     struct json_object *entry) {
     int fields[9];
-    if (!json_object_is_type(entry, json_type_array) || (json_object_array_length(entry) != 10 && json_object_array_length(entry) != 11)) {
+    if (!json_object_is_type(entry, json_type_array) ||
+        (json_object_array_length(entry) != 10 && json_object_array_length(entry) != 11)) {
         return false;
     }
     for (size_t i = 0; i < sizeof(fields) / sizeof(*fields); ++i) {
@@ -1356,9 +1417,7 @@ static struct wlr_output_configuration_v1 *parseDisplayConfiguration(
     return configuration;
 }
 
-static char *displayAutomaticKey(const char *topology) {
-    return displayProfileKey(topology, "");
-}
+static char *displayAutomaticKey(const char *topology) { return displayProfileKey(topology, ""); }
 
 static bool restoreDisplayProfile(struct Server *server) {
     const size_t count = wl_list_length(&server->outputs);
@@ -1374,7 +1433,8 @@ static bool restoreDisplayProfile(struct Server *server) {
     if (topology) {
         const char *base = json_object_to_json_string_ext(topology, JSON_C_TO_STRING_PLAIN);
         char *automaticKey = displayAutomaticKey(base);
-        const char *automatic = automaticKey ? etabli_display_profiles_find(server->displayProfiles, automaticKey) : NULL;
+        const char *automatic = automaticKey ? etabli_display_profiles_find(server->displayProfiles, automaticKey)
+                                             : NULL;
         const bool lastLayout = !automatic || strcmp(automatic, "\t") == 0;
         char *key = !lastLayout && *automatic ? displayProfileKey(base, automatic) : NULL;
         const char *saved = key          ? etabli_display_profiles_find(server->displayProfiles, key)
@@ -1382,7 +1442,11 @@ static bool restoreDisplayProfile(struct Server *server) {
                                          : NULL;
         if (saved) {
             struct wlr_output *primary;
-            struct wlr_output_configuration_v1 *configuration = parseDisplayConfiguration(outputs, count, saved, &primary);
+            struct wlr_output_configuration_v1 *configuration = parseDisplayConfiguration(
+                outputs,
+                count,
+                saved,
+                &primary);
             struct wlr_output *previousPrimary = server->primaryOutput;
             server->primaryOutput = primary;
             restored = configuration && applyOutputConfiguration(server, configuration);
@@ -1402,7 +1466,9 @@ static bool restoreDisplayProfile(struct Server *server) {
     return restored;
 }
 
-static void finishDisplayPreview(struct Server *server, bool revert) {
+static void finishDisplayPreview(
+    struct Server *server,
+    bool revert) {
     if (!server->displayPreviewOwner) {
         return;
     }
@@ -1457,11 +1523,12 @@ static bool startDisplayPreview(
         return false;
     }
     struct wl_event_source *timer = wl_event_loop_add_timer(
-        wl_display_get_event_loop(server->display), expireDisplayPreview, server);
+        wl_display_get_event_loop(server->display),
+        expireDisplayPreview,
+        server);
     struct wlr_output *previousPrimary = server->primaryOutput;
     server->primaryOutput = primary;
-    if (!timer || wl_event_source_timer_update(timer, 15000) != 0 ||
-        !applyOutputConfiguration(server, configuration)) {
+    if (!timer || wl_event_source_timer_update(timer, 15000) != 0 || !applyOutputConfiguration(server, configuration)) {
         if (timer) {
             wl_event_source_remove(timer);
         }
@@ -1476,13 +1543,17 @@ static bool startDisplayPreview(
     return true;
 }
 
-static void addDisplayProfileName(void *data, const char *name) {
+static void addDisplayProfileName(
+    void *data,
+    const char *name) {
     if (*name) {
         json_object_array_add(data, json_object_new_string(name));
     }
 }
 
-static void displaySettingsState(struct wl_client *client, struct wl_resource *resource) {
+static void displaySettingsState(
+    struct wl_client *client,
+    struct wl_resource *resource) {
     struct Server *server = wl_resource_get_user_data(resource);
     const size_t count = wl_list_length(&server->outputs);
     struct DisplayProfileOutput *outputs = calloc(count, sizeof(*outputs));
@@ -1494,8 +1565,9 @@ static void displaySettingsState(struct wl_client *client, struct wl_resource *r
     if (topology) {
         const char *base = json_object_to_json_string_ext(topology, JSON_C_TO_STRING_PLAIN);
         char *automaticKey = displayAutomaticKey(base);
-        const char *automatic = automaticKey && server->displayProfiles ?
-            etabli_display_profiles_find(server->displayProfiles, automaticKey) : NULL;
+        const char *automatic = automaticKey && server->displayProfiles
+                                    ? etabli_display_profiles_find(server->displayProfiles, automaticKey)
+                                    : NULL;
         json_object_object_add(snapshot, "automatic", json_object_new_string(automatic ? automatic : "\t"));
         struct json_object *profiles = json_object_new_array();
         if (profiles && automaticKey && server->displayProfiles) {
@@ -1522,7 +1594,9 @@ static void displaySettingsState(struct wl_client *client, struct wl_resource *r
                         }
                     }
                     json_object_object_add(entry, "name", json_object_new_string(device->name));
-                    json_object_object_add(entry, "description",
+                    json_object_object_add(
+                        entry,
+                        "description",
                         json_object_new_string(outputIdentityPart(device->description)));
                     json_object_object_add(entry, "modes", modes);
                     json_object_array_add(devices, entry);
@@ -1560,7 +1634,10 @@ cleanup:
 }
 
 static void displaySettingsPreview(
-    struct wl_client *client, struct wl_resource *resource, uint32_t revision, const char *payload) {
+    struct wl_client *client,
+    struct wl_resource *resource,
+    uint32_t revision,
+    const char *payload) {
     struct Server *server = wl_resource_get_user_data(resource);
     const size_t count = wl_list_length(&server->outputs);
     bool ok = false;
@@ -1569,8 +1646,8 @@ static void displaySettingsPreview(
         if (outputs) {
             struct json_object *topology = displayProfileTopology(server, outputs, count);
             struct wlr_output *primary = NULL;
-            struct wlr_output_configuration_v1 *configuration =
-                topology ? parseDisplayConfiguration(outputs, count, payload, &primary) : NULL;
+            struct wlr_output_configuration_v1
+                *configuration = topology ? parseDisplayConfiguration(outputs, count, payload, &primary) : NULL;
             ok = startDisplayPreview(server, resource, configuration, primary);
             if (configuration) {
                 wlr_output_configuration_v1_destroy(configuration);
@@ -1582,7 +1659,9 @@ static void displaySettingsPreview(
     etabli_display_settings_manager_v1_send_result(resource, ok);
 }
 
-static void displaySettingsConfirm(struct wl_client *client, struct wl_resource *resource) {
+static void displaySettingsConfirm(
+    struct wl_client *client,
+    struct wl_resource *resource) {
     struct Server *server = wl_resource_get_user_data(resource);
     bool ok = server->displayPreviewOwner == resource;
     if (ok) {
@@ -1592,7 +1671,9 @@ static void displaySettingsConfirm(struct wl_client *client, struct wl_resource 
     etabli_display_settings_manager_v1_send_result(resource, ok);
 }
 
-static void displaySettingsRevert(struct wl_client *client, struct wl_resource *resource) {
+static void displaySettingsRevert(
+    struct wl_client *client,
+    struct wl_resource *resource) {
     struct Server *server = wl_resource_get_user_data(resource);
     const bool ok = server->displayPreviewOwner == resource;
     if (ok) {
@@ -1601,7 +1682,9 @@ static void displaySettingsRevert(struct wl_client *client, struct wl_resource *
     etabli_display_settings_manager_v1_send_result(resource, ok);
 }
 
-static void displaySettingsIdentify(struct wl_client *client, struct wl_resource *resource) {
+static void displaySettingsIdentify(
+    struct wl_client *client,
+    struct wl_resource *resource) {
     struct Server *server = wl_resource_get_user_data(resource);
     etabli_display_settings_manager_v1_send_result(resource, identifyDisplays(server));
 }
@@ -1611,7 +1694,9 @@ static bool validDisplayProfileName(const char *name) {
 }
 
 static void displaySettingsSave(
-    struct wl_client *client, struct wl_resource *resource, const char *name) {
+    struct wl_client *client,
+    struct wl_resource *resource,
+    const char *name) {
     struct Server *server = wl_resource_get_user_data(resource);
     const bool ok = !server->displayPreviewOwner && validDisplayProfileName(name) && saveDisplayProfile(server, name);
     etabli_display_settings_manager_v1_send_result(resource, ok);
@@ -1625,7 +1710,10 @@ enum DisplayProfileAction {
 };
 
 static bool manageDisplayProfile(
-    struct wl_resource *resource, enum DisplayProfileAction action, const char *name, const char *newName) {
+    struct wl_resource *resource,
+    enum DisplayProfileAction action,
+    const char *name,
+    const char *newName) {
     struct Server *server = wl_resource_get_user_data(resource);
     const size_t count = wl_list_length(&server->outputs);
     const bool automaticDefault = action == DISPLAY_PROFILE_AUTOMATIC && (!*name || strcmp(name, "\t") == 0);
@@ -1645,13 +1733,18 @@ static bool manageDisplayProfile(
         char *key = displayProfileKey(base, name);
         char *automaticKey = displayAutomaticKey(base);
         const char *saved = key && *name ? etabli_display_profiles_find(server->displayProfiles, key) : NULL;
-        const char *automatic = automaticKey ? etabli_display_profiles_find(server->displayProfiles, automaticKey) : NULL;
+        const char *automatic = automaticKey ? etabli_display_profiles_find(server->displayProfiles, automaticKey)
+                                             : NULL;
         const bool selected = automatic && strcmp(automatic, name) == 0;
         if (action == DISPLAY_PROFILE_AUTOMATIC && automaticKey && (saved || automaticDefault)) {
             ok = etabli_display_profiles_save(server->displayProfiles, automaticKey, name);
         } else if (saved && action == DISPLAY_PROFILE_LOAD) {
             struct wlr_output *primary;
-            struct wlr_output_configuration_v1 *configuration = parseDisplayConfiguration(outputs, count, saved, &primary);
+            struct wlr_output_configuration_v1 *configuration = parseDisplayConfiguration(
+                outputs,
+                count,
+                saved,
+                &primary);
             ok = startDisplayPreview(server, resource, configuration, primary);
             if (configuration) {
                 wlr_output_configuration_v1_destroy(configuration);
@@ -1677,23 +1770,40 @@ static bool manageDisplayProfile(
 }
 
 static void displaySettingsLoad(
-    struct wl_client *client, struct wl_resource *resource, const char *name) {
-    etabli_display_settings_manager_v1_send_result(resource, manageDisplayProfile(resource, DISPLAY_PROFILE_LOAD, name, NULL));
+    struct wl_client *client,
+    struct wl_resource *resource,
+    const char *name) {
+    etabli_display_settings_manager_v1_send_result(
+        resource,
+        manageDisplayProfile(resource, DISPLAY_PROFILE_LOAD, name, NULL));
 }
 
 static void displaySettingsRename(
-    struct wl_client *client, struct wl_resource *resource, const char *name, const char *newName) {
-    etabli_display_settings_manager_v1_send_result(resource, manageDisplayProfile(resource, DISPLAY_PROFILE_RENAME, name, newName));
+    struct wl_client *client,
+    struct wl_resource *resource,
+    const char *name,
+    const char *newName) {
+    etabli_display_settings_manager_v1_send_result(
+        resource,
+        manageDisplayProfile(resource, DISPLAY_PROFILE_RENAME, name, newName));
 }
 
 static void displaySettingsDelete(
-    struct wl_client *client, struct wl_resource *resource, const char *name) {
-    etabli_display_settings_manager_v1_send_result(resource, manageDisplayProfile(resource, DISPLAY_PROFILE_DELETE, name, NULL));
+    struct wl_client *client,
+    struct wl_resource *resource,
+    const char *name) {
+    etabli_display_settings_manager_v1_send_result(
+        resource,
+        manageDisplayProfile(resource, DISPLAY_PROFILE_DELETE, name, NULL));
 }
 
 static void displaySettingsAutomatic(
-    struct wl_client *client, struct wl_resource *resource, const char *name) {
-    etabli_display_settings_manager_v1_send_result(resource, manageDisplayProfile(resource, DISPLAY_PROFILE_AUTOMATIC, name, NULL));
+    struct wl_client *client,
+    struct wl_resource *resource,
+    const char *name) {
+    etabli_display_settings_manager_v1_send_result(
+        resource,
+        manageDisplayProfile(resource, DISPLAY_PROFILE_AUTOMATIC, name, NULL));
 }
 
 static void displaySettingsPrompt(
@@ -1706,24 +1816,32 @@ static void displaySettingsPrompt(
     etabli_display_settings_manager_v1_send_result(resource, ok);
 }
 
-static void getIdleSettings(struct wl_client *client, struct wl_resource *resource) {
+static void getIdleSettings(
+    struct wl_client *client,
+    struct wl_resource *resource) {
     struct Server *server = wl_resource_get_user_data(resource);
     for (uint32_t key = 0; key < 4; ++key) {
         etabli_idle_settings_manager_v1_send_idle_setting(resource, key, server->idleSettings[key]);
     }
 }
 
-static void setIdleSetting(struct wl_client *client, struct wl_resource *resource, uint32_t key, uint32_t value) {
+static void setIdleSetting(
+    struct wl_client *client,
+    struct wl_resource *resource,
+    uint32_t key,
+    uint32_t value) {
     struct Server *server = wl_resource_get_user_data(resource);
     pid_t pid = 0;
     wl_client_get_credentials(client, &pid, NULL, NULL);
-    if (pid <= 0 || pid != server->desktopSession->pid || key >= 4 || value > (key < 2 ? 1440u : 1u) || server->locked) {
+    if (pid <= 0 || pid != server->desktopSession->pid || key >= 4 || value > (key < 2 ? 1440u : 1u) ||
+        server->locked) {
         getIdleSettings(client, resource);
         return;
     }
     char setting[16];
     snprintf(setting, sizeof(setting), "%u", value);
-    if (server->displayProfiles && etabli_display_profiles_save(server->displayProfiles, idleSettingKeys[key], setting)) {
+    if (server->displayProfiles &&
+        etabli_display_profiles_save(server->displayProfiles, idleSettingKeys[key], setting)) {
         server->idleSettings[key] = value;
         notifyActivity(server);
         updateOutputPower(server);
@@ -1736,7 +1854,9 @@ static void setIdleSetting(struct wl_client *client, struct wl_resource *resourc
     }
 }
 
-static void displaySettingsDestroy(struct wl_client *client, struct wl_resource *resource) {
+static void displaySettingsDestroy(
+    struct wl_client *client,
+    struct wl_resource *resource) {
     wl_resource_destroy(resource);
 }
 
@@ -1770,8 +1890,16 @@ static void displaySettingsDisconnected(struct wl_resource *resource) {
     }
 }
 
-static void bindDisplaySettings(struct wl_client *client, void *data, uint32_t version, uint32_t id) {
-    struct wl_resource *resource = wl_resource_create(client, &etabli_display_settings_manager_v1_interface, version, id);
+static void bindDisplaySettings(
+    struct wl_client *client,
+    void *data,
+    uint32_t version,
+    uint32_t id) {
+    struct wl_resource *resource = wl_resource_create(
+        client,
+        &etabli_display_settings_manager_v1_interface,
+        version,
+        id);
     if (!resource) {
         wl_client_post_no_memory(client);
         return;
@@ -1957,8 +2085,12 @@ static bool identifyDisplays(struct Server *server) {
             }
             char label[256];
             snprintf(label, sizeof(label), "%zu · %s · %d × %d", i + 1, device->name, device->width, device->height);
-            cairo_surface_t *surface =
-                cairo_image_surface_create_for_data(buffer->pixels, CAIRO_FORMAT_ARGB32, width, height, width * 4);
+            cairo_surface_t *surface = cairo_image_surface_create_for_data(
+                buffer->pixels,
+                CAIRO_FORMAT_ARGB32,
+                width,
+                height,
+                width * 4);
             cairo_t *cr = cairo_create(surface);
             cairo_set_source_rgb(cr, 0.12, 0.18, 0.26);
             cairo_paint(cr);
@@ -2011,8 +2143,11 @@ static bool identifyDisplays(struct Server *server) {
     destroyDisplayProfileOutputs(outputs, count);
     if (drawn) {
         server->displayIdentificationTimer = wl_event_loop_add_timer(
-            wl_display_get_event_loop(server->display), expireDisplayIdentification, server);
-        if (server->displayIdentificationTimer && wl_event_source_timer_update(server->displayIdentificationTimer, 4000) == 0) {
+            wl_display_get_event_loop(server->display),
+            expireDisplayIdentification,
+            server);
+        if (server->displayIdentificationTimer &&
+            wl_event_source_timer_update(server->displayIdentificationTimer, 4000) == 0) {
             return true;
         }
     }
@@ -2547,6 +2682,7 @@ static void configureView(
     struct View *view,
     const struct wlr_box *box) {
     wlr_scene_node_set_position(&view->tree->node, box->x, box->y);
+    updateInputPopups(view->server);
     if (view->toplevel) {
         wlr_xdg_toplevel_set_size(view->toplevel, box->width, box->height);
     }
@@ -2637,6 +2773,519 @@ static void setViewState(
     updateDecoration(view);
 }
 
+static void findSurfacePosition(
+    struct wlr_scene_buffer *buffer,
+    int x,
+    int y,
+    void *data) {
+    struct SurfacePosition *position = data;
+    struct wlr_scene_surface *surface = wlr_scene_surface_try_from_buffer(buffer);
+    if (!position->found && surface && surface->surface == position->surface) {
+        position->x = x;
+        position->y = y;
+        position->found = true;
+    }
+}
+
+static struct SurfacePosition surfacePosition(
+    struct Server *server,
+    struct wlr_surface *surface) {
+    struct SurfacePosition position = {.surface = surface};
+    if (surface) {
+        wlr_scene_node_for_each_buffer(&server->scene->tree.node, findSurfacePosition, &position);
+    }
+    return position;
+}
+
+static void clearPointerConstraint(
+    struct Server *server,
+    bool destroyed) {
+    struct wlr_pointer_constraint_v1 *constraint = server->pointerConstraint;
+    if (!constraint) {
+        return;
+    }
+    server->pointerConstraint = NULL;
+    wl_list_remove(&server->constraintRegion.link);
+    wl_list_remove(&server->constraintDestroy.link);
+    if (!server->locked && !server->grabbed && !server->menuView && !server->seat->drag &&
+        constraint->type == WLR_POINTER_CONSTRAINT_V1_LOCKED && constraint->current.cursor_hint.enabled) {
+        struct SurfacePosition position = surfacePosition(server, constraint->surface);
+        if (position.found) {
+            wlr_cursor_warp_closest(
+                server->cursor,
+                NULL,
+                position.x + constraint->current.cursor_hint.x,
+                position.y + constraint->current.cursor_hint.y);
+            if (server->seat->pointer_state.focused_surface == constraint->surface) {
+                wlr_seat_pointer_warp(server->seat, server->cursor->x - position.x, server->cursor->y - position.y);
+            }
+        }
+    }
+    if (!destroyed) {
+        wlr_pointer_constraint_v1_send_deactivated(constraint);
+    }
+}
+
+static void pointerConstraintDestroyed(
+    struct wl_listener *listener,
+    void *data) {
+    struct Server *server = wl_container_of(listener, server, constraintDestroy);
+    clearPointerConstraint(server, true);
+}
+
+static bool constraintContains(
+    struct wlr_pointer_constraint_v1 *constraint,
+    double x,
+    double y) {
+    return pixman_region32_contains_point(&constraint->region, (int)floor(x), (int)floor(y), NULL);
+}
+
+static void constrainCursorToRegion(struct Server *server) {
+    struct wlr_pointer_constraint_v1 *constraint = server->pointerConstraint;
+    if (!constraint) {
+        return;
+    }
+    const struct SurfacePosition position = surfacePosition(server, constraint->surface);
+    if (!position.found || !pixman_region32_not_empty(&constraint->region)) {
+        clearPointerConstraint(server, false);
+        return;
+    }
+    const double x = server->cursor->x - position.x;
+    const double y = server->cursor->y - position.y;
+    if (constraintContains(constraint, x, y)) {
+        return;
+    }
+
+    int count = 0;
+    const pixman_box32_t *rects = pixman_region32_rectangles(&constraint->region, &count);
+    double bestX = x, bestY = y, bestDistance = INFINITY;
+    for (int i = 0; i < count; ++i) {
+        const double px = fmax(rects[i].x1, fmin(x, rects[i].x2 - 0.001));
+        const double py = fmax(rects[i].y1, fmin(y, rects[i].y2 - 0.001));
+        const double distance = hypot(px - x, py - y);
+        if (distance < bestDistance) {
+            bestDistance = distance;
+            bestX = px;
+            bestY = py;
+        }
+    }
+    wlr_cursor_warp_closest(server->cursor, NULL, position.x + bestX, position.y + bestY);
+    wlr_seat_pointer_warp(server->seat, server->cursor->x - position.x, server->cursor->y - position.y);
+}
+
+static void pointerConstraintRegion(
+    struct wl_listener *listener,
+    void *data) {
+    struct Server *server = wl_container_of(listener, server, constraintRegion);
+    constrainCursorToRegion(server);
+}
+
+static void updatePointerConstraint(struct Server *server) {
+    struct wlr_surface *surface = server->seat->pointer_state.focused_surface;
+    struct wlr_surface *keyboard = server->seat->keyboard_state.focused_surface;
+    struct wlr_pointer_constraint_v1 *next = NULL;
+    if (!server->locked && !server->menuView && !server->grabbed && !server->seat->drag && surface &&
+        (!keyboard || wlr_surface_get_root_surface(surface) == wlr_surface_get_root_surface(keyboard))) {
+        next = wlr_pointer_constraints_v1_constraint_for_surface(server->pointerConstraints, surface, server->seat);
+    }
+    if (server->pointerConstraint == next) {
+        return;
+    }
+    clearPointerConstraint(server, false);
+    if (next) {
+        const struct SurfacePosition position = surfacePosition(server, surface);
+        if (position.found &&
+            constraintContains(next, server->cursor->x - position.x, server->cursor->y - position.y)) {
+            server->pointerConstraint = next;
+            addSignalListener(&next->events.set_region, &server->constraintRegion, pointerConstraintRegion);
+            addSignalListener(&next->events.destroy, &server->constraintDestroy, pointerConstraintDestroyed);
+            wlr_pointer_constraint_v1_send_activated(next);
+        }
+    }
+}
+
+static void newPointerConstraint(
+    struct wl_listener *listener,
+    void *data) {
+    struct Server *server = wl_container_of(listener, server, newPointerConstraint);
+    updatePointerConstraint(server);
+}
+
+static void pointerFocusChanged(
+    struct wl_listener *listener,
+    void *data) {
+    struct Server *server = wl_container_of(listener, server, pointerFocus);
+    updatePointerConstraint(server);
+}
+
+static bool constrainPointerMotion(
+    struct Server *server,
+    double *x,
+    double *y) {
+    struct wlr_pointer_constraint_v1 *constraint = server->pointerConstraint;
+    if (!constraint) {
+        return true;
+    }
+    if (constraint->type == WLR_POINTER_CONSTRAINT_V1_LOCKED) {
+        return false;
+    }
+    const struct SurfacePosition position = surfacePosition(server, constraint->surface);
+    if (!position.found) {
+        clearPointerConstraint(server, false);
+        return true;
+    }
+    double confinedX, confinedY;
+    if (!wlr_region_confine(
+            &constraint->region,
+            server->cursor->x - position.x,
+            server->cursor->y - position.y,
+            *x - position.x,
+            *y - position.y,
+            &confinedX,
+            &confinedY)) {
+        return false;
+    }
+    *x = confinedX + position.x;
+    *y = confinedY + position.y;
+    return true;
+}
+
+static void updateInputPopups(struct Server *server) {
+    if (wl_list_empty(&server->inputPopups)) {
+        return;
+    }
+    const struct wlr_text_input_v3 *input = server->activeTextInput ? server->activeTextInput->input : NULL;
+    const struct SurfacePosition position = surfacePosition(server, input ? input->focused_surface : NULL);
+    struct InputPopup *entry;
+    wl_list_for_each(entry, &server->inputPopups, link) {
+        if (server->locked || !server->inputMethod || !server->inputMethod->active || !position.found) {
+            wlr_scene_node_set_enabled(&entry->tree->node, false);
+            continue;
+        }
+        const struct wlr_box cursor = (input->active_features & WLR_TEXT_INPUT_V3_FEATURE_CURSOR_RECTANGLE)
+                                          ? input->current.cursor_rectangle
+                                          : (struct wlr_box){0, 0, 0, 0};
+        const int width = entry->popup->surface->current.width;
+        const int height = entry->popup->surface->current.height;
+        double x = (double)position.x + cursor.x;
+        double y = (double)position.y + cursor.y;
+        double pointX, pointY;
+        wlr_output_layout_closest_point(server->layout, NULL, x, y, &pointX, &pointY);
+        struct wlr_output *output = wlr_output_layout_output_at(server->layout, pointX, pointY);
+        if (!output) {
+            output = wlr_output_layout_output_at(server->layout, position.x, position.y);
+        }
+        if (!output) {
+            wlr_scene_node_set_enabled(&entry->tree->node, false);
+            continue;
+        }
+        struct wlr_box box;
+        wlr_output_layout_get_box(server->layout, output, &box);
+        x = fmax(box.x, fmin(x, (double)box.x + box.width - width));
+        const double below = y + fmax(cursor.height, 0);
+        if (below + height <= (double)box.y + box.height || y - height < box.y) {
+            y = below;
+        } else {
+            y -= height;
+        }
+        y = fmax(box.y, fmin(y, (double)box.y + box.height - height));
+        wlr_scene_node_set_position(&entry->tree->node, (int)x, (int)y);
+        struct wlr_box rectangle = {
+            .x = (int)fmax(INT32_MIN, fmin(INT32_MAX, (double)position.x + cursor.x - x)),
+            .y = (int)fmax(INT32_MIN, fmin(INT32_MAX, (double)position.y + cursor.y - y)),
+            .width = cursor.width,
+            .height = cursor.height,
+        };
+        if (!entry->rectangleSent || !wlr_box_equal(&entry->rectangle, &rectangle)) {
+            wlr_input_popup_surface_v2_send_text_input_rectangle(entry->popup, &rectangle);
+            entry->rectangle = rectangle;
+            entry->rectangleSent = true;
+        }
+        wlr_scene_node_set_enabled(&entry->tree->node, true);
+    }
+}
+
+static void sendInputMethodState(struct Server *server) {
+    struct wlr_input_method_v2 *method = server->inputMethod;
+    const struct wlr_text_input_v3 *input = server->activeTextInput->input;
+    const struct wlr_text_input_v3_state *state = &input->current;
+    if (input->active_features & WLR_TEXT_INPUT_V3_FEATURE_SURROUNDING_TEXT) {
+        wlr_input_method_v2_send_surrounding_text(
+            method,
+            state->surrounding.text ? state->surrounding.text : "",
+            state->surrounding.cursor,
+            state->surrounding.anchor);
+    }
+    wlr_input_method_v2_send_text_change_cause(method, state->text_change_cause);
+    if (input->active_features & WLR_TEXT_INPUT_V3_FEATURE_CONTENT_TYPE) {
+        wlr_input_method_v2_send_content_type(method, state->content_type.hint, state->content_type.purpose);
+    }
+    wlr_input_method_v2_send_done(method);
+    ++server->inputMethodSerial;
+    updateInputPopups(server);
+}
+
+static void activateInputMethod(struct Server *server) {
+    if (server->locked || !server->inputMethod || !server->activeTextInput) {
+        return;
+    }
+    wlr_input_method_v2_send_activate(server->inputMethod);
+    sendInputMethodState(server);
+    server->inputMethodActivation = server->inputMethodSerial;
+    if (server->inputMethod->keyboard_grab) {
+        wlr_input_method_keyboard_grab_v2_set_keyboard(
+            server->inputMethod->keyboard_grab,
+            wlr_seat_get_keyboard(server->seat));
+    }
+}
+
+static void clearTextInput(struct Server *server) {
+    if (!server->activeTextInput) {
+        return;
+    }
+    server->activeTextInput = NULL;
+    ++server->inputMethodGrabGeneration;
+    if (server->inputMethod) {
+        wlr_input_method_v2_send_deactivate(server->inputMethod);
+        wlr_input_method_v2_send_done(server->inputMethod);
+        ++server->inputMethodSerial;
+    }
+    updateInputPopups(server);
+}
+
+static void updateTextInputFocus(
+    struct Server *server,
+    struct wlr_surface *surface) {
+    if (server->locked) {
+        surface = NULL;
+    }
+    if (server->activeTextInput && (!surface || server->activeTextInput->input->focused_surface != surface)) {
+        clearTextInput(server);
+    }
+    struct TextInput *entry;
+    wl_list_for_each(entry, &server->textInputs, link) {
+        if (entry->input->focused_surface && entry->input->focused_surface != surface) {
+            wlr_text_input_v3_send_leave(entry->input);
+        }
+        if (surface && entry->input->focused_surface != surface &&
+            wl_resource_get_client(entry->input->resource) == wl_resource_get_client(surface->resource)) {
+            wlr_text_input_v3_send_enter(entry->input, surface);
+        }
+    }
+}
+
+static void keyboardTextFocusChanged(
+    struct wl_listener *listener,
+    void *data) {
+    struct Server *server = wl_container_of(listener, server, keyboardTextFocus);
+    const struct wlr_seat_keyboard_focus_change_event *event = data;
+    updateTextInputFocus(server, event->new_surface);
+    updatePointerConstraint(server);
+}
+
+static void textInputEnable(
+    struct wl_listener *listener,
+    void *data) {
+    struct TextInput *entry = wl_container_of(listener, entry, enable);
+    struct Server *server = entry->server;
+    if (server->locked || !entry->input->focused_surface) {
+        return;
+    }
+    clearTextInput(server);
+    server->activeTextInput = entry;
+    activateInputMethod(server);
+}
+
+static void textInputDisable(
+    struct wl_listener *listener,
+    void *data) {
+    struct TextInput *entry = wl_container_of(listener, entry, disable);
+    if (entry->server->activeTextInput == entry) {
+        clearTextInput(entry->server);
+    }
+}
+
+static void textInputCommit(
+    struct wl_listener *listener,
+    void *data) {
+    struct TextInput *entry = wl_container_of(listener, entry, commit);
+    struct Server *server = entry->server;
+    if (!server->locked && server->activeTextInput == entry && server->inputMethod) {
+        sendInputMethodState(server);
+    }
+}
+
+static void textInputDestroyed(
+    struct wl_listener *listener,
+    void *data) {
+    struct TextInput *entry = wl_container_of(listener, entry, destroy);
+    if (entry->server->activeTextInput == entry) {
+        clearTextInput(entry->server);
+    }
+    wl_list_remove(&entry->enable.link);
+    wl_list_remove(&entry->disable.link);
+    wl_list_remove(&entry->commit.link);
+    wl_list_remove(&entry->destroy.link);
+    wl_list_remove(&entry->link);
+    free(entry);
+}
+
+static void newTextInput(
+    struct wl_listener *listener,
+    void *data) {
+    struct Server *server = wl_container_of(listener, server, textInput);
+    struct wlr_text_input_v3 *input = data;
+    if (input->seat != server->seat) {
+        return;
+    }
+    struct TextInput *entry = calloc(1, sizeof(*entry));
+    if (!entry) {
+        wl_resource_post_no_memory(input->resource);
+        return;
+    }
+    entry->server = server;
+    entry->input = input;
+    wl_list_insert(&server->textInputs, &entry->link);
+    addSignalListener(&input->events.enable, &entry->enable, textInputEnable);
+    addSignalListener(&input->events.disable, &entry->disable, textInputDisable);
+    addSignalListener(&input->events.commit, &entry->commit, textInputCommit);
+    addSignalListener(&input->events.destroy, &entry->destroy, textInputDestroyed);
+    updateTextInputFocus(server, server->seat->keyboard_state.focused_surface);
+}
+
+static void inputMethodCommit(
+    struct wl_listener *listener,
+    void *data) {
+    struct Server *server = wl_container_of(listener, server, inputMethodCommit);
+    struct wlr_input_method_v2 *method = data;
+    if (server->locked || !server->activeTextInput || !method->active ||
+        method->current_serial - server->inputMethodActivation >
+            server->inputMethodSerial - server->inputMethodActivation) {
+        return;
+    }
+    struct wlr_text_input_v3 *input = server->activeTextInput->input;
+    const struct wlr_input_method_v2_state *state = &method->current;
+    if (state->delete.before_length || state->delete.after_length) {
+        wlr_text_input_v3_send_delete_surrounding_text(input, state->delete.before_length, state->delete.after_length);
+    }
+    if (state->commit_text) {
+        wlr_text_input_v3_send_commit_string(input, state->commit_text);
+    }
+    wlr_text_input_v3_send_preedit_string(
+        input,
+        state->preedit.text,
+        state->preedit.cursor_begin,
+        state->preedit.cursor_end);
+    wlr_text_input_v3_send_done(input);
+}
+
+static void inputPopupCommit(
+    struct wl_listener *listener,
+    void *data) {
+    struct InputPopup *entry = wl_container_of(listener, entry, commit);
+    updateInputPopups(entry->server);
+}
+
+static void inputPopupDestroyed(
+    struct wl_listener *listener,
+    void *data) {
+    struct InputPopup *entry = wl_container_of(listener, entry, destroy);
+    wl_list_remove(&entry->commit.link);
+    wl_list_remove(&entry->destroy.link);
+    wl_list_remove(&entry->link);
+    wlr_scene_node_destroy(&entry->tree->node);
+    free(entry);
+}
+
+static void newInputPopup(
+    struct wl_listener *listener,
+    void *data) {
+    struct Server *server = wl_container_of(listener, server, inputMethodPopup);
+    struct wlr_input_popup_surface_v2 *popup = data;
+    struct InputPopup *entry = calloc(1, sizeof(*entry));
+    if (!entry) {
+        wl_resource_post_no_memory(popup->resource);
+        return;
+    }
+    entry->tree = wlr_scene_tree_create(server->inputPopupScene);
+    if (!entry->tree || !wlr_scene_subsurface_tree_create(entry->tree, popup->surface)) {
+        if (entry->tree) {
+            wlr_scene_node_destroy(&entry->tree->node);
+        }
+        free(entry);
+        wl_resource_post_no_memory(popup->resource);
+        return;
+    }
+    entry->server = server;
+    entry->popup = popup;
+    wl_list_insert(&server->inputPopups, &entry->link);
+    addSignalListener(&popup->surface->events.commit, &entry->commit, inputPopupCommit);
+    addSignalListener(&popup->events.destroy, &entry->destroy, inputPopupDestroyed);
+    updateInputPopups(server);
+}
+
+static struct wlr_input_method_keyboard_grab_v2 *activeInputMethodGrab(struct Server *server) {
+    if (server->locked || !server->activeTextInput || !server->inputMethod || !server->inputMethod->active) {
+        return NULL;
+    }
+    return server->inputMethod->keyboard_grab;
+}
+
+static void inputMethodGrabDestroyed(
+    struct wl_listener *listener,
+    void *data) {
+    struct Server *server = wl_container_of(listener, server, inputMethodGrabDestroy);
+    wl_list_remove(&server->inputMethodGrabDestroy.link);
+    ++server->inputMethodGrabGeneration;
+    struct wlr_keyboard *keyboard = wlr_seat_get_keyboard(server->seat);
+    if (!server->locked && keyboard) {
+        wlr_seat_keyboard_notify_modifiers(server->seat, &keyboard->modifiers);
+    }
+}
+
+static void inputMethodGrab(
+    struct wl_listener *listener,
+    void *data) {
+    struct Server *server = wl_container_of(listener, server, inputMethodGrab);
+    struct wlr_input_method_keyboard_grab_v2 *grab = data;
+    ++server->inputMethodGrabGeneration;
+    addSignalListener(&grab->events.destroy, &server->inputMethodGrabDestroy, inputMethodGrabDestroyed);
+    if (activeInputMethodGrab(server)) {
+        wlr_input_method_keyboard_grab_v2_set_keyboard(grab, wlr_seat_get_keyboard(server->seat));
+    }
+}
+
+static void inputMethodDestroyed(
+    struct wl_listener *listener,
+    void *data) {
+    struct Server *server = wl_container_of(listener, server, inputMethodDestroy);
+    server->inputMethod = NULL;
+    wl_list_remove(&server->inputMethodCommit.link);
+    wl_list_remove(&server->inputMethodPopup.link);
+    wl_list_remove(&server->inputMethodGrab.link);
+    wl_list_remove(&server->inputMethodDestroy.link);
+}
+
+static void newInputMethod(
+    struct wl_listener *listener,
+    void *data) {
+    struct Server *server = wl_container_of(listener, server, newInputMethod);
+    struct wlr_input_method_v2 *method = data;
+    if (method->seat != server->seat || server->inputMethod ||
+        server->inputMethodClient != wl_resource_get_client(method->resource)) {
+        wlr_input_method_v2_send_unavailable(method);
+        return;
+    }
+    server->inputMethod = method;
+    server->inputMethodSerial = 0;
+    ++server->inputMethodGrabGeneration;
+    addSignalListener(&method->events.commit, &server->inputMethodCommit, inputMethodCommit);
+    addSignalListener(&method->events.new_popup_surface, &server->inputMethodPopup, newInputPopup);
+    addSignalListener(&method->events.grab_keyboard, &server->inputMethodGrab, inputMethodGrab);
+    addSignalListener(&method->events.destroy, &server->inputMethodDestroy, inputMethodDestroyed);
+    activateInputMethod(server);
+}
+
 static void keyboardFocus(
     struct Server *server,
     struct wlr_surface *surface) {
@@ -2654,7 +3303,7 @@ static void keyboardFocus(
         size_t count = 0;
         for (size_t i = 0; i < keyboard->num_keycodes; ++i) {
             const uint32_t key = keyboard->keycodes[i];
-            if (!active || key > KEY_MAX || !active->consumedKeys[key]) {
+            if (!active || key > KEY_MAX || (!active->consumedKeys[key] && !active->inputMethodKeys[key])) {
                 keys[count++] = key;
             }
         }
@@ -3151,6 +3800,7 @@ static void beginGrab(
     }
     closeWindowMenu(server);
     server->grabbed = view;
+    updatePointerConstraint(server);
     server->edges = edges;
     server->grabBox = viewBox(view);
     server->grabX = server->cursor->x;
@@ -3563,6 +4213,7 @@ static void arrange(struct Server *server) {
             recoverWindowPosition(view);
         }
     }
+    updateInputPopups(server);
 }
 
 static void layoutChanged(
@@ -4114,6 +4765,7 @@ static void openWindowMenu(
     }
     focus(server, view, NULL);
     server->menuView = view;
+    updatePointerConstraint(server);
     server->menuEnabled = (1u << WINDOW_MENU_ACTION_COUNT) - 1;
     if (view->maximized || view->fullscreen) {
         server->menuEnabled &= ~(1u << WINDOW_MENU_MOVE);
@@ -4260,6 +4912,16 @@ static void keyboardKey(
     struct wlr_keyboard_key_event *event = data;
     wlr_seat_set_keyboard(server->seat, input->keyboard);
     if (event->keycode <= KEY_MAX) {
+        if (event->state == WL_KEYBOARD_KEY_STATE_RELEASED && input->inputMethodKeys[event->keycode]) {
+            const uint64_t generation = input->inputMethodKeys[event->keycode];
+            input->inputMethodKeys[event->keycode] = 0;
+            struct wlr_input_method_keyboard_grab_v2 *grab = activeInputMethodGrab(server);
+            if (grab && generation == server->inputMethodGrabGeneration) {
+                wlr_input_method_keyboard_grab_v2_set_keyboard(grab, input->keyboard);
+                wlr_input_method_keyboard_grab_v2_send_key(grab, event->time_msec, event->keycode, event->state);
+            }
+            return;
+        }
         if (event->state == WL_KEYBOARD_KEY_STATE_RELEASED && input->consumedKeys[event->keycode]) {
             input->consumedKeys[event->keycode] = false;
             return;
@@ -4299,7 +4961,14 @@ static void keyboardKey(
             input->consumedKeys[event->keycode] = false;
         }
     }
-    wlr_seat_keyboard_notify_key(server->seat, event->time_msec, event->keycode, event->state);
+    struct wlr_input_method_keyboard_grab_v2 *grab = activeInputMethodGrab(server);
+    if (grab && event->state == WL_KEYBOARD_KEY_STATE_PRESSED && event->keycode <= KEY_MAX) {
+        input->inputMethodKeys[event->keycode] = server->inputMethodGrabGeneration;
+        wlr_input_method_keyboard_grab_v2_set_keyboard(grab, input->keyboard);
+        wlr_input_method_keyboard_grab_v2_send_key(grab, event->time_msec, event->keycode, event->state);
+    } else {
+        wlr_seat_keyboard_notify_key(server->seat, event->time_msec, event->keycode, event->state);
+    }
 }
 
 static void keyboardModifiers(
@@ -4314,7 +4983,13 @@ static void keyboardModifiers(
         endWindowCycle(server);
     }
     wlr_seat_set_keyboard(server->seat, input->keyboard);
-    wlr_seat_keyboard_notify_modifiers(server->seat, &input->keyboard->modifiers);
+    struct wlr_input_method_keyboard_grab_v2 *grab = activeInputMethodGrab(server);
+    if (grab) {
+        wlr_input_method_keyboard_grab_v2_set_keyboard(grab, input->keyboard);
+        wlr_input_method_keyboard_grab_v2_send_modifiers(grab, &input->keyboard->modifiers);
+    } else {
+        wlr_seat_keyboard_notify_modifiers(server->seat, &input->keyboard->modifiers);
+    }
 }
 
 static void updateInputCapabilities(struct Server *server) {
@@ -4887,7 +5562,9 @@ static bool configureKeyboard(struct InputDevice *input) {
     return true;
 }
 
-static void lidToggle(struct wl_listener *listener, void *data) {
+static void lidToggle(
+    struct wl_listener *listener,
+    void *data) {
     struct InputDevice *input = wl_container_of(listener, input, toggle);
     struct wlr_switch_toggle_event *event = data;
     struct Server *server = input->server;
@@ -5370,6 +6047,9 @@ static void cursorMoved(
         updateGrab(server);
         return;
     }
+    if (server->pointerConstraint && server->pointerConstraint->type == WLR_POINTER_CONSTRAINT_V1_LOCKED) {
+        return;
+    }
     double x, y;
     struct wlr_scene_node
         *node = wlr_scene_node_at(&server->desktopScene->node, server->cursor->x, server->cursor->y, &x, &y);
@@ -5377,7 +6057,9 @@ static void cursorMoved(
         struct wlr_scene_surface *sceneSurface = wlr_scene_surface_try_from_buffer(wlr_scene_buffer_from_node(node));
         if (sceneSurface) {
             wlr_seat_pointer_notify_enter(server->seat, sceneSurface->surface, x, y);
-            wlr_seat_pointer_notify_motion(server->seat, time, x, y);
+            if (!server->pointerConstraint || server->pointerConstraint->type != WLR_POINTER_CONSTRAINT_V1_LOCKED) {
+                wlr_seat_pointer_notify_motion(server->seat, time, x, y);
+            }
             return;
         }
     }
@@ -5413,8 +6095,27 @@ static void cursorMotion(
     struct Server *server = wl_container_of(listener, server, motion);
     notifyActivity(server);
     struct wlr_pointer_motion_event *event = data;
-    wlr_cursor_move(server->cursor, &event->pointer->base, event->delta_x, event->delta_y);
-    cursorMoved(server, event->time_msec);
+    if (!server->locked && !server->grabbed && !server->menuView && !server->seat->drag) {
+        struct timespec time;
+        clock_gettime(CLOCK_MONOTONIC, &time);
+        const uint64_t usec = (uint64_t)time.tv_sec * 1000000 + time.tv_nsec / 1000;
+        wlr_relative_pointer_manager_v1_send_relative_motion(
+            server->relativePointer,
+            server->seat,
+            usec,
+            event->delta_x,
+            event->delta_y,
+            event->unaccel_dx,
+            event->unaccel_dy);
+    }
+    updatePointerConstraint(server);
+    double x = server->cursor->x + event->delta_x;
+    double y = server->cursor->y + event->delta_y;
+    if (constrainPointerMotion(server, &x, &y)) {
+        wlr_cursor_move(server->cursor, &event->pointer->base, x - server->cursor->x, y - server->cursor->y);
+        cursorMoved(server, event->time_msec);
+        updatePointerConstraint(server);
+    }
 }
 
 static void cursorAbsoluteMotion(
@@ -5423,8 +6124,21 @@ static void cursorAbsoluteMotion(
     struct Server *server = wl_container_of(listener, server, absoluteMotion);
     notifyActivity(server);
     struct wlr_pointer_motion_absolute_event *event = data;
-    wlr_cursor_warp_absolute(server->cursor, &event->pointer->base, event->x, event->y);
+    updatePointerConstraint(server);
+    if (server->pointerConstraint) {
+        double x, y;
+        wlr_cursor_absolute_to_layout_coords(server->cursor, &event->pointer->base, event->x, event->y, &x, &y);
+        x = isnan(x) ? server->cursor->x : x;
+        y = isnan(y) ? server->cursor->y : y;
+        if (!constrainPointerMotion(server, &x, &y)) {
+            return;
+        }
+        wlr_cursor_warp_closest(server->cursor, &event->pointer->base, x, y);
+    } else {
+        wlr_cursor_warp_absolute(server->cursor, &event->pointer->base, event->x, event->y);
+    }
     cursorMoved(server, event->time_msec);
+    updatePointerConstraint(server);
 }
 
 static bool shortcutGrab(
@@ -5813,6 +6527,7 @@ static void startDrag(
     struct wl_listener *listener,
     void *data) {
     struct Server *server = wl_container_of(listener, server, dragStart);
+    updatePointerConstraint(server);
     closeWindowMenu(server);
     struct wlr_drag *drag = data;
     if (!drag->icon) {
@@ -6000,6 +6715,11 @@ static void newLockSurface(
 }
 
 static void resetLockInput(struct Server *server) {
+    clearPointerConstraint(server, false);
+    updateTextInputFocus(server, NULL);
+    if (server->inputMethod && server->inputMethod->keyboard_grab) {
+        wlr_input_method_keyboard_grab_v2_destroy(server->inputMethod->keyboard_grab);
+    }
     struct timespec now;
     clock_gettime(CLOCK_MONOTONIC, &now);
     const uint32_t time = now.tv_sec * 1000 + now.tv_nsec / 1000000;
@@ -6036,6 +6756,7 @@ static void resetLockInput(struct Server *server) {
         for (size_t i = 0; i < input->keyboard->num_keycodes; ++i) {
             const uint32_t key = input->keyboard->keycodes[i];
             if (key <= KEY_MAX) {
+                input->inputMethodKeys[key] = 0;
                 input->consumedKeys[key] = true;
             }
         }
@@ -6387,6 +7108,95 @@ static int watchDesktop(void *data) {
     return 0;
 }
 
+static void inputMethodClientDisconnected(
+    struct wl_listener *listener,
+    void *data) {
+    struct Server *server = wl_container_of(listener, server, inputMethodClientDestroy);
+    server->inputMethodClient = NULL;
+}
+
+static int watchInputMethod(void *data) {
+    struct Server *server = data;
+    const pid_t result = waitpid(server->inputMethodPid, NULL, WNOHANG);
+    if (result == server->inputMethodPid || (result < 0 && errno == ECHILD)) {
+        server->inputMethodPid = 0;
+    } else {
+        wl_event_source_timer_update(server->inputMethodWatch, 1000);
+    }
+    return 0;
+}
+
+static int startInputMethod(struct Server *server) {
+    if (server->inputMethodPath[0] != '/') {
+        return EINVAL;
+    }
+    int sockets[2];
+    if (socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, sockets) != 0) {
+        return errno;
+    }
+    struct wl_client *client = wl_client_create(server->display, sockets[0]);
+    if (!client) {
+        close(sockets[0]);
+        close(sockets[1]);
+        return ENOMEM;
+    }
+
+    char waylandSocket[48];
+    snprintf(waylandSocket, sizeof(waylandSocket), "WAYLAND_SOCKET=%d", sockets[1]);
+    size_t entries = 0;
+    while (environ[entries]) {
+        ++entries;
+    }
+    char **environment = calloc(entries + 2, sizeof(*environment));
+    int result = ENOMEM;
+    if (environment) {
+        size_t used = 0;
+        for (size_t i = 0; i < entries; ++i) {
+            if (strncmp(environ[i], "WAYLAND_SOCKET=", sizeof("WAYLAND_SOCKET=") - 1) != 0) {
+                environment[used++] = environ[i];
+            }
+        }
+        environment[used] = waylandSocket;
+        server->inputMethodWatch = wl_event_loop_add_timer(
+            wl_display_get_event_loop(server->display),
+            watchInputMethod,
+            server);
+        if (server->inputMethodWatch && wl_event_source_timer_update(server->inputMethodWatch, 1000) == 0) {
+            posix_spawn_file_actions_t actions;
+            result = posix_spawn_file_actions_init(&actions);
+            if (result == 0) {
+                result = posix_spawn_file_actions_adddup2(&actions, sockets[1], sockets[1]);
+                if (result == 0) {
+                    char *const arguments[] = {(char *)server->inputMethodPath, NULL};
+                    result = posix_spawn(
+                        &server->inputMethodPid,
+                        server->inputMethodPath,
+                        &actions,
+                        NULL,
+                        arguments,
+                        environment);
+                }
+                posix_spawn_file_actions_destroy(&actions);
+            }
+        }
+        free(environment);
+    }
+    close(sockets[1]);
+
+    if (result != 0) {
+        if (server->inputMethodWatch) {
+            wl_event_source_remove(server->inputMethodWatch);
+            server->inputMethodWatch = NULL;
+        }
+        wl_client_destroy(client);
+        return result;
+    }
+    server->inputMethodClient = client;
+    server->inputMethodClientDestroy.notify = inputMethodClientDisconnected;
+    wl_client_add_destroy_listener(client, &server->inputMethodClientDestroy);
+    return 0;
+}
+
 static void reapDesktop(pid_t pid) {
     for (int attempt = 0; attempt < 20; ++attempt) {
         pid_t result = waitpid(pid, NULL, WNOHANG);
@@ -6401,7 +7211,11 @@ static void reapDesktop(pid_t pid) {
     }
 }
 
-static void matchIdleSurface(struct wlr_scene_buffer *buffer, int x, int y, void *data) {
+static void matchIdleSurface(
+    struct wlr_scene_buffer *buffer,
+    int x,
+    int y,
+    void *data) {
     struct wlr_surface **target = data;
     struct wlr_scene_surface *surface = wlr_scene_surface_try_from_buffer(buffer);
     if (surface && buffer->buffer && buffer->primary_output && buffer->primary_output->output->enabled &&
@@ -6455,8 +7269,13 @@ static int updateIdle(void *data) {
 int etabli_run_wlroots(
     const char *displayFile,
     const char *sessionLauncher) {
-    struct Server server = {.killProcessFd = -1, .idleSettings = {5, 10, 1, 1}};
+    struct Server server = {
+        .inputMethodPath = getenv("ETABLI_INPUT_METHOD"),
+        .killProcessFd = -1,
+        .idleSettings = {5, 10, 1, 1}};
     wl_list_init(&server.outputs);
+    wl_list_init(&server.textInputs);
+    wl_list_init(&server.inputPopups);
     wl_list_init(&server.displaySettingsResources);
     wl_list_init(&server.inputSettingsResources);
     wl_list_init(&server.idleSettingsResources);
@@ -6522,12 +7341,17 @@ int etabli_run_wlroots(
     struct wlr_xdg_activation_v1 *activation = wlr_xdg_activation_v1_create(server.display);
     server.foreign = wlr_foreign_toplevel_manager_v1_create(server.display);
     server.gestures = wlr_pointer_gestures_v1_create(server.display);
+    server.relativePointer = wlr_relative_pointer_manager_v1_create(server.display);
+    server.pointerConstraints = wlr_pointer_constraints_v1_create(server.display);
+    struct wlr_text_input_manager_v3 *textInputs = wlr_text_input_manager_v3_create(server.display);
+    struct wlr_input_method_manager_v2 *inputMethods = wlr_input_method_manager_v2_create(server.display);
     server.tabletManager = wlr_tablet_v2_create(server.display);
     server.outputManager = wlr_output_manager_v1_create(server.display);
     struct wlr_session_lock_manager_v1 *lockManager = wlr_session_lock_manager_v1_create(server.display);
     if (!server.sceneLayout || !shell || !decorations || !legacyDecorations || !layerShell || !compositor ||
         !activation || !server.foreign || !server.gestures || !server.tabletManager || !lockManager ||
-        !server.outputManager || !wlr_fractional_scale_manager_v1_create(server.display, 1) ||
+        !server.outputManager || !server.relativePointer || !server.pointerConstraints || !textInputs ||
+        !inputMethods || !wlr_fractional_scale_manager_v1_create(server.display, 1) ||
         !wlr_viewporter_create(server.display) || !wlr_screencopy_manager_v1_create(server.display) ||
         !wlr_subcompositor_create(server.display) || !wlr_data_device_manager_create(server.display) ||
         !wlr_primary_selection_v1_device_manager_create(server.display)) {
@@ -6548,6 +7372,10 @@ int etabli_run_wlroots(
         !server.fullscreen) {
         goto cleanup;
     }
+    server.inputPopupScene = wlr_scene_tree_create(server.desktopScene);
+    if (!server.inputPopupScene) {
+        goto cleanup;
+    }
     server.lockScene = wlr_scene_tree_create(&server.scene->tree);
     if (!server.lockScene) {
         goto cleanup;
@@ -6559,6 +7387,17 @@ int etabli_run_wlroots(
     }
     wlr_scene_node_set_enabled(&server.lockScene->node, false);
     addSignalListener(&lockManager->events.new_lock, &server.newLock, newSessionLock);
+    addSignalListener(
+        &server.pointerConstraints->events.new_constraint,
+        &server.newPointerConstraint,
+        newPointerConstraint);
+    addSignalListener(&server.seat->pointer_state.events.focus_change, &server.pointerFocus, pointerFocusChanged);
+    addSignalListener(
+        &server.seat->keyboard_state.events.focus_change,
+        &server.keyboardTextFocus,
+        keyboardTextFocusChanged);
+    addSignalListener(&textInputs->events.text_input, &server.textInput, newTextInput);
+    addSignalListener(&inputMethods->events.input_method, &server.newInputMethod, newInputMethod);
     addSignalListener(&server.layout->events.change, &server.outputLayout, layoutChanged);
     addSignalListener(&server.outputManager->events.apply, &server.outputApply, outputApply);
     addSignalListener(&server.outputManager->events.test, &server.outputTest, outputTest);
@@ -6652,6 +7491,12 @@ int etabli_run_wlroots(
     } else if (!publishSocket(displayFile, socket, xDisplay)) {
         goto cleanup;
     }
+    if (server.inputMethodPath && *server.inputMethodPath) {
+        const int error = startInputMethod(&server);
+        if (error != 0) {
+            wlr_log(WLR_ERROR, "Could not start ETABLI_INPUT_METHOD: %s", strerror(error));
+        }
+    }
     server.processStatsTimer = wl_event_loop_add_timer(loop, refreshProcessStats, &server);
     if (!server.processStatsTimer || wl_event_source_timer_update(server.processStatsTimer, 1000) < 0) {
         wlr_log(WLR_ERROR, "Could not schedule window process statistics");
@@ -6660,6 +7505,12 @@ int etabli_run_wlroots(
     wl_display_run(server.display);
 
 cleanup:
+    if (server.inputMethodWatch) {
+        wl_event_source_remove(server.inputMethodWatch);
+    }
+    if (server.inputMethodPid > 0) {
+        kill(server.inputMethodPid, SIGTERM);
+    }
     if (server.idleTimer) {
         wl_event_source_remove(server.idleTimer);
     }
@@ -6704,6 +7555,9 @@ cleanup:
     }
 #endif
     wl_display_destroy_clients(server.display);
+    if (server.inputMethodPid > 0) {
+        reapDesktop(server.inputMethodPid);
+    }
 #ifdef ETABLI_SESSION_LOCK
     if (server.lockerPid > 0) {
         reapDesktop(server.lockerPid);
