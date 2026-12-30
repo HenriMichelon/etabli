@@ -93,7 +93,7 @@ export namespace etabli::edit {
             context.languageServers.configure(preferences.getLanguageServerCommands());
             sidebar->setMinimumSize(160.0f, DOCK_TOP - theme.BAR_HEIGHT);
             sidebar->setMaximumSize(VECTOR_2D_SCREEN_SIZE - 160.0f, DOCK_TOP - theme.BAR_HEIGHT);
-            bottomPanel->setMaximumSize(VECTOR_2D_SCREEN_SIZE, DOCK_TOP - theme.BAR_HEIGHT - MIN_WORKSPACE_HEIGHT);
+            bottomPanel->setMaximumSize(VECTOR_2D_SCREEN_SIZE, DOCK_TOP - theme.BAR_HEIGHT - theme.BAR_HEIGHT);
             window.addUiWindow(sidebar);
             window.addUiWindow(bottomPanel);
             sidebar->setOnResize([this](const DockedPanel &panel) {
@@ -125,7 +125,7 @@ export namespace etabli::edit {
                 sidebarRect.y = theme.BAR_HEIGHT;
                 sidebarRect.height = dockHeight;
                 sidebar->setRect(sidebarRect);
-                bottomPanel->setMaximumSize(VECTOR_2D_SCREEN_SIZE, dockHeight - MIN_WORKSPACE_HEIGHT);
+                bottomPanel->setMaximumSize(VECTOR_2D_SCREEN_SIZE, dockHeight - theme.BAR_HEIGHT);
                 auto bottomRect = bottomPanel->getRect();
                 bottomRect.y = theme.BAR_HEIGHT;
                 bottomPanel->setRect(bottomRect);
@@ -256,7 +256,6 @@ export namespace etabli::edit {
         static constexpr float DOCK_TOP{VECTOR_2D_SCREEN_SIZE - Theme::MAIN_TOOLBAR_HEIGHT};
         static constexpr float DEFAULT_SIDEBAR_WIDTH{280.0f};
         static constexpr float DEFAULT_BOTTOM_HEIGHT{210.0f};
-        static constexpr float MIN_WORKSPACE_HEIGHT{140.0f};
 
         Theme theme;
         NativeWindow window;
