@@ -29,6 +29,11 @@ export namespace etabli {
         bool operator==(const SessionToplevel &) const = default;
     };
 
+    struct WindowPosition {
+        int x{};
+        int y{};
+    };
+
     struct NativeWindowEvent {
         enum class Type {
             closeRequested,
@@ -71,6 +76,7 @@ export namespace etabli {
         virtual void updateDecorationSummary(const std::string &) {}
         virtual bool canResizeFromBottomRight() const { return false; }
         virtual bool beginResizeFromBottomRight() { return false; }
+        virtual std::optional<WindowPosition> getNormalPosition() const { return std::nullopt; }
         virtual bool isMaximized() const { return false; }
         virtual std::optional<WindowSize> getConfiguredSize() const { return std::nullopt; }
         virtual void requestClipboardText(std::function<void(std::string)> receive) = 0;

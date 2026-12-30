@@ -48,6 +48,8 @@ export namespace etabli {
         Rect popupAnchor;
         bool paceWaylandFrames = false;
         bool resizable = true;
+        bool trackPosition = false;
+        std::optional<WindowPosition> initialPosition;
     };
 
     class NativeWindow : public UniqueResource {
@@ -122,6 +124,9 @@ export namespace etabli {
         }
         bool canResizeFromBottomRight() const { return backend && backend->canResizeFromBottomRight(); }
         bool beginResizeFromBottomRight() { return backend && backend->beginResizeFromBottomRight(); }
+        std::optional<WindowPosition> getNormalPosition() const {
+            return backend ? backend->getNormalPosition() : std::nullopt;
+        }
         bool isMaximized() const { return backend && backend->isMaximized(); }
         void setCloseRequestHandler(std::function<void()> handler) { closeRequest = std::move(handler); }
         bool handleCloseRequest() {

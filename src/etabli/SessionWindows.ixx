@@ -43,7 +43,7 @@ export namespace etabli {
             }
 
             WindowStateKey key{"wayland_" + identity.kind, identity.key};
-            const auto saved = parentClientSize ? std::nullopt : states.load(key);
+            const auto saved = states.load(key);
             const auto desktopSize = desktop.getClientSize();
             const auto &rect = saved ? saved->rect : content->getRect();
             const auto width = parentClientSize ? static_cast<float>(parentClientSize->width)
@@ -57,8 +57,17 @@ export namespace etabli {
             config.role = NativeWindowRole::TOPLEVEL;
             config.rendererConfiguration.canvasUnitsPerPixel = VECTOR_2D_SCREEN_SIZE / std::max(1, desktopSize.height);
             config.resizable = content->isResizable();
-            config.mode = config.resizable && saved && saved->selection == "maximized" ? NativeWindowMode::MAXIMIZED
+            config.mode = config.resizable && !parentClientSize && saved &&
+                                  (saved->selection == "maximized" || saved->selection == "maximized_positioned") ? NativeWindowMode::MAXIMIZED
                                                                                        : NativeWindowMode::NORMAL;
+            config.trackPosition = true;
+            config.initialPosition.reset();
+            if (saved && (saved->selection == "positioned" || saved->selection == "maximized_positioned")) {
+                config.initialPosition = WindowPosition{
+                    static_cast<int>(std::clamp(rect.x, -100000000.0f, 100000000.0f)),
+                    static_cast<int>(std::clamp(rect.y, -100000000.0f, 100000000.0f)),
+                };
+            }
             config.size = {
                 static_cast<int>(std::clamp(width, 1.0f, 65535.0f)),
                 static_cast<int>(std::clamp(height, 1.0f, 65535.0f)),
@@ -157,10 +166,14 @@ export namespace etabli {
         void saveGeometry(const SessionWindowHost &host) const {
             const auto maximized = host.window->isMaximized();
             const auto size = maximized ? host.normalSize : host.window->getClientSize();
+            const auto position = host.window->getNormalPosition();
+            const auto origin = position.value_or(WindowPosition{});
             states.save(
                 host.key,
-                {.rect = {0.0f, 0.0f, static_cast<float>(size.width), static_cast<float>(size.height)},
-                 .selection = maximized ? "maximized" : ""});
+                {.rect = {static_cast<float>(origin.x), static_cast<float>(origin.y),
+                          static_cast<float>(size.width), static_cast<float>(size.height)},
+                 .selection = position ? (maximized ? "maximized_positioned" : "positioned")
+                                       : (maximized ? "maximized" : "")});
         }
     };
 }

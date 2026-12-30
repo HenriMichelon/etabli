@@ -176,7 +176,9 @@ namespace etabli {
                 configuration.role,
                 popupParent,
                 configuration.popupAnchor,
-                configuration.paceWaylandFrames);
+                configuration.paceWaylandFrames,
+                configuration.trackPosition,
+                configuration.initialPosition);
             return;
         }
         if (system == WindowSystem::automatic) {

@@ -441,6 +441,8 @@ struct View {
     struct wlr_scene_tree *decoration;
     struct wlr_scene_buffer *titleBar, *resizeBar;
     struct wl_resource *decorationActions;
+    struct wl_resource *positionResource;
+    bool hasInitialPosition;
     char *decorationSummary;
     bool listView;
     struct wlr_scene_rect *border[4];
@@ -475,6 +477,7 @@ struct Layer {
 };
 
 static void arrange(struct Server *server);
+static void recoverWindowPosition(struct View *view);
 static void updateInputPopups(struct Server *server);
 static void scheduleOutputConfiguration(struct Server *server);
 static bool restoreDisplayProfile(struct Server *server);
@@ -2671,9 +2674,78 @@ static void getWindowActions(
         "Expected a toplevel without existing window actions");
 }
 
+static void sendWindowPosition(struct View *view) {
+    if (!view->positionResource || !view->mapped) {
+        return;
+    }
+    const struct wlr_box box = view->maximized || view->fullscreen ? view->restore : viewBox(view);
+    etabli_window_position_v1_send_position(view->positionResource, box.x, box.y);
+}
+
+static void restoreWindowPosition(
+    struct wl_client *client,
+    struct wl_resource *resource,
+    int32_t x,
+    int32_t y,
+    int32_t width,
+    int32_t height) {
+    (void)client;
+    struct View *view = wl_resource_get_user_data(resource);
+    if (!view || view->mapped || x < -100000000 || x > 100000000 || y < -100000000 || y > 100000000 || width <= 0 ||
+        width > 65535 || height <= 0 || height > 65535) {
+        return;
+    }
+    view->hasInitialPosition = true;
+    view->restore = (struct wlr_box){.x = x, .y = y, .width = width, .height = height};
+}
+
+static void windowPositionDestroyed(struct wl_resource *resource) {
+    struct View *view = wl_resource_get_user_data(resource);
+    if (view) {
+        view->positionResource = NULL;
+    }
+}
+
+static const struct etabli_window_position_v1_interface windowPositionImplementation = {
+    .destroy = destroyWindowActions,
+    .restore = restoreWindowPosition,
+};
+
+static void trackWindowPosition(
+    struct wl_client *client,
+    struct wl_resource *manager,
+    uint32_t id,
+    struct wl_resource *surfaceResource) {
+    struct Server *server = wl_resource_get_user_data(manager);
+    struct wlr_surface *surface = wlr_surface_from_resource(surfaceResource);
+    struct View *view;
+    wl_list_for_each(view, &server->views, link) {
+        if (!view->toplevel || view->surface != surface) {
+            continue;
+        }
+        if (view->positionResource) {
+            break;
+        }
+        struct wl_resource *resource = wl_resource_create(client, &etabli_window_position_v1_interface, 1, id);
+        if (!resource) {
+            wl_client_post_no_memory(client);
+            return;
+        }
+        view->positionResource = resource;
+        wl_resource_set_implementation(resource, &windowPositionImplementation, view, windowPositionDestroyed);
+        sendWindowPosition(view);
+        return;
+    }
+    wl_resource_post_error(
+        manager,
+        ETABLI_WINDOW_ACTIONS_MANAGER_V1_ERROR_INVALID_WINDOW,
+        "Expected a toplevel without existing position tracking");
+}
+
 static const struct etabli_window_actions_manager_v1_interface windowActionsManagerImplementation = {
     .destroy = destroyWindowActions,
     .get_actions = getWindowActions,
+    .track_position = trackWindowPosition,
 };
 
 static void bindWindowActions(
@@ -2693,6 +2765,7 @@ static void configureView(
     struct View *view,
     const struct wlr_box *box) {
     wlr_scene_node_set_position(&view->tree->node, box->x, box->y);
+    sendWindowPosition(view);
     updateInputPopups(view->server);
     if (view->toplevel) {
         wlr_xdg_toplevel_set_size(view->toplevel, box->width, box->height);
@@ -2783,6 +2856,9 @@ static void setViewState(
         fitView(view);
     } else if (wasFixed) {
         configureView(view, &view->restore);
+        if (view->positionResource) {
+            recoverWindowPosition(view);
+        }
     }
     updateDecoration(view);
 }
@@ -3668,7 +3744,23 @@ static void viewMap(
     }
 #endif
     struct Output *output = findOutput(view->server, view->output);
-    if (output && !view->fullscreen && !view->maximized) {
+    if (view->hasInitialPosition) {
+        view->hasInitialPosition = false;
+        if (view->fullscreen || view->maximized) {
+            struct wlr_output *restoredOutput = wlr_output_layout_output_at(
+                view->server->layout,
+                view->restore.x,
+                view->restore.y);
+            if (restoredOutput) {
+                setViewOutput(view, restoredOutput);
+                fitView(view);
+            }
+        } else {
+            wlr_scene_node_set_position(&view->tree->node, view->restore.x, view->restore.y);
+            recoverWindowPosition(view);
+            updateInputPopups(view->server);
+        }
+    } else if (output && !view->fullscreen && !view->maximized) {
         struct wlr_box box = viewBox(view);
         int offset = (int)(view->server->placement++ % 8) * 24;
         const int borderSize = viewBorderSize(view);
@@ -3689,6 +3781,7 @@ static void viewMap(
         configureView(view, &box);
         setViewOutput(view, output->device);
     }
+    sendWindowPosition(view);
     view->handle = wlr_foreign_toplevel_handle_v1_create(view->server->foreign);
     if (view->handle) {
         updateMetadata(view);
@@ -3879,6 +3972,9 @@ static void viewDestroy(
     cancelKillConfirmation(view);
     if (view->decorationActions) {
         wl_resource_set_user_data(view->decorationActions, NULL);
+    }
+    if (view->positionResource) {
+        wl_resource_set_user_data(view->positionResource, NULL);
     }
     wl_list_remove(&view->map.link);
     wl_list_remove(&view->unmap.link);
@@ -4168,6 +4264,7 @@ static void recoverWindowPosition(struct View *view) {
         box.y += moveY;
         if (view->toplevel) {
             wlr_scene_node_set_position(&view->tree->node, box.x, box.y);
+            sendWindowPosition(view);
         } else {
             configureView(view, &box);
         }
@@ -4675,6 +4772,7 @@ static void updateGrab(struct Server *server) {
         box.y += dy;
         if (view->toplevel) {
             wlr_scene_node_set_position(&view->tree->node, box.x, box.y);
+            sendWindowPosition(view);
         } else {
             configureView(view, &box);
         }
@@ -7546,7 +7644,7 @@ int etabli_run_wlroots(
     addSignalListener(&backend->events.new_input, &server.input, newInput);
     addSignalListener(&shell->events.new_toplevel, &server.toplevel, newToplevel);
     addSignalListener(&decorations->events.new_toplevel_decoration, &server.decoration, newDecoration);
-    if (!wl_global_create(server.display, &etabli_window_actions_manager_v1_interface, 2, &server, bindWindowActions)) {
+    if (!wl_global_create(server.display, &etabli_window_actions_manager_v1_interface, 3, &server, bindWindowActions)) {
         goto cleanup;
     }
     if (!wl_global_create(server.display, &etabli_input_settings_manager_v1_interface, 1, &server, bindInputSettings) ||

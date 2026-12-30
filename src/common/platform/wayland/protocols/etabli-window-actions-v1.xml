@@ -1,16 +1,20 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <protocol name="etabli_window_actions_v1">
-  <interface name="etabli_window_actions_manager_v1" version="2">
+  <interface name="etabli_window_actions_manager_v1" version="3">
     <request name="destroy" type="destructor"/>
     <request name="get_actions">
       <arg name="id" type="new_id" interface="etabli_window_actions_v1"/>
+      <arg name="surface" type="object" interface="wl_surface"/>
+    </request>
+    <request name="track_position" since="3">
+      <arg name="id" type="new_id" interface="etabli_window_position_v1"/>
       <arg name="surface" type="object" interface="wl_surface"/>
     </request>
     <enum name="error">
       <entry name="invalid_window" value="0" summary="the surface is not an available toplevel"/>
     </enum>
   </interface>
-  <interface name="etabli_window_actions_v1" version="2">
+  <interface name="etabli_window_actions_v1" version="3">
     <request name="destroy" type="destructor"/>
     <request name="set_list_view">
       <arg name="enabled" type="uint"/>
@@ -27,6 +31,19 @@
     <request name="set_summary" since="2">
       <arg name="summary" type="string"/>
     </request>
+  </interface>
+  <interface name="etabli_window_position_v1" version="1">
+    <request name="destroy" type="destructor"/>
+    <request name="restore">
+      <arg name="x" type="int"/>
+      <arg name="y" type="int"/>
+      <arg name="width" type="int"/>
+      <arg name="height" type="int"/>
+    </request>
+    <event name="position">
+      <arg name="x" type="int"/>
+      <arg name="y" type="int"/>
+    </event>
   </interface>
   <interface name="etabli_session_actions_v1" version="1">
     <request name="destroy" type="destructor"/>

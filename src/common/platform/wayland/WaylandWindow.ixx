@@ -101,7 +101,9 @@ export namespace etabli {
             NativeWindowRole role = NativeWindowRole::TOPLEVEL,
             WaylandWindow *popupParent = nullptr,
             const Rect &popupAnchor = {},
-            bool paceFrames = false)
+            bool paceFrames = false,
+            bool trackPosition = false,
+            std::optional<WindowPosition> initialPosition = std::nullopt)
             : display{popupParent ? popupParent->display
                                   : std::shared_ptr<wl_display>{wl_display_connect(nullptr), wl_display_disconnect}},
               screenshotClient{role == NativeWindowRole::DESKTOP || appId == "etabli"},
@@ -160,7 +162,27 @@ export namespace etabli {
             while (!configured && !closeRequested) {
                 checkDispatch(wl_display_dispatch(display.get()));
             }
+            if (trackPosition && configured && !closeRequested && toplevel && decorationActionsManager &&
+                wl_proxy_get_version(reinterpret_cast<wl_proxy *>(decorationActionsManager.get())) >=
+                    ETABLI_WINDOW_ACTIONS_MANAGER_V1_TRACK_POSITION_SINCE_VERSION) {
+                positionProtocol.reset(
+                    etabli_window_actions_manager_v1_track_position(decorationActionsManager.get(), surface.get()));
+                if (positionProtocol) {
+                    static constexpr etabli_window_position_v1_listener listener{
+                        .position = [](void *user, etabli_window_position_v1 *, int32_t x, int32_t y) {
+                            static_cast<WaylandWindow *>(user)->normalPosition = WindowPosition{x, y};
+                        }};
+                    etabli_window_position_v1_add_listener(positionProtocol.get(), &listener, this);
+                    if (initialPosition) {
+                        normalPosition = initialPosition;
+                        etabli_window_position_v1_restore(
+                            positionProtocol.get(), initialPosition->x, initialPosition->y, width, height);
+                    }
+                }
+            }
         }
+
+        std::optional<WindowPosition> getNormalPosition() const override { return normalPosition; }
 
         std::optional<NativeWindowEvent> nextEvent(bool wait) override {
             do {
@@ -509,6 +531,9 @@ export namespace etabli {
         std::string screenshotWindows;
         bool screenshotActivated{};
         bool screenshotWindowsListed{};
+        std::unique_ptr<etabli_window_position_v1, decltype(&etabli_window_position_v1_destroy)> positionProtocol{
+            nullptr, etabli_window_position_v1_destroy};
+        std::optional<WindowPosition> normalPosition;
         WindowDecorationHandler decorationHandler;
         std::unique_ptr<WaylandPopup> popup;
         std::unique_ptr<xdg_activation_v1, decltype(&xdg_activation_v1_destroy)> activation{
@@ -1297,7 +1322,7 @@ export namespace etabli {
                         registry,
                         name,
                         &etabli_window_actions_manager_v1_interface,
-                        std::min(version, 2u))));
+                        std::min(version, 3u))));
             } else if (interfaceName == "xdg_wm_base" && !self.shell) {
                 self.shell.reset(
                     static_cast<xdg_wm_base *>(wl_registry_bind(
