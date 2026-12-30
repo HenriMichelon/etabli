@@ -5,6 +5,7 @@ import etabli.app.desktop_bar_item;
 import etabli.app.session_actions;
 import etabli.app.window_state_store;
 import etabli.event_manager;
+import etabli.geometry_2d;
 import etabli.window_event;
 
 export namespace etabli {
@@ -32,7 +33,7 @@ export namespace etabli {
     inline constexpr Event<DesktopBarConfiguration> DESKTOP_BAR_CONFIGURATION_CHANGED{};
     inline constexpr Event<std::string> DESKTOP_DATE_FORMAT_CHANGED{};
     inline constexpr Event<std::string> DESKTOP_TIME_FORMAT_CHANGED{};
-    inline constexpr Event<> OPEN_LOGOUT{};
+    inline constexpr Event<Rect> OPEN_LOGOUT{};
     inline constexpr Event<> CANCEL_LOGOUT{};
     inline constexpr Event<SessionAction> REQUEST_SESSION_ACTION{};
     inline constexpr Event<> QUIT{};

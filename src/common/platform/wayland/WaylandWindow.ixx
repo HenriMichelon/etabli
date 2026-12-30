@@ -30,6 +30,65 @@ import etabli.window_handles;
 export namespace etabli {
     class WaylandWindow final : public WindowBackend {
     public:
+        static bool requestSessionLock() {
+            const std::unique_ptr<wl_display, decltype(&wl_display_disconnect)> display{
+                wl_display_connect(nullptr),
+                wl_display_disconnect};
+            if (!display) {
+                return false;
+            }
+            const std::unique_ptr<wl_registry, decltype(&wl_registry_destroy)> registry{
+                wl_display_get_registry(display.get()),
+                wl_registry_destroy};
+            if (!registry) {
+                return false;
+            }
+            using Actions = std::unique_ptr<etabli_session_actions_v1, decltype(&etabli_session_actions_v1_destroy)>;
+            Actions actions{nullptr, etabli_session_actions_v1_destroy};
+            static constexpr wl_registry_listener registryListener{
+                [](void *data, wl_registry *source, uint32_t name, const char *interfaceName, uint32_t) {
+                    if (std::string_view{interfaceName} == etabli_session_actions_v1_interface.name) {
+                        static_cast<Actions *>(data)->reset(
+                            static_cast<etabli_session_actions_v1 *>(
+                                wl_registry_bind(source, name, &etabli_session_actions_v1_interface, 1)));
+                    }
+                },
+                [](void *, wl_registry *, uint32_t) {},
+            };
+            wl_registry_add_listener(registry.get(), &registryListener, &actions);
+            if (wl_display_roundtrip(display.get()) < 0 || !actions) {
+                return false;
+            }
+            std::optional<bool> started;
+            static constexpr etabli_session_actions_v1_listener listener{
+                [](void *data, etabli_session_actions_v1 *, uint32_t result) {
+                    *static_cast<std::optional<bool> *>(data) = result != 0;
+                },
+            };
+            etabli_session_actions_v1_add_listener(actions.get(), &listener, &started);
+            etabli_session_actions_v1_lock(actions.get());
+            if (wl_display_roundtrip(display.get()) < 0) {
+                return false;
+            }
+            const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{8};
+            while (!started) {
+                const auto remaining = std::chrono::ceil<std::chrono::milliseconds>(
+                    deadline - std::chrono::steady_clock::now());
+                if (remaining.count() <= 0) {
+                    return false;
+                }
+                pollfd descriptor{wl_display_get_fd(display.get()), POLLIN, 0};
+                const int ready = poll(&descriptor, 1, static_cast<int>(remaining.count()));
+                if (ready < 0 && errno == EINTR) {
+                    continue;
+                }
+                if (ready <= 0 || !(descriptor.revents & POLLIN) || wl_display_dispatch(display.get()) < 0) {
+                    return false;
+                }
+            }
+            return *started;
+        }
+
         WaylandWindow(
             const std::string &title,
             int width,

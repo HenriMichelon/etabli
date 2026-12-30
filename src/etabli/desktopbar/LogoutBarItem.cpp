@@ -38,8 +38,8 @@ namespace etabli {
             subscribe(ui::DesktopIcon::ACTIVATED, icon->id, [action = entry.action](const auto &) {
                 ctx().events.push(REQUEST_SESSION_ACTION, action);
             });
-            subscribe(ui::DesktopIcon::SECONDARY_ACTIVATED, icon->id, [](const auto &) {
-                ctx().events.push(OPEN_LOGOUT);
+            subscribe(ui::DesktopIcon::SECONDARY_ACTIVATED, icon->id, [icon](const auto &) {
+                ctx().events.push(OPEN_LOGOUT, icon->getScreenRect());
             });
         }
         resizeIcons();

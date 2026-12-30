@@ -5,7 +5,7 @@ import std;
 export namespace etabli {
     enum class SessionMode { APPLICATION, NESTED, LOGIN };
 
-    enum class SessionAction { LOGOUT, RESTART, POWER_OFF, SUSPEND, HIBERNATE, HYBRID_SLEEP, SWITCH_USER };
+    enum class SessionAction { LOGOUT, RESTART, POWER_OFF, SUSPEND, HIBERNATE, HYBRID_SLEEP, SWITCH_USER, LOCK };
 
     struct SessionActionAppearance {
         SessionAction action;
@@ -14,6 +14,7 @@ export namespace etabli {
     };
 
     inline constexpr std::array sessionActionAppearance{
+        SessionActionAppearance{SessionAction::LOCK, "etabli_session_lock", "etabli-lock.svg"},
         SessionActionAppearance{SessionAction::LOGOUT, "etabli_logout", "etabli-logout.svg"},
         SessionActionAppearance{SessionAction::RESTART, "etabli_logout_restart", "etabli-restart.svg"},
         SessionActionAppearance{SessionAction::POWER_OFF, "etabli_logout_power_off", "etabli-power-off.svg"},
@@ -25,7 +26,8 @@ export namespace etabli {
 
     using SessionActionSelection = std::bitset<sessionActionAppearance.size()>;
 
-    constexpr unsigned long defaultSessionActionMask = 1UL << static_cast<unsigned>(SessionAction::POWER_OFF);
+    constexpr unsigned long defaultSessionActionMask = (1UL << static_cast<unsigned>(SessionAction::POWER_OFF)) |
+                                                       (1UL << static_cast<unsigned>(SessionAction::LOCK));
 
     constexpr bool endsSession(SessionAction action) {
         return action == SessionAction::LOGOUT || action == SessionAction::RESTART ||

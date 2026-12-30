@@ -166,7 +166,7 @@ namespace etabli {
         swapChain->nextFrameIndex();
     }
 
-    void NativeWindow::showLayerPopup(
+    NativeWindow *NativeWindow::showLayerPopup(
         const std::shared_ptr<ui::Window> &content,
         const Rect &anchor,
         WindowSize size) {
@@ -174,7 +174,7 @@ namespace etabli {
             throw std::logic_error("Popup requires a Wayland bar");
         }
         if (layerPopup) {
-            return;
+            return nullptr;
         }
         const auto canvasHeight = uiState->renderer.getCanvasHeight();
         const auto scaleX = static_cast<float>(clientSize.width) / VECTOR_2D_SCREEN_SIZE;
@@ -199,6 +199,7 @@ namespace etabli {
         popup->addUiWindow(content);
         popupContent = content;
         layerPopup = std::move(popup);
+        return layerPopup.get();
     }
 
     NativeWindow *NativeWindow::getLayerPopup() {

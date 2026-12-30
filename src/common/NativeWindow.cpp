@@ -67,6 +67,14 @@ namespace etabli {
     }
 #endif
 
+    bool NativeWindow::requestSessionLock() {
+#ifdef USE_WAYLAND
+        return WaylandWindow::requestSessionLock();
+#else
+        return false;
+#endif
+    }
+
     NativeWindow::NativeWindow(const NativeWindowConfiguration &configuration)
         : appId{configuration.appId},
           role{configuration.role},

@@ -9,6 +9,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef ETABLI_SESSION_LOCK
+#include <sys/socket.h>
+#endif
 #include <sys/syscall.h>
 #include <sys/wait.h>
 #include <time.h>
@@ -16,6 +19,7 @@
 #include <wayland-server-core.h>
 #include <wlr/backend.h>
 #include <wlr/interfaces/wlr_buffer.h>
+#include <wlr/interfaces/wlr_keyboard.h>
 #include <wlr/render/allocator.h>
 #include <wlr/render/pass.h>
 #include <wlr/render/swapchain.h>
@@ -62,6 +66,7 @@
 #include <xcb/xcb_icccm.h>
 #endif
 #include <xkbcommon/xkbcommon-keysyms.h>
+#include <xkbcommon/xkbcommon-names.h>
 #include <xkbcommon/xkbcommon.h>
 
 extern char **environ;
@@ -192,6 +197,15 @@ struct Server {
     struct wlr_scene_tree *desktopScene, *dragIcon, *lockScene;
     struct wlr_scene_rect *lockBackground;
     struct wlr_session_lock_v1 *sessionLock;
+#ifdef ETABLI_SESSION_LOCK
+    struct wl_client *lockerClient;
+    struct wl_listener lockerClientDestroy;
+    struct wl_event_source *lockerTimer;
+    struct wl_resource *lockRequest;
+    pid_t lockerPid;
+    int lockerStartTicks;
+    bool managedLock;
+#endif
     struct wlr_surface *lockFocus;
     bool locked;
     struct wlr_pointer_gestures_v1 *gestures;
@@ -369,7 +383,7 @@ static void createPopup(
     struct wlr_xdg_popup *popup,
     struct wlr_scene_tree *parent);
 
-static void listen(
+static void addSignalListener(
     struct wl_signal *signal,
     struct wl_listener *listener,
     wl_notify_func_t handler) {
@@ -548,11 +562,11 @@ static void newOutput(
         wlr_log(WLR_ERROR, "Could not enable output %s with its default mode", device->name);
     }
     wlr_output_state_finish(&state);
-    listen(&device->events.frame, &output->frame, outputFrame);
-    listen(&device->events.precommit, &output->precommit, outputPrecommit);
-    listen(&device->events.present, &output->present, outputPresent);
-    listen(&device->events.request_state, &output->requestState, outputRequestState);
-    listen(&device->events.destroy, &output->destroy, outputDestroy);
+    addSignalListener(&device->events.frame, &output->frame, outputFrame);
+    addSignalListener(&device->events.precommit, &output->precommit, outputPrecommit);
+    addSignalListener(&device->events.present, &output->present, outputPresent);
+    addSignalListener(&device->events.request_state, &output->requestState, outputRequestState);
+    addSignalListener(&device->events.destroy, &output->destroy, outputDestroy);
     wl_list_insert(server->outputs.prev, &output->link);
     synchronizeOutputLayout(server, NULL);
 }
@@ -1975,11 +1989,11 @@ static void viewMap(
         }
         wlr_foreign_toplevel_handle_v1_set_maximized(view->handle, view->maximized);
         wlr_foreign_toplevel_handle_v1_set_fullscreen(view->handle, view->fullscreen);
-        listen(&view->handle->events.request_activate, &view->foreignActivate, foreignActivate);
-        listen(&view->handle->events.request_maximize, &view->foreignMaximize, foreignMaximize);
-        listen(&view->handle->events.request_fullscreen, &view->foreignFullscreen, foreignFullscreen);
-        listen(&view->handle->events.request_minimize, &view->foreignMinimize, foreignMinimize);
-        listen(&view->handle->events.request_close, &view->foreignClose, foreignClose);
+        addSignalListener(&view->handle->events.request_activate, &view->foreignActivate, foreignActivate);
+        addSignalListener(&view->handle->events.request_maximize, &view->foreignMaximize, foreignMaximize);
+        addSignalListener(&view->handle->events.request_fullscreen, &view->foreignFullscreen, foreignFullscreen);
+        addSignalListener(&view->handle->events.request_minimize, &view->foreignMinimize, foreignMinimize);
+        addSignalListener(&view->handle->events.request_close, &view->foreignClose, foreignClose);
     }
     focus(view->server, view, NULL);
 }
@@ -2203,8 +2217,8 @@ static void newDecoration(
         return;
     }
     request->decoration = decoration;
-    listen(&decoration->events.request_mode, &request->mode, decorationMode);
-    listen(&decoration->events.destroy, &request->destroy, decorationDestroy);
+    addSignalListener(&decoration->events.request_mode, &request->mode, decorationMode);
+    addSignalListener(&decoration->events.destroy, &request->destroy, decorationDestroy);
     decorationMode(&request->mode, NULL);
 }
 
@@ -2229,19 +2243,19 @@ static void newToplevel(
     }
     wl_list_insert(server->views.prev, &view->link);
     toplevel->base->data = view->tree;
-    listen(&view->surface->events.map, &view->map, viewMap);
-    listen(&view->surface->events.unmap, &view->unmap, viewUnmap);
-    listen(&view->surface->events.commit, &view->commit, viewCommit);
-    listen(&toplevel->base->events.new_popup, &view->popup, viewPopup);
-    listen(&toplevel->events.request_maximize, &view->maximize, viewMaximize);
-    listen(&toplevel->events.request_fullscreen, &view->full, viewFullscreen);
-    listen(&toplevel->events.request_minimize, &view->minimize, viewMinimize);
-    listen(&toplevel->events.request_move, &view->move, viewMove);
-    listen(&toplevel->events.request_resize, &view->resize, viewResize);
-    listen(&toplevel->events.request_show_window_menu, &view->menu, viewMenu);
-    listen(&toplevel->events.set_title, &view->title, viewTitle);
-    listen(&toplevel->events.set_app_id, &view->appId, viewAppId);
-    listen(&toplevel->events.destroy, &view->destroy, viewDestroy);
+    addSignalListener(&view->surface->events.map, &view->map, viewMap);
+    addSignalListener(&view->surface->events.unmap, &view->unmap, viewUnmap);
+    addSignalListener(&view->surface->events.commit, &view->commit, viewCommit);
+    addSignalListener(&toplevel->base->events.new_popup, &view->popup, viewPopup);
+    addSignalListener(&toplevel->events.request_maximize, &view->maximize, viewMaximize);
+    addSignalListener(&toplevel->events.request_fullscreen, &view->full, viewFullscreen);
+    addSignalListener(&toplevel->events.request_minimize, &view->minimize, viewMinimize);
+    addSignalListener(&toplevel->events.request_move, &view->move, viewMove);
+    addSignalListener(&toplevel->events.request_resize, &view->resize, viewResize);
+    addSignalListener(&toplevel->events.request_show_window_menu, &view->menu, viewMenu);
+    addSignalListener(&toplevel->events.set_title, &view->title, viewTitle);
+    addSignalListener(&toplevel->events.set_app_id, &view->appId, viewAppId);
+    addSignalListener(&toplevel->events.destroy, &view->destroy, viewDestroy);
 }
 
 struct Popup {
@@ -2379,10 +2393,10 @@ static void createPopup(
     entry->server = server;
     entry->popup = popup;
     entry->parent = parent;
-    listen(&popup->base->surface->events.commit, &entry->commit, popupCommit);
-    listen(&popup->base->events.new_popup, &entry->child, childPopup);
-    listen(&popup->events.reposition, &entry->reposition, popupReposition);
-    listen(&popup->events.destroy, &entry->destroy, popupDestroy);
+    addSignalListener(&popup->base->surface->events.commit, &entry->commit, popupCommit);
+    addSignalListener(&popup->base->events.new_popup, &entry->child, childPopup);
+    addSignalListener(&popup->events.reposition, &entry->reposition, popupReposition);
+    addSignalListener(&popup->events.destroy, &entry->destroy, popupDestroy);
 }
 
 static int clampPosition(
@@ -2540,7 +2554,10 @@ static void updateDesktopEntry(struct Server *server) {
         if (server->desktopEntry) {
             wlr_foreign_toplevel_handle_v1_set_app_id(server->desktopEntry, "etabli.show-desktop");
             wlr_foreign_toplevel_handle_v1_set_title(server->desktopEntry, "Établi");
-            listen(&server->desktopEntry->events.request_activate, &server->desktopActivate, activateDesktop);
+            addSignalListener(
+                &server->desktopEntry->events.request_activate,
+                &server->desktopActivate,
+                activateDesktop);
         }
     } else if (owner == 0 && server->desktopEntry) {
         if (server->cycleDesktop) {
@@ -2662,11 +2679,11 @@ static void newLayer(
     layer->output = output;
     layer->surface = surface;
     wl_list_insert(server->layerSurfaces.prev, &layer->link);
-    listen(&surface->surface->events.map, &layer->map, layerMap);
-    listen(&surface->surface->events.unmap, &layer->unmap, layerUnmap);
-    listen(&surface->surface->events.commit, &layer->commit, layerCommit);
-    listen(&surface->events.new_popup, &layer->popup, layerPopup);
-    listen(&surface->events.destroy, &layer->destroy, layerDestroy);
+    addSignalListener(&surface->surface->events.map, &layer->map, layerMap);
+    addSignalListener(&surface->surface->events.unmap, &layer->unmap, layerUnmap);
+    addSignalListener(&surface->surface->events.commit, &layer->commit, layerCommit);
+    addSignalListener(&surface->events.new_popup, &layer->popup, layerPopup);
+    addSignalListener(&surface->events.destroy, &layer->destroy, layerDestroy);
 }
 
 #ifdef ETABLI_XWAYLAND
@@ -2692,11 +2709,11 @@ static void xAssociate(
         view->surface = NULL;
         return;
     }
-    listen(&view->tree->node.events.destroy, &view->sceneDestroy, xSceneDestroy);
+    addSignalListener(&view->tree->node.events.destroy, &view->sceneDestroy, xSceneDestroy);
     wlr_scene_node_set_enabled(&view->tree->node, false);
-    listen(&view->surface->events.map, &view->map, viewMap);
-    listen(&view->surface->events.unmap, &view->unmap, viewUnmap);
-    listen(&view->surface->events.commit, &view->commit, viewCommit);
+    addSignalListener(&view->surface->events.map, &view->map, viewMap);
+    addSignalListener(&view->surface->events.unmap, &view->unmap, viewUnmap);
+    addSignalListener(&view->surface->events.commit, &view->commit, viewCommit);
     if (!view->xsurface->override_redirect) {
         setViewState(
             view,
@@ -2876,21 +2893,21 @@ static void newXSurface(
     view->server = server;
     view->xsurface = surface;
     wl_list_insert(server->views.prev, &view->link);
-    listen(&surface->events.associate, &view->associate, xAssociate);
-    listen(&surface->events.dissociate, &view->dissociate, xDissociate);
-    listen(&surface->events.request_configure, &view->configure, xConfigure);
-    listen(&surface->events.set_geometry, &view->geometry, xGeometry);
-    listen(&surface->events.set_decorations, &view->decorations, xDecorations);
-    listen(&surface->events.set_hints, &view->hints, xHints);
-    listen(&surface->events.request_activate, &view->activate, xActivate);
-    listen(&surface->events.request_maximize, &view->maximize, xMaximize);
-    listen(&surface->events.request_fullscreen, &view->full, xFullscreen);
-    listen(&surface->events.request_minimize, &view->minimize, xMinimize);
-    listen(&surface->events.request_move, &view->move, xMove);
-    listen(&surface->events.request_resize, &view->resize, xResize);
-    listen(&surface->events.set_title, &view->title, viewTitle);
-    listen(&surface->events.set_class, &view->appId, viewAppId);
-    listen(&surface->events.destroy, &view->destroy, xDestroy);
+    addSignalListener(&surface->events.associate, &view->associate, xAssociate);
+    addSignalListener(&surface->events.dissociate, &view->dissociate, xDissociate);
+    addSignalListener(&surface->events.request_configure, &view->configure, xConfigure);
+    addSignalListener(&surface->events.set_geometry, &view->geometry, xGeometry);
+    addSignalListener(&surface->events.set_decorations, &view->decorations, xDecorations);
+    addSignalListener(&surface->events.set_hints, &view->hints, xHints);
+    addSignalListener(&surface->events.request_activate, &view->activate, xActivate);
+    addSignalListener(&surface->events.request_maximize, &view->maximize, xMaximize);
+    addSignalListener(&surface->events.request_fullscreen, &view->full, xFullscreen);
+    addSignalListener(&surface->events.request_minimize, &view->minimize, xMinimize);
+    addSignalListener(&surface->events.request_move, &view->move, xMove);
+    addSignalListener(&surface->events.request_resize, &view->resize, xResize);
+    addSignalListener(&surface->events.set_title, &view->title, viewTitle);
+    addSignalListener(&surface->events.set_class, &view->appId, viewAppId);
+    addSignalListener(&surface->events.destroy, &view->destroy, xDestroy);
 }
 #endif
 
@@ -3481,6 +3498,21 @@ static void inputDestroy(
     free(input);
 }
 
+static void enableNumLock(struct wlr_keyboard *keyboard) {
+    const xkb_mod_index_t index = xkb_keymap_mod_get_index(keyboard->keymap, XKB_MOD_NAME_NUM);
+    if (index >= sizeof(xkb_mod_mask_t) * 8) {
+        return;
+    }
+
+    const struct wlr_keyboard_modifiers modifiers = keyboard->modifiers;
+    wlr_keyboard_notify_modifiers(
+        keyboard,
+        modifiers.depressed,
+        modifiers.latched,
+        modifiers.locked | ((xkb_mod_mask_t)1 << index),
+        modifiers.group);
+}
+
 static bool configureKeyboard(struct InputDevice *input) {
     struct wlr_keyboard *keyboard = wlr_keyboard_from_input_device(input->device);
     struct xkb_context *context = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
@@ -3492,9 +3524,10 @@ static bool configureKeyboard(struct InputDevice *input) {
         return false;
     }
     input->keyboard = keyboard;
+    enableNumLock(keyboard);
     wlr_keyboard_set_repeat_info(keyboard, 25, 600);
-    listen(&keyboard->events.key, &input->key, keyboardKey);
-    listen(&keyboard->events.modifiers, &input->modifiers, keyboardModifiers);
+    addSignalListener(&keyboard->events.key, &input->key, keyboardKey);
+    addSignalListener(&keyboard->events.modifiers, &input->modifiers, keyboardModifiers);
     return true;
 }
 
@@ -3517,7 +3550,7 @@ static void newInput(
         return;
     }
     wl_list_insert(&server->inputs, &input->link);
-    listen(&device->events.destroy, &input->destroy, inputDestroy);
+    addSignalListener(&device->events.destroy, &input->destroy, inputDestroy);
     switch (device->type) {
     case WLR_INPUT_DEVICE_KEYBOARD:
         wlr_seat_set_keyboard(server->seat, input->keyboard);
@@ -3533,10 +3566,10 @@ static void newInput(
         input->pad = wlr_tablet_pad_create(server->tabletManager, server->seat, device);
         if (input->pad) {
             input->padSurfaceDestroy.notify = padSurfaceDestroy;
-            listen(&pad->events.attach_tablet, &input->padAttach, padAttach);
-            listen(&pad->events.button, &input->padButton, padButton);
-            listen(&pad->events.ring, &input->padRing, padRing);
-            listen(&pad->events.strip, &input->padStrip, padStrip);
+            addSignalListener(&pad->events.attach_tablet, &input->padAttach, padAttach);
+            addSignalListener(&pad->events.button, &input->padButton, padButton);
+            addSignalListener(&pad->events.ring, &input->padRing, padRing);
+            addSignalListener(&pad->events.strip, &input->padStrip, padStrip);
             refreshPadTablets(server);
         }
         break;
@@ -3640,8 +3673,8 @@ static void touchDown(
     contact->y = y;
     contact->node = &target->buffer->node;
     wl_list_insert(&server->contacts, &contact->link);
-    listen(&contact->point->events.destroy, &contact->destroy, touchPointDestroy);
-    listen(&contact->node->events.destroy, &contact->nodeDestroy, touchNodeDestroy);
+    addSignalListener(&contact->point->events.destroy, &contact->destroy, touchPointDestroy);
+    addSignalListener(&contact->node->events.destroy, &contact->nodeDestroy, touchNodeDestroy);
 }
 
 static void touchMotion(
@@ -3723,7 +3756,7 @@ static void tabletSetNode(
     wl_list_init(&tool->nodeDestroy.link);
     tool->node = node;
     if (node) {
-        listen(&node->events.destroy, &tool->nodeDestroy, tabletNodeDestroy);
+        addSignalListener(&node->events.destroy, &tool->nodeDestroy, tabletNodeDestroy);
     }
 }
 
@@ -3806,7 +3839,7 @@ static void tabletProximity(
         }
         tool->server = server;
         wl_list_init(&tool->nodeDestroy.link);
-        listen(&event->tool->events.destroy, &tool->destroy, tabletToolDestroy);
+        addSignalListener(&event->tool->events.destroy, &tool->destroy, tabletToolDestroy);
         tool->tool = wlr_tablet_tool_create(server->tabletManager, server->seat, event->tool);
         if (!tool->tool) {
             wl_list_remove(&tool->destroy.link);
@@ -3815,7 +3848,7 @@ static void tabletProximity(
         }
         event->tool->data = tool;
         wl_list_insert(&server->tabletTools, &tool->link);
-        listen(&tool->tool->events.set_cursor, &tool->cursor, tabletSetCursor);
+        addSignalListener(&tool->tool->events.set_cursor, &tool->cursor, tabletSetCursor);
     }
     if (tool) {
         tabletPosition(tool, event->tablet, event->x, event->y);
@@ -4388,7 +4421,7 @@ static void startDrag(
     if (!server->dragIcon) {
         return;
     }
-    listen(&server->dragIcon->node.events.destroy, &server->dragIconDestroy, dragIconDestroy);
+    addSignalListener(&server->dragIcon->node.events.destroy, &server->dragIconDestroy, dragIconDestroy);
     if (drag->grab_type == WLR_DRAG_GRAB_KEYBOARD_TOUCH) {
         struct TouchContact *contact;
         wl_list_for_each(contact, &server->contacts, link) {
@@ -4402,6 +4435,17 @@ static void startDrag(
     }
 }
 
+#ifdef ETABLI_SESSION_LOCK
+static void replyToLockRequest(
+    struct Server *server,
+    bool started) {
+    if (server->lockRequest) {
+        etabli_session_actions_v1_send_lock_result(server->lockRequest, started);
+        server->lockRequest = NULL;
+    }
+}
+#endif
+
 static void maybeConfirmLock(struct Server *server) {
     if (!server->locked || !server->sessionLock || server->sessionLock->locked_sent) {
         return;
@@ -4413,6 +4457,9 @@ static void maybeConfirmLock(struct Server *server) {
         }
     }
     wlr_session_lock_v1_send_locked(server->sessionLock);
+#ifdef ETABLI_SESSION_LOCK
+    replyToLockRequest(server, true);
+#endif
 }
 
 static void refreshLockFocus(struct Server *server) {
@@ -4542,10 +4589,10 @@ static void newLockSurface(
         entry->surface = surface;
         output->lockSurface = entry;
         wlr_fractional_scale_v1_notify_scale(surface->surface, output->device->scale);
-        listen(&entry->tree->node.events.destroy, &entry->treeDestroy, lockTreeDestroy);
-        listen(&surface->surface->events.map, &entry->map, lockSurfaceMap);
-        listen(&surface->surface->events.unmap, &entry->unmap, lockSurfaceUnmap);
-        listen(&surface->events.destroy, &entry->destroy, lockSurfaceDestroy);
+        addSignalListener(&entry->tree->node.events.destroy, &entry->treeDestroy, lockTreeDestroy);
+        addSignalListener(&surface->surface->events.map, &entry->map, lockSurfaceMap);
+        addSignalListener(&surface->surface->events.unmap, &entry->unmap, lockSurfaceUnmap);
+        addSignalListener(&surface->events.destroy, &entry->destroy, lockSurfaceDestroy);
         updateLockLayout(server);
         return;
     }
@@ -4621,6 +4668,9 @@ static void unlockSession(
     }
     resetLockInput(server);
     server->locked = false;
+#ifdef ETABLI_SESSION_LOCK
+    server->managedLock = false;
+#endif
     server->lockFocus = NULL;
     clearLockSurfaces(server);
     wlr_scene_node_set_enabled(&server->lockScene->node, false);
@@ -4655,21 +4705,45 @@ static void newSessionLock(
     void *data) {
     struct Server *server = wl_container_of(listener, server, newLock);
     struct wlr_session_lock_v1 *lock = data;
-    if (server->locked || server->sessionLock) {
+#ifdef ETABLI_SESSION_LOCK
+    const bool managed = server->lockerClient == wl_resource_get_client(lock->resource);
+    const bool canResume = server->managedLock && managed;
+    if (server->lockerClient && !managed) {
+        wlr_session_lock_v1_destroy(lock);
+        return;
+    }
+#else
+    const bool canResume = false;
+#endif
+    if (server->sessionLock || (server->locked && !canResume)) {
         wlr_session_lock_v1_destroy(lock);
         return;
     }
     server->sessionLock = lock;
-    listen(&lock->events.new_surface, &server->newLockSurface, newLockSurface);
-    listen(&lock->events.unlock, &server->unlock, unlockSession);
-    listen(&lock->events.destroy, &server->lockDestroy, sessionLockDestroy);
+#ifdef ETABLI_SESSION_LOCK
+    server->managedLock = managed;
+#endif
+    addSignalListener(&lock->events.new_surface, &server->newLockSurface, newLockSurface);
+    addSignalListener(&lock->events.unlock, &server->unlock, unlockSession);
+    addSignalListener(&lock->events.destroy, &server->lockDestroy, sessionLockDestroy);
     closeWindowMenu(server);
     endWindowCycle(server);
     if (server->grabbed) {
         finishGrab(server, 0);
     }
+    const bool enteringLock = !server->locked;
     server->locked = true;
     resetLockInput(server);
+    if (enteringLock) {
+        struct wlr_keyboard *activeKeyboard = wlr_seat_get_keyboard(server->seat);
+        struct InputDevice *input;
+        wl_list_for_each(input, &server->inputs, link) {
+            if (input->keyboard) {
+                enableNumLock(input->keyboard);
+            }
+        }
+        wlr_seat_set_keyboard(server->seat, activeKeyboard);
+    }
     struct Output *output;
     wl_list_for_each(output, &server->outputs, link) {
         output->lockPresented = false;
@@ -4682,6 +4756,153 @@ static void newSessionLock(
     wlr_scene_node_set_enabled(&server->lockScene->node, true);
     updateLockLayout(server);
 }
+
+#ifdef ETABLI_SESSION_LOCK
+static void lockerDisconnected(
+    struct wl_listener *listener,
+    void *data) {
+    struct Server *server = wl_container_of(listener, server, lockerClientDestroy);
+    server->lockerClient = NULL;
+}
+
+static int spawnLocker(struct Server *server) {
+    char executable[4096];
+    const char name[] = "etabli-lock";
+    const ssize_t length = readlink("/proc/self/exe", executable, sizeof(executable) - 1);
+    if (length < 0 || (size_t)length == sizeof(executable) - 1) {
+        return length < 0 ? errno : ENAMETOOLONG;
+    }
+    executable[length] = '\0';
+    char *filename = strrchr(executable, '/');
+    if (!filename || (size_t)(filename + 1 - executable) + sizeof(name) > sizeof(executable)) {
+        return ENAMETOOLONG;
+    }
+    memcpy(filename + 1, name, sizeof(name));
+
+    int sockets[2];
+    if (socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, sockets) != 0) {
+        return errno;
+    }
+    struct wl_client *client = wl_client_create(server->display, sockets[0]);
+    if (!client) {
+        close(sockets[0]);
+        close(sockets[1]);
+        return ENOMEM;
+    }
+
+    char descriptor[32];
+    snprintf(descriptor, sizeof(descriptor), "%d", sockets[1]);
+    char *const arguments[] = {executable, descriptor, NULL};
+    posix_spawn_file_actions_t actions;
+    int result = posix_spawn_file_actions_init(&actions);
+    if (result == 0) {
+        result = posix_spawn_file_actions_adddup2(&actions, sockets[1], sockets[1]);
+        if (result == 0) {
+            result = posix_spawn(&server->lockerPid, executable, &actions, NULL, arguments, environ);
+        }
+        posix_spawn_file_actions_destroy(&actions);
+    }
+    close(sockets[1]);
+    if (result != 0) {
+        wl_client_destroy(client);
+        return result;
+    }
+
+    server->lockerClient = client;
+    server->lockerStartTicks = 5;
+    server->lockerClientDestroy.notify = lockerDisconnected;
+    wl_client_add_destroy_listener(client, &server->lockerClientDestroy);
+    return 0;
+}
+
+static int watchLocker(void *data) {
+    struct Server *server = data;
+    if (server->lockerPid > 0) {
+        const pid_t result = waitpid(server->lockerPid, NULL, WNOHANG);
+        if (result == server->lockerPid || (result < 0 && errno == ECHILD)) {
+            server->lockerPid = 0;
+            if (server->lockerClient) {
+                wl_client_destroy(server->lockerClient);
+            }
+        }
+    }
+    if (!server->sessionLock && server->lockerPid > 0) {
+        if (!server->lockerClient || --server->lockerStartTicks <= 0) {
+            if (server->lockerClient) {
+                wl_client_destroy(server->lockerClient);
+            }
+            kill(server->lockerPid, SIGKILL);
+        }
+    }
+    if (!server->lockerPid && !server->managedLock) {
+        replyToLockRequest(server, false);
+    }
+    if (!server->lockerPid && server->managedLock && !server->sessionLock) {
+        const int error = spawnLocker(server);
+        if (error != 0) {
+            wlr_log(WLR_ERROR, "Could not restart établi-lock: %s", strerror(error));
+        }
+    }
+    if (server->lockerPid || server->managedLock) {
+        wl_event_source_timer_update(server->lockerTimer, 1000);
+    }
+    return 0;
+}
+
+static void requestSessionLock(
+    struct wl_client *client,
+    struct wl_resource *resource) {
+    struct Server *server = wl_resource_get_user_data(resource);
+    pid_t pid = 0;
+    wl_client_get_credentials(client, &pid, NULL, NULL);
+    if (pid <= 0 || pid != server->desktopSession->pid || !server->lockerTimer || server->lockRequest) {
+        etabli_session_actions_v1_send_lock_result(resource, false);
+        return;
+    }
+    if (server->sessionLock && server->sessionLock->locked_sent) {
+        etabli_session_actions_v1_send_lock_result(resource, true);
+        return;
+    }
+    server->lockRequest = resource;
+    if (!server->locked && !server->lockerPid) {
+        if (wl_event_source_timer_update(server->lockerTimer, 1000) < 0) {
+            replyToLockRequest(server, false);
+            return;
+        }
+        const int error = spawnLocker(server);
+        if (error != 0) {
+            wlr_log(WLR_ERROR, "Could not launch établi-lock: %s", strerror(error));
+            replyToLockRequest(server, false);
+        }
+    }
+}
+
+static const struct etabli_session_actions_v1_interface sessionActionsImplementation = {
+    .destroy = destroyWindowActions,
+    .lock = requestSessionLock,
+};
+
+static void sessionActionsDestroyed(struct wl_resource *resource) {
+    struct Server *server = wl_resource_get_user_data(resource);
+    if (server->lockRequest == resource) {
+        server->lockRequest = NULL;
+    }
+}
+
+static void bindSessionActions(
+    struct wl_client *client,
+    void *data,
+    uint32_t version,
+    uint32_t id) {
+    struct wl_resource *resource = wl_resource_create(client, &etabli_session_actions_v1_interface, version, id);
+    if (!resource) {
+        wl_client_post_no_memory(client);
+        return;
+    }
+    wl_resource_set_implementation(resource, &sessionActionsImplementation, data, sessionActionsDestroyed);
+}
+
+#endif
 
 static int terminate(
     int signal,
@@ -4855,47 +5076,50 @@ int etabli_run_wlroots(
         goto cleanup;
     }
     wlr_scene_node_set_enabled(&server.lockScene->node, false);
-    listen(&lockManager->events.new_lock, &server.newLock, newSessionLock);
-    listen(&server.layout->events.change, &server.outputLayout, layoutChanged);
-    listen(&server.outputManager->events.apply, &server.outputApply, outputApply);
-    listen(&server.outputManager->events.test, &server.outputTest, outputTest);
-    listen(&layerShell->events.new_surface, &server.layer, newLayer);
-    listen(&activation->events.request_activate, &server.activation, requestActivation);
+    addSignalListener(&lockManager->events.new_lock, &server.newLock, newSessionLock);
+    addSignalListener(&server.layout->events.change, &server.outputLayout, layoutChanged);
+    addSignalListener(&server.outputManager->events.apply, &server.outputApply, outputApply);
+    addSignalListener(&server.outputManager->events.test, &server.outputTest, outputTest);
+    addSignalListener(&layerShell->events.new_surface, &server.layer, newLayer);
+    addSignalListener(&activation->events.request_activate, &server.activation, requestActivation);
     wlr_cursor_attach_output_layout(server.cursor, server.layout);
-    listen(&backend->events.new_output, &server.output, newOutput);
-    listen(&backend->events.new_input, &server.input, newInput);
-    listen(&shell->events.new_toplevel, &server.toplevel, newToplevel);
-    listen(&decorations->events.new_toplevel_decoration, &server.decoration, newDecoration);
+    addSignalListener(&backend->events.new_output, &server.output, newOutput);
+    addSignalListener(&backend->events.new_input, &server.input, newInput);
+    addSignalListener(&shell->events.new_toplevel, &server.toplevel, newToplevel);
+    addSignalListener(&decorations->events.new_toplevel_decoration, &server.decoration, newDecoration);
     if (!wl_global_create(server.display, &etabli_window_actions_manager_v1_interface, 2, &server, bindWindowActions)) {
         goto cleanup;
     }
-    listen(&server.cursor->events.motion, &server.motion, cursorMotion);
-    listen(&server.cursor->events.motion_absolute, &server.absoluteMotion, cursorAbsoluteMotion);
-    listen(&server.cursor->events.button, &server.button, cursorButton);
-    listen(&server.cursor->events.axis, &server.axis, cursorAxis);
-    listen(&server.cursor->events.frame, &server.frame, cursorFrame);
-    listen(&server.seat->events.request_set_cursor, &server.cursorRequest, setCursor);
-    listen(&server.seat->events.request_set_selection, &server.selection, setSelection);
-    listen(&server.seat->events.request_set_primary_selection, &server.primarySelection, setPrimarySelection);
-    listen(&server.seat->events.request_start_drag, &server.dragRequest, requestStartDrag);
-    listen(&server.seat->events.start_drag, &server.dragStart, startDrag);
-    listen(&server.cursor->events.touch_down, &server.touchDown, touchDown);
-    listen(&server.cursor->events.touch_up, &server.touchUp, touchUp);
-    listen(&server.cursor->events.touch_motion, &server.touchMotion, touchMotion);
-    listen(&server.cursor->events.touch_cancel, &server.touchCancel, touchCancel);
-    listen(&server.cursor->events.touch_frame, &server.touchFrame, touchFrame);
-    listen(&server.cursor->events.tablet_tool_axis, &server.tabletAxis, tabletAxis);
-    listen(&server.cursor->events.tablet_tool_proximity, &server.tabletProximity, tabletProximity);
-    listen(&server.cursor->events.tablet_tool_tip, &server.tabletTip, tabletTip);
-    listen(&server.cursor->events.tablet_tool_button, &server.tabletButton, tabletButton);
-    listen(&server.cursor->events.swipe_begin, &server.swipeBegin, swipeBegin);
-    listen(&server.cursor->events.swipe_update, &server.swipeUpdate, swipeUpdate);
-    listen(&server.cursor->events.swipe_end, &server.swipeEnd, swipeEnd);
-    listen(&server.cursor->events.pinch_begin, &server.pinchBegin, pinchBegin);
-    listen(&server.cursor->events.pinch_update, &server.pinchUpdate, pinchUpdate);
-    listen(&server.cursor->events.pinch_end, &server.pinchEnd, pinchEnd);
-    listen(&server.cursor->events.hold_begin, &server.holdBegin, holdBegin);
-    listen(&server.cursor->events.hold_end, &server.holdEnd, holdEnd);
+    addSignalListener(&server.cursor->events.motion, &server.motion, cursorMotion);
+    addSignalListener(&server.cursor->events.motion_absolute, &server.absoluteMotion, cursorAbsoluteMotion);
+    addSignalListener(&server.cursor->events.button, &server.button, cursorButton);
+    addSignalListener(&server.cursor->events.axis, &server.axis, cursorAxis);
+    addSignalListener(&server.cursor->events.frame, &server.frame, cursorFrame);
+    addSignalListener(&server.seat->events.request_set_cursor, &server.cursorRequest, setCursor);
+    addSignalListener(&server.seat->events.request_set_selection, &server.selection, setSelection);
+    addSignalListener(
+        &server.seat->events.request_set_primary_selection,
+        &server.primarySelection,
+        setPrimarySelection);
+    addSignalListener(&server.seat->events.request_start_drag, &server.dragRequest, requestStartDrag);
+    addSignalListener(&server.seat->events.start_drag, &server.dragStart, startDrag);
+    addSignalListener(&server.cursor->events.touch_down, &server.touchDown, touchDown);
+    addSignalListener(&server.cursor->events.touch_up, &server.touchUp, touchUp);
+    addSignalListener(&server.cursor->events.touch_motion, &server.touchMotion, touchMotion);
+    addSignalListener(&server.cursor->events.touch_cancel, &server.touchCancel, touchCancel);
+    addSignalListener(&server.cursor->events.touch_frame, &server.touchFrame, touchFrame);
+    addSignalListener(&server.cursor->events.tablet_tool_axis, &server.tabletAxis, tabletAxis);
+    addSignalListener(&server.cursor->events.tablet_tool_proximity, &server.tabletProximity, tabletProximity);
+    addSignalListener(&server.cursor->events.tablet_tool_tip, &server.tabletTip, tabletTip);
+    addSignalListener(&server.cursor->events.tablet_tool_button, &server.tabletButton, tabletButton);
+    addSignalListener(&server.cursor->events.swipe_begin, &server.swipeBegin, swipeBegin);
+    addSignalListener(&server.cursor->events.swipe_update, &server.swipeUpdate, swipeUpdate);
+    addSignalListener(&server.cursor->events.swipe_end, &server.swipeEnd, swipeEnd);
+    addSignalListener(&server.cursor->events.pinch_begin, &server.pinchBegin, pinchBegin);
+    addSignalListener(&server.cursor->events.pinch_update, &server.pinchUpdate, pinchUpdate);
+    addSignalListener(&server.cursor->events.pinch_end, &server.pinchEnd, pinchEnd);
+    addSignalListener(&server.cursor->events.hold_begin, &server.holdBegin, holdBegin);
+    addSignalListener(&server.cursor->events.hold_end, &server.holdEnd, holdEnd);
 
     const char *socket = wl_display_add_socket_auto(server.display);
     if (!socket || !wl_event_loop_add_signal(loop, SIGINT, terminate, server.display) ||
@@ -4907,7 +5131,7 @@ int etabli_run_wlroots(
 #ifdef ETABLI_XWAYLAND
     server.xwayland = wlr_xwayland_create(server.display, compositor, true);
     if (server.xwayland) {
-        listen(&server.xwayland->events.new_surface, &server.xsurface, newXSurface);
+        addSignalListener(&server.xwayland->events.new_surface, &server.xsurface, newXSurface);
         wlr_xwayland_set_seat(server.xwayland, server.seat);
         xDisplay = server.xwayland->display_name;
         wl_display_set_global_filter(server.display, xwaylandGlobalFilter, &server);
@@ -4916,6 +5140,13 @@ int etabli_run_wlroots(
     }
 #endif
     if (sessionLauncher) {
+#ifdef ETABLI_SESSION_LOCK
+        server.lockerTimer = wl_event_loop_add_timer(loop, watchLocker, &server);
+        if (!server.lockerTimer ||
+            !wl_global_create(server.display, &etabli_session_actions_v1_interface, 1, &server, bindSessionActions)) {
+            goto cleanup;
+        }
+#endif
         if (setenv("WAYLAND_DISPLAY", socket, 1) != 0 ||
             (*xDisplay ? setenv("DISPLAY", xDisplay, 1) : unsetenv("DISPLAY")) != 0) {
             goto cleanup;
@@ -4936,6 +5167,14 @@ int etabli_run_wlroots(
     wl_display_run(server.display);
 
 cleanup:
+#ifdef ETABLI_SESSION_LOCK
+    if (server.lockerTimer) {
+        wl_event_source_remove(server.lockerTimer);
+    }
+    if (server.lockerPid > 0) {
+        kill(server.lockerPid, SIGTERM);
+    }
+#endif
     if (server.outputConfigurationIdle) {
         wl_event_source_remove(server.outputConfigurationIdle);
     }
@@ -4963,6 +5202,11 @@ cleanup:
     }
 #endif
     wl_display_destroy_clients(server.display);
+#ifdef ETABLI_SESSION_LOCK
+    if (server.lockerPid > 0) {
+        reapDesktop(server.lockerPid);
+    }
+#endif
     if (backend) {
         wlr_backend_destroy(backend);
     }

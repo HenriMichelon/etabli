@@ -18,6 +18,7 @@
     "etabli_logout_hibernate": "Hibernate",
     "etabli_logout_hybrid_sleep": "Hybrid sleep",
     "etabli_logout_switch_user": "Switch user",
+    "etabli_session_lock": "Lock",
     "etabli_logout_cancel": "Cancel",
     "etabli_logout_loading": "Checking available actions…",
     "etabli_logout_unavailable": "No session actions are available.",

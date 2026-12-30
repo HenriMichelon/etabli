@@ -18,6 +18,7 @@
     "etabli_logout_hibernate": "Hiberner",
     "etabli_logout_hybrid_sleep": "Veille hybride",
     "etabli_logout_switch_user": "Changer d’utilisateur",
+    "etabli_session_lock": "Verrouiller",
     "etabli_logout_cancel": "Annuler",
     "etabli_logout_loading": "Recherche des actions disponibles…",
     "etabli_logout_unavailable": "Aucune action de session disponible.",

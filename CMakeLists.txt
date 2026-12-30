@@ -273,6 +273,35 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND USE_WAYLAND)
     if(ETABLI_WLROOTS_FOUND)
         pkg_check_modules(ETABLI_WAYLAND_SERVER REQUIRED IMPORTED_TARGET wayland-server)
         pkg_check_modules(ETABLI_DECORATION REQUIRED IMPORTED_TARGET pangocairo librsvg-2.0>=2.48 json-c libdrm)
+        find_path(ETABLI_PAM_INCLUDE_DIR security/pam_appl.h)
+        find_library(ETABLI_PAM_LIBRARY pam)
+        if(ETABLI_PAM_INCLUDE_DIR AND ETABLI_PAM_LIBRARY)
+            find_package(Threads REQUIRED)
+            set(lock_dir "${CMAKE_CURRENT_SOURCE_DIR}/src/lock")
+            set(lock_xml "${WAYLAND_PROTOCOLS_DIR}/staging/ext-session-lock/ext-session-lock-v1.xml")
+            set(lock_code "${CMAKE_CURRENT_BINARY_DIR}/ext-session-lock-protocol.c")
+            set(lock_header "${CMAKE_CURRENT_BINARY_DIR}/ext-session-lock-client-protocol.h")
+            add_custom_command(
+                OUTPUT "${lock_code}" "${lock_header}"
+                COMMAND "${WAYLAND_SCANNER}" private-code "${lock_xml}" "${lock_code}"
+                COMMAND "${WAYLAND_SCANNER}" client-header "${lock_xml}" "${lock_header}"
+                DEPENDS "${lock_xml}"
+                VERBATIM)
+            add_executable(etabli-lock "${lock_dir}/Main.cpp" "${lock_code}" "${lock_header}")
+            target_sources(etabli-lock PRIVATE FILE_SET CXX_MODULES FILES
+                "${lock_dir}/Lock.ixx" "${lock_dir}/Authentication.ixx")
+            target_compile_features(etabli-lock PRIVATE cxx_std_23)
+            set_target_properties(etabli-lock PROPERTIES CXX_EXTENSIONS OFF)
+            target_compile_options(etabli-lock PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:-stdlib=libc++>")
+            target_link_options(etabli-lock PRIVATE -stdlib=libc++)
+            target_include_directories(etabli-lock PRIVATE "${CMAKE_CURRENT_BINARY_DIR}" "${ETABLI_PAM_INCLUDE_DIR}")
+            target_link_libraries(etabli-lock PRIVATE
+                PkgConfig::WAYLAND PkgConfig::XKBCOMMON PkgConfig::ETABLI_DECORATION
+                std-cxx-modules Threads::Threads "${ETABLI_PAM_LIBRARY}")
+            target_compile_definitions(etabli PRIVATE ETABLI_SESSION_LOCK)
+        else()
+            message(STATUS "PAM development files unavailable. Skipping etabli-lock (install libpam0g-dev on Debian).")
+        endif()
         set(compositor_dir "${CMAKE_CURRENT_SOURCE_DIR}/src/compositor")
         set(compositor_protocol_dir "${CMAKE_CURRENT_BINARY_DIR}/compositor")
         set(compositor_xdg_header "${compositor_protocol_dir}/xdg-shell-protocol.h")
@@ -299,6 +328,10 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND USE_WAYLAND)
             "${window_actions_code}"
             "${window_actions_server}")
         add_dependencies(etabli-compositor etabli-window-actions-protocol)
+        if(TARGET etabli-lock)
+            add_dependencies(etabli-compositor etabli-lock)
+            target_compile_definitions(etabli-compositor PRIVATE ETABLI_SESSION_LOCK)
+        endif()
         target_sources(etabli-compositor PRIVATE FILE_SET CXX_MODULES FILES
             "${compositor_dir}/Compositor.ixx" "${compositor_dir}/WindowDecoration.ixx")
         target_compile_features(etabli-compositor PRIVATE cxx_std_23)
@@ -347,6 +380,9 @@ add_dependencies(etabli etabli_resources)
 if(TARGET etabli-compositor)
     add_dependencies(etabli-compositor etabli_resources)
     set_target_properties(etabli-compositor PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${ETABLI_BUILD_ROOT}/bin")
+    if(TARGET etabli-lock)
+        set_target_properties(etabli-lock PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${ETABLI_BUILD_ROOT}/bin")
+    endif()
 endif()
 set_target_properties(edit etabli PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${ETABLI_BUILD_ROOT}/bin")
 
@@ -392,6 +428,9 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         configure_file("${ETABLI_SESSION_SRC_DIR}/etabli-session.in"
                 "${CMAKE_CURRENT_BINARY_DIR}/etabli-session" @ONLY)
         install(TARGETS etabli-compositor RUNTIME DESTINATION bin CONFIGURATIONS Release)
+        if(TARGET etabli-lock)
+            install(TARGETS etabli-lock RUNTIME DESTINATION bin CONFIGURATIONS Release)
+        endif()
         install(PROGRAMS "${CMAKE_CURRENT_BINARY_DIR}/etabli-session"
                 DESTINATION bin CONFIGURATIONS Release)
         install(FILES "${ETABLI_SESSION_SRC_DIR}/etabli-wayland.desktop"

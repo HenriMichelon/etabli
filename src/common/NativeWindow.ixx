@@ -66,10 +66,11 @@ export namespace etabli {
         std::optional<NativeWindowEvent> pollEvent();
         NativeWindowEvent waitEvent();
         WindowHandles handles() const;
+        static bool requestSessionLock();
         bool isOpen() const { return static_cast<bool>(backend); }
         void close();
         bool supportsLayerPopup() const { return role == NativeWindowRole::TOP_BAR; }
-        void showLayerPopup(
+        NativeWindow *showLayerPopup(
             const std::shared_ptr<ui::Window> &content,
             const Rect &anchor,
             WindowSize size);

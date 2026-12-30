@@ -28,4 +28,11 @@
       <arg name="summary" type="string"/>
     </request>
   </interface>
+  <interface name="etabli_session_actions_v1" version="1">
+    <request name="destroy" type="destructor"/>
+    <request name="lock"/>
+    <event name="lock_result">
+      <arg name="started" type="uint"/>
+    </event>
+  </interface>
 </protocol>

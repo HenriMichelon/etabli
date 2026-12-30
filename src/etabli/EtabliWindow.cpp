@@ -140,6 +140,11 @@ namespace etabli {
         subscriptions.subscribe(KeyEvent::GLOBAL_SHORTCUT, [this](const auto &signal) {
             const auto &input = signal.payload;
             const bool barInput = barWindow && input.windowId == barWindow->id;
+            if (barInput && logoutDialog && !input.handled && input.key.code == KeyCode::escape) {
+                ctx().events.push(CANCEL_LOGOUT);
+                input.handled = true;
+                return;
+            }
             auto *source = barInput                      ? barWindow.get()
                            : input.windowId == window.id ? &window
                                                          : sessionWindows.find(input.windowId);
@@ -198,7 +203,7 @@ namespace etabli {
                 capturedKeys.erase(event.payload.code);
             }
         });
-        subscriptions.subscribe(OPEN_LOGOUT, [this](const auto &) { openLogoutDialog(); });
+        subscriptions.subscribe(OPEN_LOGOUT, [this](const auto &event) { openLogoutDialog(event.payload); });
         subscriptions.subscribe(CANCEL_LOGOUT, [this](const auto &) {
             if (!sessionActionResult.valid()) {
                 closeLogoutDialog();
@@ -243,16 +248,31 @@ namespace etabli {
             [&] { return !window.isOpen() || !barWindow->isOpen() || (isInterrupted && isInterrupted()); });
     }
 
-    void EtabliWindow::openLogoutDialog() {
-        if (barWindow || logoutDialog || sessionActionResult.valid()) {
+    void EtabliWindow::openLogoutDialog(const Rect &anchor) {
+        if (logoutDialog || sessionActionResult.valid()) {
             return;
         }
 
-        logoutPreviousFocus = window.getUiFocusedWindow();
-        logoutDialog = std::make_shared<LogoutDialog>(appearance);
-        logoutDialog->add(*desktop);
+        const auto previousFocus = window.getUiFocusedWindow();
+        const auto dialog = std::make_shared<LogoutDialog>(appearance);
+        if (barWindow) {
+            const auto size = appearance.getLogoutDialogSize();
+            auto *popup = barWindow->showLayerPopup(
+                dialog,
+                anchor,
+                {static_cast<int>(std::clamp(std::ceil(size.width), 1.0f, 65535.0f)),
+                 static_cast<int>(std::clamp(std::ceil(size.height), 1.0f, 65535.0f))});
+            if (!popup) {
+                return;
+            }
+            popup->setCloseRequestHandler([this] { closeLogoutDialog(); });
+        } else {
+            dialog->add(*desktop);
+        }
+        logoutPreviousFocus = previousFocus;
+        logoutDialog = dialog;
         logoutDialog->show();
-        sessionActions = runSessionTask([] { return getAvailableSessionActions(); });
+        sessionActions = runSessionTask([mode = sessionMode] { return getAvailableSessionActions(mode); });
     }
 
     void EtabliWindow::closeLogoutDialog() {
@@ -300,14 +320,18 @@ namespace etabli {
         using namespace std::chrono_literals;
         if (sessionActions.valid() && sessionActions.wait_for(0s) == std::future_status::ready) {
             auto actions = sessionActions.get();
-            if (logoutDialog) {
-                logoutDialog->setActions(std::move(actions));
-            } else if (sessionMode == SessionMode::LOGIN) {
+            if (sessionMode == SessionMode::LOGIN) {
                 SessionActionSelection available;
                 for (const auto action : actions) {
                     available.set(static_cast<std::size_t>(action));
                 }
                 desktopBar->setAvailableSessionActions(available);
+            }
+            if (logoutDialog) {
+                if (const auto height = logoutDialog->setActions(std::move(actions), barWindow != nullptr)) {
+                    const auto size = logoutDialog->getNativeWindow().getClientSize();
+                    barWindow->resizeLayerPopup({size.width, *height});
+                }
             }
         }
         if (sessionActionResult.valid() && sessionActionResult.wait_for(0s) == std::future_status::ready) {
@@ -331,9 +355,10 @@ namespace etabli {
                     dialog->add(*desktop);
                     dialog->show();
                 }
-            } else if (sessionMode == SessionMode::LOGIN) {
-                desktopBar->setStatus({});
             } else {
+                if (sessionMode == SessionMode::LOGIN) {
+                    desktopBar->setStatus({});
+                }
                 closeLogoutDialog();
             }
         }

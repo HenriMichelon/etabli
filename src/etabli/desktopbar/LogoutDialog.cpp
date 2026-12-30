@@ -71,10 +71,19 @@ namespace etabli {
         }
     }
 
-    void LogoutDialog::setActions(std::vector<SessionAction> actions) {
+    std::optional<int> LogoutDialog::setActions(
+        std::vector<SessionAction> actions,
+        bool nativePopup) {
+        std::vector<SessionActionAppearance> orderedActions;
+        for (const auto &entry : sessionActionAppearance) {
+            if (std::ranges::find(actions, entry.action) != actions.end()) {
+                orderedActions.push_back(entry);
+            }
+        }
+
         auto &content = getDialog().getContent();
         const auto statusHeight = status->getRequestedHeight();
-        status->setText(actions.empty() ? _T("etabli_logout_unavailable") : std::string{});
+        status->setText(orderedActions.empty() ? _T("etabli_logout_unavailable") : std::string{});
         const auto aspect = getAspectRatio();
         const auto side = appearance.getLogoutActionSide();
         const auto width = side / aspect;
@@ -83,27 +92,32 @@ namespace etabli {
         const auto iconSize = appearance.getLogoutActionIconSize();
         const auto columnCount = static_cast<std::size_t>(
             std::clamp(std::floor((content.getWidth() - padding) / (width + padding + 1)), 1.0f, 3.0f));
-        const auto rowCount = (actions.size() + columnCount - 1) / columnCount;
+        const auto rowCount = (orderedActions.size() + columnCount - 1) / columnCount;
         const auto rowHeight = side + 2 * padding;
         const auto rowWidth = [width, padding](std::size_t count) { return count * (width + padding + 1) + padding; };
-        const auto gridWidth = rowWidth(std::min(columnCount, actions.size()));
+        const auto gridWidth = rowWidth(std::min(columnCount, orderedActions.size()));
         const auto gridHeight = rowCount * (rowHeight + 1);
         const auto bounds = getRect();
         const auto chromeWidth = bounds.width - content.getWidth();
         const auto chromeHeight = bounds.height - content.getHeight();
         const auto margins = 2 * content.getPadding();
-        const auto contentWidth = actions.empty() ? status->getRequestedWidth() : gridWidth;
-        const auto dialogWidth = contentWidth + chromeWidth + margins;
+        const auto contentWidth = orderedActions.empty() ? status->getRequestedWidth() : gridWidth;
+        const auto dialogWidth = nativePopup ? bounds.width : contentWidth + chromeWidth + margins;
         const auto dialogHeight = gridHeight + statusHeight + chromeHeight + 2 * margins + spacing;
         content.getParent()->setSize(dialogWidth, dialogHeight);
-        setRect(
-            {bounds.x + (bounds.width - dialogWidth) / 2,
-             bounds.y + (bounds.height - dialogHeight) / 2,
-             dialogWidth,
-             dialogHeight});
+        const auto popupHeight = nativePopup ? std::optional{static_cast<int>(
+                                                   std::clamp(std::ceil(dialogHeight), 1.0f, 65535.0f))}
+                                             : std::nullopt;
+        if (!nativePopup) {
+            setRect(
+                {bounds.x + (bounds.width - dialogWidth) / 2,
+                 bounds.y + (bounds.height - dialogHeight) / 2,
+                 dialogWidth,
+                 dialogHeight});
+        }
 
-        if (actions.empty()) {
-            return;
+        if (orderedActions.empty()) {
+            return popupHeight;
         }
 
         const auto grid = content.create<ui::Panel>(ui::Alignment::CENTER);
@@ -113,15 +127,14 @@ namespace etabli {
         const auto iconResource = std::format("width={};height={}", iconSize / aspect, iconSize);
         const auto icons = getResourceDirectory() / "icons";
 
-        for (std::size_t first = 0; first < actions.size(); first += columnCount) {
-            const auto count = std::min(columnCount, actions.size() - first);
+        for (std::size_t first = 0; first < orderedActions.size(); first += columnCount) {
+            const auto count = std::min(columnCount, orderedActions.size() - first);
             const auto row = grid->create<ui::Panel>(ui::Alignment::TOPCENTER);
             row->setDrawBackground(false);
             row->setPadding(padding);
             row->setSize(rowWidth(count), rowHeight);
 
-            for (const auto action : std::span{actions}.subspan(first, count)) {
-                const auto &style = sessionActionAppearance[static_cast<std::size_t>(action)];
+            for (const auto &style : std::span{orderedActions}.subspan(first, count)) {
                 const auto button = row->create<ui::DesktopIcon>(
                     buttonResource,
                     ui::Alignment::LEFTCENTER,
@@ -134,13 +147,14 @@ namespace etabli {
                     appearance.getLogoutActionLabelScale(),
                     spacing);
                 buttons.push_back(button);
-                subscribe(ui::DesktopIcon::ACTIVATED, button->id, [this, action](const auto &) {
+                subscribe(ui::DesktopIcon::ACTIVATED, button->id, [this, action = style.action](const auto &) {
                     if (!busy) {
                         ctx().events.push(REQUEST_SESSION_ACTION, action);
                     }
                 });
             }
         }
+        return popupHeight;
     }
 
     void LogoutDialog::setBusy() {

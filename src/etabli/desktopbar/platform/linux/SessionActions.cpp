@@ -6,6 +6,9 @@ module;
 module etabli.app.session_actions;
 
 import std;
+#ifdef ETABLI_SESSION_LOCK
+import etabli.native_window;
+#endif
 
 namespace etabli {
     namespace {
@@ -132,6 +135,11 @@ namespace etabli {
         if (mode == SessionMode::LOGIN || hasXfce || (bus && !sessionPath(bus.get()).empty())) {
             actions.push_back(SessionAction::LOGOUT);
         }
+#ifdef ETABLI_SESSION_LOCK
+        if (mode == SessionMode::LOGIN) {
+            actions.push_back(SessionAction::LOCK);
+        }
+#endif
         for (const auto &power : powerActions) {
             if (hasXfce) {
                 const auto reply = call(
@@ -183,6 +191,15 @@ namespace etabli {
         SessionAction action,
         SessionMode mode) {
         if (mode == SessionMode::NESTED || (mode == SessionMode::LOGIN && action == SessionAction::LOGOUT)) {
+            return std::string{};
+        }
+
+        if (action == SessionAction::LOCK) {
+#ifdef ETABLI_SESSION_LOCK
+            if (mode == SessionMode::LOGIN && NativeWindow::requestSessionLock()) {
+                return {};
+            }
+#endif
             return std::string{};
         }
 

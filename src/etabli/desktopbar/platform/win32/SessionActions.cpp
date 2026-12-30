@@ -118,6 +118,7 @@ namespace etabli {
             result = withShutdownPrivilege(
                 [action] { return actionResult(SetSuspendState(action == SessionAction::HIBERNATE, FALSE, FALSE)); });
             break;
+        case SessionAction::LOCK:
         case SessionAction::HYBRID_SLEEP:
             result = ERROR_NOT_SUPPORTED;
             break;

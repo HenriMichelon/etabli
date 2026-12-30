@@ -31,7 +31,14 @@ namespace etabli {
 
     void Locale::load(const std::string &file) {
         if (currentLocale.empty()) {
-            currentLocale = get_locale();
+#ifdef __linux__
+            if (const auto *language = std::getenv("LANG"); language && *language) {
+                currentLocale = language;
+            }
+#endif
+            if (currentLocale.empty()) {
+                currentLocale = get_locale();
+            }
             if (currentLocale.empty()) {
                 currentLocale = "en";
             }

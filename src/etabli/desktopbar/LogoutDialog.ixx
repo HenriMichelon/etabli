@@ -13,7 +13,9 @@ export namespace etabli {
     public:
         LogoutDialog(const theme::Theme &appearance);
 
-        void setActions(std::vector<SessionAction> actions);
+        std::optional<int> setActions(
+            std::vector<SessionAction> actions,
+            bool nativePopup);
         void setBusy();
         void showError(const std::string &details);
 

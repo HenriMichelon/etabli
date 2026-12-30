@@ -71,7 +71,7 @@ export namespace etabli {
         std::unordered_set<KeyCode> capturedKeys;
         EventSubscriptions subscriptions;
 
-        void openLogoutDialog();
+        void openLogoutDialog(const Rect &anchor);
         void closeLogoutDialog();
         void requestSessionAction(SessionAction action);
         void updateLogoutDialog();
