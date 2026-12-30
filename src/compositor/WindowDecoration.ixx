@@ -504,3 +504,73 @@ extern "C" void etabli_draw_decoration(
     cairo_surface_flush(surface);
     cairo_surface_destroy(surface);
 }
+
+extern "C" void etabli_window_menu_size(
+    int *width,
+    int *rowHeight) {
+    const auto &style = appearance();
+    *rowHeight = style.height;
+    *width = 9 * style.height;
+}
+
+extern "C" void etabli_draw_window_menu(
+    unsigned char *pixels,
+    int width,
+    int rowHeight,
+    unsigned enabled,
+    int highlighted,
+    bool maximized,
+    bool fullscreen) {
+    const auto &style = appearance();
+    const bool french = etabli::Locale::getLocale().starts_with("fr");
+    const std::array labels{
+        french ? "Déplacer" : "Move",
+        french ? "Redimensionner" : "Resize",
+        french ? "Minimiser" : "Minimize",
+        maximized || fullscreen ? (french ? "Restaurer" : "Restore") : (french ? "Maximiser" : "Maximize"),
+        fullscreen ? (french ? "Quitter le plein écran" : "Exit Fullscreen") : (french ? "Plein écran" : "Fullscreen"),
+        french ? "Fermer" : "Close"};
+    const int height = rowHeight * static_cast<int>(labels.size()) + 2;
+    auto *surface = cairo_image_surface_create_for_data(pixels, CAIRO_FORMAT_ARGB32, width, height, width * 4);
+    auto *context = cairo_create(surface);
+    if (style.material) {
+        fill(context, 0, 0, width, height, style.outlineVariant);
+        fill(context, 1, 1, width - 2, height - 2, style.title);
+    } else {
+        raised(context, 0, 0, width, height, style.title);
+    }
+    const int start = 1 + style.metrics.padding;
+    const int available = width - 2 * start;
+    if (available > 0) {
+        auto *layout = pango_cairo_create_layout(context);
+        auto *font = pango_font_description_new();
+        pango_font_description_set_family(font, "Sans");
+        pango_font_description_set_absolute_size(font, style.fontScale * std::min(rowHeight, 18) * PANGO_SCALE);
+        pango_layout_set_font_description(layout, font);
+        pango_layout_set_width(layout, available * PANGO_SCALE);
+        pango_layout_set_ellipsize(layout, PANGO_ELLIPSIZE_END);
+        pango_layout_set_single_paragraph_mode(layout, true);
+        for (int row = 0; row < static_cast<int>(labels.size()); ++row) {
+            const int y = 1 + row * rowHeight;
+            if (row == highlighted) {
+                drawButtonBackground(context, 1, y, width - 2, rowHeight);
+            }
+            const auto &ink = (enabled & (1u << row)) ? style.text : style.inactive;
+            pango_layout_set_text(layout, labels[row], -1);
+            int textHeight;
+            pango_layout_get_pixel_size(layout, nullptr, &textHeight);
+            cairo_save(context);
+            cairo_rectangle(context, 1, y, width - 2, rowHeight);
+            cairo_clip(context);
+            cairo_set_source_rgba(context, ink[0], ink[1], ink[2], ink[3]);
+            cairo_move_to(context, start, y + (rowHeight - textHeight) / 2);
+            pango_cairo_show_layout(context, layout);
+            cairo_restore(context);
+        }
+        pango_font_description_free(font);
+        g_object_unref(layout);
+    }
+    cairo_destroy(context);
+    cairo_surface_flush(surface);
+    cairo_surface_destroy(surface);
+}

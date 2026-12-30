@@ -102,6 +102,18 @@ extern void etabli_draw_decoration(
     bool hasActions,
     bool listView);
 
+extern void etabli_window_menu_size(
+    int *width,
+    int *rowHeight);
+extern void etabli_draw_window_menu(
+    unsigned char *pixels,
+    int width,
+    int rowHeight,
+    unsigned enabled,
+    int highlighted,
+    bool maximized,
+    bool fullscreen);
+
 enum ResizeBarProcessAction {
     RESIZE_BAR_PROCESS_NONE,
     RESIZE_BAR_PROCESS_KILL,
@@ -117,6 +129,16 @@ enum DecorationAction {
     DECORATION_PREFERENCES,
     DECORATION_ZOOM,
     DECORATION_TOGGLE_VIEW
+};
+
+enum WindowMenuAction {
+    WINDOW_MENU_MOVE,
+    WINDOW_MENU_RESIZE,
+    WINDOW_MENU_MINIMIZE,
+    WINDOW_MENU_MAXIMIZE,
+    WINDOW_MENU_FULLSCREEN,
+    WINDOW_MENU_CLOSE,
+    WINDOW_MENU_ACTION_COUNT
 };
 
 struct DecorationBuffer {
@@ -160,6 +182,14 @@ struct Server {
     struct wlr_surface *focusedLayerSurface;
     bool exclusiveLayerFocus;
     struct View *titleClickView;
+    struct View *menuView;
+    struct wlr_scene_buffer *menuBuffer;
+    struct wlr_box menuBox;
+    int menuRowHeight, menuHighlight;
+    unsigned menuEnabled;
+    bool menuGrab;
+    struct InputDevice *cycleKeyboard;
+    bool cyclePreviewMinimized;
     double titleClickX, titleClickY;
     uint32_t titleClickTime;
     bool titleClickPressed, titleClickDouble;
@@ -189,6 +219,7 @@ struct Output {
     struct wl_list link;
     struct wlr_box usable;
     struct wlr_scene_output *sceneOutput;
+    bool fullscreenRenderLock, frameFailed;
     struct wl_listener frame, requestState, destroy;
 };
 
@@ -203,7 +234,7 @@ struct InputDevice {
     struct wl_list link;
     struct wl_listener key, modifiers, destroy;
     struct wl_listener padAttach, padButton, padRing, padStrip, padSurfaceDestroy;
-    uint32_t shortcutKey;
+    bool consumedKeys[KEY_MAX + 1];
 };
 
 struct TouchContact {
@@ -256,7 +287,7 @@ struct View {
     struct wlr_box restore;
     bool mapped, maximized, fullscreen, minimized;
     struct wl_listener map, unmap, commit, popup, destroy;
-    struct wl_listener maximize, full, minimize, move, resize, title, appId;
+    struct wl_listener maximize, full, minimize, move, resize, menu, title, appId;
     struct wl_listener foreignActivate, foreignMaximize, foreignFullscreen, foreignMinimize, foreignClose;
 #ifdef ETABLI_XWAYLAND
     struct wlr_xwayland_surface *xsurface;
@@ -276,6 +307,10 @@ struct Layer {
 
 static void arrange(struct Server *server);
 static bool managedView(struct View *view);
+static void closeWindowMenu(struct Server *server);
+static void finishGrab(
+    struct Server *server,
+    uint32_t time);
 static void updateTabletPads(
     struct Server *server,
     struct wlr_surface *surface);
@@ -298,10 +333,27 @@ static void outputFrame(
     struct wl_listener *listener,
     void *data) {
     struct Output *output = wl_container_of(listener, output, frame);
+    bool fullscreenVisible = false;
+    struct View *view;
+    wl_list_for_each(view, &output->server->views, link) {
+        if (view->output == output->device && view->mapped && view->fullscreen && !view->minimized) {
+            fullscreenVisible = true;
+            break;
+        }
+    }
+    if (fullscreenVisible != output->fullscreenRenderLock) {
+        wlr_output_lock_attach_render(output->device, fullscreenVisible);
+        output->fullscreenRenderLock = fullscreenVisible;
+    }
     struct timespec now;
     clock_gettime(CLOCK_MONOTONIC, &now);
     if (wlr_scene_output_commit(output->sceneOutput, NULL)) {
+        output->frameFailed = false;
         wlr_scene_output_send_frame_done(output->sceneOutput, &now);
+    } else if (!output->frameFailed) {
+        output->frameFailed = true;
+        wlr_log(WLR_ERROR, "Could not render output %s", output->device->name);
+        wlr_output_schedule_frame(output->device);
     }
 }
 
@@ -320,6 +372,7 @@ static void outputDestroy(
     void *data) {
     struct Output *output = wl_container_of(listener, output, destroy);
     struct Server *server = output->server;
+    closeWindowMenu(server);
     wl_list_remove(&output->link);
     struct Layer *layer, *next;
     wl_list_for_each_safe(layer, next, &server->layerSurfaces, link) {
@@ -965,6 +1018,9 @@ static void configureView(
 }
 
 static void fitView(struct View *view) {
+    if (!view->tree) {
+        return;
+    }
     struct Output *output = findOutput(view->server, view->output);
     if (!output) {
         return;
@@ -986,6 +1042,10 @@ static void fitView(struct View *view) {
         box.height -= top + bottom;
     }
     if (box.width > 0 && box.height > 0) {
+        if (view->toplevel && view->tree->node.x == box.x && view->tree->node.y == box.y &&
+            view->toplevel->scheduled.width == box.width && view->toplevel->scheduled.height == box.height) {
+            return;
+        }
         configureView(view, &box);
     }
 }
@@ -999,6 +1059,9 @@ static void setViewState(
     bool fixed = maximized || fullscreen;
     if (fixed && !wasFixed) {
         view->restore = viewBox(view);
+    }
+    if (view->server->menuView == view) {
+        closeWindowMenu(view->server);
     }
     view->maximized = maximized;
     view->fullscreen = fullscreen;
@@ -1039,12 +1102,23 @@ static void keyboardFocus(
     struct wlr_surface *surface) {
     struct wlr_keyboard *keyboard = wlr_seat_get_keyboard(server->seat);
     if (surface && keyboard) {
-        wlr_seat_keyboard_notify_enter(
-            server->seat,
-            surface,
-            keyboard->keycodes,
-            keyboard->num_keycodes,
-            &keyboard->modifiers);
+        const struct InputDevice *input;
+        const struct InputDevice *active = NULL;
+        wl_list_for_each(input, &server->inputs, link) {
+            if (input->keyboard == keyboard) {
+                active = input;
+                break;
+            }
+        }
+        uint32_t keys[WLR_KEYBOARD_KEYS_CAP];
+        size_t count = 0;
+        for (size_t i = 0; i < keyboard->num_keycodes; ++i) {
+            const uint32_t key = keyboard->keycodes[i];
+            if (!active || key > KEY_MAX || !active->consumedKeys[key]) {
+                keys[count++] = key;
+            }
+        }
+        wlr_seat_keyboard_notify_enter(server->seat, surface, keys, count, &keyboard->modifiers);
     } else {
         wlr_seat_keyboard_notify_clear_focus(server->seat);
     }
@@ -1074,6 +1148,9 @@ static void setMinimized(
     bool minimized) {
     view->minimized = minimized;
     if (minimized) {
+        if (view->server->menuView == view) {
+            closeWindowMenu(view->server);
+        }
         cancelKillConfirmation(view);
     }
     wlr_scene_node_set_enabled(&view->tree->node, view->mapped && !minimized);
@@ -1105,10 +1182,32 @@ static struct Layer *exclusiveKeyboardLayer(struct Server *server) {
     return selected;
 }
 
-static void focus(
+static void promoteView(struct View *view) {
+    wl_list_remove(&view->link);
+    wl_list_insert(&view->server->views, &view->link);
+}
+
+static void endWindowCycle(struct Server *server) {
+    if (server->cycleKeyboard) {
+        server->cycleKeyboard = NULL;
+        server->cyclePreviewMinimized = false;
+        if (server->focused) {
+            promoteView(server->focused);
+        }
+    }
+}
+
+static void setFocus(
     struct Server *server,
     struct View *view,
-    struct wlr_surface *surface) {
+    struct wlr_surface *surface,
+    bool cycling) {
+    if (!cycling) {
+        endWindowCycle(server);
+        if (view != server->menuView) {
+            closeWindowMenu(server);
+        }
+    }
     struct Layer *exclusive = exclusiveKeyboardLayer(server);
     if (exclusive) {
         view = NULL;
@@ -1130,12 +1229,20 @@ static void focus(
         activateView(view, true);
         updateDecoration(view);
         wlr_scene_node_raise_to_top(&view->tree->node);
-        wl_list_remove(&view->link);
-        wl_list_insert(&server->views, &view->link);
+        if (!cycling) {
+            promoteView(view);
+        }
         surface = view->surface;
     }
     keyboardFocus(server, surface);
     updateTabletPads(server, surface);
+}
+
+static void focus(
+    struct Server *server,
+    struct View *view,
+    struct wlr_surface *surface) {
+    setFocus(server, view, surface, false);
 }
 
 static bool managedView(struct View *view) {
@@ -1340,6 +1447,9 @@ static void viewMap(
 }
 
 static void hideView(struct View *view) {
+    if (view->server->menuView == view) {
+        closeWindowMenu(view->server);
+    }
     cancelKillConfirmation(view);
     if (view->server->titleClickView == view) {
         view->server->titleClickView = NULL;
@@ -1353,6 +1463,7 @@ static void hideView(struct View *view) {
     }
     if (view->server->grabbed == view) {
         view->server->grabbed = NULL;
+        view->server->menuGrab = false;
     }
     if (view->server->focused == view) {
         view->server->focused = NULL;
@@ -1437,6 +1548,7 @@ static void beginGrab(
         (!fromDecoration && (!pointerSurface || wlr_surface_get_root_surface(pointerSurface) != view->surface))) {
         return;
     }
+    closeWindowMenu(server);
     server->grabbed = view;
     server->edges = edges;
     server->grabBox = viewBox(view);
@@ -1469,6 +1581,24 @@ static void viewResize(
     }
 }
 
+static void openWindowMenu(
+    struct View *view,
+    double x,
+    double y);
+
+static void viewMenu(
+    struct wl_listener *listener,
+    void *data) {
+    struct View *view = wl_container_of(listener, view, menu);
+    struct wlr_xdg_toplevel_show_window_menu_event *event = data;
+    if (event->seat->seat == view->server->seat && wlr_seat_client_validate_event_serial(event->seat, event->serial)) {
+        const struct wlr_box box = viewBox(view);
+        struct wlr_box geometry;
+        wlr_xdg_surface_get_geometry(view->toplevel->base, &geometry);
+        openWindowMenu(view, (double)box.x - geometry.x + event->x, (double)box.y - geometry.y + event->y);
+    }
+}
+
 static void viewPopup(
     struct wl_listener *listener,
     void *data) {
@@ -1493,6 +1623,7 @@ static void viewDestroy(
     wl_list_remove(&view->minimize.link);
     wl_list_remove(&view->move.link);
     wl_list_remove(&view->resize.link);
+    wl_list_remove(&view->menu.link);
     wl_list_remove(&view->title.link);
     wl_list_remove(&view->appId.link);
     wl_list_remove(&view->destroy.link);
@@ -1565,6 +1696,7 @@ static void newToplevel(
     listen(&toplevel->events.request_minimize, &view->minimize, viewMinimize);
     listen(&toplevel->events.request_move, &view->move, viewMove);
     listen(&toplevel->events.request_resize, &view->resize, viewResize);
+    listen(&toplevel->events.request_show_window_menu, &view->menu, viewMenu);
     listen(&toplevel->events.set_title, &view->title, viewTitle);
     listen(&toplevel->events.set_app_id, &view->appId, viewAppId);
     listen(&toplevel->events.destroy, &view->destroy, viewDestroy);
@@ -1576,6 +1708,36 @@ struct Popup {
     struct wlr_scene_tree *parent;
     struct wl_listener commit, child, reposition, destroy;
 };
+
+static struct wlr_box closestOutputBox(
+    struct Server *server,
+    double x,
+    double y) {
+    struct wlr_box constraint = {0};
+    double nearestDistance = 0;
+    struct Output *output;
+    wl_list_for_each(output, &server->outputs, link) {
+        struct wlr_box box;
+        wlr_output_layout_get_box(server->layout, output->device, &box);
+        if (!output->device->enabled || wlr_box_empty(&box)) {
+            continue;
+        }
+        if (wlr_box_contains_point(&box, x, y)) {
+            constraint = box;
+            break;
+        }
+        double closestX, closestY;
+        wlr_box_closest_point(&box, x, y, &closestX, &closestY);
+        const double dx = closestX - x;
+        const double dy = closestY - y;
+        const double distance = dx * dx + dy * dy;
+        if (wlr_box_empty(&constraint) || distance < nearestDistance) {
+            constraint = box;
+            nearestDistance = distance;
+        }
+    }
+    return constraint;
+}
 
 static void configurePopup(struct Popup *entry) {
     struct wlr_xdg_popup *popup = entry->popup;
@@ -1614,29 +1776,7 @@ static void configurePopup(struct Popup *entry) {
         break;
     }
 
-    struct wlr_box constraint = {0};
-    double nearestDistance = 0;
-    struct Output *output;
-    wl_list_for_each(output, &entry->server->outputs, link) {
-        struct wlr_box box;
-        wlr_output_layout_get_box(entry->server->layout, output->device, &box);
-        if (!output->device->enabled || wlr_box_empty(&box)) {
-            continue;
-        }
-        if (wlr_box_contains_point(&box, x, y)) {
-            constraint = box;
-            break;
-        }
-        double closestX, closestY;
-        wlr_box_closest_point(&box, x, y, &closestX, &closestY);
-        const double dx = closestX - x;
-        const double dy = closestY - y;
-        const double distance = dx * dx + dy * dy;
-        if (wlr_box_empty(&constraint) || distance < nearestDistance) {
-            constraint = box;
-            nearestDistance = distance;
-        }
-    }
+    struct wlr_box constraint = closestOutputBox(entry->server, x, y);
     if (!wlr_box_empty(&constraint)) {
         constraint.x -= parentX;
         constraint.y -= parentY;
@@ -1704,7 +1844,7 @@ static void createPopup(
 }
 
 static int clampPosition(
-    int position,
+    double position,
     int minimum,
     int maximum) {
     if (position < minimum) {
@@ -1821,6 +1961,7 @@ static void layoutChanged(
     struct wl_listener *listener,
     void *data) {
     struct Server *server = wl_container_of(listener, server, outputLayout);
+    closeWindowMenu(server);
     arrange(server);
 }
 
@@ -2210,50 +2351,249 @@ static void updateGrab(struct Server *server) {
     configureView(view, &box);
 }
 
+static void closeWindowMenu(struct Server *server) {
+    if (server->menuBuffer) {
+        wlr_scene_node_destroy(&server->menuBuffer->node);
+        server->menuBuffer = NULL;
+    }
+    server->menuView = NULL;
+}
+
+static bool drawWindowMenu(
+    struct Server *server,
+    int highlighted) {
+    const int width = server->menuBox.width;
+    const int height = server->menuBox.height;
+    struct DecorationBuffer *buffer = calloc(1, sizeof(*buffer) + (size_t)width * height * 4);
+    if (!buffer) {
+        return false;
+    }
+    wlr_buffer_init(&buffer->base, &decorationBufferImpl, width, height);
+    etabli_draw_window_menu(
+        buffer->pixels,
+        width,
+        server->menuRowHeight,
+        server->menuEnabled,
+        highlighted,
+        server->menuView->maximized,
+        server->menuView->fullscreen);
+    if (server->menuBuffer) {
+        wlr_scene_buffer_set_buffer(server->menuBuffer, &buffer->base);
+    } else {
+        server->menuBuffer = wlr_scene_buffer_create(server->desktopScene, &buffer->base);
+        if (server->menuBuffer) {
+            wlr_scene_node_set_position(&server->menuBuffer->node, server->menuBox.x, server->menuBox.y);
+        }
+    }
+    wlr_buffer_drop(&buffer->base);
+    if (!server->menuBuffer) {
+        return false;
+    }
+    server->menuHighlight = highlighted;
+    return true;
+}
+
+static void openWindowMenu(
+    struct View *view,
+    double x,
+    double y) {
+    struct Server *server = view->server;
+    if (!view->mapped || view->minimized || server->grabbed || server->seat->drag || exclusiveKeyboardLayer(server)) {
+        return;
+    }
+    const struct wlr_box output = closestOutputBox(server, x, y);
+    if (output.width < 3 || output.height < WINDOW_MENU_ACTION_COUNT + 2) {
+        return;
+    }
+    closeWindowMenu(server);
+    focus(server, view, NULL);
+    int width, rowHeight;
+    etabli_window_menu_size(&width, &rowHeight);
+    if (width > output.width) {
+        width = output.width;
+    }
+    const int maxRowHeight = (output.height - 2) / WINDOW_MENU_ACTION_COUNT;
+    if (rowHeight > maxRowHeight) {
+        rowHeight = maxRowHeight;
+    }
+    const int height = rowHeight * WINDOW_MENU_ACTION_COUNT + 2;
+    server->menuView = view;
+    server->menuRowHeight = rowHeight;
+    server->menuBox = (struct wlr_box){
+        clampPosition(x, output.x, output.x + output.width - width),
+        clampPosition(y, output.y, output.y + output.height - height),
+        width,
+        height};
+    server->menuEnabled = (1u << WINDOW_MENU_ACTION_COUNT) - 1;
+    if (view->maximized || view->fullscreen) {
+        server->menuEnabled &= ~(1u << WINDOW_MENU_MOVE);
+    }
+    if (!resizeGripEdges(view)) {
+        server->menuEnabled &= ~(1u << WINDOW_MENU_RESIZE);
+    }
+    server->titleClickView = NULL;
+    if (!drawWindowMenu(server, -1)) {
+        closeWindowMenu(server);
+    }
+}
+
+static int windowMenuRowAtCursor(struct Server *server) {
+    const double x = server->cursor->x;
+    const double y = server->cursor->y;
+    const struct wlr_box *box = &server->menuBox;
+    if (x < box->x + 1 || x >= box->x + box->width - 1 || y < box->y + 1 || y >= box->y + box->height - 1) {
+        return -1;
+    }
+    const int row = (int)(y - box->y - 1) / server->menuRowHeight;
+    return server->menuEnabled & (1u << row) ? row : -1;
+}
+
+static void runWindowMenuAction(
+    struct Server *server,
+    int action) {
+    struct View *view = server->menuView;
+    closeWindowMenu(server);
+    switch (action) {
+    case WINDOW_MENU_MOVE:
+    case WINDOW_MENU_RESIZE:
+        beginGrab(view, action == WINDOW_MENU_RESIZE ? resizeGripEdges(view) : 0, true);
+        server->menuGrab = server->grabbed != NULL;
+        break;
+    case WINDOW_MENU_MINIMIZE:
+        minimizeView(view, true);
+        break;
+    case WINDOW_MENU_MAXIMIZE:
+        setViewState(view, !view->fullscreen && !view->maximized, false, NULL);
+        break;
+    case WINDOW_MENU_FULLSCREEN:
+        setViewState(view, view->maximized, !view->fullscreen, NULL);
+        break;
+    case WINDOW_MENU_CLOSE:
+        closeView(view);
+        break;
+    default:
+        break;
+    }
+}
+
+static bool cycleWindow(
+    struct InputDevice *input,
+    bool reverse) {
+    struct Server *server = input->server;
+    if (server->grabbed || exclusiveKeyboardLayer(server)) {
+        return false;
+    }
+    if (server->cycleKeyboard && server->cycleKeyboard != input) {
+        endWindowCycle(server);
+    }
+    closeWindowMenu(server);
+    struct wl_list *head = &server->views;
+    struct wl_list *start = server->focused ? &server->focused->link : head;
+    struct wl_list *link = start;
+    do {
+        link = reverse ? link->prev : link->next;
+        if (link == head) {
+            continue;
+        }
+        struct View *view = wl_container_of(link, view, link);
+        if (view->mapped && managedView(view) && view != server->focused) {
+            if (server->cyclePreviewMinimized && server->focused) {
+                setMinimized(server->focused, true);
+            }
+            server->cycleKeyboard = input;
+            server->cyclePreviewMinimized = view->minimized;
+            setFocus(server, view, NULL, true);
+            break;
+        }
+    } while (link != start);
+    return true;
+}
+
+static bool windowMenuKey(
+    struct Server *server,
+    xkb_keysym_t symbol) {
+    if (symbol == XKB_KEY_Escape) {
+        closeWindowMenu(server);
+        return true;
+    }
+    if (symbol == XKB_KEY_Return || symbol == XKB_KEY_KP_Enter) {
+        if (server->menuHighlight >= 0) {
+            runWindowMenuAction(server, server->menuHighlight);
+        }
+        return true;
+    }
+    if (symbol != XKB_KEY_Up && symbol != XKB_KEY_Down) {
+        return false;
+    }
+    const int direction = symbol == XKB_KEY_Up ? -1 : 1;
+    int row = server->menuHighlight < 0 && direction < 0 ? 0 : server->menuHighlight;
+    do {
+        row = (row + direction + WINDOW_MENU_ACTION_COUNT) % WINDOW_MENU_ACTION_COUNT;
+    } while (!(server->menuEnabled & (1u << row)));
+    drawWindowMenu(server, row);
+    return true;
+}
+
 static void keyboardKey(
     struct wl_listener *listener,
     void *data) {
-    struct InputDevice *keyboard = wl_container_of(listener, keyboard, key);
+    struct InputDevice *input = wl_container_of(listener, input, key);
+    struct Server *server = input->server;
     struct wlr_keyboard_key_event *event = data;
-    wlr_seat_set_keyboard(keyboard->server->seat, keyboard->keyboard);
-    if (event->state == WL_KEYBOARD_KEY_STATE_RELEASED && keyboard->shortcutKey == event->keycode + 1) {
-        keyboard->shortcutKey = 0;
-        return;
-    }
-    struct View *view = keyboard->server->focused;
-    if (view && !keyboard->server->seat->drag && event->state == WL_KEYBOARD_KEY_STATE_PRESSED &&
-        (wlr_keyboard_get_modifiers(keyboard->keyboard) & WLR_MODIFIER_ALT)) {
-        xkb_keysym_t symbol = xkb_state_key_get_one_sym(keyboard->keyboard->xkb_state, event->keycode + 8);
-        switch (symbol) {
-        case XKB_KEY_F4:
-            closeView(view);
-            break;
-        case XKB_KEY_F9:
-            minimizeView(view, true);
-            break;
-        case XKB_KEY_F10:
-            setViewState(view, !view->maximized, false, NULL);
-            break;
-        case XKB_KEY_F11:
-            setViewState(view, view->maximized, !view->fullscreen, NULL);
-            break;
-        default:
-            break;
-        }
-        if (symbol == XKB_KEY_F4 || symbol == XKB_KEY_F9 || symbol == XKB_KEY_F10 || symbol == XKB_KEY_F11) {
-            keyboard->shortcutKey = event->keycode + 1;
+    wlr_seat_set_keyboard(server->seat, input->keyboard);
+    if (event->keycode <= KEY_MAX) {
+        if (event->state == WL_KEYBOARD_KEY_STATE_RELEASED && input->consumedKeys[event->keycode]) {
+            input->consumedKeys[event->keycode] = false;
             return;
         }
+        if (!server->seat->drag && event->state == WL_KEYBOARD_KEY_STATE_PRESSED) {
+            const xkb_keysym_t symbol = xkb_state_key_get_one_sym(input->keyboard->xkb_state, event->keycode + 8);
+            const uint32_t modifiers = wlr_keyboard_get_modifiers(input->keyboard);
+            input->consumedKeys[event->keycode] = true;
+            if ((modifiers & WLR_MODIFIER_ALT) && (symbol == XKB_KEY_Tab || symbol == XKB_KEY_ISO_Left_Tab)) {
+                if (cycleWindow(input, modifiers & WLR_MODIFIER_SHIFT)) {
+                    return;
+                }
+            } else if (server->menuView && windowMenuKey(server, symbol)) {
+                return;
+            } else if (server->menuGrab && symbol == XKB_KEY_Escape) {
+                finishGrab(server, event->time_msec);
+                return;
+            } else if (server->focused && (modifiers & WLR_MODIFIER_ALT)) {
+                struct View *view = server->focused;
+                switch (symbol) {
+                case XKB_KEY_F4:
+                    closeView(view);
+                    return;
+                case XKB_KEY_F9:
+                    minimizeView(view, true);
+                    return;
+                case XKB_KEY_F10:
+                    setViewState(view, !view->maximized, false, NULL);
+                    return;
+                case XKB_KEY_F11:
+                    setViewState(view, view->maximized, !view->fullscreen, NULL);
+                    return;
+                default:
+                    break;
+                }
+            }
+            input->consumedKeys[event->keycode] = false;
+        }
     }
-    wlr_seat_keyboard_notify_key(keyboard->server->seat, event->time_msec, event->keycode, event->state);
+    wlr_seat_keyboard_notify_key(server->seat, event->time_msec, event->keycode, event->state);
 }
 
 static void keyboardModifiers(
     struct wl_listener *listener,
     void *data) {
-    struct InputDevice *keyboard = wl_container_of(listener, keyboard, modifiers);
-    wlr_seat_set_keyboard(keyboard->server->seat, keyboard->keyboard);
-    wlr_seat_keyboard_notify_modifiers(keyboard->server->seat, &keyboard->keyboard->modifiers);
+    struct InputDevice *input = wl_container_of(listener, input, modifiers);
+    struct Server *server = input->server;
+    if (server->cycleKeyboard == input && !(wlr_keyboard_get_modifiers(input->keyboard) & WLR_MODIFIER_ALT)) {
+        endWindowCycle(server);
+    }
+    wlr_seat_set_keyboard(server->seat, input->keyboard);
+    wlr_seat_keyboard_notify_modifiers(server->seat, &input->keyboard->modifiers);
 }
 
 static void updateInputCapabilities(struct Server *server) {
@@ -2457,6 +2797,9 @@ static void inputDestroy(
     wl_list_remove(&input->link);
     wl_list_remove(&input->destroy.link);
     if (input->keyboard) {
+        if (server->cycleKeyboard == input) {
+            endWindowCycle(server);
+        }
         wl_list_remove(&input->key.link);
         wl_list_remove(&input->modifiers.link);
         if (wlr_seat_get_keyboard(server->seat) == input->keyboard) {
@@ -2935,6 +3278,17 @@ static void cursorMoved(
             server->titleClickView = NULL;
         }
     }
+    if (server->menuView) {
+        const int row = windowMenuRowAtCursor(server);
+        if (row != server->menuHighlight) {
+            drawWindowMenu(server, row);
+        }
+        if (!server->seat->pointer_state.button_count) {
+            wlr_seat_pointer_notify_clear_focus(server->seat);
+            wlr_cursor_set_xcursor(server->cursor, server->cursorTheme, "default");
+        }
+        return;
+    }
     if (server->grabbed) {
         updateGrab(server);
         return;
@@ -3028,6 +3382,7 @@ static void finishGrab(
         setViewOutput(view, output);
     }
     server->grabbed = NULL;
+    server->menuGrab = false;
     cursorMoved(server, time);
 }
 
@@ -3048,6 +3403,10 @@ static bool decorationButton(
         }
         server->shortcutButton = button;
         if (button != BTN_LEFT) {
+            if (button == BTN_RIGHT && node == &view->titleBar->node) {
+                openWindowMenu(view, server->cursor->x, server->cursor->y);
+                cursorMoved(server, time);
+            }
             server->titleClickView = NULL;
             return true;
         }
@@ -3140,7 +3499,7 @@ static void cursorButton(
     if (server->shortcutButton && event->button == server->shortcutButton &&
         event->state == WL_POINTER_BUTTON_STATE_RELEASED) {
         server->shortcutButton = 0;
-        if (server->grabbed) {
+        if (server->grabbed && !server->menuGrab) {
             finishGrab(server, event->time_msec);
         }
         if (event->button == BTN_LEFT && server->titleClickView && server->titleClickPressed) {
@@ -3154,7 +3513,26 @@ static void cursorButton(
         }
         return;
     }
-    if (event->state == WL_POINTER_BUTTON_STATE_PRESSED && !server->grabbed && !server->seat->drag) {
+    if (event->state == WL_POINTER_BUTTON_STATE_PRESSED && !server->seat->pointer_state.button_count) {
+        if (server->menuGrab) {
+            server->shortcutButton = event->button;
+            finishGrab(server, event->time_msec);
+            return;
+        }
+        if (server->menuView) {
+            server->shortcutButton = event->button;
+            const int row = windowMenuRowAtCursor(server);
+            if (event->button == BTN_LEFT && row >= 0) {
+                runWindowMenuAction(server, row);
+            } else if (!wlr_box_contains_point(&server->menuBox, server->cursor->x, server->cursor->y)) {
+                closeWindowMenu(server);
+            }
+            cursorMoved(server, event->time_msec);
+            return;
+        }
+    }
+    if (event->state == WL_POINTER_BUTTON_STATE_PRESSED && !server->menuView && !server->grabbed &&
+        !server->seat->drag) {
         cursorMoved(server, event->time_msec);
         if (decorationButton(server, event->button, event->time_msec)) {
             return;
@@ -3169,8 +3547,11 @@ static void cursorButton(
         }
     }
     wlr_seat_pointer_notify_button(server->seat, event->time_msec, event->button, event->state);
-    if (server->grabbed && !server->shortcutButton && event->state == WL_POINTER_BUTTON_STATE_RELEASED &&
-        !server->seat->pointer_state.button_count) {
+    if (server->menuView && !server->seat->pointer_state.button_count) {
+        cursorMoved(server, event->time_msec);
+    }
+    if (server->grabbed && !server->menuGrab && !server->shortcutButton &&
+        event->state == WL_POINTER_BUTTON_STATE_RELEASED && !server->seat->pointer_state.button_count) {
         finishGrab(server, event->time_msec);
     }
 }
@@ -3180,6 +3561,9 @@ static void cursorAxis(
     void *data) {
     struct Server *server = wl_container_of(listener, server, axis);
     struct wlr_pointer_axis_event *event = data;
+    if (server->menuView) {
+        return;
+    }
     wlr_seat_pointer_notify_axis(
         server->seat,
         event->time_msec,
@@ -3321,6 +3705,7 @@ static void startDrag(
     struct wl_listener *listener,
     void *data) {
     struct Server *server = wl_container_of(listener, server, dragStart);
+    closeWindowMenu(server);
     struct wlr_drag *drag = data;
     if (!drag->icon) {
         return;
