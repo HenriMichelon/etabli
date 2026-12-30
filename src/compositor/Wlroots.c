@@ -520,9 +520,11 @@ static bool showProcessStats(const struct View *view) {
 }
 
 static int viewResizeBarHeight(const struct View *view) {
-    return !view->fullscreen && (showProcessStats(view) || view->decorationSummary || resizeGripEdges(view))
-               ? etabli_resize_bar_height()
-               : 0;
+    if (!viewTitleHeight(view) && !viewBorderSize(view)) {
+        return 0;
+    }
+    return (showProcessStats(view) || view->decorationSummary || resizeGripEdges(view)) ? etabli_resize_bar_height()
+                                                                                        : 0;
 }
 
 static struct ProcessStats readProcessStats(const struct View *view) {
