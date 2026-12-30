@@ -8,6 +8,7 @@ import etabli.app.theme;
 import etabli.app.window_state_store;
 import etabli.event_subscriptions;
 import etabli.geometry_2d;
+import etabli.native_window;
 import etabli.app.session_windows;
 import etabli.preferences_store;
 import etabli.ui.core;
@@ -47,8 +48,11 @@ export namespace etabli {
         void launch(const std::string &id);
         std::shared_ptr<ui::Window> openCategory(
             const std::string &id,
-            std::optional<WindowState> restoredState = {});
-        void activateCategory(std::string_view id);
+            std::optional<WindowState> restoredState = {},
+            NativeWindow *source = nullptr);
+        void activateCategory(
+            std::string_view id,
+            NativeWindow *source = nullptr);
         void closeCategory(const std::string &id);
         WindowState getCategoryState(const CategoryWindow &category) const;
         void saveCategoryState(const CategoryWindow &category) const;

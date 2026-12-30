@@ -236,7 +236,10 @@ namespace etabli {
     }
 
     void CategoryWindow::activate(const DesktopEntry &entry) {
-        const auto &request = entry.kind == DesktopEntryKind::TOOL ? LAUNCH_TOOL : OPEN_CATEGORY;
-        ctx().events.push(request, entry.id);
+        if (entry.kind == DesktopEntryKind::TOOL) {
+            ctx().events.push(LAUNCH_TOOL, entry.id);
+            return;
+        }
+        ctx().events.push(OPEN_CATEGORY, {entry.id, getNativeWindow().id});
     }
 }

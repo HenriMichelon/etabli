@@ -416,7 +416,7 @@ namespace etabli {
             });
         home->setEnabled(!homeDirectory.empty());
         addIcon("applications", _T("etabli_applications"), "etabli-applications.svg", [] {
-            ctx().events.push(OPEN_CATEGORY, std::string{});
+            ctx().events.push(OPEN_CATEGORY, {});
         });
         addIcon("settings", _T("etabli_settings"), appearance.getSettingsIcon(), [] {
             ctx().events.push(OPEN_SETTINGS);

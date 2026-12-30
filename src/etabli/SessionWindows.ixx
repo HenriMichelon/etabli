@@ -81,12 +81,14 @@ export namespace etabli {
             hosts.push_back({std::move(key), content, std::move(native), config.size});
         }
 
-        void activate(const std::shared_ptr<ui::Window> &content) {
+        void activate(
+            const std::shared_ptr<ui::Window> &content,
+            NativeWindow *source = nullptr) {
             if (content->isAttached() && !content->isClosing()) {
                 auto &native = content->getNativeWindow();
                 native.activateUiWindow(content);
                 if (&native != &desktop) {
-                    native.activateFrom(desktop);
+                    native.activateFrom(source ? *source : desktop);
                 }
                 lastActive = content;
             }

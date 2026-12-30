@@ -10,6 +10,7 @@ import etabli.context;
 import etabli.event_manager;
 import etabli.event_subscriptions;
 import etabli.geometry_2d;
+import etabli.native_window;
 import etabli.json;
 import etabli.app.session_windows;
 import etabli.preferences_store;
@@ -33,7 +34,10 @@ namespace etabli {
         subscriptions.subscribe(SET_APPLICATION_FAVORITE, [this](const auto &event) {
             setApplicationFavorite(event.payload);
         });
-        subscriptions.subscribe(OPEN_CATEGORY, [this](const auto &event) { openCategory(event.payload); });
+        subscriptions.subscribe(OPEN_CATEGORY, [this](const auto &event) {
+            const auto &request = event.payload;
+            openCategory(request.id, {}, request.source ? this->windows.find(*request.source) : nullptr);
+        });
         subscriptions.subscribe(LAUNCH_TOOL, [this](const auto &event) { launch(event.payload); });
     }
 
@@ -109,10 +113,11 @@ namespace etabli {
 
     std::shared_ptr<ui::Window> Applications::openCategory(
         const std::string &id,
-        std::optional<WindowState> restoredState) {
+        std::optional<WindowState> restoredState,
+        NativeWindow *source) {
         const auto open = std::ranges::find(categories, std::string_view{id}, &CategoryWindow::getCategoryId);
         if (open != categories.end()) {
-            activateCategory(id);
+            activateCategory(id, source);
             return *open;
         }
 
@@ -165,14 +170,16 @@ namespace etabli {
         category->subscribe(ui::FloatingWindow::OnGeometryCommitted, category->id, save);
         category->subscribe(CATEGORY_VIEW_CHANGED, category->id, save);
         categories.push_back(category);
-        windows.activate(category);
+        windows.activate(category, source);
         return category;
     }
 
-    void Applications::activateCategory(std::string_view id) {
+    void Applications::activateCategory(
+        std::string_view id,
+        NativeWindow *source) {
         const auto category = std::ranges::find(categories, std::string_view{id}, &CategoryWindow::getCategoryId);
         if (category != categories.end()) {
-            windows.activate(*category);
+            windows.activate(*category, source);
             categories.splice(categories.end(), categories, category);
         }
     }
