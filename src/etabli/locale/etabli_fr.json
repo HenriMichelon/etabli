@@ -1,4 +1,10 @@
 {
+    "etabli_authentication": "Authentification requise",
+    "etabli_authentication_cancel": "Annuler",
+    "etabli_authentication_choose_account": "Choisir un compte",
+    "etabli_authentication_retry": "Réessayer",
+    "etabli_authentication_submit": "Authentifier",
+    "etabli_authentication_failed": "Échec de l’authentification",
     "etabli_hardware_settings": "Matériel",
     "etabli_power_settings": "Gestionnaire d’alimentation",
     "etabli_lock_screen_settings": "Écran de verrouillage",

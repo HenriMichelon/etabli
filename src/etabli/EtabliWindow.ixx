@@ -1,6 +1,10 @@
 export module etabli.app.window;
 
 import std;
+#ifdef ETABLI_POLKIT_AGENT
+import etabli.app.authentication_agent;
+import etabli.app.authentication_dialog;
+#endif
 import etabli.app.applications;
 import etabli.app.desktop_bar;
 import etabli.app.settings_home_window;
@@ -98,6 +102,12 @@ export namespace etabli {
         bool skipAutomaticSessionSave{};
         std::unordered_set<KeyCode> capturedKeys;
         EventSubscriptions subscriptions;
+#ifdef ETABLI_POLKIT_AGENT
+        std::unique_ptr<AuthenticationAgent> authenticationAgent;
+        std::shared_ptr<AuthenticationDialog> authenticationDialog;
+
+        void pollAuthentication();
+#endif
 
         void openLogoutDialog(const Rect &anchor);
         void closeLogoutDialog();
@@ -125,12 +135,19 @@ export namespace etabli {
         void openInputSettings(std::optional<WindowState> restoredState = {});
         void openHardwareSettings(std::optional<WindowState> restoredState = {});
         static WindowState getSettingsCategoryState(const DesktopSettingsHomeWindow &category);
-        template<class Window, class Create>
-        void openSettingsCategory(std::shared_ptr<Window> &category, const WindowStateKey &key,
-                                  std::optional<WindowState> restoredState, Create create);
-        template<class Window>
-        void openIdleSettings(std::shared_ptr<Window> &settings, const WindowStateKey &key,
-                              std::optional<WindowState> restoredState = {});
+        template <
+            class Window,
+            class Create>
+        void openSettingsCategory(
+            std::shared_ptr<Window> &category,
+            const WindowStateKey &key,
+            std::optional<WindowState> restoredState,
+            Create create);
+        template <class Window>
+        void openIdleSettings(
+            std::shared_ptr<Window> &settings,
+            const WindowStateKey &key,
+            std::optional<WindowState> restoredState = {});
         void pollDisplaySettings();
         WindowState getDisplaySettingsWindowState() const;
         WindowState getInputSettingsWindowState() const;

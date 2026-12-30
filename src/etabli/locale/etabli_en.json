@@ -1,4 +1,10 @@
 {
+    "etabli_authentication": "Authentication required",
+    "etabli_authentication_cancel": "Cancel",
+    "etabli_authentication_choose_account": "Choose an account",
+    "etabli_authentication_retry": "Retry",
+    "etabli_authentication_submit": "Authenticate",
+    "etabli_authentication_failed": "Authentication failed",
     "etabli_hardware_settings": "Hardware",
     "etabli_power_settings": "Power Manager",
     "etabli_lock_screen_settings": "Lock Screen",

@@ -1,6 +1,10 @@
 module etabli.app.window;
 
 import std;
+#ifdef ETABLI_POLKIT_AGENT
+import etabli.app.authentication_agent;
+import etabli.app.authentication_dialog;
+#endif
 import etabli.app.applications;
 import etabli.app.applications.events;
 import etabli.app.desktop_window;
@@ -75,9 +79,11 @@ namespace etabli {
         }
     }
 
-    template<class Window>
+    template <class Window>
     void EtabliWindow::openIdleSettings(
-        std::shared_ptr<Window> &settings, const WindowStateKey &key, std::optional<WindowState> restoredState) {
+        std::shared_ptr<Window> &settings,
+        const WindowStateKey &key,
+        std::optional<WindowState> restoredState) {
         if (sessionMode != SessionMode::LOGIN) {
             return;
         }
@@ -301,9 +307,17 @@ namespace etabli {
             return mainLoop.run(window, isInterrupted);
         }
 
+#ifdef ETABLI_POLKIT_AGENT
+        if (sessionMode == SessionMode::LOGIN) {
+            authenticationAgent = std::make_unique<AuthenticationAgent>();
+        }
+#endif
         barWindow->setCloseRequestHandler([&mainLoop] { mainLoop.requestQuit(); });
         return mainLoop.run(
             [&] {
+#ifdef ETABLI_POLKIT_AGENT
+                pollAuthentication();
+#endif
                 std::vector windows{&window, barWindow.get()};
                 if (auto *popup = barWindow->getLayerPopup()) {
                     windows.push_back(popup);
@@ -313,6 +327,40 @@ namespace etabli {
             },
             [&] { return !window.isOpen() || !barWindow->isOpen() || (isInterrupted && isInterrupted()); });
     }
+
+#ifdef ETABLI_POLKIT_AGENT
+    void EtabliWindow::pollAuthentication() {
+        if (!authenticationAgent) {
+            return;
+        }
+        authenticationAgent->poll();
+        const auto *request = authenticationAgent->getRequest();
+        if (authenticationDialog && (!request || authenticationDialog->getRequestId() != request->id)) {
+            const auto closing = std::exchange(authenticationDialog, {});
+            closing->close();
+        }
+        if (!request) {
+            return;
+        }
+        if (authenticationDialog) {
+            authenticationDialog->update(*request);
+            return;
+        }
+        try {
+            auto dialog = std::make_shared<AuthenticationDialog>(
+                *authenticationAgent,
+                *request,
+                appearance,
+                getWorkspace());
+            sessionWindows.attach(dialog, WindowStateKey{"authentication", ""});
+            sessionWindows.activate(dialog);
+            authenticationDialog = std::move(dialog);
+        } catch (const std::exception &error) {
+            Log::warning("Could not display the Établi authentication dialog: ", error.what());
+            authenticationAgent->cancel(request->id);
+        }
+    }
+#endif
 
     void EtabliWindow::openLogoutDialog(const Rect &anchor) {
         if (logoutDialog || sessionActionResult.valid()) {
@@ -516,6 +564,12 @@ namespace etabli {
     }
 
     EtabliWindow::~EtabliWindow() {
+#ifdef ETABLI_POLKIT_AGENT
+        if (authenticationDialog) {
+            const auto closing = std::exchange(authenticationDialog, {});
+            closing->close();
+        }
+#endif
         if (screenshotWorker.joinable()) {
             screenshotWorker.request_stop();
             screenshotWorker.join();
@@ -786,7 +840,8 @@ namespace etabli {
                 saved && saved->listView,
                 saved ? saved->zoom : 1.0f,
                 saved && saved->showHiddenFiles,
-                appearance, sessionMode == SessionMode::LOGIN);
+                appearance,
+                sessionMode == SessionMode::LOGIN);
             settings->setDefaultKeyboardCloseEnabled(false);
             sessionWindows.attach(settings, {"settings", ""});
             if (saved) {

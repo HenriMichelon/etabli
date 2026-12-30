@@ -3,6 +3,8 @@ module etabli.ui.text_edit;
 import std;
 import etabli.context;
 import etabli.event_manager;
+import etabli.resources.font;
+import etabli.types;
 import etabli.native_window;
 import etabli.ui.alignment;
 import etabli.ui.core;
@@ -72,6 +74,13 @@ namespace etabli::ui {
             }
             return i == boundaries.end() ? 0 : *i;
         }
+        void eraseContents(std::string &value) {
+            volatile char *bytes = value.data();
+            for (std::size_t index = 0; index < value.size(); ++index) {
+                bytes[index] = 0;
+            }
+        }
+
         uint32 nextBoundary(
             const std::string &text,
             const uint32 position) {
@@ -97,7 +106,7 @@ namespace etabli::ui {
                 continue;
             }
             const auto size = getFont()->getSize(
-                text.substr(startPos, end - startPos),
+                displayText(startPos, end - startPos),
                 textBox->getFontScale(),
                 getEffectiveLayoutDirection());
             if (static_cast<float>(size.x) / getAspectRatio() > available) {
@@ -107,11 +116,35 @@ namespace etabli::ui {
         }
     }
 
+    TextEdit::~TextEdit() {
+        if (passwordMode) {
+            eraseContents(text);
+        }
+    }
+
+    void TextEdit::setPasswordMode(bool enabled) {
+        if (passwordMode == enabled) {
+            return;
+        }
+        setText("");
+        passwordMode = enabled;
+        syncDisplay();
+    }
+
+    std::string TextEdit::displayText(
+        uint32 start,
+        uint32 count) const {
+        return passwordMode ? std::string(count, '*') : text.substr(start, count);
+    }
+
     void TextEdit::setText(const std::string &TEXT) {
         if (text == TEXT) return;
         if (text.empty()) {
             selStart = 0;
             startPos = 0;
+        }
+        if (passwordMode) {
+            eraseContents(text);
         }
         text = TEXT;
         if (selStart > text.size()) {
@@ -132,10 +165,12 @@ namespace etabli::ui {
         if (parent) {
             parent->refresh();
         }
-        textBox->setText(text.substr(startPos, nDispChar));
+        textBox->setText(displayText(startPos, nDispChar));
         box->refresh();
         refresh();
-        ctx().events.push(UIEvent::OnTextChange, {text}, id);
+        if (!passwordMode) {
+            ctx().events.push(UIEvent::OnTextChange, {text}, id);
+        }
     }
 
     void TextEdit::selectAll() {
@@ -165,7 +200,7 @@ namespace etabli::ui {
     void TextEdit::setCaretAtEnd() { setCaretPosition(text.size()); }
 
     std::string TextEdit::getSelectedText() const {
-        if (!hasSelection()) {
+        if (passwordMode || !hasSelection()) {
             return "";
         }
         const auto s = getSelectionStart();
@@ -176,7 +211,7 @@ namespace etabli::ui {
     void TextEdit::deleteSelection() {
         const auto s = getSelectionStart();
         const auto e = getSelectionEnd();
-        setText(text.substr(0, s) + text.substr(e, text.length() - e));
+        replaceText(s, e, {});
         selStart = s;
         selAnchor = s;
     }
@@ -194,7 +229,7 @@ namespace etabli::ui {
             startPos = nextBoundary(text, startPos);
             computeNDispChar();
         }
-        textBox->setText(text.substr(startPos, nDispChar));
+        textBox->setText(displayText(startPos, nDispChar));
         box->refresh();
         refreshSelection();
     }
@@ -281,10 +316,14 @@ namespace etabli::ui {
                 result = startPos + caret.index;
             }
         }
-        return result;
+        return passwordMode ? boundaryAt(text, result) : result;
     }
 
     void TextEdit::moveCaretVisually(const bool right) {
+        if (passwordMode) {
+            selStart = right ? nextBoundary(text, selStart) : previousBoundary(text, selStart);
+            return;
+        }
         const auto carets = getFont()->caretPositions(text, getEffectiveLayoutDirection());
         auto current = 0.0f;
         for (const auto &caret : carets) {
@@ -313,17 +352,17 @@ namespace etabli::ui {
                 crossMark->setConsumeMouseEvent(true);
                 crossMark->setVisible(!text.empty());
             }
-            textBox = box->create<Text>(Alignment::HCENTER, text);
+            textBox = box->create<Text>(Alignment::HCENTER, displayText(0, text.size()));
         }
         selStart = 0;
         selAnchor = 0;
         startPos = 0;
         computeNDispChar();
-        textBox->setText(text.substr(0, nDispChar));
+        textBox->setText(displayText(0, nDispChar));
     }
 
     bool TextEdit::eventTextInput(const std::string &newText) {
-        const auto consumed = Widget::eventTextInput(newText);
+        const auto consumed = passwordMode || Widget::eventTextInput(newText);
         if (isReadOnly() || getNativeWindow().getInputModifiers().ctrl) {
             return consumed;
         }
@@ -335,11 +374,26 @@ namespace etabli::ui {
         setFreezed(true);
         const auto from = hasSelection() ? getSelectionStart() : selStart;
         const auto to = hasSelection() ? getSelectionEnd() : selStart;
-        setText(text.substr(0, from) + newText + text.substr(to, text.size() - to));
+        replaceText(from, to, newText);
         selStart = from + static_cast<uint32>(newText.length());
         selAnchor = selStart;
         setFreezed(false);
         syncDisplay();
+    }
+
+    void TextEdit::replaceText(
+        uint32 from,
+        uint32 to,
+        std::string_view replacement) {
+        std::string updated;
+        updated.reserve(text.size() - (to - from) + replacement.size());
+        updated.append(text, 0, from);
+        updated.append(replacement);
+        updated.append(text, to);
+        setText(updated);
+        if (passwordMode) {
+            eraseContents(updated);
+        }
     }
 
     bool TextEdit::eventKeyDown(const KeyCode key) {
@@ -359,14 +413,16 @@ namespace etabli::ui {
             return true;
         }
         if (ctrl && (key == KeyCode::c)) {
-            if (hasSelection()) {
+            if (!passwordMode && hasSelection()) {
                 getNativeWindow().setClipboardText(getSelectedText());
             }
             return true;
         }
         if (ctrl && (key == KeyCode::x) && !isReadOnly()) {
             if (hasSelection()) {
-                getNativeWindow().setClipboardText(getSelectedText());
+                if (!passwordMode) {
+                    getNativeWindow().setClipboardText(getSelectedText());
+                }
                 setFreezed(true);
                 deleteSelection();
                 setFreezed(false);
@@ -375,11 +431,14 @@ namespace etabli::ui {
             return true;
         }
         if (ctrl && (key == KeyCode::v) && !isReadOnly()) {
+            if (passwordMode) {
+                return true;
+            }
             getNativeWindow().requestClipboardText([target = weak_from_this()](std::string text) {
                 const auto edit = std::static_pointer_cast<TextEdit>(target.lock());
                 std::erase(text, '\r');
                 std::erase(text, '\n');
-                if (edit && edit->isFocused() && !edit->isReadOnly() && !text.empty()) {
+                if (edit && edit->isFocused() && !edit->isReadOnly() && !edit->passwordMode && !text.empty()) {
                     edit->insertText(text);
                 }
             });
@@ -395,6 +454,10 @@ namespace etabli::ui {
         const auto collapseSelection = [&](const bool right) {
             const auto first = getSelectionStart();
             const auto last = getSelectionEnd();
+            if (passwordMode) {
+                selStart = right ? last : first;
+                return;
+            }
             auto edge = right ? -std::numeric_limits<float>::max() : std::numeric_limits<float>::max();
             for (const auto &caret : getFont()->caretPositions(text, getEffectiveLayoutDirection())) {
                 if (caret.index < first || caret.index > last) {
@@ -445,14 +508,14 @@ namespace etabli::ui {
             } else if (selStart > 0) {
                 const auto end = selStart;
                 selStart = previousBoundary(text, selStart);
-                setText(text.substr(0, selStart) + text.substr(end));
+                replaceText(selStart, end, {});
                 selAnchor = selStart;
             }
         } else if (key == KeyCode::deleteKey) {
             if (hasSelection()) {
                 deleteSelection();
             } else if (selStart < text.length()) {
-                setText(text.substr(0, selStart) + text.substr(nextBoundary(text, selStart)));
+                replaceText(selStart, nextBoundary(text, selStart), {});
                 selAnchor = selStart;
             }
         } else {
@@ -515,7 +578,7 @@ namespace etabli::ui {
             return;
         }
         computeNDispChar();
-        const auto &displayed = text.substr(startPos, nDispChar);
+        const auto &displayed = displayText(startPos, nDispChar);
         if (displayed != textBox->getText()) {
             textBox->setText(displayed);
         }

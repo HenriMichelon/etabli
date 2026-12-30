@@ -31,7 +31,7 @@ sudo apt update
 sudo apt install git cmake ninja-build pkg-config binutils libc6-dev \
   libpng-dev libjpeg-dev libgtk-3-dev libglib2.0-dev \
   libx11-dev libxcb1-dev libxcb-render0-dev libxkbcommon-dev \
-  libwayland-dev libwayland-bin wayland-protocols
+  libwayland-dev libwayland-bin wayland-protocols libpolkit-agent-1-dev \ 
 sudo apt install clang-22 clang-tools-22 libc++-22-dev libc++abi-22-dev
 ```
 

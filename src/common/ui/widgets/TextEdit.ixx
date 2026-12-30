@@ -47,6 +47,8 @@ export namespace etabli::ui {
          * Sets the text.
          */
         void setText(const std::string &text);
+        void setPasswordMode(bool enabled);
+        ~TextEdit();
 
         /**
          * Sets the caret position.
@@ -124,6 +126,7 @@ export namespace etabli::ui {
 
         std::string text;
         bool readonly{false};
+        bool passwordMode{};
         uint32 selStart{0};
         uint32 selAnchor{0};
         uint32 startPos{0};
@@ -166,6 +169,15 @@ export namespace etabli::ui {
         void moveCaretVisually(bool right);
 
         void insertText(const std::string &newText);
+
+        void replaceText(
+            uint32 from,
+            uint32 to,
+            std::string_view replacement);
+
+        std::string displayText(
+            uint32 start,
+            uint32 count) const;
 
         void deleteSelection();
 

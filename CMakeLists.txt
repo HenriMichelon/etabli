@@ -267,6 +267,10 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
 endif()
 
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND USE_WAYLAND)
+    pkg_check_modules(ETABLI_POLKIT_AGENT REQUIRED IMPORTED_TARGET polkit-agent-1>=0.97)
+    target_compile_definitions(etabli PRIVATE ETABLI_POLKIT_AGENT)
+    target_link_libraries(etabli PRIVATE PkgConfig::ETABLI_POLKIT_AGENT)
+
     set(screenshot_protocols
         "${SCREENSHOT_SRC_DIR}/platform/linux/wlr-screencopy-v1.xml"
         "${WAYLAND_PROTOCOLS_DIR}/unstable/xdg-output/xdg-output-unstable-v1.xml")
