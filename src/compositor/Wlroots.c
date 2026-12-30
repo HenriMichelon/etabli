@@ -1,3 +1,5 @@
+#include "etabli-window-actions-server-protocol.h"
+#include <drm_fourcc.h>
 #include <errno.h>
 #include <linux/input-event-codes.h>
 #include <signal.h>
@@ -9,6 +11,7 @@
 #include <time.h>
 #include <wayland-server-core.h>
 #include <wlr/backend.h>
+#include <wlr/interfaces/wlr_buffer.h>
 #include <wlr/render/allocator.h>
 #include <wlr/render/wlr_renderer.h>
 #include <wlr/types/wlr_compositor.h>
@@ -25,6 +28,7 @@
 #include <wlr/types/wlr_subcompositor.h>
 #include <wlr/types/wlr_xcursor_manager.h>
 #include <wlr/types/wlr_xdg_activation_v1.h>
+#include <wlr/types/wlr_xdg_decoration_v1.h>
 #include <wlr/types/wlr_xdg_shell.h>
 #include <wlr/util/box.h>
 #include <wlr/util/edges.h>
@@ -38,6 +42,47 @@
 #include <xkbcommon/xkbcommon.h>
 
 extern char **environ;
+
+extern int etabli_decoration_height(void);
+extern void etabli_decoration_border(
+    bool light,
+    float *rgba);
+extern int etabli_decoration_action(
+    int width,
+    double x,
+    double y,
+    bool hasActions);
+extern int etabli_decoration_button_x(
+    int width,
+    int action);
+extern void etabli_draw_decoration(
+    unsigned char *pixels,
+    int width,
+    const char *title,
+    bool active,
+    bool maximized,
+    bool hasActions,
+    bool listView);
+
+enum DecorationAction {
+    DECORATION_MOVE,
+    DECORATION_CLOSE,
+    DECORATION_MAXIMIZE,
+    DECORATION_MINIMIZE,
+    DECORATION_PREFERENCES,
+    DECORATION_ZOOM,
+    DECORATION_TOGGLE_VIEW
+};
+
+struct DecorationBuffer {
+    struct wlr_buffer base;
+    unsigned char pixels[];
+};
+
+struct DecorationRequest {
+    struct wlr_xdg_toplevel_decoration_v1 *decoration;
+    struct wl_listener mode, destroy;
+};
 
 struct DesktopSession {
     struct wl_display *display;
@@ -71,7 +116,7 @@ struct Server {
     struct wl_listener xsurface;
 #endif
     struct wl_listener outputLayout, layer, activation;
-    struct wl_listener output, input, toplevel;
+    struct wl_listener output, input, toplevel, decoration;
     struct wl_listener motion, absoluteMotion, button, axis, frame, selection, cursorRequest;
 };
 
@@ -95,6 +140,13 @@ struct View {
     struct Server *server;
     struct wlr_xdg_toplevel *toplevel;
     struct wlr_scene_tree *tree;
+    struct wlr_scene_tree *decoration;
+    struct wlr_scene_buffer *titleBar;
+    struct wl_resource *decorationActions;
+    bool listView;
+    struct wlr_scene_rect *border[3];
+    int decorationWidth, decorationHeight;
+    bool decorationActive, decorationMaximized, decorationDirty;
     struct wl_list link;
     struct wlr_surface *surface;
     struct wlr_output *output;
@@ -120,6 +172,8 @@ struct Layer {
 };
 
 static void arrange(struct Server *server);
+static bool managedView(struct View *view);
+static void updateDecoration(struct View *view);
 static void createPopup(
     struct wlr_xdg_popup *popup,
     struct wlr_scene_tree *parent);
@@ -268,6 +322,198 @@ static struct wlr_box viewBox(struct View *view) {
     return box;
 }
 
+static void destroyDecorationBuffer(struct wlr_buffer *buffer) {
+    struct DecorationBuffer *decoration = wl_container_of(buffer, decoration, base);
+    free(decoration);
+}
+
+static bool accessDecorationBuffer(
+    struct wlr_buffer *buffer,
+    uint32_t flags,
+    void **data,
+    uint32_t *format,
+    size_t *stride) {
+    if (flags & WLR_BUFFER_DATA_PTR_ACCESS_WRITE) {
+        return false;
+    }
+    struct DecorationBuffer *decoration = wl_container_of(buffer, decoration, base);
+    *data = decoration->pixels;
+    *format = DRM_FORMAT_ARGB8888;
+    *stride = (size_t)buffer->width * 4;
+    return true;
+}
+
+static void endDecorationBufferAccess(struct wlr_buffer *buffer) { (void)buffer; }
+
+static const struct wlr_buffer_impl decorationBufferImpl = {
+    .destroy = destroyDecorationBuffer,
+    .begin_data_ptr_access = accessDecorationBuffer,
+    .end_data_ptr_access = endDecorationBufferAccess,
+};
+
+static bool createDecoration(struct View *view) {
+    view->decoration = wlr_scene_tree_create(view->tree);
+    if (!view->decoration) {
+        return false;
+    }
+    view->titleBar = wlr_scene_buffer_create(view->decoration, NULL);
+    for (size_t side = 0; side < 3; ++side) {
+        float color[4];
+        etabli_decoration_border(side == 0, color);
+        view->border[side] = wlr_scene_rect_create(view->decoration, 1, 1, color);
+    }
+    if (!view->titleBar || !view->border[0] || !view->border[1] || !view->border[2]) {
+        wlr_scene_node_destroy(&view->decoration->node);
+        view->decoration = NULL;
+        return false;
+    }
+    wlr_scene_node_lower_to_bottom(&view->decoration->node);
+    view->decorationDirty = true;
+    return true;
+}
+
+static void updateDecoration(struct View *view) {
+    if (!view->tree || !view->mapped || !managedView(view)) {
+        return;
+    }
+    if (view->fullscreen) {
+        if (view->decoration) {
+            wlr_scene_node_set_enabled(&view->decoration->node, false);
+        }
+        return;
+    }
+    struct wlr_box box = viewBox(view);
+    if (box.width <= 0 || box.height <= 0 || (!view->decoration && !createDecoration(view))) {
+        return;
+    }
+    const bool active = view->server->focused == view;
+    const int width = box.width + 2;
+    const int titleHeight = etabli_decoration_height();
+    if (view->decorationDirty || view->decorationWidth != width || view->decorationActive != active ||
+        view->decorationMaximized != view->maximized) {
+        struct DecorationBuffer *buffer = calloc(1, sizeof(*buffer) + (size_t)width * titleHeight * 4);
+        if (!buffer) {
+            return;
+        }
+        const char *title = view->toplevel ? view->toplevel->title : NULL;
+#ifdef ETABLI_XWAYLAND
+        if (view->xsurface) {
+            title = view->xsurface->title;
+        }
+#endif
+        wlr_buffer_init(&buffer->base, &decorationBufferImpl, width, titleHeight);
+        etabli_draw_decoration(
+            buffer->pixels,
+            width,
+            title ? title : "",
+            active,
+            view->maximized,
+            view->decorationActions != NULL,
+            view->listView);
+        wlr_scene_buffer_set_buffer(view->titleBar, &buffer->base);
+        wlr_buffer_drop(&buffer->base);
+        wlr_scene_node_set_position(&view->titleBar->node, -1, -titleHeight);
+        view->decorationDirty = false;
+        view->decorationWidth = width;
+        view->decorationActive = active;
+        view->decorationMaximized = view->maximized;
+    }
+    if (view->decorationHeight != box.height || view->border[2]->width != width) {
+        wlr_scene_rect_set_size(view->border[0], 1, box.height);
+        wlr_scene_rect_set_size(view->border[1], 1, box.height);
+        wlr_scene_rect_set_size(view->border[2], width, 1);
+        wlr_scene_node_set_position(&view->border[0]->node, -1, 0);
+        wlr_scene_node_set_position(&view->border[1]->node, box.width, 0);
+        wlr_scene_node_set_position(&view->border[2]->node, -1, box.height);
+        view->decorationHeight = box.height;
+    }
+    wlr_scene_node_set_enabled(&view->decoration->node, true);
+}
+
+static void destroyWindowActions(
+    struct wl_client *client,
+    struct wl_resource *resource) {
+    (void)client;
+    wl_resource_destroy(resource);
+}
+
+static void setWindowActionsListView(
+    struct wl_client *client,
+    struct wl_resource *resource,
+    uint32_t enabled) {
+    (void)client;
+    struct View *view = wl_resource_get_user_data(resource);
+    if (view && view->listView != (enabled != 0)) {
+        view->listView = enabled != 0;
+        view->decorationDirty = true;
+        updateDecoration(view);
+    }
+}
+
+static void windowActionsDestroyed(struct wl_resource *resource) {
+    struct View *view = wl_resource_get_user_data(resource);
+    if (view) {
+        view->decorationActions = NULL;
+        view->decorationDirty = true;
+        updateDecoration(view);
+    }
+}
+
+static const struct etabli_window_actions_v1_interface windowActionsImplementation = {
+    .destroy = destroyWindowActions,
+    .set_list_view = setWindowActionsListView,
+};
+
+static void getWindowActions(
+    struct wl_client *client,
+    struct wl_resource *manager,
+    uint32_t id,
+    struct wl_resource *surfaceResource) {
+    struct Server *server = wl_resource_get_user_data(manager);
+    struct wlr_surface *surface = wlr_surface_from_resource(surfaceResource);
+    struct View *view;
+    wl_list_for_each(view, &server->views, link) {
+        if (!view->toplevel || view->surface != surface) {
+            continue;
+        }
+        if (view->decorationActions) {
+            break;
+        }
+        struct wl_resource *resource = wl_resource_create(client, &etabli_window_actions_v1_interface, 1, id);
+        if (!resource) {
+            wl_client_post_no_memory(client);
+            return;
+        }
+        view->decorationActions = resource;
+        view->decorationDirty = true;
+        wl_resource_set_implementation(resource, &windowActionsImplementation, view, windowActionsDestroyed);
+        updateDecoration(view);
+        return;
+    }
+    wl_resource_post_error(
+        manager,
+        ETABLI_WINDOW_ACTIONS_MANAGER_V1_ERROR_INVALID_WINDOW,
+        "Expected a toplevel without existing window actions");
+}
+
+static const struct etabli_window_actions_manager_v1_interface windowActionsManagerImplementation = {
+    .destroy = destroyWindowActions,
+    .get_actions = getWindowActions,
+};
+
+static void bindWindowActions(
+    struct wl_client *client,
+    void *data,
+    uint32_t version,
+    uint32_t id) {
+    struct wl_resource *resource = wl_resource_create(client, &etabli_window_actions_manager_v1_interface, version, id);
+    if (!resource) {
+        wl_client_post_no_memory(client);
+        return;
+    }
+    wl_resource_set_implementation(resource, &windowActionsManagerImplementation, data, NULL);
+}
+
 static void configureView(
     struct View *view,
     const struct wlr_box *box) {
@@ -291,6 +537,12 @@ static void fitView(struct View *view) {
     struct wlr_box box = output->usable;
     if (view->fullscreen) {
         wlr_output_layout_get_box(view->server->layout, output->device, &box);
+    }
+    if (!view->fullscreen && box.width > 2 && box.height > etabli_decoration_height() + 1) {
+        box.x += 1;
+        box.y += etabli_decoration_height();
+        box.width -= 2;
+        box.height -= etabli_decoration_height() + 1;
     }
     if (box.width > 0 && box.height > 0) {
         configureView(view, &box);
@@ -335,6 +587,7 @@ static void setViewState(
     } else if (wasFixed) {
         configureView(view, &view->restore);
     }
+    updateDecoration(view);
 }
 
 static void keyboardFocus(
@@ -391,15 +644,18 @@ static void focus(
     struct Server *server,
     struct View *view,
     struct wlr_surface *surface) {
-    if (server->focused && server->focused != view) {
-        activateView(server->focused, false);
-    }
+    struct View *previous = server->focused;
     server->focused = view;
+    if (previous && previous != view) {
+        activateView(previous, false);
+        updateDecoration(previous);
+    }
     if (view) {
         if (view->minimized) {
             setMinimized(view, false);
         }
         activateView(view, true);
+        updateDecoration(view);
         wlr_scene_node_raise_to_top(&view->tree->node);
         wl_list_remove(&view->link);
         wl_list_insert(&server->views, &view->link);
@@ -538,6 +794,8 @@ static void viewTitle(
     void *data) {
     struct View *view = wl_container_of(listener, view, title);
     updateMetadata(view);
+    view->decorationDirty = true;
+    updateDecoration(view);
 }
 
 static void viewAppId(
@@ -545,6 +803,7 @@ static void viewAppId(
     void *data) {
     struct View *view = wl_container_of(listener, view, appId);
     updateMetadata(view);
+    updateDecoration(view);
 }
 
 static void viewMap(
@@ -564,10 +823,10 @@ static void viewMap(
     if (output && !view->fullscreen && !view->maximized) {
         struct wlr_box box = viewBox(view);
         int offset = (int)(view->server->placement++ % 8) * 24;
-        int availableX = output->usable.width - box.width;
-        int availableY = output->usable.height - box.height;
-        box.x = output->usable.x;
-        box.y = output->usable.y;
+        int availableX = output->usable.width - box.width - 2;
+        int availableY = output->usable.height - box.height - etabli_decoration_height() - 1;
+        box.x = output->usable.x + 1;
+        box.y = output->usable.y + etabli_decoration_height();
         if (availableX > 0) {
             box.x += availableX / 3 + (offset < availableX / 3 ? offset : 0);
         }
@@ -629,7 +888,7 @@ static void viewCommit(
     struct wl_listener *listener,
     void *data) {
     struct View *view = wl_container_of(listener, view, commit);
-    if (view->toplevel->base->initial_commit) {
+    if (view->toplevel && view->toplevel->base->initial_commit) {
         view->maximized = false;
         view->fullscreen = false;
         wlr_xdg_toplevel_set_wm_capabilities(
@@ -642,6 +901,7 @@ static void viewCommit(
             view->toplevel->requested.fullscreen,
             view->toplevel->requested.fullscreen_output);
     }
+    updateDecoration(view);
 }
 
 static void viewMaximize(
@@ -677,11 +937,12 @@ static void viewMinimize(
 
 static void beginGrab(
     struct View *view,
-    uint32_t edges) {
+    uint32_t edges,
+    bool fromDecoration) {
     struct Server *server = view->server;
+    struct wlr_surface *pointerSurface = server->seat->pointer_state.focused_surface;
     if (!view->mapped || view->minimized || view->maximized || view->fullscreen ||
-        !server->seat->pointer_state.focused_surface ||
-        wlr_surface_get_root_surface(server->seat->pointer_state.focused_surface) != view->surface) {
+        (!fromDecoration && (!pointerSurface || wlr_surface_get_root_surface(pointerSurface) != view->surface))) {
         return;
     }
     server->grabbed = view;
@@ -701,7 +962,7 @@ static void viewMove(
     struct wlr_xdg_toplevel_move_event *event = data;
     if (event->seat->seat == view->server->seat &&
         wlr_seat_validate_pointer_grab_serial(view->server->seat, view->surface, event->serial)) {
-        beginGrab(view, 0);
+        beginGrab(view, 0, false);
     }
 }
 
@@ -712,7 +973,7 @@ static void viewResize(
     struct wlr_xdg_toplevel_resize_event *event = data;
     if (event->seat->seat == view->server->seat &&
         wlr_seat_validate_pointer_grab_serial(view->server->seat, view->surface, event->serial)) {
-        beginGrab(view, event->edges);
+        beginGrab(view, event->edges, false);
     }
 }
 
@@ -724,6 +985,9 @@ static void viewDestroy(
     struct wl_listener *listener,
     void *data) {
     struct View *view = wl_container_of(listener, view, destroy);
+    if (view->decorationActions) {
+        wl_resource_set_user_data(view->decorationActions, NULL);
+    }
     wl_list_remove(&view->map.link);
     wl_list_remove(&view->unmap.link);
     wl_list_remove(&view->commit.link);
@@ -738,6 +1002,40 @@ static void viewDestroy(
     wl_list_remove(&view->destroy.link);
     wl_list_remove(&view->link);
     free(view);
+}
+
+static void decorationMode(
+    struct wl_listener *listener,
+    void *data) {
+    (void)data;
+    struct DecorationRequest *request = wl_container_of(listener, request, mode);
+    wlr_xdg_toplevel_decoration_v1_set_mode(request->decoration, WLR_XDG_TOPLEVEL_DECORATION_V1_MODE_SERVER_SIDE);
+}
+
+static void decorationDestroy(
+    struct wl_listener *listener,
+    void *data) {
+    (void)data;
+    struct DecorationRequest *request = wl_container_of(listener, request, destroy);
+    wl_list_remove(&request->mode.link);
+    wl_list_remove(&request->destroy.link);
+    free(request);
+}
+
+static void newDecoration(
+    struct wl_listener *listener,
+    void *data) {
+    (void)listener;
+    struct wlr_xdg_toplevel_decoration_v1 *decoration = data;
+    struct DecorationRequest *request = calloc(1, sizeof(*request));
+    if (!request) {
+        wl_resource_post_no_memory(decoration->resource);
+        return;
+    }
+    request->decoration = decoration;
+    listen(&decoration->events.request_mode, &request->mode, decorationMode);
+    listen(&decoration->events.destroy, &request->destroy, decorationDestroy);
+    decorationMode(&request->mode, NULL);
 }
 
 static void newToplevel(
@@ -973,6 +1271,8 @@ static void xSceneDestroy(
     struct View *view = wl_container_of(listener, view, sceneDestroy);
     wl_list_remove(&view->sceneDestroy.link);
     view->tree = NULL;
+    view->decoration = NULL;
+    view->decorationHeight = 0;
 }
 
 static void xAssociate(
@@ -989,6 +1289,7 @@ static void xAssociate(
     wlr_scene_node_set_enabled(&view->tree->node, false);
     listen(&view->surface->events.map, &view->map, viewMap);
     listen(&view->surface->events.unmap, &view->unmap, viewUnmap);
+    listen(&view->surface->events.commit, &view->commit, viewCommit);
     if (!view->xsurface->override_redirect) {
         setViewState(
             view,
@@ -1007,6 +1308,7 @@ static void detachXSurface(struct View *view) {
     }
     wl_list_remove(&view->map.link);
     wl_list_remove(&view->unmap.link);
+    wl_list_remove(&view->commit.link);
     if (view->tree) {
         wlr_scene_node_destroy(&view->tree->node);
     }
@@ -1066,6 +1368,7 @@ static void xGeometry(
     if (view->tree && view->xsurface->override_redirect) {
         wlr_scene_node_set_position(&view->tree->node, view->xsurface->x, view->xsurface->y);
     }
+    updateDecoration(view);
 }
 
 static void xActivate(
@@ -1110,7 +1413,7 @@ static void xMove(
     void *data) {
     struct View *view = wl_container_of(listener, view, move);
     if (view->server->seat->pointer_state.button_count) {
-        beginGrab(view, 0);
+        beginGrab(view, 0, false);
     }
 }
 
@@ -1120,7 +1423,7 @@ static void xResize(
     struct View *view = wl_container_of(listener, view, resize);
     struct wlr_xwayland_resize_event *event = data;
     if (view->server->seat->pointer_state.button_count) {
-        beginGrab(view, event->edges);
+        beginGrab(view, event->edges, false);
     }
 }
 
@@ -1367,7 +1670,7 @@ static bool shortcutGrab(
         edges = server->cursor->x < box.x + box.width / 2 ? WLR_EDGE_LEFT : WLR_EDGE_RIGHT;
         edges |= server->cursor->y < box.y + box.height / 2 ? WLR_EDGE_TOP : WLR_EDGE_BOTTOM;
     }
-    beginGrab(view, edges);
+    beginGrab(view, edges, false);
     if (server->grabbed) {
         server->shortcutButton = button;
     }
@@ -1389,6 +1692,67 @@ static void finishGrab(
     cursorMoved(server, time);
 }
 
+static bool decorationButton(
+    struct Server *server,
+    uint32_t button) {
+    double x, y;
+    struct wlr_scene_node
+        *node = wlr_scene_node_at(&server->scene->tree.node, server->cursor->x, server->cursor->y, &x, &y);
+    if (!node) {
+        return false;
+    }
+    struct View *view;
+    wl_list_for_each(view, &server->views, link) {
+        if (!view->decoration || node->parent != view->decoration) {
+            continue;
+        }
+        server->shortcutButton = button;
+        if (button != BTN_LEFT) {
+            return true;
+        }
+        focus(server, view, NULL);
+        if (node == &view->titleBar->node) {
+            const int action = etabli_decoration_action(view->decorationWidth, x, y, view->decorationActions != NULL);
+            switch (action) {
+            case DECORATION_CLOSE:
+                closeView(view);
+                break;
+            case DECORATION_MAXIMIZE:
+                setViewState(view, !view->maximized, false, NULL);
+                break;
+            case DECORATION_MINIMIZE:
+                minimizeView(view, true);
+                break;
+            case DECORATION_PREFERENCES:
+            case DECORATION_ZOOM:
+            case DECORATION_TOGGLE_VIEW:
+                etabli_window_actions_v1_send_activate(
+                    view->decorationActions,
+                    action - DECORATION_PREFERENCES,
+                    etabli_decoration_button_x(view->decorationWidth, action) - 1);
+                break;
+            case DECORATION_MOVE:
+                beginGrab(view, y < 1 ? WLR_EDGE_TOP : 0, true);
+                break;
+            }
+        } else {
+            uint32_t edges = WLR_EDGE_BOTTOM;
+            if (node == &view->border[0]->node) {
+                edges = WLR_EDGE_LEFT;
+            } else if (node == &view->border[1]->node) {
+                edges = WLR_EDGE_RIGHT;
+            } else if (x < 6) {
+                edges |= WLR_EDGE_LEFT;
+            } else if (x >= view->decorationWidth - 6) {
+                edges |= WLR_EDGE_RIGHT;
+            }
+            beginGrab(view, edges, true);
+        }
+        return true;
+    }
+    return false;
+}
+
 static void cursorButton(
     struct wl_listener *listener,
     void *data) {
@@ -1404,6 +1768,9 @@ static void cursorButton(
     }
     if (event->state == WL_POINTER_BUTTON_STATE_PRESSED && !server->grabbed) {
         cursorMoved(server, event->time_msec);
+        if (decorationButton(server, event->button)) {
+            return;
+        }
         struct wlr_surface *surface = server->seat->pointer_state.focused_surface;
         if (surface) {
             surface = wlr_surface_get_root_surface(surface);
@@ -1603,11 +1970,12 @@ int etabli_run_wlroots(
     }
     server.sceneLayout = wlr_scene_attach_output_layout(server.scene, server.layout);
     struct wlr_xdg_shell *shell = wlr_xdg_shell_create(server.display, 5);
+    struct wlr_xdg_decoration_manager_v1 *decorations = wlr_xdg_decoration_manager_v1_create(server.display);
     struct wlr_layer_shell_v1 *layerShell = wlr_layer_shell_v1_create(server.display, 4);
     struct wlr_compositor *compositor = wlr_compositor_create(server.display, 5, server.renderer);
     struct wlr_xdg_activation_v1 *activation = wlr_xdg_activation_v1_create(server.display);
     server.foreign = wlr_foreign_toplevel_manager_v1_create(server.display);
-    if (!server.sceneLayout || !shell || !layerShell || !compositor || !activation || !server.foreign ||
+    if (!server.sceneLayout || !shell || !decorations || !layerShell || !compositor || !activation || !server.foreign ||
         !wlr_subcompositor_create(server.display) || !wlr_data_device_manager_create(server.display)) {
         goto cleanup;
     }
@@ -1629,6 +1997,10 @@ int etabli_run_wlroots(
     listen(&backend->events.new_output, &server.output, newOutput);
     listen(&backend->events.new_input, &server.input, newInput);
     listen(&shell->events.new_toplevel, &server.toplevel, newToplevel);
+    listen(&decorations->events.new_toplevel_decoration, &server.decoration, newDecoration);
+    if (!wl_global_create(server.display, &etabli_window_actions_manager_v1_interface, 1, &server, bindWindowActions)) {
+        goto cleanup;
+    }
     listen(&server.cursor->events.motion, &server.motion, cursorMotion);
     listen(&server.cursor->events.motion_absolute, &server.absoluteMotion, cursorAbsoluteMotion);
     listen(&server.cursor->events.button, &server.button, cursorButton);

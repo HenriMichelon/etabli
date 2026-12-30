@@ -254,9 +254,25 @@ add_etabli_sqlite(etabli)
 target_link_libraries(etabli PRIVATE etabli_sqlite)
 
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND USE_WAYLAND)
+    set(window_actions_xml "${SRC_DIR}/platform/wayland/protocols/etabli-window-actions-v1.xml")
+    set(window_actions_code "${CMAKE_CURRENT_BINARY_DIR}/etabli-window-actions-protocol.c")
+    set(window_actions_client "${CMAKE_CURRENT_BINARY_DIR}/etabli-window-actions-client-protocol.h")
+    set(window_actions_server "${CMAKE_CURRENT_BINARY_DIR}/etabli-window-actions-server-protocol.h")
+    add_custom_command(
+        OUTPUT "${window_actions_code}" "${window_actions_client}" "${window_actions_server}"
+        COMMAND "${WAYLAND_SCANNER}" private-code "${window_actions_xml}" "${window_actions_code}"
+        COMMAND "${WAYLAND_SCANNER}" client-header "${window_actions_xml}" "${window_actions_client}"
+        COMMAND "${WAYLAND_SCANNER}" server-header "${window_actions_xml}" "${window_actions_server}"
+        DEPENDS "${window_actions_xml}"
+        VERBATIM)
+    add_custom_target(etabli-window-actions-protocol
+        DEPENDS "${window_actions_code}" "${window_actions_client}" "${window_actions_server}")
+    add_dependencies(etabli_core etabli-window-actions-protocol)
+    target_sources(etabli_core PRIVATE "${window_actions_code}" "${window_actions_client}")
     pkg_check_modules(ETABLI_WLROOTS QUIET IMPORTED_TARGET wlroots-0.18)
     if(ETABLI_WLROOTS_FOUND)
         pkg_check_modules(ETABLI_WAYLAND_SERVER REQUIRED IMPORTED_TARGET wayland-server)
+        pkg_check_modules(ETABLI_DECORATION REQUIRED IMPORTED_TARGET pangocairo librsvg-2.0>=2.48 json-c libdrm)
         set(compositor_dir "${CMAKE_CURRENT_SOURCE_DIR}/src/compositor")
         set(compositor_protocol_dir "${CMAKE_CURRENT_BINARY_DIR}/compositor")
         set(compositor_xdg_header "${compositor_protocol_dir}/xdg-shell-protocol.h")
@@ -272,13 +288,21 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND USE_WAYLAND)
             "${compositor_dir}/Main.cpp"
             "${compositor_dir}/Wlroots.c"
             "${compositor_xdg_header}"
-            "${compositor_layer_header}")
-        target_sources(etabli-compositor PRIVATE FILE_SET CXX_MODULES FILES "${compositor_dir}/Compositor.ixx")
+            "${compositor_layer_header}"
+            "${window_actions_code}"
+            "${window_actions_server}")
+        add_dependencies(etabli-compositor etabli-window-actions-protocol)
+        target_sources(etabli-compositor PRIVATE FILE_SET CXX_MODULES FILES
+            "${compositor_dir}/Compositor.ixx" "${compositor_dir}/WindowDecoration.ixx")
         target_compile_features(etabli-compositor PRIVATE cxx_std_23)
+        set_target_properties(etabli-compositor PROPERTIES CXX_EXTENSIONS OFF)
+        target_compile_options(etabli-compositor PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:-stdlib=libc++>")
+        target_link_options(etabli-compositor PRIVATE -stdlib=libc++)
         target_compile_definitions(etabli-compositor PRIVATE WLR_USE_UNSTABLE)
-        target_include_directories(etabli-compositor PRIVATE "${compositor_protocol_dir}")
+        target_include_directories(etabli-compositor PRIVATE "${compositor_protocol_dir}" "${CMAKE_CURRENT_BINARY_DIR}")
         target_link_libraries(etabli-compositor PRIVATE
-            PkgConfig::ETABLI_WLROOTS PkgConfig::ETABLI_WAYLAND_SERVER PkgConfig::XKBCOMMON)
+            PkgConfig::ETABLI_WLROOTS PkgConfig::ETABLI_WAYLAND_SERVER PkgConfig::XKBCOMMON
+            PkgConfig::ETABLI_DECORATION std-cxx-modules)
         pkg_get_variable(ETABLI_WLROOTS_XWAYLAND wlroots-0.18 have_xwayland)
         if(ETABLI_WLROOTS_XWAYLAND)
             pkg_check_modules(ETABLI_XWAYLAND_XCB REQUIRED IMPORTED_TARGET xcb-icccm xcb-ewmh)
@@ -313,6 +337,10 @@ else()
 endif()
 add_dependencies(edit etabli_resources)
 add_dependencies(etabli etabli_resources)
+if(TARGET etabli-compositor)
+    add_dependencies(etabli-compositor etabli_resources)
+    set_target_properties(etabli-compositor PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${ETABLI_BUILD_ROOT}/bin")
+endif()
 set_target_properties(edit etabli PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${ETABLI_BUILD_ROOT}/bin")
 
 install(TARGETS edit etabli RUNTIME DESTINATION bin CONFIGURATIONS Release)

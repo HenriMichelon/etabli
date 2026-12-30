@@ -1,4 +1,5 @@
 module;
+#include "etabli-window-actions-client-protocol.h"
 #include "wlr-layer-shell-client-protocol.h"
 #include "xdg-activation-client-protocol.h"
 #include "xdg-decoration-client-protocol.h"
@@ -126,6 +127,37 @@ export namespace etabli {
             }
         }
 
+        bool setDecorationActions(
+            bool listView,
+            WindowDecorationHandler handler) override {
+            if (!handler) {
+                decorationActions.reset();
+                decorationHandler = {};
+                return false;
+            }
+            if (!decorationActionsManager || !toplevel) {
+                return false;
+            }
+            if (!decorationActions) {
+                decorationActions.reset(
+                    etabli_window_actions_manager_v1_get_actions(decorationActionsManager.get(), surface.get()));
+                if (!decorationActions) {
+                    return false;
+                }
+                static constexpr etabli_window_actions_v1_listener listener{.activate = onDecorationAction};
+                etabli_window_actions_v1_add_listener(decorationActions.get(), &listener, this);
+            }
+            decorationHandler = std::move(handler);
+            updateDecorationListView(listView);
+            return true;
+        }
+
+        void updateDecorationListView(bool listView) override {
+            if (decorationActions) {
+                etabli_window_actions_v1_set_list_view(decorationActions.get(), listView);
+            }
+        }
+
         void resizePopup(WindowSize size) override {
             if (popup && !closeRequested) {
                 popup->resize(size);
@@ -177,6 +209,19 @@ export namespace etabli {
             xdg_activation_token_v1_set_surface(request.get(), origin->surface.get());
             xdg_activation_token_v1_commit(request.get());
             origin->checkDispatch(wl_display_roundtrip(origin->display.get()));
+        }
+
+        bool canResizeFromBottomRight() const override {
+            return toplevel && !maximized && !fullscreen && !closeRequested;
+        }
+
+        bool beginResizeFromBottomRight() override {
+            if (!canResizeFromBottomRight() || !seat || !pointer || !leftPressSerial) {
+                return false;
+            }
+            xdg_toplevel_resize(toplevel.get(), seat.get(), *leftPressSerial, XDG_TOPLEVEL_RESIZE_EDGE_BOTTOM_RIGHT);
+            leftPressSerial.reset();
+            return true;
         }
 
         bool isMaximized() const override { return maximized; }
@@ -354,6 +399,11 @@ export namespace etabli {
         std::unique_ptr<wl_surface, decltype(&wl_surface_destroy)> surface{nullptr, wl_surface_destroy};
         std::unique_ptr<xdg_surface, decltype(&xdg_surface_destroy)> shellSurface{nullptr, xdg_surface_destroy};
         std::unique_ptr<xdg_toplevel, decltype(&xdg_toplevel_destroy)> toplevel{nullptr, xdg_toplevel_destroy};
+        std::unique_ptr<etabli_window_actions_manager_v1, decltype(&etabli_window_actions_manager_v1_destroy)>
+            decorationActionsManager{nullptr, etabli_window_actions_manager_v1_destroy};
+        std::unique_ptr<etabli_window_actions_v1, decltype(&etabli_window_actions_v1_destroy)> decorationActions{
+            nullptr, etabli_window_actions_v1_destroy};
+        WindowDecorationHandler decorationHandler;
         std::unique_ptr<WaylandPopup> popup;
         std::unique_ptr<xdg_activation_v1, decltype(&xdg_activation_v1_destroy)> activation{
             nullptr, xdg_activation_v1_destroy};
@@ -377,6 +427,7 @@ export namespace etabli {
         int pendingWidth;
         int pendingHeight;
         bool maximized = false;
+        bool fullscreen = false;
         bool configured = false;
         bool closeRequested = false;
         std::unique_ptr<wl_seat, decltype(&wl_seat_destroy)> seat{nullptr, wl_seat_destroy};
@@ -400,6 +451,7 @@ export namespace etabli {
             cursorBuffers;
         int cursorScale = 1;
         std::optional<uint32_t> pointerSerial;
+        std::optional<uint32_t> leftPressSerial;
         bool keyboardFocused = false;
         std::unique_ptr<xkb_context, decltype(&xkb_context_unref)> keyContext{
             xkb_context_new(XKB_CONTEXT_NO_FLAGS), xkb_context_unref};
@@ -836,6 +888,7 @@ export namespace etabli {
             }
 
             if (!(caps & WL_SEAT_CAPABILITY_POINTER)) {
+                self.leftPressSerial.reset();
                 self.pointer.reset();
             } else if (!self.pointer) {
                 static constexpr wl_pointer_listener listener{
@@ -848,6 +901,7 @@ export namespace etabli {
                            wl_fixed_t y) {
                             auto &self = *static_cast<WaylandWindow *>(context);
                             if (surface != self.surface.get()) {
+                                self.leftPressSerial.reset();
                                 self.pointerSerial.reset();
                                 return;
                             }
@@ -857,7 +911,9 @@ export namespace etabli {
                         },
                     .leave =
                         [](void *context, wl_pointer *, uint32_t, wl_surface *) {
-                            static_cast<WaylandWindow *>(context)->pointerSerial.reset();
+                            auto &self = *static_cast<WaylandWindow *>(context);
+                            self.leftPressSerial.reset();
+                            self.pointerSerial.reset();
                         },
                     .motion = onPointerMotion,
                     .button = onPointerButton,
@@ -934,6 +990,13 @@ export namespace etabli {
             if (type == Type::mouseButtonPressed) {
                 self.clipboardSerial = serial;
             }
+            if (button == BTN_LEFT) {
+                if (type == Type::mouseButtonPressed) {
+                    self.leftPressSerial = serial;
+                } else {
+                    self.leftPressSerial.reset();
+                }
+            }
             self.queueInput({.type = type, .mouse = mouse});
         }
 
@@ -950,6 +1013,7 @@ export namespace etabli {
                 self.dataSource.reset();
                 self.clipboardText.reset();
                 self.clipboardSerial.reset();
+                self.leftPressSerial.reset();
                 self.keyboard.reset();
                 self.pointer.reset();
                 self.keyState.reset();
@@ -1024,6 +1088,23 @@ export namespace etabli {
             }
         }
 
+        static void onDecorationAction(
+            void *context,
+            etabli_window_actions_v1 *,
+            uint32_t action,
+            int32_t x) {
+            auto &self = *static_cast<WaylandWindow *>(context);
+            if (!self.decorationHandler || action > ETABLI_WINDOW_ACTIONS_V1_ACTION_TOGGLE_VIEW) {
+                return;
+            }
+            try {
+                const auto handler = self.decorationHandler;
+                handler(static_cast<WindowDecorationAction>(action), x);
+            } catch (...) {
+                self.callbackError = std::current_exception();
+            }
+        }
+
         static void onGlobal(
             void *context,
             wl_registry *registry,
@@ -1075,6 +1156,10 @@ export namespace etabli {
                 self.decorationManager.reset(
                     static_cast<zxdg_decoration_manager_v1 *>(
                         wl_registry_bind(registry, name, &zxdg_decoration_manager_v1_interface, 1)));
+            } else if (interfaceName == "etabli_window_actions_manager_v1" && !self.decorationActionsManager) {
+                self.decorationActionsManager.reset(
+                    static_cast<etabli_window_actions_manager_v1 *>(
+                        wl_registry_bind(registry, name, &etabli_window_actions_manager_v1_interface, 1)));
             } else if (interfaceName == "xdg_wm_base" && !self.shell) {
                 self.shell.reset(
                     static_cast<xdg_wm_base *>(wl_registry_bind(
@@ -1096,6 +1181,7 @@ export namespace etabli {
                 static_cast<const std::uint32_t *>(states->data),
                 states->size / sizeof(std::uint32_t)};
             self.maximized = std::ranges::find(modes, XDG_TOPLEVEL_STATE_MAXIMIZED) != modes.end();
+            self.fullscreen = std::ranges::find(modes, XDG_TOPLEVEL_STATE_FULLSCREEN) != modes.end();
             self.pendingWidth = width > 0 ? width : self.width;
             self.pendingHeight = height > 0 ? height : self.height;
         }

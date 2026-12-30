@@ -87,6 +87,7 @@ export namespace etabli::ui {
             float x,
             float y) override;
         void onPointerLeave() override;
+        bool usesNativeFrame() const { return nativeFrame; }
         void addTitleAction(
             const std::shared_ptr<Widget> &action,
             const std::string &resource);

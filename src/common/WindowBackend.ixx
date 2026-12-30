@@ -12,6 +12,14 @@ export namespace etabli {
         POPUP,
     };
 
+    enum class WindowDecorationAction {
+        preferences = 0,
+        zoom = 1,
+        toggleView = 2,
+    };
+
+    using WindowDecorationHandler = std::function<void(WindowDecorationAction, int)>;
+
     struct SessionToplevel {
         std::uint64_t id{};
         std::string title;
@@ -54,6 +62,14 @@ export namespace etabli {
         virtual bool isFrameReady() const { return true; }
         virtual void requestNextFrame() {}
         virtual void activateFrom(WindowBackend &) {}
+        virtual bool setDecorationActions(
+            bool,
+            WindowDecorationHandler) {
+            return false;
+        }
+        virtual void updateDecorationListView(bool) {}
+        virtual bool canResizeFromBottomRight() const { return false; }
+        virtual bool beginResizeFromBottomRight() { return false; }
         virtual bool isMaximized() const { return false; }
         virtual std::optional<WindowSize> getConfiguredSize() const { return std::nullopt; }
         virtual void requestClipboardText(std::function<void(std::string)> receive) = 0;

@@ -96,6 +96,18 @@ export namespace etabli {
                 backend->activateFrom(*source.backend);
             }
         }
+        bool setDecorationActions(
+            bool listView,
+            WindowDecorationHandler handler) {
+            return backend && backend->setDecorationActions(listView, std::move(handler));
+        }
+        void updateDecorationListView(bool listView) {
+            if (backend) {
+                backend->updateDecorationListView(listView);
+            }
+        }
+        bool canResizeFromBottomRight() const { return backend && backend->canResizeFromBottomRight(); }
+        bool beginResizeFromBottomRight() { return backend && backend->beginResizeFromBottomRight(); }
         bool isMaximized() const { return backend && backend->isMaximized(); }
         void setCloseRequestHandler(std::function<void()> handler) { closeRequest = std::move(handler); }
         bool handleCloseRequest() {

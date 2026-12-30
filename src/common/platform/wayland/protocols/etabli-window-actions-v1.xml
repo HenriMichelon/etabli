@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<protocol name="etabli_window_actions_v1">
+  <interface name="etabli_window_actions_manager_v1" version="1">
+    <request name="destroy" type="destructor"/>
+    <request name="get_actions">
+      <arg name="id" type="new_id" interface="etabli_window_actions_v1"/>
+      <arg name="surface" type="object" interface="wl_surface"/>
+    </request>
+    <enum name="error">
+      <entry name="invalid_window" value="0" summary="the surface is not an available toplevel"/>
+    </enum>
+  </interface>
+  <interface name="etabli_window_actions_v1" version="1">
+    <request name="destroy" type="destructor"/>
+    <request name="set_list_view">
+      <arg name="enabled" type="uint"/>
+    </request>
+    <enum name="action">
+      <entry name="preferences" value="0"/>
+      <entry name="zoom" value="1"/>
+      <entry name="toggle_view" value="2"/>
+    </enum>
+    <event name="activate">
+      <arg name="action" type="uint" enum="action"/>
+      <arg name="x" type="int" summary="button left edge in surface coordinates"/>
+    </event>
+  </interface>
+</protocol>

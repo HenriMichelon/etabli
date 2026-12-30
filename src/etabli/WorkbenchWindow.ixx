@@ -2,6 +2,7 @@ export module etabli.app.workbench_window;
 
 import std;
 import etabli.app.theme;
+import etabli.geometry_2d;
 import etabli.types;
 import etabli.ui.button;
 import etabli.ui.core;
@@ -60,6 +61,7 @@ export namespace etabli {
     private:
         ui::NameFilter nameFilter;
 
+        Rect decorationActionAnchor;
         std::shared_ptr<ui::Button> viewButton;
         std::shared_ptr<ui::Button> zoomButton;
         std::shared_ptr<ui::Button> preferencesButton;

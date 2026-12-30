@@ -77,44 +77,46 @@ namespace etabli::ui {
     void FloatingWindow::onAttach() {
         setWidget(std::make_shared<Panel>(), style.frameResource);
 
-        const auto layout = create<Grid>("style=FLAT", Alignment::FILL, 2, 1);
+        const auto layout = create<Grid>("style=FLAT", Alignment::FILL, nativeFrame ? 1 : 2, 1);
         layout->setDrawBackground(false);
         layout->setGridVisible(false);
         layout->setPadding(style.framePadding);
         layout->setResources({});
 
-        const auto titleCell = layout->getCell(0, 0);
-        titleCell->setPadding(0.0f);
-        titleCell->setDrawBackground(false);
-        titleBar = titleCell->create<Box>(style.titleResource, Alignment::FILL);
-        titleBar->skipInvisibleChildren(true);
-        layout->setRowHeight(0, titleBar->getRequestedHeight());
-        titleBar->setPadding(style.titlePadding);
-        const auto closeButton = titleBar->create<Button>(style.closeButtonResource, Alignment::LEFTCENTER);
-        closeButton->setTabStop(false);
-        closeButton->create<IconSVG>(style.closeIconResource, Alignment::CENTER, style.closeIcon);
-        caption = titleBar->create<Text>(Alignment::LEFTCENTER, configuration.title);
-        if (nativeFrame) {
-            closeButton->setVisible(false);
-            caption->setVisible(false);
+        if (!nativeFrame) {
+            const auto titleCell = layout->getCell(0, 0);
+            titleCell->setPadding(0.0f);
+            titleCell->setDrawBackground(false);
+            titleBar = titleCell->create<Box>(style.titleResource, Alignment::FILL);
+            titleBar->skipInvisibleChildren(true);
+            layout->setRowHeight(0, titleBar->getRequestedHeight());
+            titleBar->setPadding(style.titlePadding);
+            const auto closeButton = titleBar->create<Button>(style.closeButtonResource, Alignment::LEFTCENTER);
+            closeButton->setTabStop(false);
+            closeButton->create<IconSVG>(style.closeIconResource, Alignment::CENTER, style.closeIcon);
+            caption = titleBar->create<Text>(Alignment::LEFTCENTER, configuration.title);
+            updateTitleColor();
+            subscribe(UIEvent::OnClick, closeButton->id, [this](const auto &) { requestClose(); });
+            subscribe(UIEvent::OnKeyDown, closeButton->id, [this](const auto &event) {
+                if (defaultKeyboardCloseEnabled && event.payload.key == KeyCode::enter) {
+                    requestClose();
+                }
+            });
         }
-        updateTitleColor();
-        subscribe(UIEvent::OnClick, closeButton->id, [this](const auto &) { requestClose(); });
-        subscribe(UIEvent::OnKeyDown, closeButton->id, [this](const auto &event) {
-            if (defaultKeyboardCloseEnabled && event.payload.key == KeyCode::enter) {
-                requestClose();
-            }
-        });
 
-        const auto body = layout->getCell(1, 0);
+        const auto body = layout->getCell(nativeFrame ? 0 : 1, 0);
         body->setPadding(0.0f);
         body->setDrawBackground(false);
         sideRail = body->create<Panel>(style.sideRailResource, Alignment::RIGHT);
         sideRail->setDrawBackground(false);
+        sideRail->skipInvisibleChildren(true);
         resizeGrip = sideRail->create<ResizeGrip>(style.gripResource, Alignment::BOTTOM);
         resizeGrip->create<IconSVG>(style.gripIconResource, Alignment::CENTER, style.gripIcon);
         if (nativeFrame) {
-            resizeGrip->setVisible(false);
+            resizeGrip->setVisible(getNativeWindow().canResizeFromBottomRight());
+            subscribe(UIEvent::OnResize, id, [this](const auto &) {
+                resizeGrip->setVisible(getNativeWindow().canResizeFromBottomRight());
+            });
         }
         if (style.scrollStyle) {
             scrollBar = sideRail->create<VScrollBar>(Alignment::FILL);
@@ -126,9 +128,11 @@ namespace etabli::ui {
         content = body->create<Panel>(Alignment::FILL);
         content->setDrawBackground(false);
 
-        frameOutline = std::make_shared<Box>();
-        frameOutline->setDrawBackground(false);
-        add(frameOutline, Alignment::FILL, style.frameResource, true);
+        if (!nativeFrame) {
+            frameOutline = std::make_shared<Box>();
+            frameOutline->setDrawBackground(false);
+            add(frameOutline, Alignment::FILL, style.frameResource, true);
+        }
 
         const auto windowId = getNativeWindow().id;
         subscribe(UIEvent::OnMouseMove, windowId, [this](const auto &event) {
@@ -183,8 +187,12 @@ namespace etabli::ui {
         MouseButton button,
         float x,
         float y) {
-        if (nativeFrame || button != MouseButton::left) {
+        if (button != MouseButton::left) {
             return false;
+        }
+        if (nativeFrame) {
+            return resizeGrip->isVisible() && resizeGrip->getRect().contains(x, y) &&
+                   getNativeWindow().beginResizeFromBottomRight();
         }
         const auto edges = getResizeEdges(x, y);
         if (edges == RESIZEABLE_NONE && !titleBar->getRect().contains(x, y)) {
@@ -239,7 +247,7 @@ namespace etabli::ui {
         if (!Rect{0.0f, 0.0f, getWidth(), getHeight()}.contains(x, y)) {
             return MouseCursor::arrow;
         }
-        if (resizeGrip->getRect().contains(x, y)) {
+        if (resizeGrip && resizeGrip->isVisible() && resizeGrip->getRect().contains(x, y)) {
             return MouseCursor::resizeDiagonalNWSE;
         }
         if (getResizeEdges(x, y) & RESIZEABLE_TOP) {
