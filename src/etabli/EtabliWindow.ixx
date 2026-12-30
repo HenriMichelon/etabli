@@ -12,6 +12,7 @@ import etabli.app.lock_screen_settings_window;
 import etabli.app.etabli_settings_window;
 import etabli.app.desktop_bar_settings_window;
 import etabli.app.display_settings_window;
+import etabli.app.input_settings_window;
 import etabli.app.desktop_settings_window;
 import etabli.app.logout_dialog;
 import etabli.app.session_actions;
@@ -68,6 +69,7 @@ export namespace etabli {
         std::shared_ptr<DesktopSettingsWindow> dateTimeSettings;
         std::shared_ptr<DesktopBarSettingsWindow> desktopBarSettings;
         std::shared_ptr<DisplaySettingsWindow> displaySettings;
+        std::shared_ptr<InputSettingsWindow> inputSettings;
         std::shared_ptr<HardwareSettingsHomeWindow> hardwareSettingsHome;
         std::shared_ptr<PowerSettingsWindow> powerSettings;
         std::shared_ptr<LockScreenSettingsWindow> lockScreenSettings;
@@ -93,6 +95,7 @@ export namespace etabli {
         void openDesktopBarSettings(std::optional<WindowState> restoredState = {});
         WindowState getDesktopBarSettingsWindowState() const;
         void openDisplaySettings(std::optional<WindowState> restoredState = {});
+        void openInputSettings(std::optional<WindowState> restoredState = {});
         void openHardwareSettings(std::optional<WindowState> restoredState = {});
         static WindowState getSettingsCategoryState(const DesktopSettingsHomeWindow &category);
         template<class Window, class Create>
@@ -103,6 +106,7 @@ export namespace etabli {
                               std::optional<WindowState> restoredState = {});
         void pollDisplaySettings();
         WindowState getDisplaySettingsWindowState() const;
+        WindowState getInputSettingsWindowState() const;
         void openSessionActionsSettings(std::optional<WindowState> restoredState = {});
         WindowState getSessionActionsSettingsWindowState() const;
         void openDateTimeSettings(std::optional<WindowState> restoredState = {});

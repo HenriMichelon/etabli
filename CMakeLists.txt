@@ -100,7 +100,8 @@ add_dependencies(etabli_core etabli_shaders)
 
 include(cmake/native_window.cmake)
 target_sources(etabli_core PUBLIC FILE_SET display_settings_backend TYPE CXX_MODULES FILES
-    "${SRC_DIR}/platform/wayland/WaylandDisplaySettings.ixx")
+    "${SRC_DIR}/platform/wayland/WaylandDisplaySettings.ixx"
+    "${SRC_DIR}/platform/wayland/WaylandInputSettings.ixx")
 
 if(WIN32)
     target_link_libraries(etabli_core PRIVATE dwmapi shell32)
@@ -286,8 +287,24 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND USE_WAYLAND)
         DEPENDS "${display_settings_code}" "${display_settings_client}" "${display_settings_server}")
     add_dependencies(etabli_core etabli-display-settings-protocol)
     target_sources(etabli_core PRIVATE "${display_settings_code}" "${display_settings_client}")
+    set(input_settings_xml "${SRC_DIR}/platform/wayland/protocols/etabli-input-settings-v1.xml")
+    set(input_settings_code "${CMAKE_CURRENT_BINARY_DIR}/etabli-input-settings-protocol.c")
+    set(input_settings_client "${CMAKE_CURRENT_BINARY_DIR}/etabli-input-settings-client-protocol.h")
+    set(input_settings_server "${CMAKE_CURRENT_BINARY_DIR}/etabli-input-settings-server-protocol.h")
+    add_custom_command(
+        OUTPUT "${input_settings_code}" "${input_settings_client}" "${input_settings_server}"
+        COMMAND "${WAYLAND_SCANNER}" private-code "${input_settings_xml}" "${input_settings_code}"
+        COMMAND "${WAYLAND_SCANNER}" client-header "${input_settings_xml}" "${input_settings_client}"
+        COMMAND "${WAYLAND_SCANNER}" server-header "${input_settings_xml}" "${input_settings_server}"
+        DEPENDS "${input_settings_xml}"
+        VERBATIM)
+    add_custom_target(etabli-input-settings-protocol
+        DEPENDS "${input_settings_code}" "${input_settings_client}" "${input_settings_server}")
+    add_dependencies(etabli_core etabli-input-settings-protocol)
+    target_sources(etabli_core PRIVATE "${input_settings_code}" "${input_settings_client}")
     pkg_check_modules(ETABLI_WLROOTS QUIET IMPORTED_TARGET wlroots-0.18)
     if(ETABLI_WLROOTS_FOUND)
+        pkg_check_modules(ETABLI_INPUT REQUIRED IMPORTED_TARGET libinput libudev)
         pkg_check_modules(ETABLI_WAYLAND_SERVER REQUIRED IMPORTED_TARGET wayland-server)
         pkg_check_modules(ETABLI_DECORATION REQUIRED IMPORTED_TARGET pangocairo librsvg-2.0>=2.48 json-c libdrm)
         find_path(ETABLI_PAM_INCLUDE_DIR security/pam_appl.h)
@@ -344,7 +361,8 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND USE_WAYLAND)
             "${compositor_tablet_header}"
             "${window_actions_code}"
             "${window_actions_server}")
-        add_dependencies(etabli-compositor etabli-window-actions-protocol etabli-display-settings-protocol)
+        add_dependencies(etabli-compositor etabli-window-actions-protocol etabli-display-settings-protocol
+            etabli-input-settings-protocol)
         if(TARGET etabli-lock)
             add_dependencies(etabli-compositor etabli-lock)
             target_compile_definitions(etabli-compositor PRIVATE ETABLI_SESSION_LOCK)
@@ -360,7 +378,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND USE_WAYLAND)
         target_include_directories(etabli-compositor PRIVATE "${compositor_protocol_dir}" "${CMAKE_CURRENT_BINARY_DIR}")
         target_link_libraries(etabli-compositor PRIVATE
             PkgConfig::ETABLI_WLROOTS PkgConfig::ETABLI_WAYLAND_SERVER PkgConfig::XKBCOMMON
-            PkgConfig::ETABLI_DECORATION etabli_core)
+            PkgConfig::ETABLI_DECORATION PkgConfig::ETABLI_INPUT etabli_core)
         pkg_get_variable(ETABLI_WLROOTS_XWAYLAND wlroots-0.18 have_xwayland)
         if(ETABLI_WLROOTS_XWAYLAND)
             pkg_check_modules(ETABLI_XWAYLAND_XCB REQUIRED IMPORTED_TARGET xcb-icccm xcb-ewmh)

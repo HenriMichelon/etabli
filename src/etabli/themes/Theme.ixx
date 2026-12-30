@@ -78,6 +78,10 @@ export namespace etabli::theme {
         float getIdleSettingsMinimumHeight(std::size_t rows) const {
             return layout.categoryTitleHeight + (2 + rows) * getSettingsFieldHeight();
         }
+        const char *getInputSettingsIcon() const { return getKeymapIcon(); }
+        float getInputSettingsLabelWidth() const { return getIdleSettingsLabelWidth(); }
+        float getInputSettingsMinimumWidth() const { return getIdleSettingsMinimumWidth(); }
+        float getInputSettingsMinimumHeight() const { return getIdleSettingsMinimumHeight(7); }
         const char *getDisplaySettingsIcon() const { return "etabli-display-settings.svg"; }
         const char *getKeymapIcon() const { return "etabli-keyboard.svg"; }
         float getSettingsFieldHeight() const { return layout.categoryTitleHeight; }

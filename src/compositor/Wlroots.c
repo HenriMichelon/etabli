@@ -1,12 +1,15 @@
 #include "etabli-display-settings-server-protocol.h"
+#include "etabli-input-settings-server-protocol.h"
 #include "etabli-window-actions-server-protocol.h"
 #include <cairo.h>
 #include <drm_fourcc.h>
-#include <pango/pangocairo.h>
 #include <errno.h>
 #include <json-c/json.h>
+#include <libinput.h>
+#include <libudev.h>
 #include <linux/input-event-codes.h>
 #include <math.h>
+#include <pango/pangocairo.h>
 #include <signal.h>
 #include <spawn.h>
 #include <stdint.h>
@@ -22,6 +25,7 @@
 #include <unistd.h>
 #include <wayland-server-core.h>
 #include <wlr/backend.h>
+#include <wlr/backend/libinput.h>
 #include <wlr/interfaces/wlr_buffer.h>
 #include <wlr/interfaces/wlr_keyboard.h>
 #include <wlr/render/allocator.h>
@@ -34,6 +38,8 @@
 #include <wlr/types/wlr_data_device.h>
 #include <wlr/types/wlr_foreign_toplevel_management_v1.h>
 #include <wlr/types/wlr_fractional_scale_v1.h>
+#include <wlr/types/wlr_idle_inhibit_v1.h>
+#include <wlr/types/wlr_idle_notify_v1.h>
 #include <wlr/types/wlr_input_device.h>
 #include <wlr/types/wlr_keyboard.h>
 #include <wlr/types/wlr_layer_shell_v1.h>
@@ -50,10 +56,8 @@
 #include <wlr/types/wlr_seat.h>
 #include <wlr/types/wlr_server_decoration.h>
 #include <wlr/types/wlr_session_lock_v1.h>
-#include <wlr/types/wlr_idle_inhibit_v1.h>
-#include <wlr/types/wlr_idle_notify_v1.h>
-#include <wlr/types/wlr_switch.h>
 #include <wlr/types/wlr_subcompositor.h>
+#include <wlr/types/wlr_switch.h>
 #include <wlr/types/wlr_tablet_pad.h>
 #include <wlr/types/wlr_tablet_tool.h>
 #include <wlr/types/wlr_tablet_v2.h>
@@ -78,7 +82,11 @@
 
 extern char **environ;
 
+#define INPUT_SETTING(name) ETABLI_INPUT_SETTINGS_MANAGER_V1_SETTING_##name
+#define INPUT_SETTING_COUNT (INPUT_SETTING(DISABLE_WHILE_TYPING) + 1)
+
 extern void *etabli_display_profiles_create(bool nested);
+extern void *etabli_input_profiles_create(bool nested);
 extern void etabli_display_profiles_destroy(void *profiles);
 extern const char *etabli_display_profiles_find(const void *profiles, const char *key);
 extern bool etabli_display_profiles_save(void *profiles, const char *key, const char *value);
@@ -204,7 +212,7 @@ struct Server {
     bool outputTopologyChanged;
     bool newDisplayConnected;
     bool displayTopologyPublished;
-    struct wl_list displaySettingsResources, idleSettingsResources;
+    struct wl_list displaySettingsResources, idleSettingsResources, inputSettingsResources;
     struct wlr_idle_notifier_v1 *idleNotifier;
     struct wlr_idle_inhibit_manager_v1 *idleInhibitors;
     struct wl_event_source *idleTimer;
@@ -212,7 +220,8 @@ struct Server {
     uint32_t idleSettings[4];
     bool idleInhibited, idleBlanked, lidClosed, lidLockPending;
     bool restoringDisplayProfile;
-    void *displayProfiles;
+    void *displayProfiles, *inputProfiles;
+    uint32_t nextInputSettingsId;
     struct wl_resource *displayPreviewOwner;
     struct wl_event_source *displayPreviewTimer;
     struct wlr_output_configuration_v1 *displayPreviewPrevious;
@@ -330,6 +339,10 @@ struct InputDevice {
     struct wl_listener key, modifiers, destroy, toggle;
     struct wl_listener padAttach, padButton, padRing, padStrip, padSurfaceDestroy;
     bool consumedKeys[KEY_MAX + 1];
+    struct libinput_device *libinput;
+    uint32_t settingsId;
+    bool touchpad;
+    char settingsIdentity[676];
 };
 
 struct TouchContact {
@@ -4503,6 +4516,276 @@ static void refreshPadTablets(struct Server *server) {
     }
 }
 
+static int32_t inputSetting(
+    const struct InputDevice *input,
+    uint32_t setting) {
+    if (input->keyboard) {
+        if (setting == INPUT_SETTING(REPEAT_RATE)) {
+            return input->keyboard->repeat_info.rate;
+        }
+        if (setting == INPUT_SETTING(REPEAT_DELAY)) {
+            return input->keyboard->repeat_info.delay;
+        }
+        return INT32_MIN;
+    }
+    struct libinput_device *device = input->libinput;
+    if (!device) {
+        return INT32_MIN;
+    }
+    switch (setting) {
+    case INPUT_SETTING(ACCELERATION):
+        if (libinput_device_config_accel_is_available(device)) {
+            return lround(libinput_device_config_accel_get_speed(device) * 100);
+        }
+        break;
+    case INPUT_SETTING(ACCELERATION_PROFILE): {
+        const uint32_t profiles = LIBINPUT_CONFIG_ACCEL_PROFILE_FLAT | LIBINPUT_CONFIG_ACCEL_PROFILE_ADAPTIVE;
+        if ((libinput_device_config_accel_get_profiles(device) & profiles) == profiles) {
+            const enum libinput_config_accel_profile profile = libinput_device_config_accel_get_profile(device);
+            if (profile == LIBINPUT_CONFIG_ACCEL_PROFILE_ADAPTIVE || profile == LIBINPUT_CONFIG_ACCEL_PROFILE_FLAT) {
+                return profile == LIBINPUT_CONFIG_ACCEL_PROFILE_FLAT;
+            }
+        }
+        break;
+    }
+    case INPUT_SETTING(TAP):
+        if (input->touchpad && libinput_device_config_tap_get_finger_count(device)) {
+            return libinput_device_config_tap_get_enabled(device) == LIBINPUT_CONFIG_TAP_ENABLED;
+        }
+        break;
+    case INPUT_SETTING(NATURAL_SCROLL):
+        if (libinput_device_config_scroll_has_natural_scroll(device)) {
+            return libinput_device_config_scroll_get_natural_scroll_enabled(device);
+        }
+        break;
+    case INPUT_SETTING(TWO_FINGER_SCROLL):
+        if (input->touchpad && (libinput_device_config_scroll_get_methods(device) & LIBINPUT_CONFIG_SCROLL_2FG)) {
+            return libinput_device_config_scroll_get_method(device);
+        }
+        break;
+    case INPUT_SETTING(DISABLE_WHILE_TYPING):
+        if (input->touchpad && libinput_device_config_dwt_is_available(device)) {
+            return libinput_device_config_dwt_get_enabled(device) == LIBINPUT_CONFIG_DWT_ENABLED;
+        }
+        break;
+    }
+    return INT32_MIN;
+}
+
+static bool applyInputSetting(
+    struct InputDevice *input,
+    uint32_t setting,
+    int32_t value) {
+    struct wlr_keyboard *keyboard = input->keyboard;
+    if (setting == INPUT_SETTING(REPEAT_RATE) && value >= 0 && value <= 1000) {
+        wlr_keyboard_set_repeat_info(keyboard, value, keyboard->repeat_info.delay);
+        return true;
+    }
+    if (setting == INPUT_SETTING(REPEAT_DELAY) && value >= 0 && value <= 10000) {
+        wlr_keyboard_set_repeat_info(keyboard, keyboard->repeat_info.rate, value);
+        return true;
+    }
+    struct libinput_device *device = input->libinput;
+    if (setting == INPUT_SETTING(ACCELERATION)) {
+        return value >= -100 && value <= 100 &&
+               libinput_device_config_accel_set_speed(device, value / 100.0) == LIBINPUT_CONFIG_STATUS_SUCCESS;
+    }
+    if (setting == INPUT_SETTING(TWO_FINGER_SCROLL)) {
+        const uint32_t methods = libinput_device_config_scroll_get_methods(device);
+        return (value == LIBINPUT_CONFIG_SCROLL_NO_SCROLL ||
+                ((value == LIBINPUT_CONFIG_SCROLL_2FG || value == LIBINPUT_CONFIG_SCROLL_EDGE ||
+                  value == LIBINPUT_CONFIG_SCROLL_ON_BUTTON_DOWN) &&
+                 (methods & value))) &&
+               libinput_device_config_scroll_set_method(device, value) == LIBINPUT_CONFIG_STATUS_SUCCESS;
+    }
+    if (value != 0 && value != 1) {
+        return false;
+    }
+    switch (setting) {
+    case INPUT_SETTING(ACCELERATION_PROFILE):
+        return libinput_device_config_accel_set_profile(
+                   device,
+                   value ? LIBINPUT_CONFIG_ACCEL_PROFILE_FLAT : LIBINPUT_CONFIG_ACCEL_PROFILE_ADAPTIVE) ==
+               LIBINPUT_CONFIG_STATUS_SUCCESS;
+    case INPUT_SETTING(TAP):
+        return libinput_device_config_tap_set_enabled(
+                   device,
+                   value ? LIBINPUT_CONFIG_TAP_ENABLED : LIBINPUT_CONFIG_TAP_DISABLED) ==
+               LIBINPUT_CONFIG_STATUS_SUCCESS;
+    case INPUT_SETTING(NATURAL_SCROLL):
+        return libinput_device_config_scroll_set_natural_scroll_enabled(device, value) ==
+               LIBINPUT_CONFIG_STATUS_SUCCESS;
+    case INPUT_SETTING(DISABLE_WHILE_TYPING):
+        return libinput_device_config_dwt_set_enabled(
+                   device,
+                   value ? LIBINPUT_CONFIG_DWT_ENABLED : LIBINPUT_CONFIG_DWT_DISABLED) ==
+               LIBINPUT_CONFIG_STATUS_SUCCESS;
+    default:
+        return false;
+    }
+}
+
+static void inputProfileKey(
+    const struct InputDevice *input,
+    uint32_t setting,
+    char *key,
+    size_t size) {
+    snprintf(key, size, "%s:%u", input->settingsIdentity, setting);
+}
+
+static void configureInputSettings(struct InputDevice *input) {
+    if (!input->keyboard && input->device->type != WLR_INPUT_DEVICE_POINTER) {
+        return;
+    }
+    struct wlr_input_device *device = input->device;
+    struct udev_device *udev = NULL;
+    if (wlr_input_device_is_libinput(device)) {
+        input->libinput = wlr_libinput_get_device_handle(device);
+        udev = libinput_device_get_udev_device(input->libinput);
+    }
+    if (!input->keyboard && !input->libinput) {
+        return;
+    }
+    const char *path = udev ? udev_device_get_property_value(udev, "ID_PATH") : NULL;
+    if (!path && udev) {
+        struct udev_device *parent = udev_device_get_parent_with_subsystem_devtype(udev, "input", NULL);
+        parent = parent ? udev_device_get_parent(parent) : NULL;
+        path = parent ? udev_device_get_syspath(parent) : NULL;
+    }
+    const char *serial = udev ? udev_device_get_property_value(udev, "ID_SERIAL_SHORT") : NULL;
+    const char *interface = udev ? udev_device_get_property_value(udev, "ID_USB_INTERFACE_NUM") : NULL;
+    input->touchpad = input->libinput && ((udev && udev_device_get_property_value(udev, "ID_INPUT_TOUCHPAD")) ||
+                                          libinput_device_config_tap_get_finger_count(input->libinput) > 0);
+    const char *location = serial ? serial : path;
+    if (!location) {
+        location = input->libinput ? libinput_device_get_sysname(input->libinput) : "wayland";
+    }
+    snprintf(
+        input->settingsIdentity,
+        sizeof(input->settingsIdentity),
+        "%u:%04x:%04x:%.32s:%.360s:%.240s",
+        (unsigned)device->type,
+        input->libinput ? libinput_device_get_id_vendor(input->libinput) : 0u,
+        input->libinput ? libinput_device_get_id_product(input->libinput) : 0u,
+        serial && interface ? interface : "",
+        location ? location : "",
+        device->name ? device->name : "");
+    if (udev) {
+        udev_device_unref(udev);
+    }
+    bool configurable = false;
+    for (uint32_t setting = 0; setting < INPUT_SETTING_COUNT; ++setting) {
+        if (inputSetting(input, setting) == INT32_MIN) {
+            continue;
+        }
+        configurable = true;
+        if (input->server->inputProfiles) {
+            char key[sizeof(input->settingsIdentity) + 16];
+            inputProfileKey(input, setting, key, sizeof(key));
+            const char *saved = etabli_display_profiles_find(input->server->inputProfiles, key);
+            if (saved && *saved) {
+                char *end;
+                const long value = strtol(saved, &end, 10);
+                if (!*end && value >= INT32_MIN && value <= INT32_MAX) {
+                    applyInputSetting(input, setting, value);
+                }
+            }
+        }
+    }
+    if (configurable) {
+        input->settingsId = ++input->server->nextInputSettingsId;
+    }
+}
+
+static void sendInputDevice(
+    struct wl_resource *resource,
+    const struct InputDevice *input) {
+    char name[256];
+    snprintf(name, sizeof(name), "%s", input->device->name ? input->device->name : "");
+    etabli_input_settings_manager_v1_send_device(resource, input->settingsId, input->settingsIdentity, name);
+    for (uint32_t setting = 0; setting < INPUT_SETTING_COUNT; ++setting) {
+        const int32_t value = inputSetting(input, setting);
+        if (value != INT32_MIN) {
+            etabli_input_settings_manager_v1_send_setting(resource, input->settingsId, setting, value);
+        }
+    }
+}
+
+static void setInputSetting(
+    struct wl_client *client,
+    struct wl_resource *resource,
+    uint32_t id,
+    uint32_t setting,
+    int32_t value) {
+    struct Server *server = wl_resource_get_user_data(resource);
+    pid_t pid = 0;
+    wl_client_get_credentials(client, &pid, NULL, NULL);
+    if (server->locked || (server->desktopSession->launcher && pid != server->desktopSession->pid)) {
+        etabli_input_settings_manager_v1_send_failed(resource);
+        return;
+    }
+    struct InputDevice *input;
+    wl_list_for_each(input, &server->inputs, link) {
+        if (!id || input->settingsId != id) {
+            continue;
+        }
+        const int32_t previous = inputSetting(input, setting);
+        if (previous != INT32_MIN) {
+            if (previous == value) {
+                return;
+            }
+            if (server->inputProfiles && applyInputSetting(input, setting, value)) {
+                char key[sizeof(input->settingsIdentity) + 16], saved[16];
+                inputProfileKey(input, setting, key, sizeof(key));
+                snprintf(saved, sizeof(saved), "%d", value);
+                if (etabli_display_profiles_save(server->inputProfiles, key, saved)) {
+                    struct wl_resource *observer;
+                    wl_resource_for_each(observer, &server->inputSettingsResources) {
+                        etabli_input_settings_manager_v1_send_setting(
+                            observer,
+                            id,
+                            setting,
+                            inputSetting(input, setting));
+                    }
+                    return;
+                }
+                applyInputSetting(input, setting, previous);
+            }
+            etabli_input_settings_manager_v1_send_setting(resource, id, setting, inputSetting(input, setting));
+        }
+        break;
+    }
+    etabli_input_settings_manager_v1_send_failed(resource);
+}
+
+static void inputSettingsDisconnected(struct wl_resource *resource) { wl_list_remove(wl_resource_get_link(resource)); }
+
+static void bindInputSettings(
+    struct wl_client *client,
+    void *data,
+    uint32_t version,
+    uint32_t id) {
+    struct wl_resource *resource = wl_resource_create(client, &etabli_input_settings_manager_v1_interface, version, id);
+    if (!resource) {
+        wl_client_post_no_memory(client);
+        return;
+    }
+    static const struct etabli_input_settings_manager_v1_interface implementation = {
+        .destroy = displaySettingsDestroy,
+        .set_setting = setInputSetting,
+    };
+    struct Server *server = data;
+    wl_list_insert(&server->inputSettingsResources, wl_resource_get_link(resource));
+    wl_resource_set_implementation(resource, &implementation, data, inputSettingsDisconnected);
+    struct InputDevice *input;
+    wl_list_for_each_reverse(input, &server->inputs, link) {
+        if (input->settingsId) {
+            sendInputDevice(resource, input);
+        }
+    }
+    etabli_input_settings_manager_v1_send_done(resource);
+}
+
 static void inputDestroy(
     struct wl_listener *listener,
     void *data) {
@@ -4562,6 +4845,12 @@ static void inputDestroy(
         refreshPadTablets(server);
     }
     updateInputCapabilities(server);
+    if (input->settingsId) {
+        struct wl_resource *resource;
+        wl_resource_for_each(resource, &server->inputSettingsResources) {
+            etabli_input_settings_manager_v1_send_removed(resource, input->settingsId);
+        }
+    }
     free(input);
 }
 
@@ -4631,7 +4920,12 @@ static void newInput(
         free(input);
         return;
     }
+    configureInputSettings(input);
     wl_list_insert(&server->inputs, &input->link);
+    if (input->settingsId) {
+        struct wl_resource *resource;
+        wl_resource_for_each(resource, &server->inputSettingsResources) { sendInputDevice(resource, input); }
+    }
     addSignalListener(&device->events.destroy, &input->destroy, inputDestroy);
     switch (device->type) {
     case WLR_INPUT_DEVICE_SWITCH:
@@ -6164,6 +6458,7 @@ int etabli_run_wlroots(
     struct Server server = {.killProcessFd = -1, .idleSettings = {5, 10, 1, 1}};
     wl_list_init(&server.outputs);
     wl_list_init(&server.displaySettingsResources);
+    wl_list_init(&server.inputSettingsResources);
     wl_list_init(&server.idleSettingsResources);
     wl_list_init(&server.views);
     wl_list_init(&server.layerSurfaces);
@@ -6180,6 +6475,7 @@ int etabli_run_wlroots(
         return status;
     }
     server.displayProfiles = etabli_display_profiles_create(!sessionLauncher);
+    server.inputProfiles = etabli_input_profiles_create(!sessionLauncher);
     struct wl_event_loop *loop = wl_display_get_event_loop(server.display);
     for (uint32_t key = 0; key < 4 && server.displayProfiles; ++key) {
         const char *setting = etabli_display_profiles_find(server.displayProfiles, idleSettingKeys[key]);
@@ -6276,7 +6572,8 @@ int etabli_run_wlroots(
     if (!wl_global_create(server.display, &etabli_window_actions_manager_v1_interface, 2, &server, bindWindowActions)) {
         goto cleanup;
     }
-    if (!wl_global_create(
+    if (!wl_global_create(server.display, &etabli_input_settings_manager_v1_interface, 1, &server, bindInputSettings) ||
+        !wl_global_create(
             server.display,
             &etabli_display_settings_manager_v1_interface,
             1,
@@ -6381,6 +6678,7 @@ cleanup:
     server.outputManager = NULL;
     finishDisplayPreview(&server, false);
     clearDisplayIdentification(&server);
+    etabli_display_profiles_destroy(server.inputProfiles);
     etabli_display_profiles_destroy(server.displayProfiles);
     server.displayProfiles = NULL;
     if (server.killConfirmation) {

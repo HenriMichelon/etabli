@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<protocol name="etabli_input_settings_v1">
+  <interface name="etabli_input_settings_manager_v1" version="1">
+    <enum name="setting">
+      <entry name="repeat_rate" value="0"/>
+      <entry name="repeat_delay" value="1"/>
+      <entry name="acceleration" value="2"/>
+      <entry name="acceleration_profile" value="3"/>
+      <entry name="tap" value="4"/>
+      <entry name="natural_scroll" value="5"/>
+      <entry name="two_finger_scroll" value="6"/>
+      <entry name="disable_while_typing" value="7"/>
+    </enum>
+    <request name="destroy" type="destructor"/>
+    <request name="set_setting">
+      <arg name="device" type="uint"/>
+      <arg name="setting" type="uint" enum="setting"/>
+      <arg name="value" type="int"/>
+    </request>
+    <event name="device">
+      <arg name="id" type="uint"/>
+      <arg name="identity" type="string"/>
+      <arg name="name" type="string"/>
+    </event>
+    <event name="removed">
+      <arg name="id" type="uint"/>
+    </event>
+    <event name="setting">
+      <arg name="device" type="uint"/>
+      <arg name="setting" type="uint" enum="setting"/>
+      <arg name="value" type="int"/>
+    </event>
+    <event name="done"/>
+    <event name="failed"/>
+  </interface>
+</protocol>

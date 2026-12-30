@@ -29,6 +29,7 @@ export namespace etabli {
     inline constexpr Event<> OPEN_DATE_TIME_SETTINGS{};
     inline constexpr Event<> OPEN_DESKTOP_BAR_SETTINGS{};
     inline constexpr Event<> OPEN_DISPLAY_SETTINGS{};
+    inline constexpr Event<> OPEN_INPUT_SETTINGS{};
     inline constexpr Event<> OPEN_HARDWARE_SETTINGS{};
     inline constexpr Event<> OPEN_POWER_SETTINGS{};
     inline constexpr Event<> OPEN_LOCK_SCREEN_SETTINGS{};

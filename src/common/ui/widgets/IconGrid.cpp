@@ -222,7 +222,7 @@ namespace etabli::ui {
             return false;
         }
         if (button == MouseButton::wheel) {
-            scrollBar->scrollByWheel(-1);
+            scrollBar->scrollByWheel(1);
             return true;
         }
         if (button != MouseButton::left && button != MouseButton::right) {
@@ -275,7 +275,7 @@ namespace etabli::ui {
             return false;
         }
         if (button == MouseButton::wheel) {
-            scrollBar->scrollByWheel(1);
+            scrollBar->scrollByWheel(-1);
             return true;
         }
         return button == MouseButton::left || button == MouseButton::right;

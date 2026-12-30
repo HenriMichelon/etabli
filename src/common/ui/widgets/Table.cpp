@@ -584,7 +584,7 @@ namespace etabli::ui {
             return false;
         }
         if (button == MouseButton::wheel) {
-            rowScroll->scrollByWheel(-1);
+            rowScroll->scrollByWheel(1);
             return true;
         }
         if (button != MouseButton::left && button != MouseButton::right) {
@@ -747,7 +747,7 @@ namespace etabli::ui {
         const float x,
         const float y) {
         if (button == MouseButton::wheel && rowScroll && isEnabled() && isVisible() && grid->getRect().contains(x, y)) {
-            rowScroll->scrollByWheel(1);
+            rowScroll->scrollByWheel(-1);
             return true;
         }
         if (resizedColumn != NO_COLUMN) {

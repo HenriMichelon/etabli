@@ -29,7 +29,7 @@ namespace {
         }
 
     public:
-        DisplayProfiles(bool nested) {
+        DisplayProfiles(const char *filename) {
             if (const auto config = std::getenv("XDG_CONFIG_HOME");
                 config && std::filesystem::path{config}.is_absolute()) {
                 path = config;
@@ -39,7 +39,7 @@ namespace {
             if (path.empty()) {
                 return;
             }
-            path /= nested ? "etabli/display-profiles-nested" : "etabli/display-profiles";
+            path /= filename;
             profiles = read();
         }
 
@@ -123,7 +123,15 @@ namespace {
 
 extern "C" void *etabli_display_profiles_create(bool nested) noexcept {
     try {
-        return new DisplayProfiles{nested};
+        return new DisplayProfiles{nested ? "etabli/display-profiles-nested" : "etabli/display-profiles"};
+    } catch (...) {
+        return nullptr;
+    }
+}
+
+extern "C" void *etabli_input_profiles_create(bool nested) noexcept {
+    try {
+        return new DisplayProfiles{nested ? "etabli/input-profiles-nested" : "etabli/input-profiles"};
     } catch (...) {
         return nullptr;
     }

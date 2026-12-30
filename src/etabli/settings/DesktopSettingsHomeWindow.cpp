@@ -104,15 +104,19 @@ namespace etabli {
                 appearance.getDesktopBarSettingsIcon(),
                 &OPEN_DESKTOP_BAR_SETTINGS},
             Entry{_T("etabli_display_settings"), appearance.getDisplaySettingsIcon(), &OPEN_DISPLAY_SETTINGS},
-            Entry{_T("etabli_lock_screen_settings"), appearance.getLockScreenSettingsIcon(), &OPEN_LOCK_SCREEN_SETTINGS},
+            Entry{
+                _T("etabli_lock_screen_settings"),
+                appearance.getLockScreenSettingsIcon(),
+                &OPEN_LOCK_SCREEN_SETTINGS},
+            Entry{_T("etabli_input_settings"), appearance.getInputSettingsIcon(), &OPEN_INPUT_SETTINGS},
             Entry{_T("etabli_power_settings"), appearance.getPowerSettingsIcon(), &OPEN_POWER_SETTINGS},
         };
         entries.clear();
         for (const auto &entry : candidates) {
-            const bool available = hardware ? entry.open == &OPEN_POWER_SETTINGS
-                : entry.open == &OPEN_DESKTOP_BAR_SETTINGS ||
-                  (entry.open == &OPEN_DISPLAY_SETTINGS && displaySettingsAvailable) ||
-                  (entry.open == &OPEN_LOCK_SCREEN_SETTINGS && managedIdleAvailable);
+            const bool available = hardware ? (entry.open == &OPEN_POWER_SETTINGS || entry.open == &OPEN_INPUT_SETTINGS)
+                                            : entry.open == &OPEN_DESKTOP_BAR_SETTINGS ||
+                                                  (entry.open == &OPEN_DISPLAY_SETTINGS && displaySettingsAvailable) ||
+                                                  (entry.open == &OPEN_LOCK_SCREEN_SETTINGS && managedIdleAvailable);
             if (available && matchesNameFilter(entry.label)) {
                 entries.push_back(entry);
             }

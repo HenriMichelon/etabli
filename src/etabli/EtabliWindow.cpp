@@ -8,6 +8,7 @@ import etabli.app.desktop_bar;
 import etabli.app.desktop_bar_item;
 import etabli.app.desktop_bar_settings_window;
 import etabli.app.display_settings_window;
+import etabli.app.input_settings_window;
 import etabli.app.desktop_date_format;
 import etabli.app.desktop_settings_home_window;
 import etabli.app.hardware_settings_home_window;
@@ -163,6 +164,7 @@ namespace etabli {
         subscriptions.subscribe(OPEN_DESKTOP_SETTINGS, [this](const auto &) { openDesktopSettings(); });
         subscriptions.subscribe(OPEN_ETABLI_SETTINGS, [this](const auto &) { openEtabliSettings(); });
         subscriptions.subscribe(OPEN_DISPLAY_SETTINGS, [this](const auto &) { openDisplaySettings(); });
+        subscriptions.subscribe(OPEN_INPUT_SETTINGS, [this](const auto &) { openInputSettings(); });
         subscriptions.subscribe(OPEN_HARDWARE_SETTINGS, [this](const auto &) { openHardwareSettings(); });
         subscriptions.subscribe(OPEN_POWER_SETTINGS, [this](const auto &) {
             openIdleSettings(powerSettings, {"power_settings", ""});
@@ -721,6 +723,31 @@ namespace etabli {
         sessionWindows.activate(displaySettings);
     }
 
+    void EtabliWindow::openInputSettings(std::optional<WindowState> restoredState) {
+        if (sessionMode != SessionMode::LOGIN) {
+            return;
+        }
+        if (!inputSettings) {
+            const WindowStateKey key{"input_settings", ""};
+            const auto saved = restoredState ? restoredState : windowStates.load(key);
+            inputSettings = std::make_shared<InputSettingsWindow>(
+                getWorkspace(),
+                getInitialWindowRect(saved),
+                saved ? saved->selection : std::string{},
+                appearance);
+            sessionWindows.attach(inputSettings, key);
+            const auto save = [this, key](const auto &) { windowStates.save(key, getInputSettingsWindowState()); };
+            inputSettings->subscribe(ui::FloatingWindow::OnGeometryCommitted, inputSettings->id, save);
+            inputSettings->subscribe(InputSettingsWindow::OnSelectionChanged, inputSettings->id, save);
+            inputSettings->subscribe(ui::UIEvent::OnClose, inputSettings->id, [this, save](const auto &event) {
+                save(event);
+                const auto closing = std::exchange(inputSettings, {});
+                closing->close();
+            });
+        }
+        sessionWindows.activate(inputSettings);
+    }
+
     void EtabliWindow::pollDisplaySettings() {
         const auto now = std::chrono::steady_clock::now();
         if (now < nextDisplayPoll || !displayWatcher->connected()) {
@@ -738,6 +765,10 @@ namespace etabli {
 
     WindowState EtabliWindow::getDisplaySettingsWindowState() const {
         return {.rect = displaySettings->getRect(), .selection = displaySettings->getSelection()};
+    }
+
+    WindowState EtabliWindow::getInputSettingsWindowState() const {
+        return {.rect = inputSettings->getRect(), .selection = inputSettings->getSelection()};
     }
 
     void EtabliWindow::openSessionActionsSettings(std::optional<WindowState> restoredState) {
@@ -975,6 +1006,8 @@ namespace etabli {
                 }
             } else if (entry.identity.kind == "display_settings") {
                 openDisplaySettings(entry.state);
+            } else if (entry.identity.kind == "input_settings") {
+                openInputSettings(entry.state);
                 if (entry.focused) {
                     focused = displaySettings;
                 }
@@ -1102,6 +1135,11 @@ namespace etabli {
             const auto state = getDisplaySettingsWindowState();
             windowStates.save({"display_settings", ""}, state);
             session.push_back({{"display_settings", ""}, {}, state, displaySettings == focused});
+        }
+        if (inputSettings) {
+            const auto state = getInputSettingsWindowState();
+            windowStates.save({"input_settings", ""}, state);
+            session.push_back({{"input_settings", ""}, {}, state, inputSettings == focused});
         }
         if (desktopBarSettings) {
             const auto state = getDesktopBarSettingsWindowState();
