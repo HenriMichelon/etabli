@@ -328,6 +328,7 @@ namespace etabli {
                 {path},
                 std::nullopt,
                 WindowState{getRect(), isListView(), getZoom(), showsHiddenFiles()},
+                getNativeWindow().getClientSize(),
             });
     }
 

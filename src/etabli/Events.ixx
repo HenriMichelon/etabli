@@ -5,6 +5,7 @@ import etabli.app.desktop_bar_item;
 import etabli.app.session_actions;
 import etabli.app.window_state_store;
 import etabli.event_manager;
+import etabli.window_event;
 
 export namespace etabli {
     struct DirectoryRequest {
@@ -13,6 +14,7 @@ export namespace etabli {
         std::vector<std::filesystem::path> roots;
         std::optional<std::filesystem::path> initialDirectory{};
         std::optional<WindowState> parentState{};
+        std::optional<WindowSize> parentClientSize{};
     };
 
     inline constexpr Event<DirectoryRequest> OPEN_DIRECTORY{};

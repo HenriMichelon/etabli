@@ -761,7 +761,7 @@ namespace etabli {
             initialState);
         directories.emplace(request.id, directory);
         directory->setDefaultKeyboardCloseEnabled(false);
-        sessionWindows.attach(directory, locationKey);
+        sessionWindows.attach(directory, locationKey, restoredState ? std::nullopt : request.parentClientSize);
         directory->subscribe(
             ui::UIEvent::OnGotFocus,
             directory->id,

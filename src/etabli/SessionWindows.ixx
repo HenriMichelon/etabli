@@ -35,18 +35,23 @@ export namespace etabli {
 
         void attach(
             const std::shared_ptr<ui::FloatingWindow> &content,
-            const WindowStateKey &identity) {
+            const WindowStateKey &identity,
+            std::optional<WindowSize> parentClientSize = std::nullopt) {
             if (configuration.role != NativeWindowRole::DESKTOP) {
                 desktop.addUiWindow(content);
                 return;
             }
 
             WindowStateKey key{"wayland_" + identity.kind, identity.key};
-            const auto saved = states.load(key);
+            const auto saved = parentClientSize ? std::nullopt : states.load(key);
             const auto desktopSize = desktop.getClientSize();
             const auto &rect = saved ? saved->rect : content->getRect();
-            const auto width = saved ? rect.width : rect.width * desktopSize.width / VECTOR_2D_SCREEN_SIZE;
-            const auto height = saved ? rect.height : rect.height * desktopSize.height / VECTOR_2D_SCREEN_SIZE;
+            const auto width = parentClientSize ? static_cast<float>(parentClientSize->width)
+                               : saved          ? rect.width
+                                                : rect.width * desktopSize.width / VECTOR_2D_SCREEN_SIZE;
+            const auto height = parentClientSize ? static_cast<float>(parentClientSize->height)
+                                : saved          ? rect.height
+                                                 : rect.height * desktopSize.height / VECTOR_2D_SCREEN_SIZE;
             auto config = configuration;
             config.title = content->getTitle();
             config.role = NativeWindowRole::TOPLEVEL;
