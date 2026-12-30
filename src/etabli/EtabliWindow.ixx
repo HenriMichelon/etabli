@@ -5,6 +5,7 @@ import etabli.app.applications;
 import etabli.app.desktop_bar;
 import etabli.app.settings_home_window;
 import etabli.app.session_windows;
+import etabli.app.screenshot_shortcuts;
 import etabli.app.desktop_settings_home_window;
 import etabli.app.hardware_settings_home_window;
 import etabli.app.power_settings_window;
@@ -63,6 +64,7 @@ export namespace etabli {
         std::map<std::string, std::shared_ptr<DirectoryWindow>, std::less<>> directories;
         std::shared_ptr<SettingsHomeWindow> settings;
         std::shared_ptr<TrashWindow> trash;
+        ScreenshotShortcuts screenshotShortcuts;
         std::shared_ptr<KeymapWindow> keymapSettings;
         std::shared_ptr<DesktopSettingsHomeWindow> desktopSettingsHome;
         std::shared_ptr<EtabliSettingsWindow> etabliSettings;
@@ -88,6 +90,8 @@ export namespace etabli {
         void closeLogoutDialog();
         void requestSessionAction(SessionAction action);
         void updateLogoutDialog();
+        void openScreenshot();
+        void updateScreenshotShortcuts();
         void openTrash(std::optional<WindowState> restoredState = {});
         void openSettings(std::optional<WindowState> restoredState = {});
         void openKeymap(std::optional<WindowState> restoredState = {});

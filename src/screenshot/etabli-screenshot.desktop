@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Screenshot
+Name[fr]=Capture d’écran
+Exec=etabli-screenshot
+Icon=etabli-screenshot
+Categories=Graphics;Utility;
+StartupWMClass=etabli-screenshot
+Terminal=false

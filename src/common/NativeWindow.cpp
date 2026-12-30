@@ -75,6 +75,36 @@ namespace etabli {
 #endif
     }
 
+    void NativeWindow::setScreenshotShortcut(
+        [[maybe_unused]] std::size_t slot,
+        [[maybe_unused]] unsigned code,
+        [[maybe_unused]] char32_t symbol,
+        [[maybe_unused]] unsigned modifiers) {
+#ifdef USE_WAYLAND
+        if (auto *wayland = dynamic_cast<WaylandWindow *>(backend.get())) {
+            wayland->setScreenshotShortcut(slot, code, symbol, modifiers);
+        }
+#endif
+    }
+
+    bool NativeWindow::takeScreenshotShortcut() {
+#ifdef USE_WAYLAND
+        if (auto *wayland = dynamic_cast<WaylandWindow *>(backend.get())) {
+            return wayland->takeScreenshotShortcut();
+        }
+#endif
+        return false;
+    }
+
+    std::optional<std::string> NativeWindow::getScreenshotWindows() {
+#ifdef USE_WAYLAND
+        if (auto *wayland = dynamic_cast<WaylandWindow *>(backend.get())) {
+            return wayland->getScreenshotWindows();
+        }
+#endif
+        return {};
+    }
+
     NativeWindow::NativeWindow(const NativeWindowConfiguration &configuration)
         : appId{configuration.appId},
           role{configuration.role},

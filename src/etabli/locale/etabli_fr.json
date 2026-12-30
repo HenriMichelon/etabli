@@ -237,5 +237,22 @@
     "etabli_folder": "Dossier",
     "etabli_file": "Fichier",
     "etabli_show_icons": "Afficher les icônes",
-    "etabli_show_list": "Afficher la liste"
+    "etabli_show_list": "Afficher la liste",
+    "etabli_screenshot": "Capture d’écran",
+    "etabli_screenshot_print": "Capture d’écran · Impr. écran",
+    "etabli_keymap_desktop": "Bureau",
+    "etabli_screenshot_capture": "Capturer",
+    "etabli_screenshot_again": "Nouvelle capture",
+    "etabli_screenshot_save": "Enregistrer",
+    "etabli_screenshot_saved": "Capture enregistrée.",
+    "etabli_screenshot_save_failed": "Impossible d’enregistrer la capture.",
+    "etabli_screenshot_preview_failed": "Aperçu indisponible.",
+    "etabli_screenshot_failed": "Capture indisponible ou impossible.",
+    "etabli_screenshot_mode": "Zone à capturer",
+    "etabli_screenshot_screen": "Écran entier",
+    "etabli_screenshot_window": "Fenêtre",
+    "etabli_screenshot_rectangle": "Rectangle",
+    "etabli_screenshot_delay": "Délai avant la capture",
+    "etabli_screenshot_seconds": "secondes",
+    "etabli_screenshot_cancel": "Annuler"
 }

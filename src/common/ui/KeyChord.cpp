@@ -152,6 +152,9 @@ namespace etabli {
             case KeyCode::pageDown:
                 label = "Page Down";
                 break;
+            case KeyCode::printScreen:
+                label = "Print Screen";
+                break;
             case KeyCode::insert:
                 label = "Insert";
                 break;

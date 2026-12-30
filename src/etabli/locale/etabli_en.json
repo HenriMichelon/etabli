@@ -237,5 +237,22 @@
     "etabli_folder": "Folder",
     "etabli_file": "File",
     "etabli_show_icons": "Show icons",
-    "etabli_show_list": "Show list"
+    "etabli_show_list": "Show list",
+    "etabli_screenshot": "Screenshot",
+    "etabli_screenshot_print": "Screenshot · Print Screen",
+    "etabli_keymap_desktop": "Desktop",
+    "etabli_screenshot_capture": "Capture",
+    "etabli_screenshot_again": "New capture",
+    "etabli_screenshot_save": "Save",
+    "etabli_screenshot_saved": "Screenshot saved.",
+    "etabli_screenshot_save_failed": "Could not save the screenshot.",
+    "etabli_screenshot_preview_failed": "Preview unavailable.",
+    "etabli_screenshot_failed": "Screenshot capture is unavailable or failed.",
+    "etabli_screenshot_mode": "Area to capture",
+    "etabli_screenshot_screen": "Entire screen",
+    "etabli_screenshot_window": "Window",
+    "etabli_screenshot_rectangle": "Rectangle",
+    "etabli_screenshot_delay": "Delay before capturing",
+    "etabli_screenshot_seconds": "seconds",
+    "etabli_screenshot_cancel": "Cancel"
 }

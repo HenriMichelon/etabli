@@ -21,6 +21,7 @@ export namespace etabli {
     inline constexpr Event<DirectoryRequest> OPEN_DIRECTORY{};
     inline constexpr Event<> OPEN_TRASH{};
     inline constexpr Event<> OPEN_SETTINGS{};
+    inline constexpr Event<> OPEN_SCREENSHOT{};
     inline constexpr Event<> OPEN_KEYMAP{};
     inline constexpr Event<> OPEN_DESKTOP_SETTINGS{};
     inline constexpr Event<> OPEN_ETABLI_SETTINGS{};

@@ -46,6 +46,7 @@ export namespace etabli {
         f11 = 87,
         f12 = 88,
         keypadEnter = 96,
+        printScreen = 99,
         home = 102,
         up = 103,
         pageUp = 104,

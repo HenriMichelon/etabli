@@ -67,6 +67,13 @@ export namespace etabli {
         NativeWindowEvent waitEvent();
         WindowHandles handles() const;
         static bool requestSessionLock();
+        void setScreenshotShortcut(
+            std::size_t slot,
+            unsigned code,
+            char32_t symbol,
+            unsigned modifiers);
+        bool takeScreenshotShortcut();
+        std::optional<std::string> getScreenshotWindows();
         bool isOpen() const { return static_cast<bool>(backend); }
         void close();
         bool supportsLayerPopup() const { return role == NativeWindowRole::TOP_BAR; }

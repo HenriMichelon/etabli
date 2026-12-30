@@ -103,6 +103,7 @@ export namespace etabli {
             bool paceFrames = false)
             : display{popupParent ? popupParent->display
                                   : std::shared_ptr<wl_display>{wl_display_connect(nullptr), wl_display_disconnect}},
+              screenshotClient{role == NativeWindowRole::DESKTOP || appId == "etabli-screenshot"},
               useVulkan{useVulkan},
               trackToplevels{role == NativeWindowRole::TOP_BAR},
               isPopup{role == NativeWindowRole::POPUP},
@@ -244,6 +245,33 @@ export namespace etabli {
                 static_cast<WaylandWindow *>(context)->frameCallback.reset();
             }};
             wl_callback_add_listener(frameCallback.get(), &listener, this);
+        }
+
+        void setScreenshotShortcut(
+            std::size_t slot,
+            unsigned code,
+            char32_t symbol,
+            unsigned modifiers) {
+            const std::array binding{code, static_cast<unsigned>(symbol), modifiers};
+            if (screenshotProtocol && slot < screenshotBindings.size() && screenshotBindings[slot] != binding) {
+                screenshotBindings[slot] = binding;
+                etabli_screenshot_v1_set_shortcut(screenshotProtocol.get(), slot, code, symbol, modifiers);
+            }
+        }
+
+        bool takeScreenshotShortcut() { return std::exchange(screenshotActivated, false); }
+
+        std::optional<std::string> getScreenshotWindows() {
+            if (!screenshotProtocol) {
+                return {};
+            }
+            screenshotWindows.clear();
+            screenshotWindowsListed = false;
+            etabli_screenshot_v1_list_windows(screenshotProtocol.get());
+            if (wl_display_roundtrip(display.get()) < 0 || !screenshotWindowsListed) {
+                return {};
+            }
+            return std::move(screenshotWindows);
         }
 
         WindowHandles handles() const override { return {WindowSystem::wayland, display.get(), surface.get()}; }
@@ -462,6 +490,7 @@ export namespace etabli {
         };
 
         std::shared_ptr<wl_display> display;
+        const bool screenshotClient;
         std::unique_ptr<wl_registry, decltype(&wl_registry_destroy)> registry{nullptr, wl_registry_destroy};
         std::unique_ptr<wl_compositor, decltype(&wl_compositor_destroy)> compositor{nullptr, wl_compositor_destroy};
         std::unique_ptr<wl_shm, decltype(&wl_shm_destroy)> shm{nullptr, wl_shm_destroy};
@@ -473,6 +502,12 @@ export namespace etabli {
             decorationActionsManager{nullptr, etabli_window_actions_manager_v1_destroy};
         std::unique_ptr<etabli_window_actions_v1, decltype(&etabli_window_actions_v1_destroy)> decorationActions{
             nullptr, etabli_window_actions_v1_destroy};
+        std::unique_ptr<etabli_screenshot_v1, decltype(&etabli_screenshot_v1_destroy)> screenshotProtocol{
+            nullptr, etabli_screenshot_v1_destroy};
+        std::array<std::array<unsigned, 3>, 2> screenshotBindings{};
+        std::string screenshotWindows;
+        bool screenshotActivated{};
+        bool screenshotWindowsListed{};
         WindowDecorationHandler decorationHandler;
         std::unique_ptr<WaylandPopup> popup;
         std::unique_ptr<xdg_activation_v1, decltype(&xdg_activation_v1_destroy)> activation{
@@ -1226,6 +1261,30 @@ export namespace etabli {
                 self.decorationManager.reset(
                     static_cast<zxdg_decoration_manager_v1 *>(
                         wl_registry_bind(registry, name, &zxdg_decoration_manager_v1_interface, 1)));
+            } else if (
+                interfaceName == etabli_screenshot_v1_interface.name && self.screenshotClient &&
+                !self.screenshotProtocol) {
+                self.screenshotProtocol.reset(
+                    static_cast<etabli_screenshot_v1 *>(
+                        wl_registry_bind(registry, name, &etabli_screenshot_v1_interface, 1)));
+                static constexpr etabli_screenshot_v1_listener listener{
+                    [](void *user, etabli_screenshot_v1 *) {
+                        static_cast<WaylandWindow *>(user)->screenshotActivated = true;
+                    },
+                    [](void *user, etabli_screenshot_v1 *, int32_t x, int32_t y, int32_t width, int32_t height) {
+                        auto &window = *static_cast<WaylandWindow *>(user);
+                        try {
+                            window.screenshotWindows += std::format("{},{} {}x{}\n", x, y, width, height);
+                        } catch (...) {
+                            window.callbackError = std::current_exception();
+                        }
+                    },
+                    [](void *user, etabli_screenshot_v1 *) {
+                        static_cast<WaylandWindow *>(user)->screenshotWindowsListed = true;
+                    }};
+                if (self.screenshotProtocol) {
+                    etabli_screenshot_v1_add_listener(self.screenshotProtocol.get(), &listener, &self);
+                }
             } else if (interfaceName == "etabli_window_actions_manager_v1" && !self.decorationActionsManager) {
                 self.decorationActionsManager.reset(
                     static_cast<etabli_window_actions_manager_v1 *>(wl_registry_bind(

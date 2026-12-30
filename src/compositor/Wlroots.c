@@ -68,6 +68,7 @@
 #include <wlr/types/wlr_xcursor_manager.h>
 #include <wlr/types/wlr_xdg_activation_v1.h>
 #include <wlr/types/wlr_xdg_decoration_v1.h>
+#include <wlr/types/wlr_xdg_output_v1.h>
 #include <wlr/types/wlr_xdg_shell.h>
 #include <wlr/util/box.h>
 #include <wlr/util/edges.h>
@@ -295,6 +296,10 @@ struct Server {
     struct wlr_foreign_toplevel_handle_v1 *desktopEntry;
     struct wl_listener desktopActivate;
     pid_t desktopOwner;
+    struct wl_resource *screenshotShortcuts;
+    struct {
+        uint32_t code, symbol, modifiers;
+    } screenshotBindings[2];
     struct wlr_scene_tree *layers[4], *windows, *fullscreen;
     struct wlr_scene_tree *desktopScene, *dragIcon, *lockScene;
     struct wlr_scene_rect *lockBackground;
@@ -4903,6 +4908,31 @@ static bool windowMenuKey(
     return true;
 }
 
+static bool screenshotShortcut(
+    struct Server *server,
+    uint32_t code,
+    xkb_keysym_t symbol,
+    uint32_t modifiers) {
+    if (!server->screenshotShortcuts) {
+        return false;
+    }
+    const uint32_t mask = (modifiers & WLR_MODIFIER_CTRL ? 1u : 0u) | (modifiers & WLR_MODIFIER_SHIFT ? 2u : 0u) |
+                          (modifiers & WLR_MODIFIER_ALT ? 4u : 0u) | (modifiers & WLR_MODIFIER_LOGO ? 8u : 0u);
+    uint32_t character = xkb_keysym_to_utf32(symbol);
+    if (character >= 'a' && character <= 'z') {
+        character -= 'a' - 'A';
+    }
+    for (size_t i = 0; i < 2; ++i) {
+        if (server->screenshotBindings[i].modifiers == mask &&
+            ((code && server->screenshotBindings[i].code == code) ||
+             (character && server->screenshotBindings[i].symbol == character))) {
+            etabli_screenshot_v1_send_shortcut(server->screenshotShortcuts);
+            return true;
+        }
+    }
+    return false;
+}
+
 static void keyboardKey(
     struct wl_listener *listener,
     void *data) {
@@ -4930,6 +4960,9 @@ static void keyboardKey(
             const xkb_keysym_t symbol = xkb_state_key_get_one_sym(input->keyboard->xkb_state, event->keycode + 8);
             const uint32_t modifiers = wlr_keyboard_get_modifiers(input->keyboard);
             input->consumedKeys[event->keycode] = true;
+            if (screenshotShortcut(server, event->keycode, symbol, modifiers)) {
+                return;
+            }
             if ((modifiers & WLR_MODIFIER_ALT) && (symbol == XKB_KEY_Tab || symbol == XKB_KEY_ISO_Left_Tab)) {
                 if (cycleWindow(input, modifiers & WLR_MODIFIER_SHIFT)) {
                     return;
@@ -7033,6 +7066,99 @@ static void bindSessionActions(
 
 #endif
 
+static bool screenshotClient(
+    struct Server *server,
+    struct wl_client *client) {
+    pid_t pid = 0;
+    wl_client_get_credentials(client, &pid, NULL, NULL);
+    return pid > 0 && server->desktopSession && pid == server->desktopSession->pid;
+}
+
+static void setScreenshotShortcut(
+    struct wl_client *client,
+    struct wl_resource *resource,
+    uint32_t slot,
+    uint32_t code,
+    uint32_t symbol,
+    uint32_t modifiers) {
+    struct Server *server = wl_resource_get_user_data(resource);
+    if (slot >= 2 || !screenshotClient(server, client)) {
+        return;
+    }
+    if (server->screenshotShortcuts != resource) {
+        memset(server->screenshotBindings, 0, sizeof(server->screenshotBindings));
+        server->screenshotShortcuts = resource;
+    }
+    server->screenshotBindings[slot].code = code;
+    server->screenshotBindings[slot].symbol = symbol;
+    server->screenshotBindings[slot].modifiers = modifiers;
+}
+
+static void listScreenshotWindows(
+    struct wl_client *client,
+    struct wl_resource *resource) {
+    struct Server *server = wl_resource_get_user_data(resource);
+    uid_t uid = (uid_t)-1;
+    wl_client_get_credentials(client, NULL, &uid, NULL);
+    if (!server->locked && uid == getuid()) {
+        struct View *view;
+        wl_list_for_each(view, &server->views, link) {
+            const char *appId = view->toplevel ? view->toplevel->app_id : NULL;
+            if (view->tree && view->mapped && !view->minimized && managedView(view) && !desktopPreviewHides(view) &&
+                (!appId || strcmp(appId, "etabli-screenshot") != 0)) {
+                const struct wlr_box box = viewBox(view);
+                if (box.width > 0 && box.height > 0) {
+                    const int border = viewBorderSize(view);
+                    const int title = viewTitleHeight(view);
+                    const int bar = viewResizeBarHeight(view);
+                    const int top = title ? title : border;
+                    const int bottom = bar ? bar : border;
+                    etabli_screenshot_v1_send_window(
+                        resource,
+                        box.x - border,
+                        box.y - top,
+                        box.width + 2 * border,
+                        box.height + top + bottom);
+                }
+            }
+        }
+    }
+    etabli_screenshot_v1_send_windows_done(resource);
+}
+
+static void destroyScreenshot(
+    struct wl_client *client,
+    struct wl_resource *resource) {
+    (void)client;
+    wl_resource_destroy(resource);
+}
+
+static void screenshotDestroyed(struct wl_resource *resource) {
+    struct Server *server = wl_resource_get_user_data(resource);
+    if (server->screenshotShortcuts == resource) {
+        server->screenshotShortcuts = NULL;
+    }
+}
+
+static const struct etabli_screenshot_v1_interface screenshotImplementation = {
+    .destroy = destroyScreenshot,
+    .set_shortcut = setScreenshotShortcut,
+    .list_windows = listScreenshotWindows,
+};
+
+static void bindScreenshot(
+    struct wl_client *client,
+    void *data,
+    uint32_t version,
+    uint32_t id) {
+    struct wl_resource *resource = wl_resource_create(client, &etabli_screenshot_v1_interface, version, id);
+    if (!resource) {
+        wl_client_post_no_memory(client);
+        return;
+    }
+    wl_resource_set_implementation(resource, &screenshotImplementation, data, screenshotDestroyed);
+}
+
 static int terminate(
     int signal,
     void *data) {
@@ -7353,7 +7479,8 @@ int etabli_run_wlroots(
         !server.outputManager || !server.relativePointer || !server.pointerConstraints || !textInputs ||
         !inputMethods || !wlr_fractional_scale_manager_v1_create(server.display, 1) ||
         !wlr_viewporter_create(server.display) || !wlr_screencopy_manager_v1_create(server.display) ||
-        !wlr_subcompositor_create(server.display) || !wlr_data_device_manager_create(server.display) ||
+        !wlr_xdg_output_manager_v1_create(server.display, server.layout) || !wlr_subcompositor_create(server.display) ||
+        !wlr_data_device_manager_create(server.display) ||
         !wlr_primary_selection_v1_device_manager_create(server.display)) {
         goto cleanup;
     }
@@ -7471,6 +7598,9 @@ int etabli_run_wlroots(
         wlr_log(WLR_INFO, "XWayland unavailable for this Établi session");
     }
 #endif
+    if (!wl_global_create(server.display, &etabli_screenshot_v1_interface, 1, &server, bindScreenshot)) {
+        goto cleanup;
+    }
     if (sessionLauncher) {
 #ifdef ETABLI_SESSION_LOCK
         server.lockerTimer = wl_event_loop_add_timer(loop, watchLocker, &server);

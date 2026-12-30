@@ -19,6 +19,7 @@ import etabli.window_event;
 namespace etabli {
     namespace {
         constexpr std::array groups{
+            std::pair{ShortcutContext::DESKTOP, "etabli_keymap_desktop"},
             std::pair{ShortcutContext::APPLICATIONS, "etabli_applications"},
             std::pair{ShortcutContext::FILES, "etabli_keymap_files"},
             std::pair{ShortcutContext::FILE_SELECTION, "etabli_keymap_selection"},

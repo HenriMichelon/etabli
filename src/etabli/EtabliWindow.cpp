@@ -19,6 +19,8 @@ import etabli.app.desktop_settings_window;
 import etabli.app.logout_dialog;
 import etabli.app.session_actions;
 import etabli.app.session_windows;
+import etabli.app.screenshot_shortcuts;
+import etabli.ui.key_chord;
 import etabli.app.session_actions_settings_window;
 import etabli.app.workbench_window;
 import etabli.app.settings_home_window;
@@ -49,8 +51,10 @@ import etabli.ui.event;
 import etabli.ui.floating_window;
 import etabli.ui.icon;
 import etabli.ui.panel;
+import etabli.tool_launcher;
 import etabli.utils;
 import etabli.window_event;
+import etabli.window_handles;
 import etabli.window_backend;
 import etabli.ui.desktop_icon;
 import etabli.app.events;
@@ -107,7 +111,8 @@ namespace etabli {
               windowStates,
               appearance,
               [this] { return getWorkspace(); },
-              [this](const auto &saved) { return getInitialWindowRect(saved); }} {
+              [this](const auto &saved) { return getInitialWindowRect(saved); }},
+          screenshotShortcuts{window.handles().system} {
         const auto configureAppearance = [this](NativeWindow &target) {
             target.setUiDefaultStyle(this->appearance.createStyle());
             target.setUiDefaultFontScale(this->appearance.getFontScale());
@@ -161,6 +166,7 @@ namespace etabli {
         subscriptions.subscribe(OPEN_TRASH, [this](const auto &) { openTrash(); });
         subscriptions.subscribe(OPEN_SETTINGS, [this](const auto &) { openSettings(); });
         subscriptions.subscribe(OPEN_KEYMAP, [this](const auto &) { openKeymap(); });
+        subscriptions.subscribe(OPEN_SCREENSHOT, [this](const auto &) { openScreenshot(); });
         subscriptions.subscribe(OPEN_DESKTOP_SETTINGS, [this](const auto &) { openDesktopSettings(); });
         subscriptions.subscribe(OPEN_ETABLI_SETTINGS, [this](const auto &) { openEtabliSettings(); });
         subscriptions.subscribe(OPEN_DISPLAY_SETTINGS, [this](const auto &) { openDisplaySettings(); });
@@ -192,6 +198,14 @@ namespace etabli {
             if (!barInput &&
                 (capturedKeys.contains(input.key.code) || (keymapSettings && keymapSettings->capture(input.key)))) {
                 capturedKeys.insert(input.key.code);
+                input.handled = true;
+                return;
+            }
+
+            if (Keymap::instance().match(ShortcutContext::DESKTOP, input.key) == ShortcutCommand::SCREENSHOT) {
+                if (capturedKeys.insert(input.key.code).second) {
+                    ctx().events.push(OPEN_SCREENSHOT);
+                }
                 input.handled = true;
                 return;
             }
@@ -237,7 +251,8 @@ namespace etabli {
             }
         });
         subscriptions.subscribe(KeyEvent::KEY_RELEASED, [this](const auto &event) {
-            if (event.windowId == window.id || sessionWindows.find(event.windowId)) {
+            if (event.windowId == window.id || (barWindow && event.windowId == barWindow->id) ||
+                sessionWindows.find(event.windowId)) {
                 capturedKeys.erase(event.payload.code);
             }
         });
@@ -254,7 +269,10 @@ namespace etabli {
             displayWatcher = std::make_unique<WaylandDisplaySettings>();
             subscriptions.subscribe(MainLoop::PROCESS, [this](const auto &) { pollDisplaySettings(); });
         }
-        subscriptions.subscribe(MainLoop::PROCESS, [this](const auto &) { updateLogoutDialog(); });
+        subscriptions.subscribe(MainLoop::PROCESS, [this](const auto &) {
+            updateLogoutDialog();
+            updateScreenshotShortcuts();
+        });
         subscriptions.subscribe(MainLoop::BEFORE_WINDOW_CLOSE, [this](const auto &event) {
             if (event.payload == &window && !skipAutomaticSessionSave) {
                 saveWindowSession();
@@ -488,7 +506,61 @@ namespace etabli {
         addIcon("settings", _T("etabli_settings"), appearance.getSettingsIcon(), [] {
             ctx().events.push(OPEN_SETTINGS);
         });
+        addIcon("screenshot", _T("etabli_screenshot"), "etabli-screenshot.svg", [] {
+            ctx().events.push(OPEN_SCREENSHOT);
+        });
         addIcon("trash", _T("etabli_trash_window"), "etabli-trash.svg", [] { ctx().events.push(OPEN_TRASH); });
+    }
+
+    void EtabliWindow::openScreenshot() {
+        auto executable = getResourceDirectory() / "bin" / "etabli-screenshot";
+#ifdef _WIN32
+        executable.replace_extension(".exe");
+#endif
+        try {
+            launchTool(executable);
+        } catch (const std::exception &error) {
+            Log::warning(error.what());
+        }
+    }
+
+    void EtabliWindow::updateScreenshotShortcuts() {
+        std::array<std::optional<KeyChord>, 2> bindings;
+        std::size_t slot{};
+        for (const auto &entry : Keymap::instance().getEntries()) {
+            if (entry.command == ShortcutCommand::SCREENSHOT && slot < bindings.size()) {
+                if (entry.binding) {
+                    if (const auto chord = std::get_if<KeyChord>(&*entry.binding)) {
+                        bindings[slot] = *chord;
+                    }
+                }
+                ++slot;
+            }
+        }
+        if (keymapSettings && keymapSettings->isCapturing()) {
+            bindings = {};
+        }
+        if (window.handles().system == WindowSystem::wayland) {
+            for (std::size_t index = 0; index < bindings.size(); ++index) {
+                unsigned code{};
+                char32_t symbol{};
+                unsigned mask{};
+                if (const auto &chord = bindings[index]) {
+                    if (const auto physical = std::get_if<KeyCode>(&chord->key)) {
+                        code = static_cast<unsigned>(*physical);
+                    } else {
+                        symbol = upperAscii(std::get<char32_t>(chord->key));
+                    }
+                    mask = modifierMask(chord->modifiers);
+                }
+                window.setScreenshotShortcut(index, code, symbol, mask);
+            }
+        }
+        if (screenshotShortcuts.poll(bindings) || window.takeScreenshotShortcut()) {
+            if (!(keymapSettings && keymapSettings->isCapturing())) {
+                openScreenshot();
+            }
+        }
     }
 
     void EtabliWindow::openTrash(std::optional<WindowState> restoredState) {

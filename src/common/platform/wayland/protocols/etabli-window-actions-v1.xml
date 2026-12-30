@@ -35,4 +35,22 @@
       <arg name="started" type="uint"/>
     </event>
   </interface>
+  <interface name="etabli_screenshot_v1" version="1">
+    <request name="destroy" type="destructor"/>
+    <request name="set_shortcut">
+      <arg name="slot" type="uint"/>
+      <arg name="code" type="uint"/>
+      <arg name="symbol" type="uint"/>
+      <arg name="modifiers" type="uint"/>
+    </request>
+    <request name="list_windows"/>
+    <event name="shortcut"/>
+    <event name="window">
+      <arg name="x" type="int"/>
+      <arg name="y" type="int"/>
+      <arg name="width" type="int"/>
+      <arg name="height" type="int"/>
+    </event>
+    <event name="windows_done"/>
+  </interface>
 </protocol>

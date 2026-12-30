@@ -323,7 +323,7 @@ export namespace etabli {
             } else if (key == VK_PAUSE) {
                 code = 119;
             } else if (key == VK_SNAPSHOT) {
-                code = 99;
+                return KeyCode::printScreen;
             } else if (key == VK_NUMLOCK) {
                 code = 69;
             } else if (!extended && scan <= 88) {

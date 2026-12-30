@@ -9,6 +9,16 @@ import etabli.window_event;
 namespace etabli {
     namespace {
         constexpr ShortcutEntry defaults[]{
+            {ShortcutContext::DESKTOP,
+             ShortcutCommand::SCREENSHOT,
+             "screenshot_print",
+             "etabli_screenshot_print",
+             KeyChord{KeyCode::printScreen}},
+            {ShortcutContext::DESKTOP,
+             ShortcutCommand::SCREENSHOT,
+             "screenshot",
+             "etabli_screenshot",
+             KeyChord{U'S', {.shift = true, .super = true}}},
             {ShortcutContext::APPLICATIONS, ShortcutCommand::LAUNCH, "launch", "etabli_open", KeyChord{KeyCode::enter}},
             {ShortcutContext::FILES, ShortcutCommand::REFRESH, "refresh", "etabli_refresh", KeyChord{KeyCode::f5}},
             {ShortcutContext::FILES,
@@ -125,7 +135,8 @@ namespace etabli {
             if (applies(left, right) || applies(right, left)) {
                 return true;
             }
-            if (left == ShortcutContext::WINDOWS || right == ShortcutContext::WINDOWS) {
+            if (left == ShortcutContext::DESKTOP || right == ShortcutContext::DESKTOP ||
+                left == ShortcutContext::WINDOWS || right == ShortcutContext::WINDOWS) {
                 return true;
             }
             if (left == ShortcutContext::CONTROLS || right == ShortcutContext::CONTROLS) {

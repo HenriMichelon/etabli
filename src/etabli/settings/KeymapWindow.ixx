@@ -19,6 +19,7 @@ export namespace etabli {
         void onAttach() override;
         void onLostFocus() override;
         bool capture(const Key &key);
+        bool isCapturing() const { return captureIndex.has_value(); }
         std::string getSelection() const;
 
     private:
