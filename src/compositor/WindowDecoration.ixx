@@ -8,6 +8,7 @@ module;
 export module etabli.compositor.window_decoration;
 
 import std;
+import etabli.locale;
 
 namespace {
     using Color = std::array<double, 4>;
@@ -211,18 +212,19 @@ namespace {
     void drawIcon(
         cairo_t *context,
         const char *icon,
-        const RsvgRectangle &viewport) {
+        const RsvgRectangle &viewport,
+        bool themeStroke = true) {
         const auto &style = appearance();
         auto *svg = rsvg_handle_new_from_file((style.icons / icon).c_str(), nullptr);
         if (!svg) {
             return;
         }
         const auto css = std::format(
-            "svg {{color:rgb({}%,{}%,{}%);stroke-width:{} !important}}",
+            "svg {{color:rgb({}%,{}%,{}%);{}}}",
             style.text[0] * 100,
             style.text[1] * 100,
             style.text[2] * 100,
-            style.iconStroke);
+            themeStroke ? std::format("stroke-width:{} !important", style.iconStroke) : "");
         rsvg_handle_set_stylesheet(svg, reinterpret_cast<const guint8 *>(css.data()), css.size(), nullptr);
         rsvg_handle_render_document(svg, context, &viewport, nullptr);
         g_object_unref(svg);
@@ -270,15 +272,88 @@ namespace {
         drawIcon(context, icon, viewport);
         cairo_restore(context);
     }
+
+    int resizeBarProcessButtonWidth() {
+        const auto &style = appearance();
+        return std::min(style.buttonWidth, style.resizeBarHeight);
+    }
+
+    bool hasResizeBarProcessButtons(
+        int width,
+        bool resizable,
+        bool canKill) {
+        const auto &style = appearance();
+        const int gripWidth = resizable ? style.resizeGripWidth : 0;
+        return canKill && width - gripWidth >= 2 * resizeBarProcessButtonWidth() + 2 * style.padding;
+    }
+
+    void drawResizeBarProcessButton(
+        cairo_t *context,
+        int x,
+        const char *icon) {
+        const auto &style = appearance();
+        const int width = resizeBarProcessButtonWidth();
+        const int y = (style.resizeBarHeight - width) / 2;
+        const int iconSize = std::min({width, style.iconWidth, style.iconHeight});
+        drawButtonBackground(context, x, y, width, width);
+        drawIcon(
+            context,
+            icon,
+            RsvgRectangle{
+                x + (width - iconSize) / 2.0,
+                y + (width - iconSize) / 2.0,
+                static_cast<double>(iconSize),
+                static_cast<double>(iconSize)},
+            false);
+    }
+
+    std::string formatMemory(unsigned long long bytes) {
+        constexpr std::array units{"B", "KiB", "MiB", "GiB", "TiB", "PiB", "EiB"};
+        double size = static_cast<double>(bytes);
+        std::size_t unit = 0;
+        while (size >= 1024 && unit + 1 < units.size()) {
+            size /= 1024;
+            ++unit;
+        }
+        return std::format("{:.{}f} {}", size, unit == 0 ? 0 : 1, units[unit]);
+    }
 }
 
 extern "C" int etabli_resize_bar_height() { return appearance().resizeBarHeight; }
 
 extern "C" int etabli_resize_grip_width() { return appearance().resizeGripWidth; }
 
+extern "C" int etabli_resize_bar_process_action(
+    int width,
+    bool resizable,
+    bool canKill,
+    bool confirming,
+    double x) {
+    if (!hasResizeBarProcessButtons(width, resizable, canKill) || x < 0) {
+        return 0;
+    }
+    const int buttonWidth = resizeBarProcessButtonWidth();
+    if (x < buttonWidth) {
+        return confirming ? 3 : 1;
+    }
+    return confirming && x < 2 * buttonWidth ? 2 : 0;
+}
+
 extern "C" void etabli_draw_resize_bar(
     unsigned char *pixels,
-    int width) {
+    int width,
+    bool resizable,
+    bool showStats,
+    bool canKill,
+    bool confirming,
+    long pid,
+    bool statsAvailable,
+    unsigned long long virtualBytes,
+    unsigned long long residentBytes,
+    bool sharedAvailable,
+    unsigned long long sharedBytes,
+    double cpuPercent,
+    unsigned long long cpuSeconds) {
     const auto &style = appearance();
     const int height = style.resizeBarHeight;
     auto *surface = cairo_image_surface_create_for_data(pixels, CAIRO_FORMAT_ARGB32, width, height, width * 4);
@@ -288,16 +363,67 @@ extern "C" void etabli_draw_resize_bar(
     } else {
         fill(context, 0, 0, width, height, style.title);
     }
-    const int gripWidth = std::min(width, style.resizeGripWidth);
-    const int gripHeight = std::min(height, style.buttonHeight);
-    drawButtonBackground(context, width - gripWidth, (height - gripHeight) / 2, gripWidth, gripHeight);
-    const RsvgRectangle viewport{
-        width - (gripWidth + style.resizeIconWidth) / 2.0,
-        (height - style.resizeIconHeight) / 2.0,
-        static_cast<double>(style.resizeIconWidth),
-        static_cast<double>(style.resizeIconHeight)};
-    drawIcon(context, style.resizeIcon.c_str(), viewport);
+    const int gripWidth = resizable ? std::min(width, style.resizeGripWidth) : 0;
+    if (resizable) {
+        const int gripHeight = std::min(height, style.buttonHeight);
+        drawButtonBackground(context, width - gripWidth, (height - gripHeight) / 2, gripWidth, gripHeight);
+        const RsvgRectangle viewport{
+            width - (gripWidth + style.resizeIconWidth) / 2.0,
+            (height - style.resizeIconHeight) / 2.0,
+            static_cast<double>(style.resizeIconWidth),
+            static_cast<double>(style.resizeIconHeight)};
+        drawIcon(context, style.resizeIcon.c_str(), viewport);
+    }
+    int start = style.padding;
+    if (hasResizeBarProcessButtons(width, resizable, canKill)) {
+        const int buttonWidth = resizeBarProcessButtonWidth();
+        drawResizeBarProcessButton(context, 0, confirming ? "x.svg" : "etabli-force-stop.svg");
+        start += buttonWidth;
+        if (confirming) {
+            drawResizeBarProcessButton(context, buttonWidth, "etabli-confirm.svg");
+            start += buttonWidth;
+        }
+    }
+    const int available = width - gripWidth - start - style.padding;
+    if (showStats && available > 0) {
+        std::string text;
+        if (confirming) {
+            text = std::vformat(etabli::_T("etabli_process_force_stop_confirmation"), std::make_format_args(pid));
+        } else {
+            const auto processId = pid > 0 ? std::to_string(pid) : "-";
+            const auto virtualMemory = statsAvailable ? formatMemory(virtualBytes) : "-";
+            const auto residentMemory = statsAvailable ? formatMemory(residentBytes) : "-";
+            const auto sharedMemory = sharedAvailable ? formatMemory(sharedBytes) : "-";
+            const auto percent = statsAvailable && cpuPercent >= 0 ? std::format("{:.1f} %", cpuPercent) : "-";
+            const auto cpuTime = statsAvailable ? std::format(
+                                                      "{:02}:{:02}:{:02}",
+                                                      cpuSeconds / 3600,
+                                                      cpuSeconds / 60 % 60,
+                                                      cpuSeconds % 60)
+                                                : "-";
+            text = std::vformat(
+                etabli::_T("etabli_process_statistics"),
+                std::make_format_args(processId, virtualMemory, residentMemory, sharedMemory, percent, cpuTime));
+        }
+        auto *layout = pango_cairo_create_layout(context);
+        auto *font = pango_font_description_new();
+        pango_font_description_set_family(font, "Sans");
+        pango_font_description_set_absolute_size(font, style.fontScale * std::min(height, 18) * PANGO_SCALE);
+        pango_layout_set_font_description(layout, font);
+        pango_layout_set_text(layout, text.c_str(), -1);
+        pango_layout_set_width(layout, available * PANGO_SCALE);
+        pango_layout_set_ellipsize(layout, PANGO_ELLIPSIZE_END);
+        pango_layout_set_single_paragraph_mode(layout, true);
+        int textHeight;
+        pango_layout_get_pixel_size(layout, nullptr, &textHeight);
+        cairo_set_source_rgba(context, style.text[0], style.text[1], style.text[2], style.text[3]);
+        cairo_move_to(context, start, (height - textHeight) / 2);
+        pango_cairo_show_layout(context, layout);
+        pango_font_description_free(font);
+        g_object_unref(layout);
+    }
     cairo_destroy(context);
+    cairo_surface_flush(surface);
     cairo_surface_destroy(surface);
 }
 

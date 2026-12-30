@@ -1,4 +1,6 @@
 {
+    "etabli_process_statistics": "PID {} - Virt. {} - Res. {} - Shared {} - CPU {} - CPU time {}",
+    "etabli_process_force_stop_confirmation": "Force stop process with PID {}?",
     "etabli_desktop_bar_session_actions": "Session actions",
     "etabli_session_action_unavailable": "This session action is unavailable.",
     "etabli_logout": "Log out",

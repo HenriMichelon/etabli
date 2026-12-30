@@ -302,7 +302,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND USE_WAYLAND)
         target_include_directories(etabli-compositor PRIVATE "${compositor_protocol_dir}" "${CMAKE_CURRENT_BINARY_DIR}")
         target_link_libraries(etabli-compositor PRIVATE
             PkgConfig::ETABLI_WLROOTS PkgConfig::ETABLI_WAYLAND_SERVER PkgConfig::XKBCOMMON
-            PkgConfig::ETABLI_DECORATION std-cxx-modules)
+            PkgConfig::ETABLI_DECORATION etabli_core)
         pkg_get_variable(ETABLI_WLROOTS_XWAYLAND wlroots-0.18 have_xwayland)
         if(ETABLI_WLROOTS_XWAYLAND)
             pkg_check_modules(ETABLI_XWAYLAND_XCB REQUIRED IMPORTED_TARGET xcb-icccm xcb-ewmh)

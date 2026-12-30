@@ -1,4 +1,6 @@
 {
+    "etabli_process_statistics": "PID {} - Virt. {} - Rés. {} - Part. {} - CPU {} - Temps CPU {}",
+    "etabli_process_force_stop_confirmation": "Forcer l’arrêt du processus PID {} ?",
     "etabli_desktop_bar_session_actions": "Actions de session",
     "etabli_session_action_unavailable": "Cette action de session est indisponible.",
     "etabli_logout": "Déconnexion",

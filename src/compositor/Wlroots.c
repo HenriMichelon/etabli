@@ -7,8 +7,10 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/syscall.h>
 #include <sys/wait.h>
 #include <time.h>
+#include <unistd.h>
 #include <wayland-server-core.h>
 #include <wlr/backend.h>
 #include <wlr/interfaces/wlr_buffer.h>
@@ -48,9 +50,27 @@ extern char **environ;
 extern int etabli_decoration_height(void);
 extern int etabli_resize_bar_height(void);
 extern int etabli_resize_grip_width(void);
+extern int etabli_resize_bar_process_action(
+    int width,
+    bool resizable,
+    bool canKill,
+    bool confirming,
+    double x);
 extern void etabli_draw_resize_bar(
     unsigned char *pixels,
-    int width);
+    int width,
+    bool resizable,
+    bool showStats,
+    bool canKill,
+    bool confirming,
+    long pid,
+    bool statsAvailable,
+    unsigned long long virtualBytes,
+    unsigned long long residentBytes,
+    bool sharedAvailable,
+    unsigned long long sharedBytes,
+    double cpuPercent,
+    unsigned long long cpuSeconds);
 extern void etabli_decoration_border(
     bool light,
     float *rgba);
@@ -70,6 +90,13 @@ extern void etabli_draw_decoration(
     bool maximized,
     bool hasActions,
     bool listView);
+
+enum ResizeBarProcessAction {
+    RESIZE_BAR_PROCESS_NONE,
+    RESIZE_BAR_PROCESS_KILL,
+    RESIZE_BAR_PROCESS_CONFIRM,
+    RESIZE_BAR_PROCESS_CANCEL
+};
 
 enum DecorationAction {
     DECORATION_MOVE,
@@ -113,7 +140,10 @@ struct Server {
     struct wlr_foreign_toplevel_manager_v1 *foreign;
     struct wlr_scene_tree *layers[4], *windows, *fullscreen;
     struct wl_list outputs, views, layerSurfaces;
-    struct View *focused, *grabbed;
+    struct View *focused, *grabbed, *killConfirmation;
+    int killProcessFd;
+    struct wl_event_source *processStatsTimer;
+    const struct DesktopSession *desktopSession;
     struct wlr_box grabBox;
     double grabX, grabY;
     uint32_t edges, shortcutButton;
@@ -147,6 +177,13 @@ struct ResizeLimits {
     int minWidth, minHeight, maxWidth, maxHeight;
 };
 
+struct ProcessStats {
+    bool available, sharedAvailable;
+    pid_t pid;
+    unsigned long long virtualBytes, residentBytes, sharedBytes, cpuSeconds, cpuTicks, startTicks;
+    double sampledAt, cpuPercent;
+};
+
 struct View {
     struct Server *server;
     struct wlr_xdg_toplevel *toplevel;
@@ -158,6 +195,8 @@ struct View {
     struct wlr_scene_rect *border[4];
     int decorationWidth, decorationHeight, resizeBarWidth;
     bool decorationActive, decorationMaximized, decorationDirty;
+    bool resizeBarResizable, resizeBarDirty;
+    struct ProcessStats processStats;
     struct wl_list link;
     struct wlr_surface *surface;
     struct wlr_output *output;
@@ -446,6 +485,178 @@ static uint32_t resizeGripEdges(const struct View *view) {
     return edges;
 }
 
+static pid_t viewProcessId(const struct View *view) {
+    pid_t pid = 0;
+    if (view->toplevel) {
+        wl_client_get_credentials(wl_resource_get_client(view->toplevel->resource), &pid, NULL, NULL);
+    }
+#ifdef ETABLI_XWAYLAND
+    else if (view->xsurface) {
+        pid = view->xsurface->pid;
+    }
+#endif
+    return pid;
+}
+
+static bool showProcessStats(const struct View *view) {
+    if (view->toplevel && view->toplevel->app_id && strcmp(view->toplevel->app_id, "etabli") == 0) {
+        return false;
+    }
+    const pid_t desktopPid = view->server->desktopSession->pid;
+    return desktopPid <= 0 || viewProcessId(view) != desktopPid;
+}
+
+static int viewResizeBarHeight(const struct View *view) {
+    return !view->fullscreen && (showProcessStats(view) || resizeGripEdges(view)) ? etabli_resize_bar_height() : 0;
+}
+
+static struct ProcessStats readProcessStats(const struct View *view) {
+    const pid_t pid = viewProcessId(view);
+    struct ProcessStats stats = {.pid = pid, .cpuPercent = -1};
+    const long pageSize = sysconf(_SC_PAGESIZE);
+    const long ticksPerSecond = sysconf(_SC_CLK_TCK);
+    if (pid <= 0 || pageSize <= 0 || ticksPerSecond <= 0) {
+        return stats;
+    }
+    char path[64];
+    snprintf(path, sizeof(path), "/proc/%ld/stat", (long)pid);
+    FILE *file = fopen(path, "r");
+    if (!file) {
+        return stats;
+    }
+    char stat[4096];
+    const size_t count = fread(stat, 1, sizeof(stat) - 1, file);
+    const bool complete = feof(file) && !ferror(file);
+    fclose(file);
+    stat[count] = '\0';
+    char *fields = strrchr(stat, ')');
+    if (!complete || !fields) {
+        return stats;
+    }
+    unsigned long long userTicks = 0, systemTicks = 0, virtualBytes = 0;
+    long long residentPages = 0;
+    char *save = NULL;
+    char *token = strtok_r(fields + 1, " ", &save);
+    for (int field = 3; field <= 24; ++field) {
+        if (!token) {
+            return stats;
+        }
+        switch (field) {
+        case 14:
+            userTicks = strtoull(token, NULL, 10);
+            break;
+        case 15:
+            systemTicks = strtoull(token, NULL, 10);
+            break;
+        case 22:
+            stats.startTicks = strtoull(token, NULL, 10);
+            break;
+        case 23:
+            virtualBytes = strtoull(token, NULL, 10);
+            break;
+        case 24:
+            residentPages = strtoll(token, NULL, 10);
+            break;
+        }
+        token = strtok_r(NULL, " ", &save);
+    }
+    stats.available = true;
+    stats.virtualBytes = virtualBytes;
+    stats.residentBytes = residentPages > 0 ? (unsigned long long)residentPages * pageSize : 0;
+    stats.cpuTicks = userTicks + systemTicks;
+    stats.cpuSeconds = stats.cpuTicks / ticksPerSecond;
+    struct timespec now;
+    if (clock_gettime(CLOCK_MONOTONIC, &now) == 0) {
+        stats.sampledAt = now.tv_sec + now.tv_nsec / 1e9;
+        const struct ProcessStats previous = view->processStats;
+        if (previous.available && previous.pid == pid && previous.startTicks == stats.startTicks &&
+            previous.sampledAt > 0 && stats.sampledAt > previous.sampledAt && stats.cpuTicks >= previous.cpuTicks) {
+            stats.cpuPercent = 100.0 * (stats.cpuTicks - previous.cpuTicks) /
+                               (ticksPerSecond * (stats.sampledAt - previous.sampledAt));
+        }
+    }
+    snprintf(path, sizeof(path), "/proc/%ld/statm", (long)pid);
+    file = fopen(path, "r");
+    if (file) {
+        unsigned long long sizePages, rssPages, sharedPages;
+        if (fscanf(file, "%llu %llu %llu", &sizePages, &rssPages, &sharedPages) == 3) {
+            stats.sharedAvailable = true;
+            stats.sharedBytes = sharedPages * pageSize;
+        }
+        fclose(file);
+    }
+    return stats;
+}
+
+static bool canKillViewProcess(const struct View *view) {
+    return view->processStats.available && view->processStats.pid > 1 && view->processStats.pid != getpid() &&
+           showProcessStats(view);
+}
+
+static void cancelKillConfirmation(struct View *view) {
+    struct Server *server = view->server;
+    if (server->killConfirmation == view) {
+        close(server->killProcessFd);
+        server->killProcessFd = -1;
+        server->killConfirmation = NULL;
+        view->resizeBarDirty = true;
+    }
+}
+
+static void handleResizeBarProcessAction(
+    struct View *view,
+    int action) {
+    struct Server *server = view->server;
+    if (action == RESIZE_BAR_PROCESS_KILL && canKillViewProcess(view)) {
+        const struct ProcessStats displayed = view->processStats;
+        const int fd = (int)syscall(SYS_pidfd_open, displayed.pid, 0);
+        if (fd < 0) {
+            wlr_log_errno(WLR_ERROR, "Could not open application process");
+            return;
+        }
+        const struct ProcessStats current = readProcessStats(view);
+        if (!current.available || current.pid != displayed.pid || current.startTicks != displayed.startTicks) {
+            close(fd);
+            return;
+        }
+        server->killProcessFd = fd;
+        server->killConfirmation = view;
+        view->resizeBarDirty = true;
+    } else if (server->killConfirmation == view && action != RESIZE_BAR_PROCESS_NONE) {
+        if (action == RESIZE_BAR_PROCESS_CONFIRM &&
+            syscall(SYS_pidfd_send_signal, server->killProcessFd, SIGKILL, NULL, 0) < 0) {
+            wlr_log_errno(WLR_ERROR, "Could not force application to stop");
+        }
+        cancelKillConfirmation(view);
+    }
+    updateDecoration(view);
+}
+
+static int refreshProcessStats(void *data) {
+    struct Server *server = data;
+    struct View *view;
+    wl_list_for_each(view, &server->views, link) {
+        if (!view->mapped || view->minimized || view->fullscreen || !managedView(view) || !showProcessStats(view)) {
+            continue;
+        }
+        const struct ProcessStats stats = readProcessStats(view);
+        const struct ProcessStats previous = view->processStats;
+        if (!stats.available || stats.pid != previous.pid || stats.startTicks != previous.startTicks) {
+            cancelKillConfirmation(view);
+        }
+        view->processStats = stats;
+        if (view->resizeBarDirty || stats.pid != previous.pid || stats.available != previous.available ||
+            stats.virtualBytes != previous.virtualBytes || stats.residentBytes != previous.residentBytes ||
+            stats.sharedAvailable != previous.sharedAvailable || stats.sharedBytes != previous.sharedBytes ||
+            stats.cpuPercent != previous.cpuPercent || stats.cpuSeconds != previous.cpuSeconds) {
+            view->resizeBarDirty = true;
+            updateDecoration(view);
+        }
+    }
+    wl_event_source_timer_update(server->processStatsTimer, 1000);
+    return 0;
+}
+
 static void updateResizeBar(
     struct View *view,
     int width,
@@ -455,17 +666,34 @@ static void updateResizeBar(
         wlr_scene_node_set_enabled(&view->resizeBar->node, false);
         return;
     }
-    if (view->resizeBarWidth != width) {
+    const bool resizable = resizeGripEdges(view) != 0;
+    if (view->resizeBarWidth != width || view->resizeBarResizable != resizable || view->resizeBarDirty) {
         struct DecorationBuffer *buffer = calloc(1, sizeof(*buffer) + (size_t)width * height * 4);
         if (!buffer) {
             wlr_scene_node_set_enabled(&view->resizeBar->node, false);
             return;
         }
         wlr_buffer_init(&buffer->base, &decorationBufferImpl, width, height);
-        etabli_draw_resize_bar(buffer->pixels, width);
+        etabli_draw_resize_bar(
+            buffer->pixels,
+            width,
+            resizable,
+            showProcessStats(view),
+            canKillViewProcess(view),
+            view->server->killConfirmation == view,
+            (long)view->processStats.pid,
+            view->processStats.available,
+            view->processStats.virtualBytes,
+            view->processStats.residentBytes,
+            view->processStats.sharedAvailable,
+            view->processStats.sharedBytes,
+            view->processStats.cpuPercent,
+            view->processStats.cpuSeconds);
         wlr_scene_buffer_set_buffer(view->resizeBar, &buffer->base);
         wlr_buffer_drop(&buffer->base);
         view->resizeBarWidth = width;
+        view->resizeBarResizable = resizable;
+        view->resizeBarDirty = false;
     }
     wlr_scene_node_set_position(&view->resizeBar->node, -borderSize, view->decorationHeight);
     wlr_scene_node_set_enabled(&view->resizeBar->node, true);
@@ -477,7 +705,7 @@ static void updateDecoration(struct View *view) {
     }
     const int titleHeight = viewTitleHeight(view);
     const int borderSize = viewBorderSize(view);
-    const int resizeBarHeight = resizeGripEdges(view) ? etabli_resize_bar_height() : 0;
+    const int resizeBarHeight = viewResizeBarHeight(view);
     if (!titleHeight && !borderSize && !resizeBarHeight) {
         if (view->decoration) {
             wlr_scene_node_set_enabled(&view->decoration->node, false);
@@ -651,11 +879,13 @@ static void fitView(struct View *view) {
     const int borderSize = viewBorderSize(view);
     const int titleHeight = viewTitleHeight(view);
     const int top = titleHeight ? titleHeight : borderSize;
-    if (box.width > 2 * borderSize && box.height > top + borderSize) {
+    const int barHeight = viewResizeBarHeight(view);
+    const int bottom = barHeight ? barHeight : borderSize;
+    if (box.width > 2 * borderSize && box.height > top + bottom) {
         box.x += borderSize;
         box.y += top;
         box.width -= 2 * borderSize;
-        box.height -= top + borderSize;
+        box.height -= top + bottom;
     }
     if (box.width > 0 && box.height > 0) {
         configureView(view, &box);
@@ -674,6 +904,9 @@ static void setViewState(
     }
     view->maximized = maximized;
     view->fullscreen = fullscreen;
+    if (fullscreen) {
+        cancelKillConfirmation(view);
+    }
     struct wlr_scene_tree *parent = fullscreen ? view->server->fullscreen : view->server->windows;
     if (view->tree->node.parent != parent) {
         wlr_scene_node_reparent(&view->tree->node, parent);
@@ -742,6 +975,9 @@ static void setMinimized(
     struct View *view,
     bool minimized) {
     view->minimized = minimized;
+    if (minimized) {
+        cancelKillConfirmation(view);
+    }
     wlr_scene_node_set_enabled(&view->tree->node, view->mapped && !minimized);
 #ifdef ETABLI_XWAYLAND
     if (view->xsurface) {
@@ -760,6 +996,7 @@ static void focus(
     struct View *previous = server->focused;
     server->focused = view;
     if (previous && previous != view) {
+        cancelKillConfirmation(previous);
         activateView(previous, false);
         updateDecoration(previous);
     }
@@ -916,6 +1153,13 @@ static void viewAppId(
     void *data) {
     struct View *view = wl_container_of(listener, view, appId);
     updateMetadata(view);
+    if (!showProcessStats(view)) {
+        cancelKillConfirmation(view);
+    }
+    view->resizeBarDirty = true;
+    if (view->mapped && view->maximized && !view->fullscreen && managedView(view)) {
+        fitView(view);
+    }
     updateDecoration(view);
 }
 
@@ -940,7 +1184,8 @@ static void viewMap(
         const int titleHeight = viewTitleHeight(view);
         const int top = titleHeight ? titleHeight : borderSize;
         int availableX = output->usable.width - box.width - 2 * borderSize;
-        const int bottom = resizeGripEdges(view) ? etabli_resize_bar_height() : borderSize;
+        const int barHeight = viewResizeBarHeight(view);
+        const int bottom = barHeight ? barHeight : borderSize;
         int availableY = output->usable.height - box.height - top - bottom;
         box.x = output->usable.x + borderSize;
         box.y = output->usable.y + top;
@@ -971,8 +1216,11 @@ static void viewMap(
 }
 
 static void hideView(struct View *view) {
+    cancelKillConfirmation(view);
     view->mapped = false;
     view->minimized = false;
+    view->processStats = (struct ProcessStats){0};
+    view->resizeBarDirty = true;
     if (view->tree) {
         wlr_scene_node_set_enabled(&view->tree->node, false);
     }
@@ -1102,6 +1350,7 @@ static void viewDestroy(
     struct wl_listener *listener,
     void *data) {
     struct View *view = wl_container_of(listener, view, destroy);
+    cancelKillConfirmation(view);
     if (view->decorationActions) {
         wl_resource_set_user_data(view->decorationActions, NULL);
     }
@@ -1871,9 +2120,19 @@ static bool decorationButton(
         }
         focus(server, view, NULL);
         if (node == &view->resizeBar->node) {
-            const uint32_t edges = resizeBarEdgesAt(view, node, x);
-            if (edges) {
-                beginGrab(view, edges, true);
+            const int action = etabli_resize_bar_process_action(
+                view->resizeBarWidth,
+                resizeGripEdges(view) != 0,
+                canKillViewProcess(view),
+                server->killConfirmation == view,
+                x);
+            if (action != RESIZE_BAR_PROCESS_NONE) {
+                handleResizeBarProcessAction(view, action);
+            } else {
+                const uint32_t edges = resizeBarEdgesAt(view, node, x);
+                if (edges) {
+                    beginGrab(view, edges, true);
+                }
             }
         } else if (node == &view->titleBar->node) {
             const int action = etabli_decoration_action(view->decorationWidth, x, y, view->decorationActions != NULL);
@@ -2107,11 +2366,12 @@ static void reapDesktop(pid_t pid) {
 int etabli_run_wlroots(
     const char *displayFile,
     const char *sessionLauncher) {
-    struct Server server = {0};
+    struct Server server = {.killProcessFd = -1};
     wl_list_init(&server.outputs);
     wl_list_init(&server.views);
     wl_list_init(&server.layerSurfaces);
     struct DesktopSession desktop = {.outputs = &server.outputs, .launcher = sessionLauncher};
+    server.desktopSession = &desktop;
     int status = 1;
     struct wlr_backend *backend = NULL;
     wlr_log_init(WLR_INFO, NULL);
@@ -2212,12 +2472,22 @@ int etabli_run_wlroots(
     } else if (!publishSocket(displayFile, socket, xDisplay)) {
         goto cleanup;
     }
+    server.processStatsTimer = wl_event_loop_add_timer(loop, refreshProcessStats, &server);
+    if (!server.processStatsTimer || wl_event_source_timer_update(server.processStatsTimer, 1000) < 0) {
+        wlr_log(WLR_ERROR, "Could not schedule window process statistics");
+    }
     status = 0;
     wl_display_run(server.display);
 
 cleanup:
+    if (server.killConfirmation) {
+        cancelKillConfirmation(server.killConfirmation);
+    }
     if (status != 0) {
         wlr_log(WLR_ERROR, "Could not start the Établi compositor");
+    }
+    if (server.processStatsTimer) {
+        wl_event_source_remove(server.processStatsTimer);
     }
     if (desktop.watch) {
         wl_event_source_remove(desktop.watch);
