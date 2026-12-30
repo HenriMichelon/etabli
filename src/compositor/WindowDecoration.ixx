@@ -9,6 +9,7 @@ export module etabli.compositor.window_decoration;
 
 import std;
 import etabli.locale;
+import etabli.preferences_store;
 import etabli.window_decoration_metrics;
 
 namespace {
@@ -64,46 +65,19 @@ namespace {
         std::string closeIcon = "x.svg";
     };
 
-    Appearance loadAppearance() {
+    Appearance loadAppearance(
+        json_object *theme,
+        const std::filesystem::path &root) {
         Appearance appearance;
-        std::error_code error;
-        auto root = std::filesystem::read_symlink("/proc/self/exe", error).parent_path();
-        if (root.filename() == "bin") {
-            root = root.parent_path();
-        }
         appearance.icons = root / "icons";
-        std::filesystem::path config;
-        if (const auto *xdg = std::getenv("XDG_CONFIG_HOME")) {
-            config = xdg;
-        }
-        if (!config.is_absolute()) {
-            if (const auto *home = std::getenv("HOME")) {
-                config = std::filesystem::path(home) / ".config";
-            }
-        }
-        Json preference{json_object_from_file((config / "etabli/theme.json").c_str()), json_object_put};
-        const auto *selected = json_object_get_string(field(preference.get(), "theme"));
-        std::filesystem::path themeName = selected && *selected ? selected : "etabli3d";
-        if (!std::ranges::all_of(themeName.native(), [](char character) {
-                return (character >= 'a' && character <= 'z') || (character >= 'A' && character <= 'Z') ||
-                       (character >= '0' && character <= '9') || character == '-' || character == '_';
-            })) {
-            themeName = "etabli3d";
-        }
-        Json theme{
-            json_object_from_file((root / "themes" / themeName.replace_extension(".json")).c_str()),
-            json_object_put};
-        if (!theme) {
-            theme.reset(json_object_from_file((root / "themes/etabli3d.json").c_str()));
-        }
         if (!theme) {
             return appearance;
         }
-        if (const auto *name = json_object_get_string(field(theme.get(), "style"))) {
+        if (const auto *name = json_object_get_string(field(theme, "style"))) {
             appearance.material = std::string_view{name} == "material";
         }
-        auto *colors = field(theme.get(), "colors");
-        auto *desktop = field(theme.get(), "etabli");
+        auto *colors = field(theme, "colors");
+        auto *desktop = field(theme, "etabli");
         auto *layout = field(desktop, "layout");
         appearance.title = color(field(colors, "foreground"), appearance.title);
         appearance.button = color(field(colors, "button"), appearance.title);
@@ -130,13 +104,13 @@ namespace {
         auto *icon = field(layout, "categoryCloseIconSize");
         appearance.metrics.titleButtonSize = length(item(button, 1), appearance.metrics.titleButtonSize);
         appearance.metrics.titleIconSize = length(item(icon, 1), appearance.metrics.titleIconSize);
-        if (auto *stroke = field(field(theme.get(), "sizes"), "iconStrokeWidth")) {
+        if (auto *stroke = field(field(theme, "sizes"), "iconStrokeWidth")) {
             appearance.iconStroke = json_object_get_double(stroke);
         }
-        if (auto *scale = field(field(theme.get(), "fonts"), "interfaceScale")) {
+        if (auto *scale = field(field(theme, "fonts"), "interfaceScale")) {
             appearance.fontScale = json_object_get_double(scale);
         }
-        auto *close = field(field(theme.get(), "icons"), "close");
+        auto *close = field(field(theme, "icons"), "close");
         if (!close) {
             close = field(field(desktop, "icons"), "close");
         }
@@ -146,10 +120,83 @@ namespace {
         return appearance;
     }
 
-    const Appearance &appearance() {
-        static const Appearance value = loadAppearance();
-        return value;
+    struct AppearanceState {
+        std::filesystem::path root;
+        std::filesystem::path preferencePath;
+        std::optional<std::string> preferenceSource;
+        std::optional<std::string> themeSource;
+        std::string themeName = "etabli3d";
+        Appearance value;
+    };
+
+    std::optional<std::string> readFile(const std::filesystem::path &path) {
+        if (path.empty()) {
+            return std::nullopt;
+        }
+        std::ifstream input{path, std::ios::binary};
+        if (!input) {
+            return std::nullopt;
+        }
+        return std::string{std::istreambuf_iterator<char>{input}, std::istreambuf_iterator<char>{}};
     }
+
+    bool refreshAppearance(AppearanceState &state) {
+        if (auto source = readFile(state.preferencePath); source != state.preferenceSource) {
+            state.preferenceSource = std::move(source);
+            if (!state.preferenceSource) {
+                state.themeName = "etabli3d";
+            } else {
+                Json preference{json_tokener_parse(state.preferenceSource->c_str()), json_object_put};
+                if (json_object_is_type(preference.get(), json_type_object)) {
+                    const auto *selected = json_object_get_string(field(preference.get(), "theme"));
+                    const std::string_view name = selected ? selected : "";
+                    const bool valid = !name.empty() && std::ranges::all_of(name, [](char character) {
+                        return (character >= 'a' && character <= 'z') || (character >= 'A' && character <= 'Z') ||
+                               (character >= '0' && character <= '9') || character == '-' || character == '_';
+                    });
+                    state.themeName = valid ? name : "etabli3d";
+                }
+            }
+        }
+        auto source = readFile(state.root / "themes" / (state.themeName + ".json"));
+        if (!source && state.themeName != "etabli3d") {
+            source = readFile(state.root / "themes/etabli3d.json");
+        }
+        if (source == state.themeSource) {
+            return false;
+        }
+        state.themeSource = std::move(source);
+        Json theme{state.themeSource ? json_tokener_parse(state.themeSource->c_str()) : nullptr, json_object_put};
+        if (state.themeSource && !json_object_is_type(theme.get(), json_type_object)) {
+            return false;
+        }
+        state.value = loadAppearance(theme.get(), state.root);
+        return true;
+    }
+
+    AppearanceState &appearanceState() {
+        static auto state = [] {
+            AppearanceState value;
+            std::error_code error;
+            value.root = std::filesystem::read_symlink("/proc/self/exe", error).parent_path();
+            if (value.root.filename() == "bin") {
+                value.root = value.root.parent_path();
+            }
+            const etabli::PreferencesStore preferences{"etabli", "theme.json"};
+            value.preferencePath = preferences.getPath();
+            if (!refreshAppearance(value)) {
+                const auto fallback = readFile(value.root / "themes/etabli3d.json");
+                Json theme{fallback ? json_tokener_parse(fallback->c_str()) : nullptr, json_object_put};
+                value.value = loadAppearance(
+                    json_object_is_type(theme.get(), json_type_object) ? theme.get() : nullptr,
+                    value.root);
+            }
+            return value;
+        }();
+        return state;
+    }
+
+    const Appearance &appearance() { return appearanceState().value; }
 
     void fill(
         cairo_t *context,
@@ -306,6 +353,8 @@ namespace {
         return std::format("{:.{}f} {}", size, unit == 0 ? 0 : 1, units[unit]);
     }
 }
+
+extern "C" bool etabli_reload_decoration_theme() { return refreshAppearance(appearanceState()); }
 
 extern "C" int etabli_resize_bar_height() { return appearance().metrics.resizeBarHeight; }
 

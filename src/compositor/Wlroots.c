@@ -105,6 +105,7 @@ extern void etabli_draw_decoration(
     bool hasActions,
     bool listView);
 
+extern bool etabli_reload_decoration_theme(void);
 extern void etabli_window_menu_size(
     int *width,
     int *rowHeight);
@@ -192,6 +193,7 @@ struct Server {
     struct View *menuView;
     struct wlr_scene_buffer *menuBuffer;
     struct wlr_box menuBox;
+    double menuAnchorX, menuAnchorY;
     int menuRowHeight, menuHighlight;
     unsigned menuEnabled;
     bool menuGrab;
@@ -331,6 +333,7 @@ static void maybeConfirmLock(struct Server *server);
 static void destroyLockSurface(struct LockSurface *entry);
 static bool managedView(struct View *view);
 static void closeWindowMenu(struct Server *server);
+static void refreshWindowMenuTheme(struct Server *server);
 static void finishGrab(
     struct Server *server,
     uint32_t time);
@@ -833,8 +836,36 @@ static void handleResizeBarProcessAction(
     updateDecoration(view);
 }
 
+static void refreshDecorationTheme(struct Server *server) {
+    const int titleHeight = etabli_decoration_height();
+    const int resizeBarHeight = etabli_resize_bar_height();
+    if (!etabli_reload_decoration_theme()) {
+        return;
+    }
+    const bool dimensionsChanged = titleHeight != etabli_decoration_height() ||
+                                   resizeBarHeight != etabli_resize_bar_height();
+    struct View *view;
+    wl_list_for_each(view, &server->views, link) {
+        view->decorationDirty = true;
+        view->resizeBarDirty = true;
+        if (view->decoration) {
+            for (size_t side = 0; side < 4; ++side) {
+                float color[4];
+                etabli_decoration_border(side == 0, color);
+                wlr_scene_rect_set_color(view->border[side], color);
+            }
+        }
+        if (dimensionsChanged && view->mapped && view->maximized && !view->fullscreen && managedView(view)) {
+            fitView(view);
+        }
+        updateDecoration(view);
+    }
+    refreshWindowMenuTheme(server);
+}
+
 static int refreshProcessStats(void *data) {
     struct Server *server = data;
+    refreshDecorationTheme(server);
     struct View *view;
     wl_list_for_each(view, &server->views, link) {
         if (!view->mapped || view->minimized || view->fullscreen || !managedView(view) || !showProcessStats(view)) {
@@ -2470,15 +2501,37 @@ static bool drawWindowMenu(
         wlr_scene_buffer_set_buffer(server->menuBuffer, &buffer->base);
     } else {
         server->menuBuffer = wlr_scene_buffer_create(server->desktopScene, &buffer->base);
-        if (server->menuBuffer) {
-            wlr_scene_node_set_position(&server->menuBuffer->node, server->menuBox.x, server->menuBox.y);
-        }
     }
     wlr_buffer_drop(&buffer->base);
     if (!server->menuBuffer) {
         return false;
     }
+    wlr_scene_node_set_position(&server->menuBuffer->node, server->menuBox.x, server->menuBox.y);
     server->menuHighlight = highlighted;
+    return true;
+}
+
+static bool layoutWindowMenu(struct Server *server) {
+    const struct wlr_box output = closestOutputBox(server, server->menuAnchorX, server->menuAnchorY);
+    if (output.width < 3 || output.height < WINDOW_MENU_ACTION_COUNT + 2) {
+        return false;
+    }
+    int width, rowHeight;
+    etabli_window_menu_size(&width, &rowHeight);
+    if (width > output.width) {
+        width = output.width;
+    }
+    const int maxRowHeight = (output.height - 2) / WINDOW_MENU_ACTION_COUNT;
+    if (rowHeight > maxRowHeight) {
+        rowHeight = maxRowHeight;
+    }
+    const int height = rowHeight * WINDOW_MENU_ACTION_COUNT + 2;
+    server->menuRowHeight = rowHeight;
+    server->menuBox = (struct wlr_box){
+        clampPosition(server->menuAnchorX, output.x, output.x + output.width - width),
+        clampPosition(server->menuAnchorY, output.y, output.y + output.height - height),
+        width,
+        height};
     return true;
 }
 
@@ -2491,29 +2544,14 @@ static void openWindowMenu(
         exclusiveKeyboardLayer(server)) {
         return;
     }
-    const struct wlr_box output = closestOutputBox(server, x, y);
-    if (output.width < 3 || output.height < WINDOW_MENU_ACTION_COUNT + 2) {
+    closeWindowMenu(server);
+    server->menuAnchorX = x;
+    server->menuAnchorY = y;
+    if (!layoutWindowMenu(server)) {
         return;
     }
-    closeWindowMenu(server);
     focus(server, view, NULL);
-    int width, rowHeight;
-    etabli_window_menu_size(&width, &rowHeight);
-    if (width > output.width) {
-        width = output.width;
-    }
-    const int maxRowHeight = (output.height - 2) / WINDOW_MENU_ACTION_COUNT;
-    if (rowHeight > maxRowHeight) {
-        rowHeight = maxRowHeight;
-    }
-    const int height = rowHeight * WINDOW_MENU_ACTION_COUNT + 2;
     server->menuView = view;
-    server->menuRowHeight = rowHeight;
-    server->menuBox = (struct wlr_box){
-        clampPosition(x, output.x, output.x + output.width - width),
-        clampPosition(y, output.y, output.y + output.height - height),
-        width,
-        height};
     server->menuEnabled = (1u << WINDOW_MENU_ACTION_COUNT) - 1;
     if (view->maximized || view->fullscreen) {
         server->menuEnabled &= ~(1u << WINDOW_MENU_MOVE);
@@ -2536,6 +2574,17 @@ static int windowMenuRowAtCursor(struct Server *server) {
     }
     const int row = (int)(y - box->y - 1) / server->menuRowHeight;
     return server->menuEnabled & (1u << row) ? row : -1;
+}
+
+static void refreshWindowMenuTheme(struct Server *server) {
+    if (!server->menuView) {
+        return;
+    }
+    const bool pointerInMenu = wlr_box_contains_point(&server->menuBox, server->cursor->x, server->cursor->y);
+    if (!layoutWindowMenu(server) ||
+        !drawWindowMenu(server, pointerInMenu ? windowMenuRowAtCursor(server) : server->menuHighlight)) {
+        closeWindowMenu(server);
+    }
 }
 
 static void runWindowMenuAction(
