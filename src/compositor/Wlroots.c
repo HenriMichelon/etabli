@@ -142,6 +142,10 @@ struct Server {
     struct wlr_scene_tree *layers[4], *windows, *fullscreen;
     struct wl_list outputs, views, layerSurfaces;
     struct View *focused, *grabbed, *killConfirmation;
+    struct View *titleClickView;
+    double titleClickX, titleClickY;
+    uint32_t titleClickTime;
+    bool titleClickPressed, titleClickDouble;
     int killProcessFd;
     struct wl_event_source *processStatsTimer;
     const struct DesktopSession *desktopSession;
@@ -1257,6 +1261,9 @@ static void viewMap(
 
 static void hideView(struct View *view) {
     cancelKillConfirmation(view);
+    if (view->server->titleClickView == view) {
+        view->server->titleClickView = NULL;
+    }
     view->mapped = false;
     view->minimized = false;
     view->processStats = (struct ProcessStats){0};
@@ -2045,6 +2052,13 @@ static uint32_t resizeBarEdgesAt(
 static void cursorMoved(
     struct Server *server,
     uint32_t time) {
+    if (server->titleClickView && server->titleClickPressed) {
+        const double dx = server->cursor->x - server->titleClickX;
+        const double dy = server->cursor->y - server->titleClickY;
+        if (dx <= -1 || dx >= 1 || dy <= -1 || dy >= 1) {
+            server->titleClickView = NULL;
+        }
+    }
     if (server->grabbed) {
         updateGrab(server);
         return;
@@ -2143,7 +2157,8 @@ static void finishGrab(
 
 static bool decorationButton(
     struct Server *server,
-    uint32_t button) {
+    uint32_t button,
+    uint32_t time) {
     double x, y;
     struct wlr_scene_node
         *node = wlr_scene_node_at(&server->scene->tree.node, server->cursor->x, server->cursor->y, &x, &y);
@@ -2157,9 +2172,13 @@ static bool decorationButton(
         }
         server->shortcutButton = button;
         if (button != BTN_LEFT) {
+            server->titleClickView = NULL;
             return true;
         }
         focus(server, view, NULL);
+        if (node != &view->titleBar->node) {
+            server->titleClickView = NULL;
+        }
         if (node == &view->resizeBar->node) {
             const int action = etabli_resize_bar_process_action(
                 view->resizeBarWidth,
@@ -2177,6 +2196,21 @@ static bool decorationButton(
             }
         } else if (node == &view->titleBar->node) {
             const int action = etabli_decoration_action(view->decorationWidth, x, y, view->decorationActions != NULL);
+            if (action != DECORATION_MOVE || y < 1) {
+                server->titleClickView = NULL;
+            } else {
+                const uint32_t doubleClickInterval = 400;
+                const double dx = server->cursor->x - server->titleClickX;
+                const double dy = server->cursor->y - server->titleClickY;
+                server->titleClickDouble = server->titleClickView == view && !server->titleClickPressed &&
+                                           time - server->titleClickTime <= doubleClickInterval &&
+                                           dx * dx + dy * dy <= 16;
+                server->titleClickView = view;
+                server->titleClickPressed = true;
+                server->titleClickTime = time;
+                server->titleClickX = server->cursor->x;
+                server->titleClickY = server->cursor->y;
+            }
             switch (action) {
             case DECORATION_CLOSE:
                 closeView(view);
@@ -2233,13 +2267,23 @@ static void cursorButton(
         if (server->grabbed) {
             finishGrab(server, event->time_msec);
         }
+        if (event->button == BTN_LEFT && server->titleClickView && server->titleClickPressed) {
+            struct View *view = server->titleClickView;
+            server->titleClickPressed = false;
+            if (server->titleClickDouble) {
+                server->titleClickView = NULL;
+                setViewState(view, !view->maximized, false, NULL);
+                cursorMoved(server, event->time_msec);
+            }
+        }
         return;
     }
     if (event->state == WL_POINTER_BUTTON_STATE_PRESSED && !server->grabbed) {
         cursorMoved(server, event->time_msec);
-        if (decorationButton(server, event->button)) {
+        if (decorationButton(server, event->button, event->time_msec)) {
             return;
         }
+        server->titleClickView = NULL;
         struct wlr_surface *surface = server->seat->pointer_state.focused_surface;
         if (surface) {
             surface = wlr_surface_get_root_surface(surface);
