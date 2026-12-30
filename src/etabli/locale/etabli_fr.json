@@ -1,5 +1,5 @@
 {
-    "etabli_process_statistics": "PID {} - Virt. {} - Rés. {} - Part. {} - CPU {} - Temps CPU {}",
+    "etabli_process_statistics": "PID {} - RAM {} - CPU {} - Temps CPU {}",
     "etabli_process_force_stop_confirmation": "Forcer l’arrêt du processus PID {} ?",
     "etabli_summary_item": "{} élément",
     "etabli_summary_items": "{} éléments",

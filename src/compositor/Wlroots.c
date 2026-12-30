@@ -17,17 +17,22 @@
 #include <wlr/backend.h>
 #include <wlr/interfaces/wlr_buffer.h>
 #include <wlr/render/allocator.h>
+#include <wlr/render/pass.h>
+#include <wlr/render/swapchain.h>
 #include <wlr/render/wlr_renderer.h>
 #include <wlr/types/wlr_compositor.h>
 #include <wlr/types/wlr_cursor.h>
 #include <wlr/types/wlr_damage_ring.h>
 #include <wlr/types/wlr_data_device.h>
 #include <wlr/types/wlr_foreign_toplevel_management_v1.h>
+#include <wlr/types/wlr_fractional_scale_v1.h>
 #include <wlr/types/wlr_input_device.h>
 #include <wlr/types/wlr_keyboard.h>
 #include <wlr/types/wlr_layer_shell_v1.h>
 #include <wlr/types/wlr_output.h>
 #include <wlr/types/wlr_output_layout.h>
+#include <wlr/types/wlr_output_management_v1.h>
+#include <wlr/types/wlr_output_swapchain_manager.h>
 #include <wlr/types/wlr_pointer.h>
 #include <wlr/types/wlr_pointer_gestures_v1.h>
 #include <wlr/types/wlr_primary_selection.h>
@@ -42,6 +47,7 @@
 #include <wlr/types/wlr_tablet_tool.h>
 #include <wlr/types/wlr_tablet_v2.h>
 #include <wlr/types/wlr_touch.h>
+#include <wlr/types/wlr_viewporter.h>
 #include <wlr/types/wlr_xcursor_manager.h>
 #include <wlr/types/wlr_xdg_activation_v1.h>
 #include <wlr/types/wlr_xdg_decoration_v1.h>
@@ -157,7 +163,7 @@ struct DecorationRequest {
 
 struct DesktopSession {
     struct wl_display *display;
-    struct wl_list *outputs;
+    struct Server *server;
     struct wl_event_source *watch;
     const char *launcher;
     pid_t pid;
@@ -166,6 +172,10 @@ struct DesktopSession {
 
 struct Server {
     struct wl_display *display;
+    struct wlr_backend *backend;
+    struct wlr_output_manager_v1 *outputManager;
+    struct wl_event_source *outputConfigurationIdle;
+    bool applyingOutputConfiguration;
     struct wlr_scene *scene;
     struct wlr_output_layout *layout;
     struct wlr_scene_output_layout *sceneLayout;
@@ -214,6 +224,7 @@ struct Server {
     struct wl_listener xsurface;
 #endif
     struct wl_listener outputLayout, layer, activation;
+    struct wl_listener outputApply, outputTest;
     struct wl_listener output, input, toplevel, decoration;
     struct wl_listener motion, absoluteMotion, button, axis, frame, selection, cursorRequest;
     struct wl_listener primarySelection, dragRequest, dragStart, dragIconDestroy;
@@ -228,6 +239,7 @@ struct Output {
     struct wlr_output *device;
     struct wl_list link;
     struct wlr_box usable;
+    int layoutX, layoutY;
     struct wlr_scene_output *sceneOutput;
     struct LockSurface *lockSurface;
     uint32_t lockCommitSeq;
@@ -328,6 +340,13 @@ struct Layer {
 };
 
 static void arrange(struct Server *server);
+static void scheduleOutputConfiguration(struct Server *server);
+static bool synchronizeOutputLayout(
+    struct Server *server,
+    const struct wlr_output_configuration_v1 *positions);
+static bool commitBackendOutputState(
+    struct Output *output,
+    const struct wlr_output_state *state);
 static void updateLockLayout(struct Server *server);
 static void maybeConfirmLock(struct Server *server);
 static void destroyLockSurface(struct LockSurface *entry);
@@ -355,10 +374,26 @@ static void listen(
     wl_signal_add(signal, listener);
 }
 
+static void notifyFractionalScale(
+    struct wlr_scene_buffer *buffer,
+    int x,
+    int y,
+    void *data) {
+    const struct wlr_scene_output *output = data;
+    if (buffer->primary_output != output) {
+        return;
+    }
+    struct wlr_scene_surface *surface = wlr_scene_surface_try_from_buffer(buffer);
+    if (surface) {
+        wlr_fractional_scale_v1_notify_scale(surface->surface, output->output->scale);
+    }
+}
+
 static void outputFrame(
     struct wl_listener *listener,
     void *data) {
     struct Output *output = wl_container_of(listener, output, frame);
+    wlr_scene_output_for_each_buffer(output->sceneOutput, notifyFractionalScale, output->sceneOutput);
     bool fullscreenVisible = false;
     struct View *view;
     wl_list_for_each(view, &output->server->views, link) {
@@ -430,31 +465,17 @@ static void outputRequestState(
     void *data) {
     struct wlr_output_event_request_state *event = data;
     struct Output *output = wl_container_of(listener, output, requestState);
-    if (output->server->locked && (event->state->committed & WLR_OUTPUT_STATE_BUFFER)) {
-        return;
-    }
-    if (wlr_output_commit_state(event->output, event->state)) {
-        if (output->server->locked && (event->state->committed & WLR_OUTPUT_STATE_ENABLED)) {
-            output->lockCommitPending = false;
-            output->lockPresented = false;
-            if (output->device->enabled) {
-                wlr_output_schedule_frame(output->device);
-            }
-        }
-        arrange(output->server);
+    struct Server *server = output->server;
+    server->applyingOutputConfiguration = true;
+    const bool committed = commitBackendOutputState(output, event->state);
+    server->applyingOutputConfiguration = false;
+    if (committed) {
+        synchronizeOutputLayout(server, NULL);
     }
 }
 
-static void outputDestroy(
-    struct wl_listener *listener,
-    void *data) {
-    struct Output *output = wl_container_of(listener, output, destroy);
+static void detachOutputContent(struct Output *output) {
     struct Server *server = output->server;
-    closeWindowMenu(server);
-    wl_list_remove(&output->link);
-    if (output->lockSurface) {
-        destroyLockSurface(output->lockSurface);
-    }
     struct Layer *layer, *next;
     wl_list_for_each_safe(layer, next, &server->layerSurfaces, link) {
         if (layer->output == output) {
@@ -470,6 +491,19 @@ static void outputDestroy(
             }
         }
     }
+}
+
+static void outputDestroy(
+    struct wl_listener *listener,
+    void *data) {
+    struct Output *output = wl_container_of(listener, output, destroy);
+    struct Server *server = output->server;
+    closeWindowMenu(server);
+    wl_list_remove(&output->link);
+    if (output->lockSurface) {
+        destroyLockSurface(output->lockSurface);
+    }
+    detachOutputContent(output);
     wl_list_remove(&output->frame.link);
     wl_list_remove(&output->precommit.link);
     wl_list_remove(&output->present.link);
@@ -478,6 +512,7 @@ static void outputDestroy(
     free(output);
     server->recoverWindowPositions = true;
     arrange(server);
+    scheduleOutputConfiguration(server);
 }
 
 static void newOutput(
@@ -486,18 +521,6 @@ static void newOutput(
     struct Server *server = wl_container_of(listener, server, output);
     struct wlr_output *device = data;
     if (!wlr_output_init_render(device, server->allocator, server->renderer)) {
-        return;
-    }
-    struct wlr_output_state state;
-    wlr_output_state_init(&state);
-    wlr_output_state_set_enabled(&state, true);
-    struct wlr_output_mode *mode = wlr_output_preferred_mode(device);
-    if (mode) {
-        wlr_output_state_set_mode(&state, mode);
-    }
-    bool enabled = wlr_output_commit_state(device, &state);
-    wlr_output_state_finish(&state);
-    if (!enabled) {
         return;
     }
     struct Output *output = calloc(1, sizeof(*output));
@@ -511,35 +534,369 @@ static void newOutput(
         free(output);
         return;
     }
-    struct wlr_output_layout_output *layoutOutput = wlr_output_layout_add_auto(server->layout, device);
-    if (!layoutOutput) {
-        wlr_scene_output_destroy(output->sceneOutput);
-        free(output);
-        return;
+    struct wlr_output_state state;
+    wlr_output_state_init(&state);
+    wlr_output_state_set_enabled(&state, true);
+    struct wlr_output_mode *mode = wlr_output_preferred_mode(device);
+    if (mode) {
+        wlr_output_state_set_mode(&state, mode);
     }
-    wlr_scene_output_layout_add_output(server->sceneLayout, layoutOutput, output->sceneOutput);
+    if (!commitBackendOutputState(output, &state)) {
+        wlr_log(WLR_ERROR, "Could not enable output %s with its default mode", device->name);
+    }
+    wlr_output_state_finish(&state);
     listen(&device->events.frame, &output->frame, outputFrame);
     listen(&device->events.precommit, &output->precommit, outputPrecommit);
     listen(&device->events.present, &output->present, outputPresent);
     listen(&device->events.request_state, &output->requestState, outputRequestState);
     listen(&device->events.destroy, &output->destroy, outputDestroy);
     wl_list_insert(server->outputs.prev, &output->link);
-    arrange(server);
-    if (server->locked) {
-        wlr_output_schedule_frame(device);
+    synchronizeOutputLayout(server, NULL);
+}
+
+static struct Output *lookupOutput(
+    struct Server *server,
+    struct wlr_output *device) {
+    struct Output *output;
+    wl_list_for_each(output, &server->outputs, link) {
+        if (output->device == device) {
+            return output;
+        }
     }
+    return NULL;
 }
 
 static struct Output *findOutput(
     struct Server *server,
     struct wlr_output *preferred) {
+    struct Output *fallback = NULL;
     struct Output *output;
     wl_list_for_each(output, &server->outputs, link) {
+        if (!output->device->enabled || !wlr_output_layout_get(server->layout, output->device)) {
+            continue;
+        }
         if (output->device == preferred) {
             return output;
         }
+        if (!fallback) {
+            fallback = output;
+        }
     }
-    return wl_list_empty(&server->outputs) ? NULL : wl_container_of(server->outputs.next, output, link);
+    return fallback;
+}
+
+static struct wlr_output_configuration_v1 *currentOutputConfiguration(struct Server *server) {
+    struct wlr_output_configuration_v1 *config = wlr_output_configuration_v1_create();
+    if (!config) {
+        return NULL;
+    }
+    struct Output *output;
+    wl_list_for_each(output, &server->outputs, link) {
+        struct wlr_output_configuration_head_v1 *head = wlr_output_configuration_head_v1_create(config, output->device);
+        if (!head) {
+            wlr_output_configuration_v1_destroy(config);
+            return NULL;
+        }
+        struct wlr_output_layout_output *layoutOutput = wlr_output_layout_get(server->layout, output->device);
+        head->state.x = layoutOutput ? layoutOutput->x : output->layoutX;
+        head->state.y = layoutOutput ? layoutOutput->y : output->layoutY;
+    }
+    return config;
+}
+
+static void publishOutputConfiguration(void *data) {
+    struct Server *server = data;
+    server->outputConfigurationIdle = NULL;
+    struct wlr_output_configuration_v1 *config = currentOutputConfiguration(server);
+    if (config) {
+        wlr_output_manager_v1_set_configuration(server->outputManager, config);
+    }
+}
+
+static void scheduleOutputConfiguration(struct Server *server) {
+    if (server->outputManager && !server->outputConfigurationIdle) {
+        server->outputConfigurationIdle = wl_event_loop_add_idle(
+            wl_display_get_event_loop(server->display),
+            publishOutputConfiguration,
+            server);
+    }
+}
+
+static const struct wlr_output_head_v1_state *findOutputHead(
+    const struct wlr_output_configuration_v1 *config,
+    const struct wlr_output *device) {
+    if (config) {
+        const struct wlr_output_configuration_head_v1 *head;
+        wl_list_for_each(head, &config->heads, link) {
+            if (head->state.output == device) {
+                return &head->state;
+            }
+        }
+    }
+    return NULL;
+}
+
+static bool synchronizeOutputLayout(
+    struct Server *server,
+    const struct wlr_output_configuration_v1 *positions) {
+    bool complete = true;
+    server->applyingOutputConfiguration = true;
+    struct Output *output;
+    wl_list_for_each(output, &server->outputs, link) {
+        struct wlr_output_layout_output *layoutOutput = wlr_output_layout_get(server->layout, output->device);
+        if (!output->device->enabled && layoutOutput) {
+            output->layoutX = layoutOutput->x;
+            output->layoutY = layoutOutput->y;
+            detachOutputContent(output);
+            wlr_output_layout_remove(server->layout, output->device);
+        }
+    }
+    wl_list_for_each(output, &server->outputs, link) {
+        if (!output->device->enabled) {
+            output->lockCommitPending = false;
+            output->lockPresented = false;
+            continue;
+        }
+        struct wlr_output_layout_output *layoutOutput = wlr_output_layout_get(server->layout, output->device);
+        const bool needsAttach = !layoutOutput;
+        const struct wlr_output_head_v1_state *head = findOutputHead(positions, output->device);
+        if (head && head->enabled) {
+            layoutOutput = wlr_output_layout_add(server->layout, output->device, head->x, head->y);
+        } else if (needsAttach) {
+            layoutOutput = wlr_output_layout_add_auto(server->layout, output->device);
+        }
+        if (!layoutOutput) {
+            complete = false;
+        } else if (needsAttach) {
+            wlr_scene_output_layout_add_output(server->sceneLayout, layoutOutput, output->sceneOutput);
+        }
+        if (server->locked) {
+            output->lockCommitPending = false;
+            output->lockPresented = false;
+        }
+        wlr_damage_ring_add_whole(&output->sceneOutput->damage_ring);
+        wlr_output_schedule_frame(output->device);
+    }
+    server->applyingOutputConfiguration = false;
+    server->recoverWindowPositions = true;
+    closeWindowMenu(server);
+    arrange(server);
+    scheduleOutputConfiguration(server);
+    return complete;
+}
+
+static bool validOutputConfiguration(
+    struct Server *server,
+    const struct wlr_output_configuration_v1 *config) {
+    if (wl_list_length(&config->heads) != wl_list_length(&server->outputs)) {
+        return false;
+    }
+    double left = INT32_MAX, top = INT32_MAX, right = INT32_MIN, bottom = INT32_MIN;
+    const struct wlr_output_configuration_head_v1 *head;
+    wl_list_for_each(head, &config->heads, link) {
+        const struct wlr_output_head_v1_state *state = &head->state;
+        if (!lookupOutput(server, state->output)) {
+            return false;
+        }
+        if (!state->enabled) {
+            continue;
+        }
+        if (!isfinite(state->scale) || state->scale <= 0 ||
+            (unsigned)state->transform > WL_OUTPUT_TRANSFORM_FLIPPED_270) {
+            return false;
+        }
+        const int width = state->mode ? state->mode->width : state->custom_mode.width;
+        const int height = state->mode ? state->mode->height : state->custom_mode.height;
+        const bool rotated = state->transform & 1;
+        const double logicalWidth = (rotated ? height : width) / (double)state->scale;
+        const double logicalHeight = (rotated ? width : height) / (double)state->scale;
+        const double endX = (double)state->x + logicalWidth;
+        const double endY = (double)state->y + logicalHeight;
+        if (logicalWidth < 1 || logicalHeight < 1 || logicalWidth > INT32_MAX || logicalHeight > INT32_MAX ||
+            endX > INT32_MAX || endY > INT32_MAX) {
+            return false;
+        }
+        left = state->x < left ? state->x : left;
+        top = state->y < top ? state->y : top;
+        right = endX > right ? endX : right;
+        bottom = endY > bottom ? endY : bottom;
+    }
+    return right - left <= INT32_MAX && bottom - top <= INT32_MAX;
+}
+
+static bool prepareBlackOutput(
+    struct Server *server,
+    struct wlr_output_state *state,
+    struct wlr_swapchain *swapchain) {
+    struct wlr_buffer *buffer = wlr_swapchain_acquire(swapchain, NULL);
+    if (!buffer) {
+        return false;
+    }
+    struct wlr_render_pass *pass = wlr_renderer_begin_buffer_pass(server->renderer, buffer, NULL);
+    bool rendered = false;
+    if (pass) {
+        const struct wlr_render_rect_options rectangle = {
+            .box = {.width = buffer->width, .height = buffer->height},
+            .color = {.a = 1},
+            .blend_mode = WLR_RENDER_BLEND_MODE_NONE};
+        wlr_render_pass_add_rect(pass, &rectangle);
+        rendered = wlr_render_pass_submit(pass);
+        if (rendered) {
+            wlr_output_state_set_buffer(state, buffer);
+        }
+    }
+    wlr_buffer_unlock(buffer);
+    return rendered;
+}
+
+static bool commitBackendOutputState(
+    struct Output *output,
+    const struct wlr_output_state *state) {
+    struct Server *server = output->server;
+    if (!server->locked) {
+        return wlr_output_commit_state(output->device, state);
+    }
+    if (state->committed & WLR_OUTPUT_STATE_BUFFER) {
+        return false;
+    }
+    const bool enabled = state->committed & WLR_OUTPUT_STATE_ENABLED ? state->enabled : output->device->enabled;
+    if (!enabled) {
+        return wlr_output_commit_state(output->device, state);
+    }
+    struct wlr_output_state secure;
+    wlr_output_state_init(&secure);
+    struct wlr_swapchain *swapchain = NULL;
+    const bool committed = wlr_output_state_copy(&secure, state) &&
+                           wlr_output_configure_primary_swapchain(output->device, &secure, &swapchain) &&
+                           prepareBlackOutput(server, &secure, swapchain) &&
+                           wlr_output_commit_state(output->device, &secure);
+    if (committed) {
+        if (output->device->swapchain != swapchain) {
+            wlr_swapchain_destroy(output->device->swapchain);
+            output->device->swapchain = swapchain;
+        }
+        wlr_swapchain_set_buffer_submitted(swapchain, secure.buffer);
+    } else if (swapchain) {
+        wlr_swapchain_destroy(swapchain);
+    }
+    wlr_output_state_finish(&secure);
+    return committed;
+}
+
+static bool commitOutputConfiguration(
+    struct Server *server,
+    const struct wlr_output_configuration_v1 *config,
+    bool apply,
+    bool *commitAttempted) {
+    size_t count = 0;
+    struct wlr_backend_output_state *states = wlr_output_configuration_v1_build_state(config, &count);
+    if (!states) {
+        return wl_list_empty(&config->heads);
+    }
+    struct wlr_output_swapchain_manager swapchains;
+    wlr_output_swapchain_manager_init(&swapchains, server->backend);
+    bool ok = wlr_output_swapchain_manager_prepare(&swapchains, states, count);
+    if (ok && apply) {
+        for (size_t i = 0; i < count; ++i) {
+            struct wlr_backend_output_state *state = &states[i];
+            struct wlr_swapchain *swapchain = wlr_output_swapchain_manager_get_swapchain(&swapchains, state->output);
+            if (!swapchain) {
+                continue;
+            }
+            struct Output *output = lookupOutput(server, state->output);
+            if (server->locked || !state->output->enabled) {
+                ok = prepareBlackOutput(server, &state->base, swapchain);
+            } else {
+                const struct wlr_scene_output_state_options options = {.swapchain = swapchain};
+                ok = wlr_scene_output_build_state(output->sceneOutput, &state->base, &options);
+            }
+            if (!ok) {
+                break;
+            }
+        }
+        if (ok) {
+            *commitAttempted = true;
+            ok = wlr_backend_commit(server->backend, states, count);
+            if (ok) {
+                for (size_t i = 0; i < count; ++i) {
+                    struct wlr_swapchain *swapchain = wlr_output_swapchain_manager_get_swapchain(
+                        &swapchains,
+                        states[i].output);
+                    if (swapchain && states[i].base.buffer) {
+                        wlr_swapchain_set_buffer_submitted(swapchain, states[i].base.buffer);
+                    }
+                }
+                wlr_output_swapchain_manager_apply(&swapchains);
+            }
+        }
+    }
+    for (size_t i = 0; i < count; ++i) {
+        wlr_output_state_finish(&states[i].base);
+    }
+    wlr_output_swapchain_manager_finish(&swapchains);
+    free(states);
+    return ok;
+}
+
+static void handleOutputConfiguration(
+    struct Server *server,
+    struct wlr_output_configuration_v1 *config,
+    bool apply) {
+    bool ok = validOutputConfiguration(server, config);
+    bool publish = false;
+    if (ok && !apply) {
+        ok = commitOutputConfiguration(server, config, false, NULL);
+    } else if (ok) {
+        struct wlr_output_configuration_v1 *previous = currentOutputConfiguration(server);
+        if (!previous) {
+            ok = false;
+        } else {
+            bool commitAttempted = false;
+            server->applyingOutputConfiguration = true;
+            ok = commitOutputConfiguration(server, config, true, &commitAttempted);
+            if (ok) {
+                ok = synchronizeOutputLayout(server, config);
+            }
+            if (!ok) {
+                if (commitAttempted) {
+                    bool rollbackAttempted = false;
+                    server->applyingOutputConfiguration = true;
+                    if (!commitOutputConfiguration(server, previous, true, &rollbackAttempted)) {
+                        wlr_log(WLR_ERROR, "Could not restore the previous output configuration");
+                    }
+                }
+                synchronizeOutputLayout(server, previous);
+            }
+            publish = true;
+            wlr_output_configuration_v1_destroy(previous);
+        }
+    }
+    if (ok) {
+        wlr_output_configuration_v1_send_succeeded(config);
+    } else {
+        wlr_output_configuration_v1_send_failed(config);
+    }
+    wlr_output_configuration_v1_destroy(config);
+    if (publish) {
+        if (server->outputConfigurationIdle) {
+            wl_event_source_remove(server->outputConfigurationIdle);
+        }
+        publishOutputConfiguration(server);
+    }
+}
+
+static void outputApply(
+    struct wl_listener *listener,
+    void *data) {
+    struct Server *server = wl_container_of(listener, server, outputApply);
+    handleOutputConfiguration(server, data, true);
+}
+
+static void outputTest(
+    struct wl_listener *listener,
+    void *data) {
+    struct Server *server = wl_container_of(listener, server, outputTest);
+    handleOutputConfiguration(server, data, false);
 }
 
 static void setViewOutput(
@@ -1613,6 +1970,10 @@ static void viewCommit(
     if (view->toplevel && view->toplevel->base->initial_commit) {
         view->maximized = false;
         view->fullscreen = false;
+        struct Output *output = findOutput(view->server, view->toplevel->requested.fullscreen_output);
+        if (output) {
+            wlr_fractional_scale_v1_notify_scale(view->surface, output->device->scale);
+        }
         wlr_xdg_toplevel_set_wm_capabilities(
             view->toplevel,
             WLR_XDG_TOPLEVEL_WM_CAPABILITIES_MAXIMIZE | WLR_XDG_TOPLEVEL_WM_CAPABILITIES_FULLSCREEN |
@@ -2033,6 +2394,9 @@ static void recoverWindowPosition(struct View *view) {
 }
 
 static void arrange(struct Server *server) {
+    if (server->applyingOutputConfiguration) {
+        return;
+    }
     updateLockLayout(server);
     struct Output *output;
     bool hasUsableOutput = false;
@@ -2040,6 +2404,9 @@ static void arrange(struct Server *server) {
         struct wlr_box full;
         wlr_output_layout_get_box(server->layout, output->device, &full);
         output->usable = full;
+        if (!output->device->enabled || !wlr_output_layout_get(server->layout, output->device)) {
+            continue;
+        }
         for (int pass = 0; pass < 2; ++pass) {
             for (int level = ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY; level >= ZWLR_LAYER_SHELL_V1_LAYER_BACKGROUND;
                  --level) {
@@ -2081,8 +2448,11 @@ static void layoutChanged(
     struct wl_listener *listener,
     void *data) {
     struct Server *server = wl_container_of(listener, server, outputLayout);
-    closeWindowMenu(server);
-    arrange(server);
+    if (!server->applyingOutputConfiguration) {
+        closeWindowMenu(server);
+        arrange(server);
+        scheduleOutputConfiguration(server);
+    }
 }
 
 static void layerMap(
@@ -2170,8 +2540,8 @@ static void newLayer(
     if (!preferred) {
         preferred = wlr_output_layout_output_at(server->layout, server->cursor->x, server->cursor->y);
     }
-    struct Output *output = findOutput(server, preferred);
-    if (!output) {
+    struct Output *output = surface->output ? lookupOutput(server, surface->output) : findOutput(server, preferred);
+    if (!output || !output->device->enabled || !wlr_output_layout_get(server->layout, output->device)) {
         wlr_layer_surface_v1_destroy(surface);
         return;
     }
@@ -2181,6 +2551,7 @@ static void newLayer(
         return;
     }
     surface->output = output->device;
+    wlr_fractional_scale_v1_notify_scale(surface->surface, output->device->scale);
     layer->scene = wlr_scene_layer_surface_v1_create(server->layers[surface->pending.layer], surface);
     if (!layer->scene) {
         free(layer);
@@ -3120,7 +3491,7 @@ static void touchDown(
     void *data) {
     struct Server *server = wl_container_of(listener, server, touchDown);
     struct wlr_touch_down_event *event = data;
-    if (findTouchContact(server, event->touch, event->touch_id) || wl_list_empty(&server->outputs)) {
+    if (findTouchContact(server, event->touch, event->touch_id) || !findOutput(server, NULL)) {
         return;
     }
     double x, y, sx, sy;
@@ -3160,7 +3531,7 @@ static void touchMotion(
     struct Server *server = wl_container_of(listener, server, touchMotion);
     struct wlr_touch_motion_event *event = data;
     struct TouchContact *contact = findTouchContact(server, event->touch, event->touch_id);
-    if (!contact || wl_list_empty(&server->outputs)) {
+    if (!contact || !findOutput(server, NULL)) {
         return;
     }
     const int32_t id = contact->point->touch_id;
@@ -3265,7 +3636,7 @@ static void tabletPosition(
     double x,
     double y) {
     struct Server *server = tool->server;
-    if (!tablet->data || wl_list_empty(&server->outputs)) {
+    if (!tablet->data || !findOutput(server, NULL)) {
         return;
     }
     wlr_cursor_warp_absolute(server->cursor, &tablet->base, x, y);
@@ -4051,6 +4422,7 @@ static void newLockSurface(
         entry->output = output;
         entry->surface = surface;
         output->lockSurface = entry;
+        wlr_fractional_scale_v1_notify_scale(surface->surface, output->device->scale);
         listen(&entry->tree->node.events.destroy, &entry->treeDestroy, lockTreeDestroy);
         listen(&surface->surface->events.map, &entry->map, lockSurfaceMap);
         listen(&surface->surface->events.unmap, &entry->unmap, lockSurfaceUnmap);
@@ -4233,7 +4605,7 @@ static int spawnDesktop(struct DesktopSession *session) {
 
 static int watchDesktop(void *data) {
     struct DesktopSession *session = data;
-    if (session->pid == 0 && !wl_list_empty(session->outputs)) {
+    if (session->pid == 0 && findOutput(session->server, NULL)) {
         const int error = spawnDesktop(session);
         if (error != 0) {
             wlr_log(WLR_ERROR, "Could not launch the Établi desktop: %s", strerror(error));
@@ -4291,7 +4663,7 @@ int etabli_run_wlroots(
     wl_list_init(&server.inputs);
     wl_list_init(&server.contacts);
     wl_list_init(&server.tabletTools);
-    struct DesktopSession desktop = {.outputs = &server.outputs, .launcher = sessionLauncher};
+    struct DesktopSession desktop = {.server = &server, .launcher = sessionLauncher};
     server.desktopSession = &desktop;
     int status = 1;
     struct wlr_backend *backend = NULL;
@@ -4302,6 +4674,7 @@ int etabli_run_wlroots(
     }
     struct wl_event_loop *loop = wl_display_get_event_loop(server.display);
     backend = wlr_backend_autocreate(loop, NULL);
+    server.backend = backend;
     if (!backend) {
         goto cleanup;
     }
@@ -4328,11 +4701,13 @@ int etabli_run_wlroots(
     server.foreign = wlr_foreign_toplevel_manager_v1_create(server.display);
     server.gestures = wlr_pointer_gestures_v1_create(server.display);
     server.tabletManager = wlr_tablet_v2_create(server.display);
+    server.outputManager = wlr_output_manager_v1_create(server.display);
     struct wlr_session_lock_manager_v1 *lockManager = wlr_session_lock_manager_v1_create(server.display);
     if (!server.sceneLayout || !shell || !decorations || !legacyDecorations || !layerShell || !compositor ||
         !activation || !server.foreign || !server.gestures || !server.tabletManager || !lockManager ||
-        !wlr_screencopy_manager_v1_create(server.display) || !wlr_subcompositor_create(server.display) ||
-        !wlr_data_device_manager_create(server.display) ||
+        !server.outputManager || !wlr_fractional_scale_manager_v1_create(server.display, 1) ||
+        !wlr_viewporter_create(server.display) || !wlr_screencopy_manager_v1_create(server.display) ||
+        !wlr_subcompositor_create(server.display) || !wlr_data_device_manager_create(server.display) ||
         !wlr_primary_selection_v1_device_manager_create(server.display)) {
         goto cleanup;
     }
@@ -4363,6 +4738,8 @@ int etabli_run_wlroots(
     wlr_scene_node_set_enabled(&server.lockScene->node, false);
     listen(&lockManager->events.new_lock, &server.newLock, newSessionLock);
     listen(&server.layout->events.change, &server.outputLayout, layoutChanged);
+    listen(&server.outputManager->events.apply, &server.outputApply, outputApply);
+    listen(&server.outputManager->events.test, &server.outputTest, outputTest);
     listen(&layerShell->events.new_surface, &server.layer, newLayer);
     listen(&activation->events.request_activate, &server.activation, requestActivation);
     wlr_cursor_attach_output_layout(server.cursor, server.layout);
@@ -4440,6 +4817,10 @@ int etabli_run_wlroots(
     wl_display_run(server.display);
 
 cleanup:
+    if (server.outputConfigurationIdle) {
+        wl_event_source_remove(server.outputConfigurationIdle);
+    }
+    server.outputManager = NULL;
     if (server.killConfirmation) {
         cancelKillConfirmation(server.killConfirmation);
     }

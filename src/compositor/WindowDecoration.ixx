@@ -430,9 +430,9 @@ extern "C" void etabli_draw_resize_bar(
             text = summary;
         } else {
             const auto processId = pid > 0 ? std::to_string(pid) : "-";
-            const auto virtualMemory = statsAvailable ? formatMemory(virtualBytes) : "-";
+            //const auto virtualMemory = statsAvailable ? formatMemory(virtualBytes) : "-";
             const auto residentMemory = statsAvailable ? formatMemory(residentBytes) : "-";
-            const auto sharedMemory = sharedAvailable ? formatMemory(sharedBytes) : "-";
+            //const auto sharedMemory = sharedAvailable ? formatMemory(sharedBytes) : "-";
             const auto percent = statsAvailable && cpuPercent >= 0 ? std::format("{:.1f} %", cpuPercent) : "-";
             const auto cpuTime = statsAvailable ? std::format(
                                                       "{:02}:{:02}:{:02}",
@@ -442,7 +442,7 @@ extern "C" void etabli_draw_resize_bar(
                                                 : "-";
             text = std::vformat(
                 etabli::_T("etabli_process_statistics"),
-                std::make_format_args(processId, virtualMemory, residentMemory, sharedMemory, percent, cpuTime));
+                std::make_format_args(processId, residentMemory, percent, cpuTime));
         }
         auto *layout = pango_cairo_create_layout(context);
         auto *font = pango_font_description_new();
