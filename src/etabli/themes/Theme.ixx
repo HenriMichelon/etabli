@@ -70,6 +70,14 @@ export namespace etabli::theme {
         const char *getSettingsIcon() const { return "etabli-settings.svg"; }
         const char *getDesktopBarSettingsIcon() const { return "etabli-desktop-bar.svg"; }
         const char *getDesktopSettingsIcon() const { return "etabli-desktop-settings.svg"; }
+        const char *getHardwareSettingsIcon() const { return "etabli-hardware-settings.svg"; }
+        const char *getPowerSettingsIcon() const { return "etabli-power-settings.svg"; }
+        const char *getLockScreenSettingsIcon() const { return "etabli-lock-screen-settings.svg"; }
+        float getIdleSettingsLabelWidth() const { return 11 * getSettingsFieldHeight(); }
+        float getIdleSettingsMinimumWidth() const { return getIdleSettingsLabelWidth() + 6 * getSettingsFieldHeight(); }
+        float getIdleSettingsMinimumHeight(std::size_t rows) const {
+            return layout.categoryTitleHeight + (2 + rows) * getSettingsFieldHeight();
+        }
         const char *getDisplaySettingsIcon() const { return "etabli-display-settings.svg"; }
         const char *getKeymapIcon() const { return "etabli-keyboard.svg"; }
         float getSettingsFieldHeight() const { return layout.categoryTitleHeight; }

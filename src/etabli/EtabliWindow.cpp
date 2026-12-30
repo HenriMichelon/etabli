@@ -10,6 +10,9 @@ import etabli.app.desktop_bar_settings_window;
 import etabli.app.display_settings_window;
 import etabli.app.desktop_date_format;
 import etabli.app.desktop_settings_home_window;
+import etabli.app.hardware_settings_home_window;
+import etabli.app.power_settings_window;
+import etabli.app.lock_screen_settings_window;
 import etabli.app.etabli_settings_window;
 import etabli.app.desktop_settings_window;
 import etabli.app.logout_dialog;
@@ -60,6 +63,29 @@ namespace etabli {
             std::thread{std::move(task)}.detach();
             return future;
         }
+    }
+
+    template<class Window>
+    void EtabliWindow::openIdleSettings(
+        std::shared_ptr<Window> &settings, const WindowStateKey &key, std::optional<WindowState> restoredState) {
+        if (sessionMode != SessionMode::LOGIN) {
+            return;
+        }
+        if (!settings) {
+            const auto saved = restoredState ? restoredState : windowStates.load(key);
+            settings = std::make_shared<Window>(getWorkspace(), getInitialWindowRect(saved), appearance);
+            sessionWindows.attach(settings, key);
+            const auto save = [this, key, &settings](const auto &) {
+                windowStates.save(key, {.rect = settings->getRect()});
+            };
+            settings->subscribe(ui::FloatingWindow::OnGeometryCommitted, settings->id, save);
+            settings->subscribe(ui::UIEvent::OnClose, settings->id, [&settings, save](const auto &event) {
+                save(event);
+                const auto closing = std::exchange(settings, {});
+                closing->close();
+            });
+        }
+        sessionWindows.activate(settings);
     }
 
     EtabliWindow::EtabliWindow(
@@ -137,6 +163,13 @@ namespace etabli {
         subscriptions.subscribe(OPEN_DESKTOP_SETTINGS, [this](const auto &) { openDesktopSettings(); });
         subscriptions.subscribe(OPEN_ETABLI_SETTINGS, [this](const auto &) { openEtabliSettings(); });
         subscriptions.subscribe(OPEN_DISPLAY_SETTINGS, [this](const auto &) { openDisplaySettings(); });
+        subscriptions.subscribe(OPEN_HARDWARE_SETTINGS, [this](const auto &) { openHardwareSettings(); });
+        subscriptions.subscribe(OPEN_POWER_SETTINGS, [this](const auto &) {
+            openIdleSettings(powerSettings, {"power_settings", ""});
+        });
+        subscriptions.subscribe(OPEN_LOCK_SCREEN_SETTINGS, [this](const auto &) {
+            openIdleSettings(lockScreenSettings, {"lock_screen_settings", ""});
+        });
         subscriptions.subscribe(OPEN_DESKTOP_BAR_SETTINGS, [this](const auto &) { openDesktopBarSettings(); });
         subscriptions.subscribe(OPEN_SESSION_ACTIONS_SETTINGS, [this](const auto &) { openSessionActionsSettings(); });
         subscriptions.subscribe(OPEN_DATE_TIME_SETTINGS, [this](const auto &) { openDateTimeSettings(); });
@@ -490,7 +523,7 @@ namespace etabli {
                 saved && saved->listView,
                 saved ? saved->zoom : 1.0f,
                 saved && saved->showHiddenFiles,
-                appearance);
+                appearance, sessionMode == SessionMode::LOGIN);
             settings->setDefaultKeyboardCloseEnabled(false);
             sessionWindows.attach(settings, {"settings", ""});
             if (saved) {
@@ -533,48 +566,81 @@ namespace etabli {
         }
     }
 
-    void EtabliWindow::openDesktopSettings(std::optional<WindowState> restoredState) {
-        if (!desktopSettingsHome) {
-            const WindowStateKey key{"desktop_settings_home", ""};
-            const auto saved = restoredState ? restoredState : windowStates.load(key);
-            desktopSettingsHome = std::make_shared<DesktopSettingsHomeWindow>(
-                getWorkspace(),
-                getInitialWindowRect(saved),
-                saved && saved->listView,
-                saved ? saved->zoom : 1.0f,
-                saved && saved->showHiddenFiles,
-                sessionMode != SessionMode::APPLICATION,
-                appearance);
-            desktopSettingsHome->setDefaultKeyboardCloseEnabled(false);
-            sessionWindows.attach(desktopSettingsHome, key);
-            if (saved) {
-                desktopSettingsHome->setScrollPosition(saved->scrollPosition);
-            }
-
-            const auto save = [this, key](const auto &) { windowStates.save(key, getDesktopSettingsHomeState()); };
-            desktopSettingsHome->subscribe(ui::FloatingWindow::OnGeometryCommitted, desktopSettingsHome->id, save);
-            desktopSettingsHome->subscribe(SETTINGS_VIEW_CHANGED, desktopSettingsHome->id, save);
-            desktopSettingsHome->subscribe(
-                ui::UIEvent::OnClose,
-                desktopSettingsHome->id,
-                [this, save](const auto &event) {
-                    save(event);
-                    const auto closing = std::exchange(desktopSettingsHome, {});
-                    closing->close();
-                });
-        }
-        sessionWindows.activate(desktopSettingsHome);
+    WindowState EtabliWindow::getSettingsCategoryState(const DesktopSettingsHomeWindow &category) {
+        return {
+            .rect = category.getRect(),
+            .listView = category.isListView(),
+            .zoom = category.getZoom(),
+            .showHiddenFiles = category.showsHiddenFiles(),
+            .scrollPosition = category.getScrollPosition(),
+        };
     }
 
-    WindowState EtabliWindow::getDesktopSettingsHomeState() const {
-        return {
-            .rect = desktopSettingsHome->getRect(),
-            .listView = desktopSettingsHome->isListView(),
-            .zoom = desktopSettingsHome->getZoom(),
-            .showHiddenFiles = desktopSettingsHome->showsHiddenFiles(),
-            .scrollPosition = desktopSettingsHome->getScrollPosition(),
+    template <
+        class Window,
+        class Create>
+    void EtabliWindow::openSettingsCategory(
+        std::shared_ptr<Window> &category,
+        const WindowStateKey &key,
+        std::optional<WindowState> restoredState,
+        Create create) {
+        if (!category) {
+            const auto saved = restoredState ? restoredState : windowStates.load(key);
+            category = create(saved);
+            category->setDefaultKeyboardCloseEnabled(false);
+            sessionWindows.attach(category, key);
+            if (saved) {
+                category->setScrollPosition(saved->scrollPosition);
+            }
+            const auto save = [this, key, &category](const auto &) {
+                windowStates.save(key, getSettingsCategoryState(*category));
+            };
+            category->subscribe(ui::FloatingWindow::OnGeometryCommitted, category->id, save);
+            category->subscribe(SETTINGS_VIEW_CHANGED, category->id, save);
+            category->subscribe(ui::UIEvent::OnClose, category->id, [&category, save](const auto &event) {
+                save(event);
+                const auto closing = std::exchange(category, {});
+                closing->close();
+            });
+        }
+        sessionWindows.activate(category);
+    }
 
-        };
+    void EtabliWindow::openDesktopSettings(std::optional<WindowState> restoredState) {
+        openSettingsCategory(
+            desktopSettingsHome,
+            {"desktop_settings_home", ""},
+            restoredState,
+            [this](const auto &saved) {
+                return std::make_shared<DesktopSettingsHomeWindow>(
+                    getWorkspace(),
+                    getInitialWindowRect(saved),
+                    saved && saved->listView,
+                    saved ? saved->zoom : 1.0f,
+                    saved && saved->showHiddenFiles,
+                    sessionMode != SessionMode::APPLICATION,
+                    appearance,
+                    sessionMode == SessionMode::LOGIN);
+            });
+    }
+
+    void EtabliWindow::openHardwareSettings(std::optional<WindowState> restoredState) {
+        if (sessionMode != SessionMode::LOGIN) {
+            return;
+        }
+        openSettingsCategory(
+            hardwareSettingsHome,
+            {"hardware_settings_home", ""},
+            restoredState,
+            [this](const auto &saved) {
+                return std::make_shared<HardwareSettingsHomeWindow>(
+                    getWorkspace(),
+                    getInitialWindowRect(saved),
+                    saved && saved->listView,
+                    saved ? saved->zoom : 1.0f,
+                    saved && saved->showHiddenFiles,
+                    appearance);
+            });
     }
 
     void EtabliWindow::openEtabliSettings(std::optional<WindowState> restoredState) {
@@ -787,6 +853,9 @@ namespace etabli {
                                  static_cast<std::size_t>(dateTimeSettings != nullptr) +
                                  static_cast<std::size_t>(desktopBarSettings != nullptr) +
                                  static_cast<std::size_t>(displaySettings != nullptr) +
+                                 static_cast<std::size_t>(hardwareSettingsHome != nullptr) +
+                                 static_cast<std::size_t>(powerSettings != nullptr) +
+                                 static_cast<std::size_t>(lockScreenSettings != nullptr) +
                                  static_cast<std::size_t>(sessionActionsSettings != nullptr);
         const auto offset = static_cast<float>(windowCount) * layout.categoryCascadeOffset;
         auto rect = layout.categoryInitialRect;
@@ -888,6 +957,21 @@ namespace etabli {
                 openDesktopSettings(entry.state);
                 if (entry.focused) {
                     focused = desktopSettingsHome;
+                }
+            } else if (entry.identity.kind == "hardware_settings_home") {
+                openHardwareSettings(entry.state);
+                if (entry.focused) {
+                    focused = hardwareSettingsHome;
+                }
+            } else if (entry.identity.kind == "power_settings") {
+                openIdleSettings(powerSettings, {"power_settings", ""}, entry.state);
+                if (entry.focused) {
+                    focused = powerSettings;
+                }
+            } else if (entry.identity.kind == "lock_screen_settings") {
+                openIdleSettings(lockScreenSettings, {"lock_screen_settings", ""}, entry.state);
+                if (entry.focused) {
+                    focused = lockScreenSettings;
                 }
             } else if (entry.identity.kind == "display_settings") {
                 openDisplaySettings(entry.state);
@@ -995,9 +1079,24 @@ namespace etabli {
             session.push_back({{"etabli_settings", ""}, {}, state, etabliSettings == focused});
         }
         if (desktopSettingsHome) {
-            const auto state = getDesktopSettingsHomeState();
+            const auto state = getSettingsCategoryState(*desktopSettingsHome);
             windowStates.save({"desktop_settings_home", ""}, state);
             session.push_back({{"desktop_settings_home", ""}, {}, state, desktopSettingsHome == focused});
+        }
+        if (hardwareSettingsHome) {
+            const auto state = getSettingsCategoryState(*hardwareSettingsHome);
+            windowStates.save({"hardware_settings_home", ""}, state);
+            session.push_back({{"hardware_settings_home", ""}, {}, state, hardwareSettingsHome == focused});
+        }
+        if (powerSettings) {
+            const WindowState state{.rect = powerSettings->getRect()};
+            windowStates.save({"power_settings", ""}, state);
+            session.push_back({{"power_settings", ""}, {}, state, powerSettings == focused});
+        }
+        if (lockScreenSettings) {
+            const WindowState state{.rect = lockScreenSettings->getRect()};
+            windowStates.save({"lock_screen_settings", ""}, state);
+            session.push_back({{"lock_screen_settings", ""}, {}, state, lockScreenSettings == focused});
         }
         if (displaySettings) {
             const auto state = getDisplaySettingsWindowState();

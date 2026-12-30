@@ -50,6 +50,9 @@
 #include <wlr/types/wlr_seat.h>
 #include <wlr/types/wlr_server_decoration.h>
 #include <wlr/types/wlr_session_lock_v1.h>
+#include <wlr/types/wlr_idle_inhibit_v1.h>
+#include <wlr/types/wlr_idle_notify_v1.h>
+#include <wlr/types/wlr_switch.h>
 #include <wlr/types/wlr_subcompositor.h>
 #include <wlr/types/wlr_tablet_pad.h>
 #include <wlr/types/wlr_tablet_tool.h>
@@ -201,7 +204,13 @@ struct Server {
     bool outputTopologyChanged;
     bool newDisplayConnected;
     bool displayTopologyPublished;
-    struct wl_list displaySettingsResources;
+    struct wl_list displaySettingsResources, idleSettingsResources;
+    struct wlr_idle_notifier_v1 *idleNotifier;
+    struct wlr_idle_inhibit_manager_v1 *idleInhibitors;
+    struct wl_event_source *idleTimer;
+    int64_t lastActivity, nextIdleLockAttempt;
+    uint32_t idleSettings[4];
+    bool idleInhibited, idleBlanked, lidClosed, lidLockPending;
     bool restoringDisplayProfile;
     void *displayProfiles;
     struct wl_resource *displayPreviewOwner;
@@ -293,6 +302,9 @@ struct Output {
     bool displayLabelOverlaps;
     struct LockSurface *lockSurface;
     uint32_t lockCommitSeq;
+    bool powerOff;
+    struct wlr_output_mode *powerMode;
+    int32_t powerWidth, powerHeight, powerRefresh;
     bool renderLock, frameFailed, renderingLockFrame, lockCommitPending, lockPresented;
     struct wl_listener frame, precommit, present, requestState, destroy;
 };
@@ -315,7 +327,7 @@ struct InputDevice {
     struct wlr_surface *padSurface;
     bool padAttached;
     struct wl_list link;
-    struct wl_listener key, modifiers, destroy;
+    struct wl_listener key, modifiers, destroy, toggle;
     struct wl_listener padAttach, padButton, padRing, padStrip, padSurfaceDestroy;
     bool consumedKeys[KEY_MAX + 1];
 };
@@ -407,6 +419,14 @@ static bool synchronizeOutputLayout(
 static bool commitBackendOutputState(
     struct Output *output,
     const struct wlr_output_state *state);
+static void updateOutputPower(struct Server *server);
+static void notifyActivity(struct Server *server);
+#ifdef ETABLI_SESSION_LOCK
+static void startManagedLock(struct Server *server);
+#endif
+static bool outputEnabled(const struct Output *output) {
+    return output->device->enabled || output->powerOff;
+}
 static void updateLockLayout(struct Server *server);
 static void maybeConfirmLock(struct Server *server);
 static void destroyLockSurface(struct LockSurface *entry);
@@ -538,7 +558,11 @@ static void outputRequestState(
     const bool committed = commitBackendOutputState(output, event->state);
     server->applyingOutputConfiguration = false;
     if (committed) {
+        if (event->state->committed & WLR_OUTPUT_STATE_ENABLED) {
+            output->powerOff = false;
+        }
         synchronizeOutputLayout(server, NULL);
+        updateOutputPower(server);
     }
 }
 
@@ -651,6 +675,7 @@ static void newOutput(
     server->outputTopologyChanged = true;
     server->newDisplayConnected = true;
     synchronizeOutputLayout(server, NULL);
+    updateOutputPower(server);
 }
 
 static struct Output *lookupOutput(
@@ -671,7 +696,7 @@ static struct Output *findOutput(
     struct Output *fallback = NULL;
     struct Output *output;
     wl_list_for_each(output, &server->outputs, link) {
-        if (!output->device->enabled || !wlr_output_layout_get(server->layout, output->device)) {
+        if (!outputEnabled(output) || !wlr_output_layout_get(server->layout, output->device)) {
             continue;
         }
         if (output->device == preferred) {
@@ -697,6 +722,13 @@ static struct wlr_output_configuration_v1 *currentOutputConfiguration(struct Ser
             return NULL;
         }
         struct wlr_output_layout_output *layoutOutput = wlr_output_layout_get(server->layout, output->device);
+        head->state.enabled = outputEnabled(output);
+        if (output->powerOff) {
+            head->state.mode = output->powerMode;
+            head->state.custom_mode.width = output->powerWidth;
+            head->state.custom_mode.height = output->powerHeight;
+            head->state.custom_mode.refresh = output->powerRefresh;
+        }
         head->state.x = layoutOutput ? layoutOutput->x : output->layoutX;
         head->state.y = layoutOutput ? layoutOutput->y : output->layoutY;
     }
@@ -761,7 +793,7 @@ static bool synchronizeOutputLayout(
     struct Output *output;
     wl_list_for_each(output, &server->outputs, link) {
         struct wlr_output_layout_output *layoutOutput = wlr_output_layout_get(server->layout, output->device);
-        if (!output->device->enabled) {
+        if (!outputEnabled(output)) {
             const struct wlr_output_head_v1_state *head = findOutputHead(positions, output->device);
             if (head) {
                 output->layoutX = head->x;
@@ -777,7 +809,7 @@ static bool synchronizeOutputLayout(
         }
     }
     wl_list_for_each(output, &server->outputs, link) {
-        if (!output->device->enabled) {
+        if (!outputEnabled(output)) {
             output->lockCommitPending = false;
             output->lockPresented = false;
             continue;
@@ -912,6 +944,69 @@ static bool commitBackendOutputState(
     return committed;
 }
 
+static void updateOutputPower(struct Server *server) {
+    bool changed = false;
+    const bool applying = server->applyingOutputConfiguration;
+    server->applyingOutputConfiguration = true;
+    struct Output *output;
+    wl_list_for_each(output, &server->outputs, link) {
+        const char *name = output->device->name;
+        const bool internal = strncmp(name, "eDP-", 4) == 0 || strncmp(name, "LVDS-", 5) == 0 ||
+                              strncmp(name, "DSI-", 4) == 0;
+        const bool off = outputEnabled(output) &&
+                         (server->idleBlanked || (internal && server->lidClosed && server->idleSettings[3]));
+        if (off == output->powerOff) {
+            continue;
+        }
+        struct wlr_output_state state;
+        wlr_output_state_init(&state);
+        wlr_output_state_set_enabled(&state, !off);
+        if (off) {
+            output->powerMode = output->device->current_mode;
+            output->powerWidth = output->device->width;
+            output->powerHeight = output->device->height;
+            output->powerRefresh = output->device->refresh;
+        } else if (output->powerMode) {
+            wlr_output_state_set_mode(&state, output->powerMode);
+        } else if (output->powerWidth > 0 && output->powerHeight > 0) {
+            wlr_output_state_set_custom_mode(&state, output->powerWidth, output->powerHeight, output->powerRefresh);
+        }
+        if (commitBackendOutputState(output, &state)) {
+            changed = true;
+            output->powerOff = off;
+            output->lockCommitPending = false;
+            output->lockPresented = false;
+            if (!off) {
+                wlr_damage_ring_add_whole(&output->sceneOutput->damage_ring);
+                wlr_output_schedule_frame(output->device);
+            }
+        }
+        wlr_output_state_finish(&state);
+    }
+    server->applyingOutputConfiguration = applying;
+    if (changed) {
+        updateLockLayout(server);
+    }
+}
+
+static int64_t idleClock(void) {
+    struct timespec now = {0};
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    return (int64_t)now.tv_sec * 1000 + now.tv_nsec / 1000000;
+}
+
+static void notifyActivity(struct Server *server) {
+    server->lastActivity = idleClock();
+    server->nextIdleLockAttempt = 0;
+    wlr_idle_notifier_v1_notify_activity(server->idleNotifier, server->seat);
+    if (server->idleBlanked) {
+        server->idleBlanked = false;
+        updateOutputPower(server);
+    }
+}
+
+static const char *const idleSettingKeys[] = {"idle-lock", "idle-output-off", "lid-lock", "lid-output-off"};
+
 static bool commitOutputConfiguration(
     struct Server *server,
     const struct wlr_output_configuration_v1 *config,
@@ -981,6 +1076,10 @@ static bool applyOutputConfiguration(
     server->applyingOutputConfiguration = true;
     bool ok = commitOutputConfiguration(server, config, true, &commitAttempted);
     if (ok) {
+        struct Output *output;
+        wl_list_for_each(output, &server->outputs, link) {
+            output->powerOff = false;
+        }
         ok = synchronizeOutputLayout(server, config);
     }
     if (!ok) {
@@ -989,10 +1088,14 @@ static bool applyOutputConfiguration(
             server->applyingOutputConfiguration = true;
             if (!commitOutputConfiguration(server, previous, true, &rollbackAttempted)) {
                 wlr_log(WLR_ERROR, "Could not restore the previous output configuration");
+            } else {
+                struct Output *output;
+                wl_list_for_each(output, &server->outputs, link) { output->powerOff = false; }
             }
         }
         synchronizeOutputLayout(server, previous);
     }
+    updateOutputPower(server);
     wlr_output_configuration_v1_destroy(previous);
     return ok;
 }
@@ -1590,8 +1693,60 @@ static void displaySettingsPrompt(
     etabli_display_settings_manager_v1_send_result(resource, ok);
 }
 
+static void getIdleSettings(struct wl_client *client, struct wl_resource *resource) {
+    struct Server *server = wl_resource_get_user_data(resource);
+    for (uint32_t key = 0; key < 4; ++key) {
+        etabli_idle_settings_manager_v1_send_idle_setting(resource, key, server->idleSettings[key]);
+    }
+}
+
+static void setIdleSetting(struct wl_client *client, struct wl_resource *resource, uint32_t key, uint32_t value) {
+    struct Server *server = wl_resource_get_user_data(resource);
+    pid_t pid = 0;
+    wl_client_get_credentials(client, &pid, NULL, NULL);
+    if (pid <= 0 || pid != server->desktopSession->pid || key >= 4 || value > (key < 2 ? 1440u : 1u) || server->locked) {
+        getIdleSettings(client, resource);
+        return;
+    }
+    char setting[16];
+    snprintf(setting, sizeof(setting), "%u", value);
+    if (server->displayProfiles && etabli_display_profiles_save(server->displayProfiles, idleSettingKeys[key], setting)) {
+        server->idleSettings[key] = value;
+        notifyActivity(server);
+        updateOutputPower(server);
+        struct wl_resource *target;
+        wl_resource_for_each(target, &server->idleSettingsResources) {
+            etabli_idle_settings_manager_v1_send_idle_setting(target, key, value);
+        }
+    } else {
+        getIdleSettings(client, resource);
+    }
+}
+
 static void displaySettingsDestroy(struct wl_client *client, struct wl_resource *resource) {
     wl_resource_destroy(resource);
+}
+
+static void idleSettingsDisconnected(struct wl_resource *resource) { wl_list_remove(wl_resource_get_link(resource)); }
+
+static void bindIdleSettings(
+    struct wl_client *client,
+    void *data,
+    uint32_t version,
+    uint32_t id) {
+    struct wl_resource *resource = wl_resource_create(client, &etabli_idle_settings_manager_v1_interface, version, id);
+    if (!resource) {
+        wl_client_post_no_memory(client);
+        return;
+    }
+    static const struct etabli_idle_settings_manager_v1_interface implementation = {
+        .destroy = displaySettingsDestroy,
+        .get_idle_settings = getIdleSettings,
+        .set_idle_setting = setIdleSetting,
+    };
+    struct Server *server = data;
+    wl_list_insert(&server->idleSettingsResources, wl_resource_get_link(resource));
+    wl_resource_set_implementation(resource, &implementation, server, idleSettingsDisconnected);
 }
 
 static void displaySettingsDisconnected(struct wl_resource *resource) {
@@ -1827,7 +1982,7 @@ static bool identifyDisplays(struct Server *server) {
                 struct Output *other;
                 wl_list_for_each(other, &server->outputs, link) {
                     struct wlr_box otherBox, overlap;
-                    if (other != output && other->device->enabled) {
+                    if (other != output && outputEnabled(other)) {
                         wlr_output_layout_get_box(server->layout, other->device, &otherBox);
                         if (wlr_box_intersection(&overlap, &labelBox, &otherBox)) {
                             output->displayLabelOverlaps = true;
@@ -3152,7 +3307,7 @@ static struct wlr_box closestOutputBox(
     wl_list_for_each(output, &server->outputs, link) {
         struct wlr_box box;
         wlr_output_layout_get_box(server->layout, output->device, &box);
-        if (!output->device->enabled || wlr_box_empty(&box)) {
+        if (!outputEnabled(output) || wlr_box_empty(&box)) {
             continue;
         }
         if (wlr_box_contains_point(&box, x, y)) {
@@ -3305,7 +3460,7 @@ static void recoverWindowPosition(struct View *view) {
     struct Output *output;
     wl_list_for_each(output, &view->server->outputs, link) {
         const struct wlr_box *usable = &output->usable;
-        if (!output->device->enabled || usable->width <= 0 || usable->height <= 0) {
+        if (!outputEnabled(output) || usable->width <= 0 || usable->height <= 0) {
             continue;
         }
         int visibleWidth = stripWidth < 32 ? stripWidth : 32;
@@ -3357,7 +3512,7 @@ static void arrange(struct Server *server) {
         struct wlr_box full;
         wlr_output_layout_get_box(server->layout, output->device, &full);
         output->usable = full;
-        if (!output->device->enabled || !wlr_output_layout_get(server->layout, output->device)) {
+        if (!outputEnabled(output) || !wlr_output_layout_get(server->layout, output->device)) {
             continue;
         }
         for (int pass = 0; pass < 2; ++pass) {
@@ -3379,7 +3534,7 @@ static void arrange(struct Server *server) {
                 }
             }
         }
-        if (output->device->enabled && output->usable.width > 0 && output->usable.height > 0) {
+        if (outputEnabled(output) && output->usable.width > 0 && output->usable.height > 0) {
             hasUsableOutput = true;
         }
     }
@@ -3527,7 +3682,7 @@ static void layerDestroy(
 
 static void moveAutomaticLayers(struct Server *server) {
     struct Output *primary = lookupOutput(server, server->primaryOutput);
-    if (primary && !primary->device->enabled) {
+    if (primary && !outputEnabled(primary)) {
         primary = NULL;
     }
     struct Layer *layer;
@@ -3538,7 +3693,7 @@ static void moveAutomaticLayers(struct Server *server) {
         struct Output *output = layer->output;
         if (primary) {
             output = primary;
-        } else if (!output || !output->device->enabled) {
+        } else if (!output || !outputEnabled(output)) {
             output = findOutput(server, NULL);
         }
         if (layer->output != output) {
@@ -3563,7 +3718,7 @@ static void newLayer(
         preferred = wlr_output_layout_output_at(server->layout, server->cursor->x, server->cursor->y);
     }
     struct Output *output = surface->output ? lookupOutput(server, surface->output) : findOutput(server, preferred);
-    if (!output || !output->device->enabled || !wlr_output_layout_get(server->layout, output->device)) {
+    if (!output || !outputEnabled(output) || !wlr_output_layout_get(server->layout, output->device)) {
         wlr_layer_surface_v1_destroy(surface);
         return;
     }
@@ -4087,6 +4242,7 @@ static void keyboardKey(
     struct wl_listener *listener,
     void *data) {
     struct InputDevice *input = wl_container_of(listener, input, key);
+    notifyActivity(input->server);
     struct Server *server = input->server;
     struct wlr_keyboard_key_event *event = data;
     wlr_seat_set_keyboard(server->seat, input->keyboard);
@@ -4282,6 +4438,7 @@ static void padButton(
     struct wl_listener *listener,
     void *data) {
     struct InputDevice *input = wl_container_of(listener, input, padButton);
+    notifyActivity(input->server);
     struct wlr_tablet_pad_button_event *event = data;
     setPadFocus(input, inputFocusSurface(input->server));
     if (event->group < input->pad->group_count) {
@@ -4299,6 +4456,7 @@ static void padRing(
     struct wl_listener *listener,
     void *data) {
     struct InputDevice *input = wl_container_of(listener, input, padRing);
+    notifyActivity(input->server);
     struct wlr_tablet_pad_ring_event *event = data;
     setPadFocus(input, inputFocusSurface(input->server));
     wlr_tablet_v2_tablet_pad_notify_ring(
@@ -4313,6 +4471,7 @@ static void padStrip(
     struct wl_listener *listener,
     void *data) {
     struct InputDevice *input = wl_container_of(listener, input, padStrip);
+    notifyActivity(input->server);
     struct wlr_tablet_pad_strip_event *event = data;
     setPadFocus(input, inputFocusSurface(input->server));
     wlr_tablet_v2_tablet_pad_notify_strip(
@@ -4369,6 +4528,8 @@ static void inputDestroy(
             wlr_seat_set_keyboard(server->seat, replacement);
             keyboardFocus(server, inputFocusSurface(server));
         }
+    } else if (input->device->type == WLR_INPUT_DEVICE_SWITCH) {
+        wl_list_remove(&input->toggle.link);
     } else if (input->device->type == WLR_INPUT_DEVICE_TOUCH) {
         struct wlr_touch *touch = wlr_touch_from_input_device(input->device);
         struct wl_list *link = server->contacts.next;
@@ -4437,14 +4598,29 @@ static bool configureKeyboard(struct InputDevice *input) {
     return true;
 }
 
+static void lidToggle(struct wl_listener *listener, void *data) {
+    struct InputDevice *input = wl_container_of(listener, input, toggle);
+    struct wlr_switch_toggle_event *event = data;
+    struct Server *server = input->server;
+    if (!server->desktopSession->launcher || event->switch_type != WLR_SWITCH_TYPE_LID) {
+        return;
+    }
+    server->lidClosed = event->switch_state == WLR_SWITCH_STATE_ON;
+#ifdef ETABLI_SESSION_LOCK
+    server->lidLockPending = server->lidClosed && server->idleSettings[2];
+    if (server->lidLockPending) {
+        startManagedLock(server);
+    }
+#endif
+    notifyActivity(server);
+    updateOutputPower(server);
+}
+
 static void newInput(
     struct wl_listener *listener,
     void *data) {
     struct Server *server = wl_container_of(listener, server, input);
     struct wlr_input_device *device = data;
-    if (device->type == WLR_INPUT_DEVICE_SWITCH) {
-        return;
-    }
     struct InputDevice *input = calloc(1, sizeof(*input));
     if (!input) {
         return;
@@ -4458,6 +4634,9 @@ static void newInput(
     wl_list_insert(&server->inputs, &input->link);
     addSignalListener(&device->events.destroy, &input->destroy, inputDestroy);
     switch (device->type) {
+    case WLR_INPUT_DEVICE_SWITCH:
+        addSignalListener(&wlr_switch_from_input_device(device)->events.toggle, &input->toggle, lidToggle);
+        break;
     case WLR_INPUT_DEVICE_KEYBOARD:
         wlr_seat_set_keyboard(server->seat, input->keyboard);
         break;
@@ -4548,6 +4727,7 @@ static void touchDown(
     struct wl_listener *listener,
     void *data) {
     struct Server *server = wl_container_of(listener, server, touchDown);
+    notifyActivity(server);
     struct wlr_touch_down_event *event = data;
     if (findTouchContact(server, event->touch, event->touch_id) || !findOutput(server, NULL)) {
         return;
@@ -4587,6 +4767,7 @@ static void touchMotion(
     struct wl_listener *listener,
     void *data) {
     struct Server *server = wl_container_of(listener, server, touchMotion);
+    notifyActivity(server);
     struct wlr_touch_motion_event *event = data;
     struct TouchContact *contact = findTouchContact(server, event->touch, event->touch_id);
     if (!contact || !findOutput(server, NULL)) {
@@ -4621,6 +4802,7 @@ static void touchUp(
     struct wl_listener *listener,
     void *data) {
     struct Server *server = wl_container_of(listener, server, touchUp);
+    notifyActivity(server);
     struct wlr_touch_up_event *event = data;
     struct TouchContact *contact = findTouchContact(server, event->touch, event->touch_id);
     if (contact) {
@@ -4728,6 +4910,7 @@ static void tabletProximity(
     struct wl_listener *listener,
     void *data) {
     struct Server *server = wl_container_of(listener, server, tabletProximity);
+    notifyActivity(server);
     struct wlr_tablet_tool_proximity_event *event = data;
     struct TabletTool *tool = event->tool->data;
     if (event->state == WLR_TABLET_TOOL_PROXIMITY_OUT) {
@@ -4764,6 +4947,8 @@ static void tabletProximity(
 static void tabletAxis(
     struct wl_listener *listener,
     void *data) {
+    struct Server *server = wl_container_of(listener, server, tabletAxis);
+    notifyActivity(server);
     struct wlr_tablet_tool_axis_event *event = data;
     struct TabletTool *tool = event->tool->data;
     if (!tool) {
@@ -4806,6 +4991,8 @@ static void tabletAxis(
 static void tabletTip(
     struct wl_listener *listener,
     void *data) {
+    struct Server *server = wl_container_of(listener, server, tabletTip);
+    notifyActivity(server);
     struct wlr_tablet_tool_tip_event *event = data;
     struct TabletTool *tool = event->tool->data;
     if (!tool) {
@@ -4826,6 +5013,8 @@ static void tabletTip(
 static void tabletButton(
     struct wl_listener *listener,
     void *data) {
+    struct Server *server = wl_container_of(listener, server, tabletButton);
+    notifyActivity(server);
     struct wlr_tablet_tool_button_event *event = data;
     struct TabletTool *tool = event->tool->data;
     if (tool) {
@@ -4928,6 +5117,7 @@ static void cursorMotion(
     struct wl_listener *listener,
     void *data) {
     struct Server *server = wl_container_of(listener, server, motion);
+    notifyActivity(server);
     struct wlr_pointer_motion_event *event = data;
     wlr_cursor_move(server->cursor, &event->pointer->base, event->delta_x, event->delta_y);
     cursorMoved(server, event->time_msec);
@@ -4937,6 +5127,7 @@ static void cursorAbsoluteMotion(
     struct wl_listener *listener,
     void *data) {
     struct Server *server = wl_container_of(listener, server, absoluteMotion);
+    notifyActivity(server);
     struct wlr_pointer_motion_absolute_event *event = data;
     wlr_cursor_warp_absolute(server->cursor, &event->pointer->base, event->x, event->y);
     cursorMoved(server, event->time_msec);
@@ -5089,6 +5280,7 @@ static void cursorButton(
     struct wl_listener *listener,
     void *data) {
     struct Server *server = wl_container_of(listener, server, button);
+    notifyActivity(server);
     struct wlr_pointer_button_event *event = data;
     if (server->locked) {
         if (event->state == WL_POINTER_BUTTON_STATE_PRESSED) {
@@ -5165,6 +5357,7 @@ static void cursorAxis(
     struct wl_listener *listener,
     void *data) {
     struct Server *server = wl_container_of(listener, server, axis);
+    notifyActivity(server);
     struct wlr_pointer_axis_event *event = data;
     if (server->menuView) {
         return;
@@ -5211,6 +5404,7 @@ static void swipeBegin(
     struct wl_listener *listener,
     void *data) {
     struct Server *server = wl_container_of(listener, server, swipeBegin);
+    notifyActivity(server);
     struct wlr_pointer_swipe_begin_event *event = data;
     wlr_pointer_gestures_v1_send_swipe_begin(server->gestures, server->seat, event->time_msec, event->fingers);
 }
@@ -5219,6 +5413,7 @@ static void swipeUpdate(
     struct wl_listener *listener,
     void *data) {
     struct Server *server = wl_container_of(listener, server, swipeUpdate);
+    notifyActivity(server);
     struct wlr_pointer_swipe_update_event *event = data;
     wlr_pointer_gestures_v1_send_swipe_update(server->gestures, server->seat, event->time_msec, event->dx, event->dy);
 }
@@ -5227,6 +5422,7 @@ static void swipeEnd(
     struct wl_listener *listener,
     void *data) {
     struct Server *server = wl_container_of(listener, server, swipeEnd);
+    notifyActivity(server);
     struct wlr_pointer_swipe_end_event *event = data;
     wlr_pointer_gestures_v1_send_swipe_end(server->gestures, server->seat, event->time_msec, event->cancelled);
 }
@@ -5235,6 +5431,7 @@ static void pinchBegin(
     struct wl_listener *listener,
     void *data) {
     struct Server *server = wl_container_of(listener, server, pinchBegin);
+    notifyActivity(server);
     struct wlr_pointer_pinch_begin_event *event = data;
     wlr_pointer_gestures_v1_send_pinch_begin(server->gestures, server->seat, event->time_msec, event->fingers);
 }
@@ -5243,6 +5440,7 @@ static void pinchUpdate(
     struct wl_listener *listener,
     void *data) {
     struct Server *server = wl_container_of(listener, server, pinchUpdate);
+    notifyActivity(server);
     struct wlr_pointer_pinch_update_event *event = data;
     wlr_pointer_gestures_v1_send_pinch_update(
         server->gestures,
@@ -5258,6 +5456,7 @@ static void pinchEnd(
     struct wl_listener *listener,
     void *data) {
     struct Server *server = wl_container_of(listener, server, pinchEnd);
+    notifyActivity(server);
     struct wlr_pointer_pinch_end_event *event = data;
     wlr_pointer_gestures_v1_send_pinch_end(server->gestures, server->seat, event->time_msec, event->cancelled);
 }
@@ -5266,6 +5465,7 @@ static void holdBegin(
     struct wl_listener *listener,
     void *data) {
     struct Server *server = wl_container_of(listener, server, holdBegin);
+    notifyActivity(server);
     struct wlr_pointer_hold_begin_event *event = data;
     wlr_pointer_gestures_v1_send_hold_begin(server->gestures, server->seat, event->time_msec, event->fingers);
 }
@@ -5274,6 +5474,7 @@ static void holdEnd(
     struct wl_listener *listener,
     void *data) {
     struct Server *server = wl_container_of(listener, server, holdEnd);
+    notifyActivity(server);
     struct wlr_pointer_hold_end_event *event = data;
     wlr_pointer_gestures_v1_send_hold_end(server->gestures, server->seat, event->time_msec, event->cancelled);
 }
@@ -5757,6 +5958,21 @@ static int watchLocker(void *data) {
     return 0;
 }
 
+static void startManagedLock(struct Server *server) {
+    if (!server->lockerTimer || server->locked || server->lockerPid) {
+        return;
+    }
+    if (wl_event_source_timer_update(server->lockerTimer, 1000) < 0) {
+        replyToLockRequest(server, false);
+        return;
+    }
+    const int error = spawnLocker(server);
+    if (error != 0) {
+        wlr_log(WLR_ERROR, "Could not launch établi-lock: %s", strerror(error));
+        replyToLockRequest(server, false);
+    }
+}
+
 static void requestSessionLock(
     struct wl_client *client,
     struct wl_resource *resource) {
@@ -5772,17 +5988,7 @@ static void requestSessionLock(
         return;
     }
     server->lockRequest = resource;
-    if (!server->locked && !server->lockerPid) {
-        if (wl_event_source_timer_update(server->lockerTimer, 1000) < 0) {
-            replyToLockRequest(server, false);
-            return;
-        }
-        const int error = spawnLocker(server);
-        if (error != 0) {
-            wlr_log(WLR_ERROR, "Could not launch établi-lock: %s", strerror(error));
-            replyToLockRequest(server, false);
-        }
-    }
+    startManagedLock(server);
 }
 
 static const struct etabli_session_actions_v1_interface sessionActionsImplementation = {
@@ -5901,12 +6107,64 @@ static void reapDesktop(pid_t pid) {
     }
 }
 
+static void matchIdleSurface(struct wlr_scene_buffer *buffer, int x, int y, void *data) {
+    struct wlr_surface **target = data;
+    struct wlr_scene_surface *surface = wlr_scene_surface_try_from_buffer(buffer);
+    if (surface && buffer->buffer && buffer->primary_output && buffer->primary_output->output->enabled &&
+        surface->surface == *target) {
+        *target = NULL;
+    }
+}
+
+static int updateIdle(void *data) {
+    struct Server *server = data;
+    bool inhibited = false;
+    struct wlr_idle_inhibitor_v1 *inhibitor;
+    wl_list_for_each(inhibitor, &server->idleInhibitors->inhibitors, link) {
+        struct wlr_surface *target = inhibitor->surface;
+        wlr_scene_node_for_each_buffer(&server->scene->tree.node, matchIdleSurface, &target);
+        if (!target) {
+            inhibited = true;
+            break;
+        }
+    }
+    if (inhibited != server->idleInhibited) {
+        server->idleInhibited = inhibited;
+        wlr_idle_notifier_v1_set_inhibited(server->idleNotifier, inhibited);
+        notifyActivity(server);
+    }
+    if (server->desktopSession->launcher) {
+        const int64_t now = idleClock();
+        const int64_t elapsed = now - server->lastActivity;
+#ifdef ETABLI_SESSION_LOCK
+        const bool idleLockDue = !inhibited && server->idleSettings[0] && elapsed >= server->idleSettings[0] * 60000;
+        if (server->locked || !server->idleSettings[2]) {
+            server->lidLockPending = false;
+        }
+        if (!server->locked && (idleLockDue || server->lidLockPending) && now >= server->nextIdleLockAttempt) {
+            server->nextIdleLockAttempt = now + 5000;
+            startManagedLock(server);
+        }
+        const bool locking = idleLockDue && server->lockerTimer && !server->locked;
+#else
+        const bool locking = false;
+#endif
+        if (!inhibited && !locking && server->idleSettings[1] && elapsed >= server->idleSettings[1] * 60000) {
+            server->idleBlanked = true;
+        }
+        updateOutputPower(server);
+    }
+    wl_event_source_timer_update(server->idleTimer, 250);
+    return 0;
+}
+
 int etabli_run_wlroots(
     const char *displayFile,
     const char *sessionLauncher) {
-    struct Server server = {.killProcessFd = -1};
+    struct Server server = {.killProcessFd = -1, .idleSettings = {5, 10, 1, 1}};
     wl_list_init(&server.outputs);
     wl_list_init(&server.displaySettingsResources);
+    wl_list_init(&server.idleSettingsResources);
     wl_list_init(&server.views);
     wl_list_init(&server.layerSurfaces);
     wl_list_init(&server.inputs);
@@ -5923,6 +6181,24 @@ int etabli_run_wlroots(
     }
     server.displayProfiles = etabli_display_profiles_create(!sessionLauncher);
     struct wl_event_loop *loop = wl_display_get_event_loop(server.display);
+    for (uint32_t key = 0; key < 4 && server.displayProfiles; ++key) {
+        const char *setting = etabli_display_profiles_find(server.displayProfiles, idleSettingKeys[key]);
+        if (setting) {
+            char *end = NULL;
+            const unsigned long value = strtoul(setting, &end, 10);
+            if (end != setting && !*end && value <= (key < 2 ? 1440u : 1u)) {
+                server.idleSettings[key] = value;
+            }
+        }
+    }
+    server.lastActivity = idleClock();
+    server.idleNotifier = wlr_idle_notifier_v1_create(server.display);
+    server.idleInhibitors = wlr_idle_inhibit_v1_create(server.display);
+    server.idleTimer = wl_event_loop_add_timer(loop, updateIdle, &server);
+    if (!server.idleNotifier || !server.idleInhibitors || !server.idleTimer ||
+        wl_event_source_timer_update(server.idleTimer, 250) < 0) {
+        goto cleanup;
+    }
     backend = wlr_backend_autocreate(loop, NULL);
     server.backend = backend;
     if (!backend) {
@@ -6000,7 +6276,14 @@ int etabli_run_wlroots(
     if (!wl_global_create(server.display, &etabli_window_actions_manager_v1_interface, 2, &server, bindWindowActions)) {
         goto cleanup;
     }
-    if (!wl_global_create(server.display, &etabli_display_settings_manager_v1_interface, 1, &server, bindDisplaySettings)) {
+    if (!wl_global_create(
+            server.display,
+            &etabli_display_settings_manager_v1_interface,
+            1,
+            &server,
+            bindDisplaySettings) ||
+        (sessionLauncher &&
+         !wl_global_create(server.display, &etabli_idle_settings_manager_v1_interface, 1, &server, bindIdleSettings))) {
         goto cleanup;
     }
     addSignalListener(&server.cursor->events.motion, &server.motion, cursorMotion);
@@ -6080,6 +6363,9 @@ int etabli_run_wlroots(
     wl_display_run(server.display);
 
 cleanup:
+    if (server.idleTimer) {
+        wl_event_source_remove(server.idleTimer);
+    }
 #ifdef ETABLI_SESSION_LOCK
     if (server.lockerTimer) {
         wl_event_source_remove(server.lockerTimer);

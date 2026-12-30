@@ -28,10 +28,21 @@ namespace etabli {
         float zoom,
         bool showHiddenFiles,
         bool displaySettingsAvailable,
-        const theme::Theme &appearance)
+        const theme::Theme &appearance,
+        bool managedIdleAvailable)
+        : DesktopSettingsHomeWindow{workspace, rect, listView, zoom, showHiddenFiles, displaySettingsAvailable,
+                                    appearance, managedIdleAvailable, false} {}
+
+    DesktopSettingsHomeWindow::DesktopSettingsHomeWindow(
+        Rect workspace, Rect rect, bool listView, float zoom, bool showHiddenFiles, const theme::Theme &appearance)
+        : DesktopSettingsHomeWindow{workspace, rect, listView, zoom, showHiddenFiles, false, appearance, true, true} {}
+
+    DesktopSettingsHomeWindow::DesktopSettingsHomeWindow(
+        Rect workspace, Rect rect, bool listView, float zoom, bool showHiddenFiles, bool displaySettingsAvailable,
+        const theme::Theme &appearance, bool managedIdleAvailable, bool hardware)
         : WorkbenchWindow{
               ui::FloatingWindowConfiguration{
-                  .title = _T("etabli_desktop_settings"),
+                  .title = _T(hardware ? "etabli_hardware_settings" : "etabli_desktop_settings"),
                   .initialRect = rect,
                   .workspace = workspace,
                   .minimumWidth = appearance.getLayout().categoryMinimumSize.width,
@@ -40,7 +51,9 @@ namespace etabli {
               listView,
               zoom,
               showHiddenFiles},
-          displaySettingsAvailable{displaySettingsAvailable} {}
+          displaySettingsAvailable{displaySettingsAvailable},
+          managedIdleAvailable{managedIdleAvailable},
+          hardware{hardware} {}
 
     void DesktopSettingsHomeWindow::onAttach() {
         WorkbenchWindow::onAttach();
@@ -91,10 +104,16 @@ namespace etabli {
                 appearance.getDesktopBarSettingsIcon(),
                 &OPEN_DESKTOP_BAR_SETTINGS},
             Entry{_T("etabli_display_settings"), appearance.getDisplaySettingsIcon(), &OPEN_DISPLAY_SETTINGS},
+            Entry{_T("etabli_lock_screen_settings"), appearance.getLockScreenSettingsIcon(), &OPEN_LOCK_SCREEN_SETTINGS},
+            Entry{_T("etabli_power_settings"), appearance.getPowerSettingsIcon(), &OPEN_POWER_SETTINGS},
         };
         entries.clear();
         for (const auto &entry : candidates) {
-            if ((entry.open != &OPEN_DISPLAY_SETTINGS || displaySettingsAvailable) && matchesNameFilter(entry.label)) {
+            const bool available = hardware ? entry.open == &OPEN_POWER_SETTINGS
+                : entry.open == &OPEN_DESKTOP_BAR_SETTINGS ||
+                  (entry.open == &OPEN_DISPLAY_SETTINGS && displaySettingsAvailable) ||
+                  (entry.open == &OPEN_LOCK_SCREEN_SETTINGS && managedIdleAvailable);
+            if (available && matchesNameFilter(entry.label)) {
                 entries.push_back(entry);
             }
         }

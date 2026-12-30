@@ -40,4 +40,16 @@
       <arg name="success" type="uint"/>
     </event>
   </interface>
+  <interface name="etabli_idle_settings_manager_v1" version="1">
+    <request name="destroy" type="destructor"/>
+    <request name="get_idle_settings"/>
+    <request name="set_idle_setting">
+      <arg name="key" type="uint"/>
+      <arg name="value" type="uint"/>
+    </request>
+    <event name="idle_setting">
+      <arg name="key" type="uint"/>
+      <arg name="value" type="uint"/>
+    </event>
+  </interface>
 </protocol>

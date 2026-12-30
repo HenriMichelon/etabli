@@ -28,6 +28,8 @@ namespace etabli {
                 ctx().events.push(OPEN_DESKTOP_SETTINGS);
             } else if (index == 2) {
                 ctx().events.push(OPEN_ETABLI_SETTINGS);
+            } else if (index == 3) {
+                ctx().events.push(OPEN_HARDWARE_SETTINGS);
             }
         }
     }
@@ -38,7 +40,8 @@ namespace etabli {
         bool listView,
         float zoom,
         bool showHiddenFiles,
-        const theme::Theme &appearance)
+        const theme::Theme &appearance,
+        bool hardwareAvailable)
         : WorkbenchWindow{
               ui::FloatingWindowConfiguration{
                   .title = _T("etabli_settings"),
@@ -49,7 +52,7 @@ namespace etabli {
               appearance,
               listView,
               zoom,
-              showHiddenFiles} {}
+              showHiddenFiles}, hardwareAvailable{hardwareAvailable} {}
 
     void SettingsHomeWindow::onAttach() {
         WorkbenchWindow::onAttach();
@@ -96,16 +99,16 @@ namespace etabli {
     void SettingsHomeWindow::onNameFilterChanged() { showEntries(ui::IconGrid::NO_ITEM); }
 
     void SettingsHomeWindow::showEntries(int32 selection) {
-        const std::array names{_T("etabli_keymap"), _T("etabli_desktop_settings"), _T("etabli_application_settings")};
+        const std::array names{_T("etabli_keymap"), _T("etabli_desktop_settings"), _T("etabli_application_settings"), _T("etabli_hardware_settings")};
         const std::array glyphs{
             appearance.getKeymapIcon(),
             appearance.getDesktopSettingsIcon(),
-            appearance.getSettingsIcon()};
+            appearance.getSettingsIcon(), appearance.getHardwareSettingsIcon()};
         const auto directory = getResourceDirectory() / "icons";
         visibleEntries.clear();
         std::vector<ui::IconGridItem> items;
         for (int32 index = 0; index < static_cast<int32>(names.size()); ++index) {
-            if (matchesNameFilter(names[index])) {
+            if ((index != 3 || hardwareAvailable) && matchesNameFilter(names[index])) {
                 visibleEntries.push_back(index);
                 items.push_back({names[index], (directory / glyphs[index]).string(), index});
             }

@@ -18,10 +18,16 @@ export namespace etabli {
             float zoom,
             bool showHiddenFiles,
             bool displaySettingsAvailable,
-            const theme::Theme &appearance);
+            const theme::Theme &appearance,
+            bool managedIdleAvailable = false);
+
 
         void onAttach() override;
         bool shouldFocusFirstWidgetOnRestore() const override { return false; }
+
+    protected:
+        DesktopSettingsHomeWindow(Rect workspace, Rect rect, bool listView, float zoom, bool showHiddenFiles,
+                                  const theme::Theme &appearance);
 
     private:
         struct Entry {
@@ -32,6 +38,12 @@ export namespace etabli {
 
         std::vector<Entry> entries;
         bool displaySettingsAvailable;
+        bool managedIdleAvailable;
+        bool hardware{};
+
+        DesktopSettingsHomeWindow(Rect workspace, Rect rect, bool listView, float zoom, bool showHiddenFiles,
+                                  bool displaySettingsAvailable, const theme::Theme &appearance,
+                                  bool managedIdleAvailable, bool hardware);
 
         bool onShortcutKey(const Key &key) override;
         void toggleView() override;

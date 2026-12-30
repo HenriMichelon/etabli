@@ -6,6 +6,9 @@ import etabli.app.desktop_bar;
 import etabli.app.settings_home_window;
 import etabli.app.session_windows;
 import etabli.app.desktop_settings_home_window;
+import etabli.app.hardware_settings_home_window;
+import etabli.app.power_settings_window;
+import etabli.app.lock_screen_settings_window;
 import etabli.app.etabli_settings_window;
 import etabli.app.desktop_bar_settings_window;
 import etabli.app.display_settings_window;
@@ -65,6 +68,9 @@ export namespace etabli {
         std::shared_ptr<DesktopSettingsWindow> dateTimeSettings;
         std::shared_ptr<DesktopBarSettingsWindow> desktopBarSettings;
         std::shared_ptr<DisplaySettingsWindow> displaySettings;
+        std::shared_ptr<HardwareSettingsHomeWindow> hardwareSettingsHome;
+        std::shared_ptr<PowerSettingsWindow> powerSettings;
+        std::shared_ptr<LockScreenSettingsWindow> lockScreenSettings;
         std::unique_ptr<WaylandDisplaySettings> displayWatcher;
         std::chrono::steady_clock::time_point nextDisplayPoll;
         std::shared_ptr<SessionActionsSettingsWindow> sessionActionsSettings;
@@ -87,12 +93,19 @@ export namespace etabli {
         void openDesktopBarSettings(std::optional<WindowState> restoredState = {});
         WindowState getDesktopBarSettingsWindowState() const;
         void openDisplaySettings(std::optional<WindowState> restoredState = {});
+        void openHardwareSettings(std::optional<WindowState> restoredState = {});
+        static WindowState getSettingsCategoryState(const DesktopSettingsHomeWindow &category);
+        template<class Window, class Create>
+        void openSettingsCategory(std::shared_ptr<Window> &category, const WindowStateKey &key,
+                                  std::optional<WindowState> restoredState, Create create);
+        template<class Window>
+        void openIdleSettings(std::shared_ptr<Window> &settings, const WindowStateKey &key,
+                              std::optional<WindowState> restoredState = {});
         void pollDisplaySettings();
         WindowState getDisplaySettingsWindowState() const;
         void openSessionActionsSettings(std::optional<WindowState> restoredState = {});
         WindowState getSessionActionsSettingsWindowState() const;
         void openDateTimeSettings(std::optional<WindowState> restoredState = {});
-        WindowState getDesktopSettingsHomeState() const;
         void openEtabliSettings(std::optional<WindowState> restoredState = {});
         WindowState getEtabliSettingsWindowState() const;
         WindowState getDateTimeSettingsWindowState() const;

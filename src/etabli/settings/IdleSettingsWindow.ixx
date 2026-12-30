@@ -1,0 +1,37 @@
+export module etabli.app.idle_settings_window;
+
+import std;
+import etabli.app.settings_window;
+import etabli.app.theme;
+import etabli.geometry_2d;
+import etabli.platform.wayland.display_settings;
+import etabli.timer;
+import etabli.ui.drop_down_list;
+
+export namespace etabli {
+    struct IdleSettingsField {
+        IdleSetting key;
+        const char *label;
+        bool delay;
+    };
+
+    class IdleSettingsWindow : public SettingsWindow {
+    protected:
+        IdleSettingsWindow(
+            std::string title,
+            Rect workspace,
+            Rect rect,
+            std::initializer_list<IdleSettingsField> fields,
+            const theme::Theme &appearance);
+        void onAttach() override;
+        void onDetach() override;
+
+    private:
+        std::vector<IdleSettingsField> fields;
+        std::vector<std::shared_ptr<ui::DropDownList>> controls;
+        WaylandDisplaySettings connection;
+        std::shared_ptr<Timer> pollTimer;
+
+        void poll();
+    };
+}

@@ -24,6 +24,13 @@ export namespace etabli {
         Prompt,
     };
 
+    enum class IdleSetting : std::uint32_t {
+        LockDelay,
+        OutputDelay,
+        LidLock,
+        LidOutputOff,
+    };
+
     class WaylandDisplaySettings {
     private:
 #ifdef USE_WAYLAND
@@ -31,6 +38,8 @@ export namespace etabli {
         std::unique_ptr<wl_registry, decltype(&wl_registry_destroy)> registry{nullptr, wl_registry_destroy};
         std::unique_ptr<etabli_display_settings_manager_v1, decltype(&etabli_display_settings_manager_v1_destroy)>
             manager{nullptr, etabli_display_settings_manager_v1_destroy};
+        std::unique_ptr<etabli_idle_settings_manager_v1, decltype(&etabli_idle_settings_manager_v1_destroy)>
+            idleManager{nullptr, etabli_idle_settings_manager_v1_destroy};
         std::string partialState;
         bool statePending{};
 
@@ -41,6 +50,24 @@ export namespace etabli {
             const char *interface,
             std::uint32_t) {
             auto &self = *static_cast<WaylandDisplaySettings *>(data);
+            if (std::string_view{interface} == etabli_idle_settings_manager_v1_interface.name && !self.idleManager) {
+                self.idleManager.reset(static_cast<etabli_idle_settings_manager_v1 *>(
+                    wl_registry_bind(registry, name, &etabli_idle_settings_manager_v1_interface, 1)));
+                if (self.idleManager) {
+                    static constexpr etabli_idle_settings_manager_v1_listener listener{
+                        .idle_setting = [](void *data, etabli_idle_settings_manager_v1 *, std::uint32_t key,
+                                           std::uint32_t value) {
+                            auto &self = *static_cast<WaylandDisplaySettings *>(data);
+                            if (key < self.idleSettings.size()) {
+                                self.idleSettings[key] = value;
+                                self.idleUpdates[key] = value;
+                            }
+                        },
+                    };
+                    etabli_idle_settings_manager_v1_add_listener(self.idleManager.get(), &listener, &self);
+                }
+                return;
+            }
             if (self.manager || std::string_view{interface} != etabli_display_settings_manager_v1_interface.name) {
                 return;
             }
@@ -78,6 +105,7 @@ export namespace etabli {
         }
 
         void disconnect() {
+            idleManager.reset();
             manager.reset();
             registry.reset();
             display.reset();
@@ -87,6 +115,10 @@ export namespace etabli {
         std::optional<bool> result;
         std::uint32_t revision{};
         bool newDisplay{};
+
+        std::array<std::optional<std::uint32_t>, 4> idleSettings;
+        std::array<std::optional<std::uint32_t>, 4> idleUpdates;
+        bool idleRequested{};
 
     public:
         WaylandDisplaySettings() {
@@ -144,6 +176,32 @@ export namespace etabli {
             if (requestState && manager && !statePending) {
                 etabli_display_settings_manager_v1_get_state(manager.get());
                 statePending = true;
+            }
+#endif
+        }
+
+        void pollIdleSettings() {
+            poll(false);
+#ifdef USE_WAYLAND
+            if (idleManager && !idleRequested) {
+                etabli_idle_settings_manager_v1_get_idle_settings(idleManager.get());
+                idleRequested = true;
+            }
+#endif
+        }
+
+        std::optional<std::uint32_t> getIdleSetting(IdleSetting key) const {
+            return idleSettings[static_cast<std::size_t>(key)];
+        }
+
+        std::optional<std::uint32_t> takeIdleUpdate(IdleSetting key) {
+            return std::exchange(idleUpdates[static_cast<std::size_t>(key)], std::nullopt);
+        }
+
+        void setIdleSetting(IdleSetting key, std::uint32_t value) {
+#ifdef USE_WAYLAND
+            if (idleManager && idleRequested) {
+                etabli_idle_settings_manager_v1_set_idle_setting(idleManager.get(), static_cast<std::uint32_t>(key), value);
             }
 #endif
         }

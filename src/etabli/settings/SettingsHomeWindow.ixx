@@ -16,12 +16,14 @@ export namespace etabli {
             bool listView,
             float zoom,
             bool showHiddenFiles,
-            const theme::Theme &appearance);
+            const theme::Theme &appearance,
+            bool hardwareAvailable);
         void onAttach() override;
         bool shouldFocusFirstWidgetOnRestore() const override { return false; }
 
     private:
         std::vector<int32> visibleEntries;
+        bool hardwareAvailable;
 
         bool onShortcutKey(const Key &key) override;
         void toggleView() override;

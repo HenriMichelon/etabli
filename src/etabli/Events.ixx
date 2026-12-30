@@ -29,6 +29,9 @@ export namespace etabli {
     inline constexpr Event<> OPEN_DATE_TIME_SETTINGS{};
     inline constexpr Event<> OPEN_DESKTOP_BAR_SETTINGS{};
     inline constexpr Event<> OPEN_DISPLAY_SETTINGS{};
+    inline constexpr Event<> OPEN_HARDWARE_SETTINGS{};
+    inline constexpr Event<> OPEN_POWER_SETTINGS{};
+    inline constexpr Event<> OPEN_LOCK_SCREEN_SETTINGS{};
     inline constexpr Event<> OPEN_SESSION_ACTIONS_SETTINGS{};
     inline constexpr Event<SessionActionSelection> DESKTOP_SESSION_ACTIONS_CHANGED{};
     inline constexpr Event<DesktopBarConfiguration> DESKTOP_BAR_CONFIGURATION_CHANGED{};
