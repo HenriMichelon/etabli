@@ -253,8 +253,19 @@ namespace etabli {
     }
 
     void NativeWindow::setMouseCursor(MouseCursor cursor) {
-        if (backend) {
+        mouseCursor = cursor;
+        if (backend && !mouseCursorOverride) {
             backend->setMouseCursor(cursor);
+        }
+    }
+
+    void NativeWindow::setMouseCursorOverride(std::optional<MouseCursor> cursor) {
+        if (mouseCursorOverride == cursor) {
+            return;
+        }
+        mouseCursorOverride = cursor;
+        if (backend) {
+            backend->setMouseCursor(mouseCursorOverride.value_or(mouseCursor));
         }
     }
 

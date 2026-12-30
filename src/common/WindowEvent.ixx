@@ -81,7 +81,8 @@ export namespace etabli {
         dragForbidden,
         resizeDiagonalNWSE,
         hand,
-        text
+        text,
+        wait
     };
 
     struct Mouse {

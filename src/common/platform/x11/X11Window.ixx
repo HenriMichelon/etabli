@@ -318,6 +318,9 @@ export namespace etabli {
             case MouseCursor::text:
                 glyph = 152;
                 break;
+            case MouseCursor::wait:
+                glyph = 150;
+                break;
             case MouseCursor::arrow:
                 break;
             }

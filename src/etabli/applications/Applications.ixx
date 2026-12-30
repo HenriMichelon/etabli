@@ -41,11 +41,13 @@ export namespace etabli {
         const PreferencesStore favoritePreferences{"etabli", "application-favorites.json"};
         std::vector<std::string> applicationFavorites;
         std::list<std::shared_ptr<CategoryWindow>> categories;
+        std::optional<std::chrono::steady_clock::time_point> launchCursorDeadline;
         EventSubscriptions subscriptions;
 
         void loadApplicationFavorites();
         void setApplicationFavorite(const ApplicationFavoriteRequest &request);
         void launch(const std::string &id);
+        void clearLaunchCursor();
         std::shared_ptr<ui::Window> openCategory(
             const std::string &id,
             std::optional<WindowState> restoredState = {},

@@ -241,6 +241,9 @@ export namespace etabli {
             case MouseCursor::text:
                 resource = 32513;
                 break;
+            case MouseCursor::wait:
+                resource = 32514;
+                break;
             case MouseCursor::arrow:
                 break;
             }

@@ -418,6 +418,10 @@ export namespace etabli {
                 name = "text";
                 fallback = "xterm";
                 break;
+            case MouseCursor::wait:
+                name = "wait";
+                fallback = "watch";
+                break;
             case MouseCursor::arrow:
                 break;
             }

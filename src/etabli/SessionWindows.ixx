@@ -64,6 +64,7 @@ export namespace etabli {
             };
 
             auto native = std::make_unique<NativeWindow>(config);
+            native->setMouseCursorOverride(mouseCursorOverride);
             native->setUiDefaultStyle(appearance.createStyle());
             native->setUiDefaultFontScale(appearance.getFontScale());
             if (const auto threshold = appearance.getFontSdfThreshold()) {
@@ -129,6 +130,14 @@ export namespace etabli {
             }
         }
 
+        void setMouseCursorOverride(std::optional<MouseCursor> cursor) {
+            mouseCursorOverride = cursor;
+            desktop.setMouseCursorOverride(cursor);
+            for (const auto &host : hosts) {
+                host.window->setMouseCursorOverride(cursor);
+            }
+        }
+
     private:
         NativeWindow &desktop;
         const NativeWindowConfiguration configuration;
@@ -136,6 +145,7 @@ export namespace etabli {
         const WindowStateStore &states;
         std::vector<SessionWindowHost> hosts;
         std::weak_ptr<ui::Window> lastActive;
+        std::optional<MouseCursor> mouseCursorOverride;
 
         static void rememberNormalSize(SessionWindowHost &host) {
             if (!host.window->isMaximized()) {

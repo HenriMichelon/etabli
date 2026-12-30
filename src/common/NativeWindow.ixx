@@ -128,6 +128,7 @@ export namespace etabli {
         void requestClipboardText(std::function<void(std::string)> receive);
         void setClipboardText(std::string text);
         void setMouseCursor(MouseCursor cursor);
+        void setMouseCursorOverride(std::optional<MouseCursor> cursor);
 
         void renderUi();
         bool dispatchUiEvent(const NativeWindowEvent &event);
@@ -161,6 +162,8 @@ export namespace etabli {
         std::function<void()> closeRequest;
         bool closing = false;
         KeyModifiers inputModifiers{};
+        MouseCursor mouseCursor = MouseCursor::arrow;
+        std::optional<MouseCursor> mouseCursorOverride;
 
         void openBackend(const NativeWindowConfiguration &configuration);
         void configureUi(const NativeWindowConfiguration &configuration);

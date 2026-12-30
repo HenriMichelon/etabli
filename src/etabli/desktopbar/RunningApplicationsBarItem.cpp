@@ -23,12 +23,24 @@ import etabli.window_backend;
 import etabli.window_event;
 
 namespace etabli {
+    static std::string limitApplicationLabel(const std::string &label) {
+        constexpr std::size_t maxCharacters = 40;
+        if (label.size() <= maxCharacters) {
+            return label;
+        }
+        const auto boundaries = Font::textBoundaries(label);
+        if (boundaries.size() <= maxCharacters + 1) {
+            return label;
+        }
+        return label.substr(0, boundaries[maxCharacters - 1]) + "…";
+    }
+
     static std::string getToplevelTitle(const SessionToplevel &window) {
         if (!window.title.empty()) {
-            return window.title;
+            return limitApplicationLabel(window.title);
         }
         if (!window.appId.empty()) {
-            return window.appId;
+            return limitApplicationLabel(window.appId);
         }
         return _T("etabli_session_untitled_window");
     }
@@ -179,7 +191,7 @@ namespace etabli {
             }
             labels.reserve(applications->size());
             for (const auto &application : *applications) {
-                labels.push_back(application.name);
+                labels.push_back(limitApplicationLabel(application.name));
             }
         }
         return labels;

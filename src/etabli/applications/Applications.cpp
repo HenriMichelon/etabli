@@ -10,6 +10,7 @@ import etabli.context;
 import etabli.event_manager;
 import etabli.event_subscriptions;
 import etabli.geometry_2d;
+import etabli.main_loop;
 import etabli.native_window;
 import etabli.json;
 import etabli.app.session_windows;
@@ -17,6 +18,7 @@ import etabli.preferences_store;
 import etabli.ui.core;
 import etabli.ui.event;
 import etabli.ui.floating_window;
+import etabli.window_event;
 
 namespace etabli {
     Applications::Applications(
@@ -39,6 +41,11 @@ namespace etabli {
             openCategory(request.id, {}, request.source ? this->windows.find(*request.source) : nullptr);
         });
         subscriptions.subscribe(LAUNCH_TOOL, [this](const auto &event) { launch(event.payload); });
+        subscriptions.subscribe(MainLoop::PROCESS, [this](const auto &) {
+            if (launchCursorDeadline && std::chrono::steady_clock::now() >= *launchCursorDeadline) {
+                clearLaunchCursor();
+            }
+        });
     }
 
     void Applications::loadApplicationFavorites() {
@@ -98,17 +105,26 @@ namespace etabli {
     void Applications::launch(const std::string &id) {
         const auto *entry = catalog.find(DesktopEntryKind::TOOL, id);
         if (!entry) {
+            clearLaunchCursor();
             ctx().events.push(TOOL_LAUNCH_FAILED, {id, {}});
             return;
         }
 
+        windows.setMouseCursorOverride(MouseCursor::wait);
         try {
             catalog.launch(*entry);
         } catch (const std::exception &error) {
+            clearLaunchCursor();
             ctx().events.push(TOOL_LAUNCH_FAILED, {entry->label, error.what()});
             return;
         }
+        launchCursorDeadline = std::chrono::steady_clock::now() + std::chrono::seconds{1};
         ctx().events.push(TOOL_LAUNCHED);
+    }
+
+    void Applications::clearLaunchCursor() {
+        launchCursorDeadline.reset();
+        windows.setMouseCursorOverride(std::nullopt);
     }
 
     std::shared_ptr<ui::Window> Applications::openCategory(
