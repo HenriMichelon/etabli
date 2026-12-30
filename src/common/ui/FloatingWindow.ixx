@@ -33,6 +33,7 @@ export namespace etabli::ui {
         std::string closeButtonResource;
         std::string closeIconResource;
         std::string sideRailResource;
+        std::string resizeBarResource;
         std::string gripResource;
         std::string gripIconResource;
         std::shared_ptr<SVG> closeIcon;

@@ -25,6 +25,7 @@
 #include <wlr/types/wlr_pointer.h>
 #include <wlr/types/wlr_scene.h>
 #include <wlr/types/wlr_seat.h>
+#include <wlr/types/wlr_server_decoration.h>
 #include <wlr/types/wlr_subcompositor.h>
 #include <wlr/types/wlr_xcursor_manager.h>
 #include <wlr/types/wlr_xdg_activation_v1.h>
@@ -37,6 +38,7 @@
 #include <wlr/xwayland/server.h>
 #include <wlr/xwayland/shell.h>
 #include <wlr/xwayland/xwayland.h>
+#include <xcb/xcb_icccm.h>
 #endif
 #include <xkbcommon/xkbcommon-keysyms.h>
 #include <xkbcommon/xkbcommon.h>
@@ -44,6 +46,11 @@
 extern char **environ;
 
 extern int etabli_decoration_height(void);
+extern int etabli_resize_bar_height(void);
+extern int etabli_resize_grip_width(void);
+extern void etabli_draw_resize_bar(
+    unsigned char *pixels,
+    int width);
 extern void etabli_decoration_border(
     bool light,
     float *rgba);
@@ -136,16 +143,20 @@ struct Keyboard {
     uint32_t shortcutKey;
 };
 
+struct ResizeLimits {
+    int minWidth, minHeight, maxWidth, maxHeight;
+};
+
 struct View {
     struct Server *server;
     struct wlr_xdg_toplevel *toplevel;
     struct wlr_scene_tree *tree;
     struct wlr_scene_tree *decoration;
-    struct wlr_scene_buffer *titleBar;
+    struct wlr_scene_buffer *titleBar, *resizeBar;
     struct wl_resource *decorationActions;
     bool listView;
-    struct wlr_scene_rect *border[3];
-    int decorationWidth, decorationHeight;
+    struct wlr_scene_rect *border[4];
+    int decorationWidth, decorationHeight, resizeBarWidth;
     bool decorationActive, decorationMaximized, decorationDirty;
     struct wl_list link;
     struct wlr_surface *surface;
@@ -158,7 +169,7 @@ struct View {
     struct wl_listener foreignActivate, foreignMaximize, foreignFullscreen, foreignMinimize, foreignClose;
 #ifdef ETABLI_XWAYLAND
     struct wlr_xwayland_surface *xsurface;
-    struct wl_listener associate, dissociate, configure, activate, geometry, sceneDestroy;
+    struct wl_listener associate, dissociate, configure, activate, geometry, decorations, hints, sceneDestroy;
 #endif
 };
 
@@ -357,12 +368,14 @@ static bool createDecoration(struct View *view) {
         return false;
     }
     view->titleBar = wlr_scene_buffer_create(view->decoration, NULL);
-    for (size_t side = 0; side < 3; ++side) {
+    for (size_t side = 0; side < 4; ++side) {
         float color[4];
         etabli_decoration_border(side == 0, color);
         view->border[side] = wlr_scene_rect_create(view->decoration, 1, 1, color);
     }
-    if (!view->titleBar || !view->border[0] || !view->border[1] || !view->border[2]) {
+    view->resizeBar = wlr_scene_buffer_create(view->decoration, NULL);
+    if (!view->titleBar || !view->resizeBar || !view->border[0] || !view->border[1] || !view->border[2] ||
+        !view->border[3]) {
         wlr_scene_node_destroy(&view->decoration->node);
         view->decoration = NULL;
         return false;
@@ -372,11 +385,100 @@ static bool createDecoration(struct View *view) {
     return true;
 }
 
+static int viewTitleHeight(const struct View *view) {
+    if (view->fullscreen) {
+        return 0;
+    }
+#ifdef ETABLI_XWAYLAND
+    if (view->xsurface && (view->xsurface->decorations & WLR_XWAYLAND_SURFACE_DECORATIONS_NO_TITLE)) {
+        return 0;
+    }
+#endif
+    return etabli_decoration_height();
+}
+
+static int viewBorderSize(const struct View *view) {
+    if (view->fullscreen) {
+        return 0;
+    }
+#ifdef ETABLI_XWAYLAND
+    if (view->xsurface && (view->xsurface->decorations & WLR_XWAYLAND_SURFACE_DECORATIONS_NO_BORDER)) {
+        return 0;
+    }
+#endif
+    return 1;
+}
+
+static struct ResizeLimits viewResizeLimits(const struct View *view) {
+    struct ResizeLimits limits = {0};
+    if (view->toplevel) {
+        const struct wlr_xdg_toplevel_state *state = &view->toplevel->current;
+        limits = (struct ResizeLimits){state->min_width, state->min_height, state->max_width, state->max_height};
+    }
+#ifdef ETABLI_XWAYLAND
+    else if (view->xsurface->size_hints) {
+        const xcb_size_hints_t *hints = view->xsurface->size_hints;
+        if (hints->flags & XCB_ICCCM_SIZE_HINT_P_MIN_SIZE) {
+            limits.minWidth = hints->min_width;
+            limits.minHeight = hints->min_height;
+        }
+        if (hints->flags & XCB_ICCCM_SIZE_HINT_P_MAX_SIZE) {
+            limits.maxWidth = hints->max_width;
+            limits.maxHeight = hints->max_height;
+        }
+    }
+#endif
+    return limits;
+}
+
+static uint32_t resizeGripEdges(const struct View *view) {
+    if (view->maximized || view->fullscreen) {
+        return 0;
+    }
+    const struct ResizeLimits limits = viewResizeLimits(view);
+    uint32_t edges = 0;
+    if (limits.maxWidth <= 0 || limits.maxWidth != limits.minWidth) {
+        edges |= WLR_EDGE_RIGHT;
+    }
+    if (limits.maxHeight <= 0 || limits.maxHeight != limits.minHeight) {
+        edges |= WLR_EDGE_BOTTOM;
+    }
+    return edges;
+}
+
+static void updateResizeBar(
+    struct View *view,
+    int width,
+    int height,
+    int borderSize) {
+    if (!height) {
+        wlr_scene_node_set_enabled(&view->resizeBar->node, false);
+        return;
+    }
+    if (view->resizeBarWidth != width) {
+        struct DecorationBuffer *buffer = calloc(1, sizeof(*buffer) + (size_t)width * height * 4);
+        if (!buffer) {
+            wlr_scene_node_set_enabled(&view->resizeBar->node, false);
+            return;
+        }
+        wlr_buffer_init(&buffer->base, &decorationBufferImpl, width, height);
+        etabli_draw_resize_bar(buffer->pixels, width);
+        wlr_scene_buffer_set_buffer(view->resizeBar, &buffer->base);
+        wlr_buffer_drop(&buffer->base);
+        view->resizeBarWidth = width;
+    }
+    wlr_scene_node_set_position(&view->resizeBar->node, -borderSize, view->decorationHeight);
+    wlr_scene_node_set_enabled(&view->resizeBar->node, true);
+}
+
 static void updateDecoration(struct View *view) {
     if (!view->tree || !view->mapped || !managedView(view)) {
         return;
     }
-    if (view->fullscreen) {
+    const int titleHeight = viewTitleHeight(view);
+    const int borderSize = viewBorderSize(view);
+    const int resizeBarHeight = resizeGripEdges(view) ? etabli_resize_bar_height() : 0;
+    if (!titleHeight && !borderSize && !resizeBarHeight) {
         if (view->decoration) {
             wlr_scene_node_set_enabled(&view->decoration->node, false);
         }
@@ -387,10 +489,9 @@ static void updateDecoration(struct View *view) {
         return;
     }
     const bool active = view->server->focused == view;
-    const int width = box.width + 2;
-    const int titleHeight = etabli_decoration_height();
-    if (view->decorationDirty || view->decorationWidth != width || view->decorationActive != active ||
-        view->decorationMaximized != view->maximized) {
+    const int width = box.width + 2 * borderSize;
+    if (titleHeight && (view->decorationDirty || view->decorationWidth != width || view->decorationActive != active ||
+                        view->decorationMaximized != view->maximized)) {
         struct DecorationBuffer *buffer = calloc(1, sizeof(*buffer) + (size_t)width * titleHeight * 4);
         if (!buffer) {
             return;
@@ -412,7 +513,7 @@ static void updateDecoration(struct View *view) {
             view->listView);
         wlr_scene_buffer_set_buffer(view->titleBar, &buffer->base);
         wlr_buffer_drop(&buffer->base);
-        wlr_scene_node_set_position(&view->titleBar->node, -1, -titleHeight);
+        wlr_scene_node_set_position(&view->titleBar->node, -borderSize, -titleHeight);
         view->decorationDirty = false;
         view->decorationWidth = width;
         view->decorationActive = active;
@@ -425,8 +526,17 @@ static void updateDecoration(struct View *view) {
         wlr_scene_node_set_position(&view->border[0]->node, -1, 0);
         wlr_scene_node_set_position(&view->border[1]->node, box.width, 0);
         wlr_scene_node_set_position(&view->border[2]->node, -1, box.height);
+        wlr_scene_rect_set_size(view->border[3], width, 1);
+        wlr_scene_node_set_position(&view->border[3]->node, -1, -1);
         view->decorationHeight = box.height;
     }
+    wlr_scene_node_set_enabled(&view->titleBar->node, titleHeight > 0);
+    for (size_t side = 0; side < 2; ++side) {
+        wlr_scene_node_set_enabled(&view->border[side]->node, borderSize > 0);
+    }
+    wlr_scene_node_set_enabled(&view->border[2]->node, borderSize > 0 && !resizeBarHeight);
+    wlr_scene_node_set_enabled(&view->border[3]->node, borderSize > 0 && !titleHeight);
+    updateResizeBar(view, width, resizeBarHeight, borderSize);
     wlr_scene_node_set_enabled(&view->decoration->node, true);
 }
 
@@ -538,11 +648,14 @@ static void fitView(struct View *view) {
     if (view->fullscreen) {
         wlr_output_layout_get_box(view->server->layout, output->device, &box);
     }
-    if (!view->fullscreen && box.width > 2 && box.height > etabli_decoration_height() + 1) {
-        box.x += 1;
-        box.y += etabli_decoration_height();
-        box.width -= 2;
-        box.height -= etabli_decoration_height() + 1;
+    const int borderSize = viewBorderSize(view);
+    const int titleHeight = viewTitleHeight(view);
+    const int top = titleHeight ? titleHeight : borderSize;
+    if (box.width > 2 * borderSize && box.height > top + borderSize) {
+        box.x += borderSize;
+        box.y += top;
+        box.width -= 2 * borderSize;
+        box.height -= top + borderSize;
     }
     if (box.width > 0 && box.height > 0) {
         configureView(view, &box);
@@ -823,10 +936,14 @@ static void viewMap(
     if (output && !view->fullscreen && !view->maximized) {
         struct wlr_box box = viewBox(view);
         int offset = (int)(view->server->placement++ % 8) * 24;
-        int availableX = output->usable.width - box.width - 2;
-        int availableY = output->usable.height - box.height - etabli_decoration_height() - 1;
-        box.x = output->usable.x + 1;
-        box.y = output->usable.y + etabli_decoration_height();
+        const int borderSize = viewBorderSize(view);
+        const int titleHeight = viewTitleHeight(view);
+        const int top = titleHeight ? titleHeight : borderSize;
+        int availableX = output->usable.width - box.width - 2 * borderSize;
+        const int bottom = resizeGripEdges(view) ? etabli_resize_bar_height() : borderSize;
+        int availableY = output->usable.height - box.height - top - bottom;
+        box.x = output->usable.x + borderSize;
+        box.y = output->usable.y + top;
         if (availableX > 0) {
             box.x += availableX / 3 + (offset < availableX / 3 ? offset : 0);
         }
@@ -1272,7 +1389,9 @@ static void xSceneDestroy(
     wl_list_remove(&view->sceneDestroy.link);
     view->tree = NULL;
     view->decoration = NULL;
+    view->resizeBar = NULL;
     view->decorationHeight = 0;
+    view->resizeBarWidth = 0;
 }
 
 static void xAssociate(
@@ -1331,6 +1450,8 @@ static void xDestroy(
     wl_list_remove(&view->dissociate.link);
     wl_list_remove(&view->configure.link);
     wl_list_remove(&view->geometry.link);
+    wl_list_remove(&view->decorations.link);
+    wl_list_remove(&view->hints.link);
     wl_list_remove(&view->activate.link);
     wl_list_remove(&view->maximize.link);
     wl_list_remove(&view->full.link);
@@ -1342,6 +1463,23 @@ static void xDestroy(
     wl_list_remove(&view->destroy.link);
     wl_list_remove(&view->link);
     free(view);
+}
+
+static void xDecorations(
+    struct wl_listener *listener,
+    void *data) {
+    struct View *view = wl_container_of(listener, view, decorations);
+    if (view->mapped && view->maximized && !view->fullscreen && managedView(view)) {
+        fitView(view);
+    }
+    updateDecoration(view);
+}
+
+static void xHints(
+    struct wl_listener *listener,
+    void *data) {
+    struct View *view = wl_container_of(listener, view, hints);
+    updateDecoration(view);
 }
 
 static void xConfigure(
@@ -1454,6 +1592,8 @@ static void newXSurface(
     listen(&surface->events.dissociate, &view->dissociate, xDissociate);
     listen(&surface->events.request_configure, &view->configure, xConfigure);
     listen(&surface->events.set_geometry, &view->geometry, xGeometry);
+    listen(&surface->events.set_decorations, &view->decorations, xDecorations);
+    listen(&surface->events.set_hints, &view->hints, xHints);
     listen(&surface->events.request_activate, &view->activate, xActivate);
     listen(&surface->events.request_maximize, &view->maximize, xMaximize);
     listen(&surface->events.request_fullscreen, &view->full, xFullscreen);
@@ -1495,22 +1635,18 @@ static void updateGrab(struct Server *server) {
         }
         return;
     }
-    int minWidth = 0, minHeight = 0, maxWidth = 0, maxHeight = 0;
-    if (view->toplevel) {
-        const struct wlr_xdg_toplevel_state *state = &view->toplevel->current;
-        minWidth = state->min_width;
-        minHeight = state->min_height;
-        maxWidth = state->max_width;
-        maxHeight = state->max_height;
-    }
+    const struct ResizeLimits limits = viewResizeLimits(view);
     if (edges & (WLR_EDGE_LEFT | WLR_EDGE_RIGHT)) {
-        box.width = limitDimension(box.width + ((edges & WLR_EDGE_LEFT) ? -dx : dx), minWidth, maxWidth);
+        box.width = limitDimension(box.width + ((edges & WLR_EDGE_LEFT) ? -dx : dx), limits.minWidth, limits.maxWidth);
         if (edges & WLR_EDGE_LEFT) {
             box.x += server->grabBox.width - box.width;
         }
     }
     if (edges & (WLR_EDGE_TOP | WLR_EDGE_BOTTOM)) {
-        box.height = limitDimension(box.height + ((edges & WLR_EDGE_TOP) ? -dy : dy), minHeight, maxHeight);
+        box.height = limitDimension(
+            box.height + ((edges & WLR_EDGE_TOP) ? -dy : dy),
+            limits.minHeight,
+            limits.maxHeight);
         if (edges & WLR_EDGE_TOP) {
             box.y += server->grabBox.height - box.height;
         }
@@ -1606,17 +1742,14 @@ static void newInput(
     }
 }
 
-static struct wlr_surface *surfaceAtCursor(
-    struct Server *server,
-    double *x,
-    double *y) {
-    struct wlr_scene_node
-        *node = wlr_scene_node_at(&server->scene->tree.node, server->cursor->x, server->cursor->y, x, y);
-    if (!node || node->type != WLR_SCENE_NODE_BUFFER) {
-        return NULL;
+static uint32_t resizeBarEdgesAt(
+    struct View *view,
+    struct wlr_scene_node *node,
+    double x) {
+    if (view->resizeBar && node == &view->resizeBar->node && x >= view->resizeBarWidth - etabli_resize_grip_width()) {
+        return resizeGripEdges(view);
     }
-    struct wlr_scene_surface *surface = wlr_scene_surface_try_from_buffer(wlr_scene_buffer_from_node(node));
-    return surface ? surface->surface : NULL;
+    return 0;
 }
 
 static void cursorMoved(
@@ -1627,14 +1760,40 @@ static void cursorMoved(
         return;
     }
     double x, y;
-    struct wlr_surface *surface = surfaceAtCursor(server, &x, &y);
-    if (surface) {
-        wlr_seat_pointer_notify_enter(server->seat, surface, x, y);
-        wlr_seat_pointer_notify_motion(server->seat, time, x, y);
-    } else {
-        wlr_seat_pointer_notify_clear_focus(server->seat);
-        wlr_cursor_set_xcursor(server->cursor, server->cursorTheme, "default");
+    struct wlr_scene_node
+        *node = wlr_scene_node_at(&server->scene->tree.node, server->cursor->x, server->cursor->y, &x, &y);
+    if (node && node->type == WLR_SCENE_NODE_BUFFER) {
+        struct wlr_scene_surface *sceneSurface = wlr_scene_surface_try_from_buffer(wlr_scene_buffer_from_node(node));
+        if (sceneSurface) {
+            wlr_seat_pointer_notify_enter(server->seat, sceneSurface->surface, x, y);
+            wlr_seat_pointer_notify_motion(server->seat, time, x, y);
+            return;
+        }
     }
+    wlr_seat_pointer_notify_clear_focus(server->seat);
+    const char *cursor = "default";
+    if (node) {
+        struct View *view;
+        wl_list_for_each(view, &server->views, link) {
+            if (node->parent != view->decoration) {
+                continue;
+            }
+            const uint32_t edges = resizeBarEdgesAt(view, node, x);
+            switch (edges) {
+            case WLR_EDGE_RIGHT | WLR_EDGE_BOTTOM:
+                cursor = "bottom_right_corner";
+                break;
+            case WLR_EDGE_RIGHT:
+                cursor = "right_side";
+                break;
+            case WLR_EDGE_BOTTOM:
+                cursor = "bottom_side";
+                break;
+            }
+            break;
+        }
+    }
+    wlr_cursor_set_xcursor(server->cursor, server->cursorTheme, cursor);
 }
 
 static void cursorMotion(
@@ -1711,7 +1870,12 @@ static bool decorationButton(
             return true;
         }
         focus(server, view, NULL);
-        if (node == &view->titleBar->node) {
+        if (node == &view->resizeBar->node) {
+            const uint32_t edges = resizeBarEdgesAt(view, node, x);
+            if (edges) {
+                beginGrab(view, edges, true);
+            }
+        } else if (node == &view->titleBar->node) {
             const int action = etabli_decoration_action(view->decorationWidth, x, y, view->decorationActions != NULL);
             switch (action) {
             case DECORATION_CLOSE:
@@ -1741,10 +1905,15 @@ static bool decorationButton(
                 edges = WLR_EDGE_LEFT;
             } else if (node == &view->border[1]->node) {
                 edges = WLR_EDGE_RIGHT;
-            } else if (x < 6) {
-                edges |= WLR_EDGE_LEFT;
-            } else if (x >= view->decorationWidth - 6) {
-                edges |= WLR_EDGE_RIGHT;
+            } else {
+                if (node == &view->border[3]->node) {
+                    edges = WLR_EDGE_TOP;
+                }
+                if (x < 6) {
+                    edges |= WLR_EDGE_LEFT;
+                } else if (x >= view->border[2]->width - 6) {
+                    edges |= WLR_EDGE_RIGHT;
+                }
             }
             beginGrab(view, edges, true);
         }
@@ -1971,14 +2140,17 @@ int etabli_run_wlroots(
     server.sceneLayout = wlr_scene_attach_output_layout(server.scene, server.layout);
     struct wlr_xdg_shell *shell = wlr_xdg_shell_create(server.display, 5);
     struct wlr_xdg_decoration_manager_v1 *decorations = wlr_xdg_decoration_manager_v1_create(server.display);
+    struct wlr_server_decoration_manager *legacyDecorations = wlr_server_decoration_manager_create(server.display);
     struct wlr_layer_shell_v1 *layerShell = wlr_layer_shell_v1_create(server.display, 4);
     struct wlr_compositor *compositor = wlr_compositor_create(server.display, 5, server.renderer);
     struct wlr_xdg_activation_v1 *activation = wlr_xdg_activation_v1_create(server.display);
     server.foreign = wlr_foreign_toplevel_manager_v1_create(server.display);
-    if (!server.sceneLayout || !shell || !decorations || !layerShell || !compositor || !activation || !server.foreign ||
-        !wlr_subcompositor_create(server.display) || !wlr_data_device_manager_create(server.display)) {
+    if (!server.sceneLayout || !shell || !decorations || !legacyDecorations || !layerShell || !compositor ||
+        !activation || !server.foreign || !wlr_subcompositor_create(server.display) ||
+        !wlr_data_device_manager_create(server.display)) {
         goto cleanup;
     }
+    wlr_server_decoration_manager_set_default_mode(legacyDecorations, WLR_SERVER_DECORATION_MANAGER_MODE_SERVER);
     server.layers[ZWLR_LAYER_SHELL_V1_LAYER_BACKGROUND] = wlr_scene_tree_create(&server.scene->tree);
     server.layers[ZWLR_LAYER_SHELL_V1_LAYER_BOTTOM] = wlr_scene_tree_create(&server.scene->tree);
     server.windows = wlr_scene_tree_create(&server.scene->tree);

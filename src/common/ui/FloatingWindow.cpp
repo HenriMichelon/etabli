@@ -77,7 +77,7 @@ namespace etabli::ui {
     void FloatingWindow::onAttach() {
         setWidget(std::make_shared<Panel>(), style.frameResource);
 
-        const auto layout = create<Grid>("style=FLAT", Alignment::FILL, nativeFrame ? 1 : 2, 1);
+        const auto layout = create<Grid>("style=FLAT", Alignment::FILL, nativeFrame ? 1 : 3, 1);
         layout->setDrawBackground(false);
         layout->setGridVisible(false);
         layout->setPadding(style.framePadding);
@@ -110,14 +110,6 @@ namespace etabli::ui {
         sideRail = body->create<Panel>(style.sideRailResource, Alignment::RIGHT);
         sideRail->setDrawBackground(false);
         sideRail->skipInvisibleChildren(true);
-        resizeGrip = sideRail->create<ResizeGrip>(style.gripResource, Alignment::BOTTOM);
-        resizeGrip->create<IconSVG>(style.gripIconResource, Alignment::CENTER, style.gripIcon);
-        if (nativeFrame) {
-            resizeGrip->setVisible(getNativeWindow().canResizeFromBottomRight());
-            subscribe(UIEvent::OnResize, id, [this](const auto &) {
-                resizeGrip->setVisible(getNativeWindow().canResizeFromBottomRight());
-            });
-        }
         if (style.scrollStyle) {
             scrollBar = sideRail->create<VScrollBar>(Alignment::FILL);
             scrollBar->setTabStop(false);
@@ -129,6 +121,14 @@ namespace etabli::ui {
         content->setDrawBackground(false);
 
         if (!nativeFrame) {
+            const auto resizeCell = layout->getCell(2, 0);
+            resizeCell->setPadding(0.0f);
+            resizeCell->setDrawBackground(false);
+            const auto resizeBar = resizeCell->create<Box>(style.resizeBarResource, Alignment::FILL);
+            layout->setRowHeight(2, resizeBar->getRequestedHeight());
+            resizeGrip = resizeBar->create<ResizeGrip>(style.gripResource, Alignment::RIGHTCENTER);
+            resizeGrip->create<IconSVG>(style.gripIconResource, Alignment::CENTER, style.gripIcon);
+
             frameOutline = std::make_shared<Box>();
             frameOutline->setDrawBackground(false);
             add(frameOutline, Alignment::FILL, style.frameResource, true);
@@ -191,8 +191,7 @@ namespace etabli::ui {
             return false;
         }
         if (nativeFrame) {
-            return resizeGrip->isVisible() && resizeGrip->getRect().contains(x, y) &&
-                   getNativeWindow().beginResizeFromBottomRight();
+            return false;
         }
         const auto edges = getResizeEdges(x, y);
         if (edges == RESIZEABLE_NONE && !titleBar->getRect().contains(x, y)) {
@@ -263,7 +262,7 @@ namespace etabli::ui {
             return RESIZEABLE_NONE;
         }
 
-        if (resizeGrip->getRect().contains(x, y)) {
+        if (resizeGrip && resizeGrip->getRect().contains(x, y)) {
             return RESIZEABLE_RIGHT | RESIZEABLE_BOTTOM;
         }
         uint32 edges = RESIZEABLE_NONE;

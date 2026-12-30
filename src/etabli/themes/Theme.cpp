@@ -241,6 +241,7 @@ namespace etabli::theme {
     }
 
     ui::FloatingWindowStyle Theme::createWorkbenchWindowStyle(const std::filesystem::path &iconDirectory) const {
+        const auto buttonBackground = ui::ThemeDocument::readColor(document.getRoot()["colors"]["button"]);
         return {
             .frameResource = withColor(
                 "style=" + chrome.categoryFrame,
@@ -251,7 +252,12 @@ namespace etabli::theme {
             .closeButtonResource = getTitleActionButtonResource(),
             .closeIconResource = getTitleActionIconResource(),
             .sideRailResource = std::format("width={}", layout.categoryScrollWidth),
-            .gripResource = std::format("height={};style={}", layout.categoryGripHeight, chrome.categoryGrip),
+            .resizeBarResource = withColor(
+                std::format("height={};style={}", layout.categoryGripHeight, chrome.categoryGrip),
+                categoryTitleBackground),
+            .gripResource = withColor(
+                std::format("width={};height={};style=RAISED", layout.categoryScrollWidth, layout.categoryGripHeight),
+                buttonBackground ? buttonBackground : categoryTitleBackground),
             .gripIconResource = sizeResource(layout.categoryGripIconSize),
             .closeIcon = ui::IconSVG::load((iconDirectory / chrome.categoryCloseIcon).string(), getIconStrokeWidth()),
             .gripIcon = ui::IconSVG::load((iconDirectory / chrome.categoryGripIcon).string(), getIconStrokeWidth()),

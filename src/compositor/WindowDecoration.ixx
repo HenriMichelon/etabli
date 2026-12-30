@@ -52,6 +52,12 @@ namespace {
         Color outlineVariant{0.113725, 0.149020, 0.219608, 1};
         bool material = false;
         Color inactive{0.767376, 0.826657, 0.886004, 1};
+        int resizeBarHeight = 18;
+        int resizeGripWidth = 20;
+        int resizeIconWidth = 8;
+        int resizeIconHeight = 10;
+        bool resizeBarRaised = true;
+        std::string resizeIcon = "etabli-resize.svg";
         int height = 27;
         int padding = 2;
         int buttonGap = 2;
@@ -107,7 +113,7 @@ namespace {
         auto *desktop = field(theme.get(), "etabli");
         auto *layout = field(desktop, "layout");
         appearance.title = color(field(colors, "foreground"), appearance.title);
-        appearance.button = color(field(colors, "button"), appearance.button);
+        appearance.button = color(field(colors, "button"), appearance.title);
         appearance.light = color(field(colors, "styleShadowLight"), appearance.light);
         appearance.dark = color(field(colors, "styleShadowDark"), appearance.dark);
         appearance.outline = color(field(colors, "outline"), appearance.outline);
@@ -116,6 +122,17 @@ namespace {
         appearance.inactive = color(field(field(desktop, "colors"), "inactiveTitleText"), appearance.text);
         appearance.height = length(field(layout, "categoryTitleHeight"), appearance.height);
         appearance.padding = length(field(layout, "categoryTitlePadding"), appearance.padding);
+        appearance.resizeBarHeight = length(field(layout, "categoryGripHeight"), appearance.resizeBarHeight);
+        appearance.resizeGripWidth = length(field(layout, "categoryScrollWidth"), appearance.resizeGripWidth);
+        auto *resizeIconSize = field(layout, "categoryGripIconSize");
+        appearance.resizeIconWidth = length(item(resizeIconSize, 0), appearance.resizeIconWidth);
+        appearance.resizeIconHeight = length(item(resizeIconSize, 1), appearance.resizeIconHeight);
+        if (const auto *relief = json_object_get_string(field(field(desktop, "chrome"), "categoryGrip"))) {
+            appearance.resizeBarRaised = std::string_view{relief} == "RAISED";
+        }
+        if (const auto *name = json_object_get_string(field(field(desktop, "icons"), "categoryGripIcon"))) {
+            appearance.resizeIcon = name;
+        }
         auto *button = field(layout, "categoryCloseButtonSize");
         auto *icon = field(layout, "categoryCloseIconSize");
         appearance.buttonWidth = length(item(button, 0), appearance.buttonWidth);
@@ -211,6 +228,27 @@ namespace {
         g_object_unref(svg);
     }
 
+    void drawButtonBackground(
+        cairo_t *context,
+        int x,
+        int y,
+        int width,
+        int height) {
+        const auto &style = appearance();
+        if (style.material) {
+            const double radius = std::min(height, width) / 2.0;
+            const double centerY = y + height / 2.0;
+            cairo_new_sub_path(context);
+            cairo_arc(context, x + width - radius, centerY, radius, -std::numbers::pi / 2, std::numbers::pi / 2);
+            cairo_arc(context, x + radius, centerY, radius, std::numbers::pi / 2, 3 * std::numbers::pi / 2);
+            cairo_close_path(context);
+            cairo_set_source_rgba(context, style.button[0], style.button[1], style.button[2], style.button[3]);
+            cairo_fill(context);
+        } else {
+            raised(context, x, y, width, height, style.button);
+        }
+    }
+
     void drawButton(
         cairo_t *context,
         int width,
@@ -220,18 +258,7 @@ namespace {
         const auto &style = appearance();
         const int x = buttonX(width, action, buttonWidth);
         const int y = (style.height - style.buttonHeight) / 2;
-        if (style.material) {
-            const double radius = std::min(style.buttonHeight, buttonWidth) / 2.0;
-            const double centerY = y + style.buttonHeight / 2.0;
-            cairo_new_sub_path(context);
-            cairo_arc(context, x + buttonWidth - radius, centerY, radius, -std::numbers::pi / 2, std::numbers::pi / 2);
-            cairo_arc(context, x + radius, centerY, radius, std::numbers::pi / 2, 3 * std::numbers::pi / 2);
-            cairo_close_path(context);
-            cairo_set_source_rgba(context, style.button[0], style.button[1], style.button[2], style.button[3]);
-            cairo_fill(context);
-        } else {
-            raised(context, x, y, buttonWidth, style.buttonHeight, style.button);
-        }
+        drawButtonBackground(context, x, y, buttonWidth, style.buttonHeight);
         const RsvgRectangle viewport{
             x + (buttonWidth - style.iconWidth) / 2.0,
             y + (style.buttonHeight - style.iconHeight) / 2.0,
@@ -243,6 +270,35 @@ namespace {
         drawIcon(context, icon, viewport);
         cairo_restore(context);
     }
+}
+
+extern "C" int etabli_resize_bar_height() { return appearance().resizeBarHeight; }
+
+extern "C" int etabli_resize_grip_width() { return appearance().resizeGripWidth; }
+
+extern "C" void etabli_draw_resize_bar(
+    unsigned char *pixels,
+    int width) {
+    const auto &style = appearance();
+    const int height = style.resizeBarHeight;
+    auto *surface = cairo_image_surface_create_for_data(pixels, CAIRO_FORMAT_ARGB32, width, height, width * 4);
+    auto *context = cairo_create(surface);
+    if (style.resizeBarRaised) {
+        raised(context, 0, 0, width, height, style.title);
+    } else {
+        fill(context, 0, 0, width, height, style.title);
+    }
+    const int gripWidth = std::min(width, style.resizeGripWidth);
+    const int gripHeight = std::min(height, style.buttonHeight);
+    drawButtonBackground(context, width - gripWidth, (height - gripHeight) / 2, gripWidth, gripHeight);
+    const RsvgRectangle viewport{
+        width - (gripWidth + style.resizeIconWidth) / 2.0,
+        (height - style.resizeIconHeight) / 2.0,
+        static_cast<double>(style.resizeIconWidth),
+        static_cast<double>(style.resizeIconHeight)};
+    drawIcon(context, style.resizeIcon.c_str(), viewport);
+    cairo_destroy(context);
+    cairo_surface_destroy(surface);
 }
 
 extern "C" int etabli_decoration_height() { return appearance().height; }
