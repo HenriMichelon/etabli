@@ -78,8 +78,13 @@ if "$maximize_nested"; then
 fi
 
 nested_display=''
+nested_x_display=''
+read_displays() {
+    IFS= read -r nested_display && IFS= read -r nested_x_display
+}
+
 for (( attempt = 0; attempt < 100; ++attempt )); do
-    if [[ -f "$dev_directory/display" ]] && IFS= read -r nested_display < "$dev_directory/display"; then
+    if [[ -f "$dev_directory/display" ]] && read_displays < "$dev_directory/display"; then
         break
     fi
     nested_display=''
@@ -93,11 +98,18 @@ if [[ -z "$nested_display" ]]; then
     exit 1
 fi
 
-printf 'To launch another Wayland client here: env -u WAYLAND_SOCKET WAYLAND_DISPLAY=%q <command>\n' "$nested_display"
+client_environment=(env -u WAYLAND_SOCKET -u DISPLAY "WAYLAND_DISPLAY=$nested_display")
+if [[ -n "$nested_x_display" ]]; then
+    client_environment+=("DISPLAY=$nested_x_display")
+fi
+
+printf 'To launch another client here:'
+printf ' %q' "${client_environment[@]}"
+printf ' <command>\n'
 
 while kill -0 "$compositor_pid" 2>/dev/null; do
-    if env -u WAYLAND_SOCKET -u DISPLAY WAYLAND_DISPLAY="$nested_display" XDG_CONFIG_HOME="$dev_directory/etabli-config" \
-        "$etabli_executable"; then
+    if "${client_environment[@]}" XDG_CONFIG_HOME="$dev_directory/etabli-config" \
+        "$etabli_executable" --session; then
         :
     else
         printf 'Établi exited with status %d.\n' "$?" >&2

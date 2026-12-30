@@ -260,22 +260,31 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND USE_WAYLAND)
         set(compositor_dir "${CMAKE_CURRENT_SOURCE_DIR}/src/compositor")
         set(compositor_protocol_dir "${CMAKE_CURRENT_BINARY_DIR}/compositor")
         set(compositor_xdg_header "${compositor_protocol_dir}/xdg-shell-protocol.h")
+        set(compositor_layer_header "${compositor_protocol_dir}/wlr-layer-shell-unstable-v1-protocol.h")
         add_custom_command(
-            OUTPUT "${compositor_xdg_header}"
+            OUTPUT "${compositor_xdg_header}" "${compositor_layer_header}"
             COMMAND "${CMAKE_COMMAND}" -E make_directory "${compositor_protocol_dir}"
             COMMAND "${WAYLAND_SCANNER}" server-header "${xdg_shell_xml}" "${compositor_xdg_header}"
-            DEPENDS "${xdg_shell_xml}"
+            COMMAND "${WAYLAND_SCANNER}" server-header "${layer_shell_xml}" "${compositor_layer_header}"
+            DEPENDS "${xdg_shell_xml}" "${layer_shell_xml}"
             VERBATIM)
         add_executable(etabli-compositor
             "${compositor_dir}/Main.cpp"
             "${compositor_dir}/Wlroots.c"
-            "${compositor_xdg_header}")
+            "${compositor_xdg_header}"
+            "${compositor_layer_header}")
         target_sources(etabli-compositor PRIVATE FILE_SET CXX_MODULES FILES "${compositor_dir}/Compositor.ixx")
         target_compile_features(etabli-compositor PRIVATE cxx_std_23)
         target_compile_definitions(etabli-compositor PRIVATE WLR_USE_UNSTABLE)
         target_include_directories(etabli-compositor PRIVATE "${compositor_protocol_dir}")
         target_link_libraries(etabli-compositor PRIVATE
             PkgConfig::ETABLI_WLROOTS PkgConfig::ETABLI_WAYLAND_SERVER PkgConfig::XKBCOMMON)
+        pkg_get_variable(ETABLI_WLROOTS_XWAYLAND wlroots-0.18 have_xwayland)
+        if(ETABLI_WLROOTS_XWAYLAND)
+            pkg_check_modules(ETABLI_XWAYLAND_XCB REQUIRED IMPORTED_TARGET xcb-icccm xcb-ewmh)
+            target_compile_definitions(etabli-compositor PRIVATE ETABLI_XWAYLAND)
+            target_link_libraries(etabli-compositor PRIVATE PkgConfig::ETABLI_XWAYLAND_XCB)
+        endif()
         add_custom_target(etabli-nested
             COMMAND "${CMAKE_CURRENT_SOURCE_DIR}/src/etabli/etabli-nested"
                 "$<TARGET_FILE:etabli-compositor>" "$<TARGET_FILE:etabli>"
