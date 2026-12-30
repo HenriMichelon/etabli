@@ -4,6 +4,7 @@ import std;
 import etabli.app.theme;
 import etabli.geometry_2d;
 import etabli.locale;
+import etabli.main_loop;
 import etabli.native_window;
 import etabli.resources.font;
 import etabli.resources.unique;
@@ -83,6 +84,7 @@ namespace etabli {
                         break;
                     }
                 })) {
+            subscribe(MainLoop::PROCESS, [this](const auto &) { updateDecorationSummary(); });
             nameFilter.attach(*this, content, appearance.getSettingsFieldHeight(), [this] { onNameFilterChanged(); });
             return;
         }
@@ -139,6 +141,76 @@ namespace etabli {
         connect(*preferencesButton, &WorkbenchWindow::openPreferencesPopup);
     }
 
+    std::string WorkbenchWindow::formatFileSize(std::uintmax_t bytes) {
+        constexpr std::array units{
+            "etabli_bytes",
+            "etabli_kibibytes",
+            "etabli_mebibytes",
+            "etabli_gibibytes",
+            "etabli_tebibytes",
+            "etabli_pebibytes",
+            "etabli_exbibytes"};
+        constexpr double unitSize = 1024.0;
+        if (bytes < 1024) {
+            return std::format("{} {}", bytes, _T(units.front()));
+        }
+
+        auto size = static_cast<double>(bytes);
+        std::size_t unit = 0;
+        while (size >= unitSize && unit + 1 < units.size()) {
+            size /= unitSize;
+            ++unit;
+        }
+
+        auto tenths = static_cast<std::uintmax_t>(std::round(size * 10));
+        if (tenths == 10240 && unit + 1 < units.size()) {
+            tenths = 10;
+            ++unit;
+        }
+        if (tenths % 10 == 0) {
+            return std::format("{} {}", tenths / 10, _T(units[unit]));
+        }
+        return std::format("{}{}{} {}", tenths / 10, _T("etabli_decimal_separator"), tenths % 10, _T(units[unit]));
+    }
+
+    void WorkbenchWindow::updateDecorationSummary() {
+        if (!iconGrid || !table) {
+            return;
+        }
+        const auto count = listView ? table->getModelRowCount() : iconGrid->getItemCount();
+        const auto &selected = getSelectedIndices();
+        const auto selectedCount = selected.size();
+        std::uintmax_t bytes = 0;
+        std::size_t knownCount = 0;
+        for (const auto index : selected) {
+            if (const auto size = getItemSize(index);
+                size && *size <= std::numeric_limits<std::uintmax_t>::max() - bytes) {
+                bytes += *size;
+                ++knownCount;
+            }
+        }
+        const auto summary = std::tuple{count, selectedCount, knownCount, bytes};
+        if (decorationSummary == summary) {
+            return;
+        }
+        decorationSummary = summary;
+        if (selected.empty()) {
+            getNativeWindow().updateDecorationSummary(
+                std::vformat(
+                    _T(count == 1 ? "etabli_summary_item" : "etabli_summary_items"),
+                    std::make_format_args(count)));
+            return;
+        }
+        const auto selection = std::vformat(
+            _T(selectedCount == 1 ? "etabli_summary_selected_item" : "etabli_summary_selected_items"),
+            std::make_format_args(selectedCount));
+        const auto size = knownCount ? formatFileSize(bytes) : std::string{};
+        const auto key = knownCount == selectedCount ? "etabli_summary_selection_size"
+                         : knownCount                ? "etabli_summary_selection_known_size"
+                                                     : "etabli_summary_selection_unknown_size";
+        getNativeWindow().updateDecorationSummary(std::vformat(_T(key), std::make_format_args(selection, size)));
+    }
+
     void WorkbenchWindow::createViews(bool multiSelection) {
         auto &content = getContent();
         iconGrid = content.create<ui::IconGrid>(
@@ -170,6 +242,7 @@ namespace etabli {
         if (usesNativeFrame() && !viewButton) {
             getNativeWindow().setDecorationActions(false, {});
         }
+        decorationSummary.reset();
         nameFilter.detach();
         closeZoomPopup();
         if (const auto popup = preferencesPopup.lock()) {

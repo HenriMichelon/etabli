@@ -353,7 +353,8 @@ extern "C" void etabli_draw_resize_bar(
     bool sharedAvailable,
     unsigned long long sharedBytes,
     double cpuPercent,
-    unsigned long long cpuSeconds) {
+    unsigned long long cpuSeconds,
+    const char *summary) {
     const auto &style = appearance();
     const int height = style.resizeBarHeight;
     auto *surface = cairo_image_surface_create_for_data(pixels, CAIRO_FORMAT_ARGB32, width, height, width * 4);
@@ -385,10 +386,12 @@ extern "C" void etabli_draw_resize_bar(
         }
     }
     const int available = width - gripWidth - start - style.padding;
-    if (showStats && available > 0) {
+    if ((showStats || summary) && available > 0) {
         std::string text;
         if (confirming) {
             text = std::vformat(etabli::_T("etabli_process_force_stop_confirmation"), std::make_format_args(pid));
+        } else if (summary) {
+            text = summary;
         } else {
             const auto processId = pid > 0 ? std::to_string(pid) : "-";
             const auto virtualMemory = statsAvailable ? formatMemory(virtualBytes) : "-";

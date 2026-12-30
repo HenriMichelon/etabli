@@ -87,6 +87,7 @@ export namespace etabli {
         void clearView();
         void toggleView() override;
         void onZoomChanged() override;
+        std::optional<std::uintmax_t> getItemSize(int32 index) const override;
         void onHiddenFilesChanged() override;
         void watchDirectory();
         void showStatus(const std::string &message);

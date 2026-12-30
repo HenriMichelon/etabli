@@ -106,6 +106,11 @@ export namespace etabli {
                 backend->updateDecorationListView(listView);
             }
         }
+        void updateDecorationSummary(const std::string &summary) {
+            if (backend) {
+                backend->updateDecorationSummary(summary);
+            }
+        }
         bool canResizeFromBottomRight() const { return backend && backend->canResizeFromBottomRight(); }
         bool beginResizeFromBottomRight() { return backend && backend->beginResizeFromBottomRight(); }
         bool isMaximized() const { return backend && backend->isMaximized(); }

@@ -70,7 +70,8 @@ extern void etabli_draw_resize_bar(
     bool sharedAvailable,
     unsigned long long sharedBytes,
     double cpuPercent,
-    unsigned long long cpuSeconds);
+    unsigned long long cpuSeconds,
+    const char *summary);
 extern void etabli_decoration_border(
     bool light,
     float *rgba);
@@ -191,6 +192,7 @@ struct View {
     struct wlr_scene_tree *decoration;
     struct wlr_scene_buffer *titleBar, *resizeBar;
     struct wl_resource *decorationActions;
+    char *decorationSummary;
     bool listView;
     struct wlr_scene_rect *border[4];
     int decorationWidth, decorationHeight, resizeBarWidth;
@@ -224,6 +226,7 @@ struct Layer {
 static void arrange(struct Server *server);
 static bool managedView(struct View *view);
 static void updateDecoration(struct View *view);
+static void fitView(struct View *view);
 static void createPopup(
     struct wlr_xdg_popup *popup,
     struct wlr_scene_tree *parent);
@@ -507,7 +510,9 @@ static bool showProcessStats(const struct View *view) {
 }
 
 static int viewResizeBarHeight(const struct View *view) {
-    return !view->fullscreen && (showProcessStats(view) || resizeGripEdges(view)) ? etabli_resize_bar_height() : 0;
+    return !view->fullscreen && (showProcessStats(view) || view->decorationSummary || resizeGripEdges(view))
+               ? etabli_resize_bar_height()
+               : 0;
 }
 
 static struct ProcessStats readProcessStats(const struct View *view) {
@@ -688,7 +693,8 @@ static void updateResizeBar(
             view->processStats.sharedAvailable,
             view->processStats.sharedBytes,
             view->processStats.cpuPercent,
-            view->processStats.cpuSeconds);
+            view->processStats.cpuSeconds,
+            view->decorationSummary);
         wlr_scene_buffer_set_buffer(view->resizeBar, &buffer->base);
         wlr_buffer_drop(&buffer->base);
         view->resizeBarWidth = width;
@@ -788,18 +794,48 @@ static void setWindowActionsListView(
     }
 }
 
+static void updateWindowDecorationSummary(
+    struct View *view,
+    char *summary) {
+    const bool visibilityChanged = (view->decorationSummary != NULL) != (summary != NULL);
+    free(view->decorationSummary);
+    view->decorationSummary = summary;
+    view->resizeBarDirty = true;
+    if (visibilityChanged && view->mapped && view->maximized && !view->fullscreen) {
+        fitView(view);
+    }
+    updateDecoration(view);
+}
+
+static void setWindowActionsSummary(
+    struct wl_client *client,
+    struct wl_resource *resource,
+    const char *summary) {
+    struct View *view = wl_resource_get_user_data(resource);
+    if (!view || strcmp(view->decorationSummary ? view->decorationSummary : "", summary) == 0) {
+        return;
+    }
+    char *copy = *summary ? strdup(summary) : NULL;
+    if (*summary && !copy) {
+        wl_client_post_no_memory(client);
+        return;
+    }
+    updateWindowDecorationSummary(view, copy);
+}
+
 static void windowActionsDestroyed(struct wl_resource *resource) {
     struct View *view = wl_resource_get_user_data(resource);
     if (view) {
         view->decorationActions = NULL;
         view->decorationDirty = true;
-        updateDecoration(view);
+        updateWindowDecorationSummary(view, NULL);
     }
 }
 
 static const struct etabli_window_actions_v1_interface windowActionsImplementation = {
     .destroy = destroyWindowActions,
     .set_list_view = setWindowActionsListView,
+    .set_summary = setWindowActionsSummary,
 };
 
 static void getWindowActions(
@@ -817,7 +853,11 @@ static void getWindowActions(
         if (view->decorationActions) {
             break;
         }
-        struct wl_resource *resource = wl_resource_create(client, &etabli_window_actions_v1_interface, 1, id);
+        struct wl_resource *resource = wl_resource_create(
+            client,
+            &etabli_window_actions_v1_interface,
+            wl_resource_get_version(manager),
+            id);
         if (!resource) {
             wl_client_post_no_memory(client);
             return;
@@ -1367,6 +1407,7 @@ static void viewDestroy(
     wl_list_remove(&view->appId.link);
     wl_list_remove(&view->destroy.link);
     wl_list_remove(&view->link);
+    free(view->decorationSummary);
     free(view);
 }
 
@@ -2430,7 +2471,7 @@ int etabli_run_wlroots(
     listen(&backend->events.new_input, &server.input, newInput);
     listen(&shell->events.new_toplevel, &server.toplevel, newToplevel);
     listen(&decorations->events.new_toplevel_decoration, &server.decoration, newDecoration);
-    if (!wl_global_create(server.display, &etabli_window_actions_manager_v1_interface, 1, &server, bindWindowActions)) {
+    if (!wl_global_create(server.display, &etabli_window_actions_manager_v1_interface, 2, &server, bindWindowActions)) {
         goto cleanup;
     }
     listen(&server.cursor->events.motion, &server.motion, cursorMotion);

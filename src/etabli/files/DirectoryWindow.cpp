@@ -50,38 +50,6 @@ import etabli.window_event;
 
 namespace etabli {
     namespace {
-        std::string formatFileSize(std::uintmax_t bytes) {
-            constexpr std::array units{
-                "etabli_bytes",
-                "etabli_kibibytes",
-                "etabli_mebibytes",
-                "etabli_gibibytes",
-                "etabli_tebibytes",
-                "etabli_pebibytes",
-                "etabli_exbibytes"};
-            constexpr double unitSize = 1024.0;
-            if (bytes < 1024) {
-                return std::format("{} {}", bytes, _T(units.front()));
-            }
-
-            auto size = static_cast<double>(bytes);
-            std::size_t unit = 0;
-            while (size >= unitSize && unit + 1 < units.size()) {
-                size /= unitSize;
-                ++unit;
-            }
-
-            auto tenths = static_cast<std::uintmax_t>(std::round(size * 10));
-            if (tenths == 10240 && unit + 1 < units.size()) {
-                tenths = 10;
-                ++unit;
-            }
-            if (tenths % 10 == 0) {
-                return std::format("{} {}", tenths / 10, _T(units[unit]));
-            }
-            return std::format("{}{}{} {}", tenths / 10, _T("etabli_decimal_separator"), tenths % 10, _T(units[unit]));
-        }
-
         bool isHidden(const std::filesystem::path &path) {
 #ifdef _WIN32
             const auto attributes = GetFileAttributesW(path.c_str());
@@ -442,6 +410,10 @@ namespace etabli {
             return compare(left.path, right.path);
         });
         showEntries(selected);
+    }
+
+    std::optional<std::uintmax_t> DirectoryWindow::getItemSize(int32 index) const {
+        return index >= 0 && static_cast<std::size_t>(index) < entries.size() ? entries[index].size : std::nullopt;
     }
 
     void DirectoryWindow::onNameFilterChanged() { showEntries(selectedPaths()); }

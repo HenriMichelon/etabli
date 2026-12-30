@@ -44,6 +44,7 @@ export namespace etabli {
             bool showHiddenFiles = false);
 
         void createViews(bool multiSelection = false);
+        static std::string formatFileSize(std::uintmax_t bytes);
         void onGotFocus() override;
         void setListView(bool enabled);
         void setZoom(float factor);
@@ -71,6 +72,7 @@ export namespace etabli {
         bool listView{};
         float zoom{1.0f};
         bool showHiddenFiles{};
+        std::optional<std::tuple<int32, std::size_t, std::size_t, std::uintmax_t>> decorationSummary;
 
         bool onTextInput(const std::string &text) override;
         void onUnhandledTextInput(const std::string &text) override;
@@ -80,6 +82,8 @@ export namespace etabli {
         void toggleZoomPopup();
         void closeZoomPopup();
         void updateViewButton();
+        void updateDecorationSummary();
+        virtual std::optional<std::uintmax_t> getItemSize(int32) const { return std::nullopt; }
         virtual void toggleView() = 0;
         virtual void onZoomChanged() = 0;
         virtual void onHiddenFilesChanged();

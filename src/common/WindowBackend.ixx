@@ -68,6 +68,7 @@ export namespace etabli {
             return false;
         }
         virtual void updateDecorationListView(bool) {}
+        virtual void updateDecorationSummary(const std::string &) {}
         virtual bool canResizeFromBottomRight() const { return false; }
         virtual bool beginResizeFromBottomRight() { return false; }
         virtual bool isMaximized() const { return false; }

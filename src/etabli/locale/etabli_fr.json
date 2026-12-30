@@ -1,6 +1,13 @@
 {
     "etabli_process_statistics": "PID {} - Virt. {} - Rés. {} - Part. {} - CPU {} - Temps CPU {}",
     "etabli_process_force_stop_confirmation": "Forcer l’arrêt du processus PID {} ?",
+    "etabli_summary_item": "{} élément",
+    "etabli_summary_items": "{} éléments",
+    "etabli_summary_selected_item": "{} élément sélectionné",
+    "etabli_summary_selected_items": "{} éléments sélectionnés",
+    "etabli_summary_selection_size": "{} - {}",
+    "etabli_summary_selection_known_size": "{} - taille connue : {}",
+    "etabli_summary_selection_unknown_size": "{} - taille indisponible",
     "etabli_desktop_bar_session_actions": "Actions de session",
     "etabli_session_action_unavailable": "Cette action de session est indisponible.",
     "etabli_logout": "Déconnexion",

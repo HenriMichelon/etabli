@@ -158,6 +158,13 @@ export namespace etabli {
             }
         }
 
+        void updateDecorationSummary(const std::string &summary) override {
+            if (decorationActions && wl_proxy_get_version(reinterpret_cast<wl_proxy *>(decorationActions.get())) >=
+                                         ETABLI_WINDOW_ACTIONS_V1_SET_SUMMARY_SINCE_VERSION) {
+                etabli_window_actions_v1_set_summary(decorationActions.get(), summary.c_str());
+            }
+        }
+
         void resizePopup(WindowSize size) override {
             if (popup && !closeRequested) {
                 popup->resize(size);
@@ -1158,8 +1165,11 @@ export namespace etabli {
                         wl_registry_bind(registry, name, &zxdg_decoration_manager_v1_interface, 1)));
             } else if (interfaceName == "etabli_window_actions_manager_v1" && !self.decorationActionsManager) {
                 self.decorationActionsManager.reset(
-                    static_cast<etabli_window_actions_manager_v1 *>(
-                        wl_registry_bind(registry, name, &etabli_window_actions_manager_v1_interface, 1)));
+                    static_cast<etabli_window_actions_manager_v1 *>(wl_registry_bind(
+                        registry,
+                        name,
+                        &etabli_window_actions_manager_v1_interface,
+                        std::min(version, 2u))));
             } else if (interfaceName == "xdg_wm_base" && !self.shell) {
                 self.shell.reset(
                     static_cast<xdg_wm_base *>(wl_registry_bind(
