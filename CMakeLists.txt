@@ -254,11 +254,37 @@ add_etabli_sqlite(etabli)
 target_link_libraries(etabli PRIVATE etabli_sqlite)
 
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND USE_WAYLAND)
-    add_custom_target(etabli-nested
-        COMMAND "${CMAKE_CURRENT_SOURCE_DIR}/src/etabli/etabli-nested" "$<TARGET_FILE:etabli>"
-        DEPENDS etabli
-        USES_TERMINAL
-        VERBATIM)
+    pkg_check_modules(ETABLI_WLROOTS QUIET IMPORTED_TARGET wlroots-0.18)
+    if(ETABLI_WLROOTS_FOUND)
+        pkg_check_modules(ETABLI_WAYLAND_SERVER REQUIRED IMPORTED_TARGET wayland-server)
+        set(compositor_dir "${CMAKE_CURRENT_SOURCE_DIR}/src/compositor")
+        set(compositor_protocol_dir "${CMAKE_CURRENT_BINARY_DIR}/compositor")
+        set(compositor_xdg_header "${compositor_protocol_dir}/xdg-shell-protocol.h")
+        add_custom_command(
+            OUTPUT "${compositor_xdg_header}"
+            COMMAND "${CMAKE_COMMAND}" -E make_directory "${compositor_protocol_dir}"
+            COMMAND "${WAYLAND_SCANNER}" server-header "${xdg_shell_xml}" "${compositor_xdg_header}"
+            DEPENDS "${xdg_shell_xml}"
+            VERBATIM)
+        add_executable(etabli-compositor
+            "${compositor_dir}/Main.cpp"
+            "${compositor_dir}/Wlroots.c"
+            "${compositor_xdg_header}")
+        target_sources(etabli-compositor PRIVATE FILE_SET CXX_MODULES FILES "${compositor_dir}/Compositor.ixx")
+        target_compile_features(etabli-compositor PRIVATE cxx_std_23)
+        target_compile_definitions(etabli-compositor PRIVATE WLR_USE_UNSTABLE)
+        target_include_directories(etabli-compositor PRIVATE "${compositor_protocol_dir}")
+        target_link_libraries(etabli-compositor PRIVATE
+            PkgConfig::ETABLI_WLROOTS PkgConfig::ETABLI_WAYLAND_SERVER PkgConfig::XKBCOMMON)
+        add_custom_target(etabli-nested
+            COMMAND "${CMAKE_CURRENT_SOURCE_DIR}/src/etabli/etabli-nested"
+                "$<TARGET_FILE:etabli-compositor>" "$<TARGET_FILE:etabli>"
+            DEPENDS etabli-compositor etabli
+            USES_TERMINAL
+            VERBATIM)
+    else()
+        message(STATUS "wlroots-0.18 unavailable. Skipping etabli-compositor and etabli-nested.")
+    endif()
 endif()
 
 if(CMAKE_CONFIGURATION_TYPES)
