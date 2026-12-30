@@ -403,6 +403,8 @@
     "settings_toolchain_generator": "CMake generator",
     "settings_toolchain_c_compiler": "C compiler",
     "settings_toolchain_cxx_compiler": "C++ compiler",
+    "settings_toolchain_environment": "CMake environment (JSON)",
+    "settings_toolchain_environment_invalid": "Enter a JSON object with environment variable names and string values.",
     "settings_toolchain_missing": "Select a generator and enter both compilers.",
     "settings_toolchain_unavailable": "The project has been closed.",
     "settings_appearance": "Appearance",

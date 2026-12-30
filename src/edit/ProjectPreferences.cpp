@@ -172,11 +172,24 @@ namespace etabli::edit {
         auto toolchain = CMakeToolchain{
             entry.getString("cCompiler", defaults.cCompiler),
             entry.getString("cxxCompiler", defaults.cxxCompiler),
-            entry.getString("generator", defaults.generator)};
+            entry.getString("generator", defaults.generator),
+            defaults.environment};
+        const auto environment = entry["environment"];
+        if (environment.isObject()) {
+            toolchain.environment.clear();
+            for (const auto &name : environment.getKeys()) {
+                const auto value = environment[name];
+                if (value.isString()) {
+                    toolchain.environment.emplace(name, value.getString());
+                }
+            }
+        }
 #ifdef _WIN32
         if (toolchain.generator == BuildConfig::GENERATOR_NINJA && toolchain.cCompiler.empty() &&
             toolchain.cxxCompiler.empty()) {
-            return defaults;
+            toolchain.cCompiler = defaults.cCompiler;
+            toolchain.cxxCompiler = defaults.cxxCompiler;
+            toolchain.generator = defaults.generator;
         }
 #endif
         return toolchain;
@@ -194,6 +207,10 @@ namespace etabli::edit {
         entry.set("cCompiler", toolchain.cCompiler);
         entry.set("cxxCompiler", toolchain.cxxCompiler);
         entry.set("generator", toolchain.generator);
+        const auto environment = entry.setObject("environment");
+        for (const auto &[name, value] : toolchain.environment) {
+            environment.set(name, value);
+        }
         dirty = true;
         save();
     }

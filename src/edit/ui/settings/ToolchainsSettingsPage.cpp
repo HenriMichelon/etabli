@@ -4,6 +4,7 @@ import etabli.edit.project_preferences;
 import etabli.edit.projects.cmake.build_config;
 import etabli.edit.ui.theme;
 import etabli.edit.ui.widgets;
+import etabli.json;
 import etabli.locale;
 import etabli.ui.alignment;
 import etabli.ui.button;
@@ -51,9 +52,36 @@ namespace etabli::edit {
             cxxBrowse->setEnabled(useCompilerPaths);
         };
         updateCompilerControls();
+        auto variables = JsonDocument::parse("{}");
+        for (const auto &[name, value] : toolchain.environment) {
+            variables.getRoot().set(name, value);
+        }
+        const auto environmentRow = widgets.addSettingsRow(*this, _T("settings_toolchain_environment"));
+        const auto environment = environmentRow->create<ui::TextEdit>(ui::Alignment::FILL, variables.dump(-1));
         const auto status = create<ui::Text>(ui::Alignment::TOP, "");
-        const auto save = [this, generator, cCompiler, cxxCompiler, status] {
-            const CMakeToolchain selected{cCompiler->getText(), cxxCompiler->getText(), generator->getSelectedItem()};
+        const auto save = [this, generator, cCompiler, cxxCompiler, environment, status] {
+            CMakeToolchain selected{cCompiler->getText(), cxxCompiler->getText(), generator->getSelectedItem(), {}};
+            const auto text = environment->getText();
+            const auto document = JsonDocument::tryParse(
+                text.find_first_not_of(" \t\r\n") == std::string::npos ? "{}" : text);
+            if (!document || !document->getRoot().isObject()) {
+                status->setText(_T("settings_toolchain_environment_invalid"));
+                return;
+            }
+            const auto values = document->getRoot();
+            for (const auto &name : values.getKeys()) {
+                const auto value = values[name];
+                const auto variableValue = value.getString();
+                if (name.empty() ||
+                    name.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_") == 0 ||
+                    name.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_") !=
+                        std::string::npos ||
+                    !value.isString() || variableValue.find('\0') != std::string::npos) {
+                    status->setText(_T("settings_toolchain_environment_invalid"));
+                    return;
+                }
+                selected.environment.emplace(name, variableValue);
+            }
             if (selected.generator.empty() ||
                 (!selected.generator.starts_with("Visual Studio ") &&
                  (selected.cCompiler.find_first_not_of(" \t\r\n") == std::string::npos ||
@@ -99,6 +127,12 @@ namespace etabli::edit {
                     label);
             });
         };
+        subscribe(ui::UIEvent::OnLostFocus, environment->id, [save](const auto &) { save(); });
+        subscribe(ui::UIEvent::OnKeyDown, environment->id, [save](const auto &event) {
+            if (event.payload.key == KeyCode::enter || event.payload.key == KeyCode::keypadEnter) {
+                save();
+            }
+        });
         connectCompiler(cCompiler, cBrowse, cLabel);
         connectCompiler(cxxCompiler, cxxBrowse, cxxLabel);
     }

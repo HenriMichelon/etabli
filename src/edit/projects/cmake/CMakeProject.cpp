@@ -155,7 +155,7 @@ namespace etabli::edit {
             return *pendingToolchain;
         }
         const auto &config = cmake.getBuildConfig();
-        return {config.cCompiler, config.cxxCompiler, config.generator};
+        return {config.cCompiler, config.cxxCompiler, config.generator, config.environment};
     }
 
     void CMakeProject::setToolchain(const CMakeToolchain &toolchain) {
@@ -163,6 +163,7 @@ namespace etabli::edit {
         config.cCompiler = toolchain.cCompiler;
         config.cxxCompiler = toolchain.cxxCompiler;
         config.generator = toolchain.generator;
+        config.environment = toolchain.environment;
         cmake.setBuildConfig(config);
     }
 

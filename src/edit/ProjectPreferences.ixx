@@ -4,6 +4,7 @@ import std;
 import etabli.edit.launch_profile;
 import etabli.edit.sources.debug_actions;
 import etabli.json;
+import etabli.process_options;
 
 export namespace etabli::edit {
     struct OpenTabsProjectPreferences {
@@ -30,6 +31,7 @@ export namespace etabli::edit {
         std::string cCompiler;
         std::string cxxCompiler;
         std::string generator;
+        ProcessEnvironment environment;
 
         bool operator==(const CMakeToolchain &) const = default;
     };

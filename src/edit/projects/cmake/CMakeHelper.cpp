@@ -34,7 +34,10 @@ namespace etabli::edit {
                 if (onDone) {
                     onDone(exitCode == 0);
                 }
-            });
+            },
+            false,
+            std::function<void(std::string_view)>{},
+            config.environment);
     }
 
     void CMakeHelper::writeFileApiQuery() const {
@@ -87,7 +90,10 @@ namespace etabli::edit {
                 if (onDone) {
                     onDone(exitCode == 0);
                 }
-            });
+            },
+            false,
+            std::function<void(std::string_view)>{},
+            config.environment);
     }
 
     static std::filesystem::path findIndexFile(const std::filesystem::path &replyDir) {

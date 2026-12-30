@@ -1,6 +1,7 @@
 export module etabli.edit.projects.cmake.build_config;
 
 import etabli.json;
+import etabli.process_options;
 
 import std;
 import etabli.edit.projects.cmake.commands;
@@ -34,6 +35,7 @@ export namespace etabli::edit {
         std::string cxxCompiler{DEFAULT_CXX_COMPILER};
         std::string debugger{DEFAULT_DEBUGGER};
         std::string debuggerExecutable{DEFAULT_DEBUGGER_EXECUTABLE};
+        ProcessEnvironment environment;
 
         std::string configureParams(const std::string &buildType) const;
 
