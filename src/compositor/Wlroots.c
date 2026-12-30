@@ -20,6 +20,7 @@
 #include <wlr/render/wlr_renderer.h>
 #include <wlr/types/wlr_compositor.h>
 #include <wlr/types/wlr_cursor.h>
+#include <wlr/types/wlr_damage_ring.h>
 #include <wlr/types/wlr_data_device.h>
 #include <wlr/types/wlr_foreign_toplevel_management_v1.h>
 #include <wlr/types/wlr_input_device.h>
@@ -32,8 +33,10 @@
 #include <wlr/types/wlr_primary_selection.h>
 #include <wlr/types/wlr_primary_selection_v1.h>
 #include <wlr/types/wlr_scene.h>
+#include <wlr/types/wlr_screencopy_v1.h>
 #include <wlr/types/wlr_seat.h>
 #include <wlr/types/wlr_server_decoration.h>
+#include <wlr/types/wlr_session_lock_v1.h>
 #include <wlr/types/wlr_subcompositor.h>
 #include <wlr/types/wlr_tablet_pad.h>
 #include <wlr/types/wlr_tablet_tool.h>
@@ -172,10 +175,14 @@ struct Server {
     struct wlr_xcursor_manager *cursorTheme;
     struct wlr_foreign_toplevel_manager_v1 *foreign;
     struct wlr_scene_tree *layers[4], *windows, *fullscreen;
-    struct wlr_scene_tree *desktopScene, *dragIcon;
+    struct wlr_scene_tree *desktopScene, *dragIcon, *lockScene;
+    struct wlr_scene_rect *lockBackground;
+    struct wlr_session_lock_v1 *sessionLock;
+    struct wlr_surface *lockFocus;
+    bool locked;
     struct wlr_pointer_gestures_v1 *gestures;
     struct wlr_tablet_manager_v2 *tabletManager;
-    struct wl_list outputs, views, layerSurfaces, inputs, contacts;
+    struct wl_list outputs, views, layerSurfaces, inputs, contacts, tabletTools;
     uint32_t nextContactId;
     bool recoverWindowPositions;
     struct View *focused, *grabbed, *killConfirmation;
@@ -211,6 +218,7 @@ struct Server {
     struct wl_listener touchDown, touchUp, touchMotion, touchCancel, touchFrame;
     struct wl_listener swipeBegin, swipeUpdate, swipeEnd, pinchBegin, pinchUpdate, pinchEnd, holdBegin, holdEnd;
     struct wl_listener tabletAxis, tabletProximity, tabletTip, tabletButton;
+    struct wl_listener newLock, newLockSurface, unlock, lockDestroy;
 };
 
 struct Output {
@@ -219,8 +227,19 @@ struct Output {
     struct wl_list link;
     struct wlr_box usable;
     struct wlr_scene_output *sceneOutput;
-    bool fullscreenRenderLock, frameFailed;
-    struct wl_listener frame, requestState, destroy;
+    struct LockSurface *lockSurface;
+    uint32_t lockCommitSeq;
+    bool renderLock, frameFailed, renderingLockFrame, lockCommitPending, lockPresented;
+    struct wl_listener frame, precommit, present, requestState, destroy;
+};
+
+struct LockSurface {
+    struct Output *output;
+    struct wlr_session_lock_surface_v1 *surface;
+    struct wlr_scene_tree *tree;
+    bool mapped;
+    int width, height;
+    struct wl_listener map, unmap, destroy, treeDestroy;
 };
 
 struct InputDevice {
@@ -251,6 +270,7 @@ struct TabletTool {
     struct Server *server;
     struct wlr_tablet_v2_tablet_tool *tool;
     struct wlr_scene_node *node;
+    struct wl_list link;
     struct wl_listener destroy, cursor, nodeDestroy;
     double tiltX, tiltY;
 };
@@ -306,6 +326,9 @@ struct Layer {
 };
 
 static void arrange(struct Server *server);
+static void updateLockLayout(struct Server *server);
+static void maybeConfirmLock(struct Server *server);
+static void destroyLockSurface(struct LockSurface *entry);
 static bool managedView(struct View *view);
 static void closeWindowMenu(struct Server *server);
 static void finishGrab(
@@ -341,18 +364,60 @@ static void outputFrame(
             break;
         }
     }
-    if (fullscreenVisible != output->fullscreenRenderLock) {
-        wlr_output_lock_attach_render(output->device, fullscreenVisible);
-        output->fullscreenRenderLock = fullscreenVisible;
+    const bool renderLock = fullscreenVisible || output->server->locked;
+    if (renderLock != output->renderLock) {
+        wlr_output_lock_attach_render(output->device, renderLock);
+        output->renderLock = renderLock;
     }
+    output->renderingLockFrame = output->server->locked;
+    if (output->renderingLockFrame && !output->lockPresented && !output->lockCommitPending) {
+        wlr_damage_ring_add_whole(&output->sceneOutput->damage_ring);
+    }
+    const bool hadPendingLockFrame = output->lockCommitPending;
     struct timespec now;
     clock_gettime(CLOCK_MONOTONIC, &now);
-    if (wlr_scene_output_commit(output->sceneOutput, NULL)) {
+    const bool committed = wlr_scene_output_commit(output->sceneOutput, NULL);
+    output->renderingLockFrame = false;
+    if (committed) {
         output->frameFailed = false;
         wlr_scene_output_send_frame_done(output->sceneOutput, &now);
-    } else if (!output->frameFailed) {
-        output->frameFailed = true;
-        wlr_log(WLR_ERROR, "Could not render output %s", output->device->name);
+    } else {
+        if (!hadPendingLockFrame) {
+            output->lockCommitPending = false;
+        }
+        if (!output->frameFailed) {
+            output->frameFailed = true;
+            wlr_log(WLR_ERROR, "Could not render output %s", output->device->name);
+            wlr_output_schedule_frame(output->device);
+        }
+    }
+}
+
+static void outputPrecommit(
+    struct wl_listener *listener,
+    void *data) {
+    struct Output *output = wl_container_of(listener, output, precommit);
+    const struct wlr_output_event_precommit *event = data;
+    if (output->renderingLockFrame && !output->lockPresented && !output->lockCommitPending &&
+        (event->state->committed & WLR_OUTPUT_STATE_BUFFER)) {
+        output->lockCommitSeq = output->device->commit_seq + 1;
+        output->lockCommitPending = true;
+    }
+}
+
+static void outputPresent(
+    struct wl_listener *listener,
+    void *data) {
+    struct Output *output = wl_container_of(listener, output, present);
+    const struct wlr_output_event_present *event = data;
+    if (!output->lockCommitPending || output->lockCommitSeq != event->commit_seq) {
+        return;
+    }
+    output->lockCommitPending = false;
+    output->lockPresented = event->presented;
+    if (output->lockPresented) {
+        maybeConfirmLock(output->server);
+    } else if (output->device->enabled && output->server->locked) {
         wlr_output_schedule_frame(output->device);
     }
 }
@@ -362,7 +427,17 @@ static void outputRequestState(
     void *data) {
     struct wlr_output_event_request_state *event = data;
     struct Output *output = wl_container_of(listener, output, requestState);
+    if (output->server->locked && (event->state->committed & WLR_OUTPUT_STATE_BUFFER)) {
+        return;
+    }
     if (wlr_output_commit_state(event->output, event->state)) {
+        if (output->server->locked && (event->state->committed & WLR_OUTPUT_STATE_ENABLED)) {
+            output->lockCommitPending = false;
+            output->lockPresented = false;
+            if (output->device->enabled) {
+                wlr_output_schedule_frame(output->device);
+            }
+        }
         arrange(output->server);
     }
 }
@@ -374,6 +449,9 @@ static void outputDestroy(
     struct Server *server = output->server;
     closeWindowMenu(server);
     wl_list_remove(&output->link);
+    if (output->lockSurface) {
+        destroyLockSurface(output->lockSurface);
+    }
     struct Layer *layer, *next;
     wl_list_for_each_safe(layer, next, &server->layerSurfaces, link) {
         if (layer->output == output) {
@@ -390,6 +468,8 @@ static void outputDestroy(
         }
     }
     wl_list_remove(&output->frame.link);
+    wl_list_remove(&output->precommit.link);
+    wl_list_remove(&output->present.link);
     wl_list_remove(&output->requestState.link);
     wl_list_remove(&output->destroy.link);
     free(output);
@@ -436,10 +516,15 @@ static void newOutput(
     }
     wlr_scene_output_layout_add_output(server->sceneLayout, layoutOutput, output->sceneOutput);
     listen(&device->events.frame, &output->frame, outputFrame);
+    listen(&device->events.precommit, &output->precommit, outputPrecommit);
+    listen(&device->events.present, &output->present, outputPresent);
     listen(&device->events.request_state, &output->requestState, outputRequestState);
     listen(&device->events.destroy, &output->destroy, outputDestroy);
     wl_list_insert(server->outputs.prev, &output->link);
     arrange(server);
+    if (server->locked) {
+        wlr_output_schedule_frame(device);
+    }
 }
 
 static struct Output *findOutput(
@@ -1202,6 +1287,9 @@ static void setFocus(
     struct View *view,
     struct wlr_surface *surface,
     bool cycling) {
+    if (server->locked) {
+        return;
+    }
     if (!cycling) {
         endWindowCycle(server);
         if (view != server->menuView) {
@@ -1544,7 +1632,7 @@ static void beginGrab(
     bool fromDecoration) {
     struct Server *server = view->server;
     struct wlr_surface *pointerSurface = server->seat->pointer_state.focused_surface;
-    if (!view->mapped || view->minimized || view->maximized || view->fullscreen ||
+    if (server->locked || !view->mapped || view->minimized || view->maximized || view->fullscreen ||
         (!fromDecoration && (!pointerSurface || wlr_surface_get_root_surface(pointerSurface) != view->surface))) {
         return;
     }
@@ -1914,6 +2002,7 @@ static void recoverWindowPosition(struct View *view) {
 }
 
 static void arrange(struct Server *server) {
+    updateLockLayout(server);
     struct Output *output;
     bool hasUsableOutput = false;
     wl_list_for_each(output, &server->outputs, link) {
@@ -2398,7 +2487,8 @@ static void openWindowMenu(
     double x,
     double y) {
     struct Server *server = view->server;
-    if (!view->mapped || view->minimized || server->grabbed || server->seat->drag || exclusiveKeyboardLayer(server)) {
+    if (server->locked || !view->mapped || view->minimized || server->grabbed || server->seat->drag ||
+        exclusiveKeyboardLayer(server)) {
         return;
     }
     const struct wlr_box output = closestOutputBox(server, x, y);
@@ -2546,7 +2636,7 @@ static void keyboardKey(
             input->consumedKeys[event->keycode] = false;
             return;
         }
-        if (!server->seat->drag && event->state == WL_KEYBOARD_KEY_STATE_PRESSED) {
+        if (!server->locked && !server->seat->drag && event->state == WL_KEYBOARD_KEY_STATE_PRESSED) {
             const xkb_keysym_t symbol = xkb_state_key_get_one_sym(input->keyboard->xkb_state, event->keycode + 8);
             const uint32_t modifiers = wlr_keyboard_get_modifiers(input->keyboard);
             input->consumedKeys[event->keycode] = true;
@@ -2693,6 +2783,9 @@ static void padSurfaceDestroy(
 }
 
 static struct wlr_surface *inputFocusSurface(struct Server *server) {
+    if (server->locked) {
+        return server->lockFocus;
+    }
     return server->focused ? server->focused->surface : server->focusedLayerSurface;
 }
 
@@ -2925,7 +3018,8 @@ static struct wlr_scene_surface *sceneSurfaceAt(
     double y,
     double *sx,
     double *sy) {
-    struct wlr_scene_node *node = wlr_scene_node_at(&server->desktopScene->node, x, y, sx, sy);
+    struct wlr_scene_tree *tree = server->locked ? server->lockScene : server->desktopScene;
+    struct wlr_scene_node *node = wlr_scene_node_at(&tree->node, x, y, sx, sy);
     if (!node || node->type != WLR_SCENE_NODE_BUFFER) {
         return NULL;
     }
@@ -2936,6 +3030,14 @@ static struct View *focusSurface(
     struct Server *server,
     struct wlr_surface *surface) {
     surface = wlr_surface_get_root_surface(surface);
+    if (server->locked) {
+        if (wlr_session_lock_surface_v1_try_from_wlr_surface(surface)) {
+            server->lockFocus = surface;
+            keyboardFocus(server, surface);
+            updateTabletPads(server, surface);
+        }
+        return NULL;
+    }
     struct wlr_xdg_surface *xdg = wlr_xdg_surface_try_from_wlr_surface(surface);
     while (xdg && xdg->role == WLR_XDG_SURFACE_ROLE_POPUP && xdg->popup->parent) {
         surface = xdg->popup->parent;
@@ -3093,6 +3195,7 @@ static void tabletToolDestroy(
     tabletSetNode(tool, NULL);
     wl_list_remove(&tool->cursor.link);
     wl_list_remove(&tool->destroy.link);
+    wl_list_remove(&tool->link);
     free(tool);
 }
 
@@ -3172,6 +3275,7 @@ static void tabletProximity(
             return;
         }
         event->tool->data = tool;
+        wl_list_insert(&server->tabletTools, &tool->link);
         listen(&tool->tool->events.set_cursor, &tool->cursor, tabletSetCursor);
     }
     if (tool) {
@@ -3268,6 +3372,18 @@ static uint32_t resizeBarEdgesAt(
 static void cursorMoved(
     struct Server *server,
     uint32_t time) {
+    if (server->locked) {
+        double x, y;
+        struct wlr_scene_surface *target = sceneSurfaceAt(server, server->cursor->x, server->cursor->y, &x, &y);
+        if (target) {
+            wlr_seat_pointer_notify_enter(server->seat, target->surface, x, y);
+            wlr_seat_pointer_notify_motion(server->seat, time, x, y);
+        } else {
+            wlr_seat_pointer_notify_clear_focus(server->seat);
+            wlr_cursor_set_xcursor(server->cursor, server->cursorTheme, "default");
+        }
+        return;
+    }
     if (server->seat->drag && server->seat->drag->grab_type == WLR_DRAG_GRAB_KEYBOARD_POINTER) {
         moveDragIcon(server, server->cursor->x, server->cursor->y);
     }
@@ -3496,6 +3612,17 @@ static void cursorButton(
     void *data) {
     struct Server *server = wl_container_of(listener, server, button);
     struct wlr_pointer_button_event *event = data;
+    if (server->locked) {
+        if (event->state == WL_POINTER_BUTTON_STATE_PRESSED) {
+            cursorMoved(server, event->time_msec);
+            struct wlr_surface *surface = server->seat->pointer_state.focused_surface;
+            if (surface) {
+                focusSurface(server, surface);
+            }
+        }
+        wlr_seat_pointer_notify_button(server->seat, event->time_msec, event->button, event->state);
+        return;
+    }
     if (server->shortcutButton && event->button == server->shortcutButton &&
         event->state == WL_POINTER_BUTTON_STATE_RELEASED) {
         server->shortcutButton = 0;
@@ -3595,6 +3722,9 @@ static void setSelection(
     struct wl_listener *listener,
     void *data) {
     struct Server *server = wl_container_of(listener, server, selection);
+    if (server->locked) {
+        return;
+    }
     struct wlr_seat_request_set_selection_event *event = data;
     wlr_seat_set_selection(server->seat, event->source, event->serial);
 }
@@ -3674,6 +3804,9 @@ static void setPrimarySelection(
     struct wl_listener *listener,
     void *data) {
     struct Server *server = wl_container_of(listener, server, primarySelection);
+    if (server->locked) {
+        return;
+    }
     struct wlr_seat_request_set_primary_selection_event *event = data;
     wlr_seat_set_primary_selection(server->seat, event->source, event->serial);
 }
@@ -3684,9 +3817,11 @@ static void requestStartDrag(
     struct Server *server = wl_container_of(listener, server, dragRequest);
     struct wlr_seat_request_start_drag_event *event = data;
     struct wlr_touch_point *point = NULL;
-    if (!server->grabbed && wlr_seat_validate_pointer_grab_serial(server->seat, event->origin, event->serial)) {
+    if (!server->locked && !server->grabbed &&
+        wlr_seat_validate_pointer_grab_serial(server->seat, event->origin, event->serial)) {
         wlr_seat_start_pointer_drag(server->seat, event->drag, event->serial);
-    } else if (wlr_seat_validate_touch_grab_serial(server->seat, event->origin, event->serial, &point)) {
+    } else if (
+        !server->locked && wlr_seat_validate_touch_grab_serial(server->seat, event->origin, event->serial, &point)) {
         wlr_seat_start_touch_drag(server->seat, event->drag, event->serial, point);
     } else if (event->drag->source) {
         wlr_data_source_destroy(event->drag->source);
@@ -3726,6 +3861,286 @@ static void startDrag(
     } else {
         moveDragIcon(server, server->cursor->x, server->cursor->y);
     }
+}
+
+static void maybeConfirmLock(struct Server *server) {
+    if (!server->locked || !server->sessionLock || server->sessionLock->locked_sent) {
+        return;
+    }
+    struct Output *output;
+    wl_list_for_each(output, &server->outputs, link) {
+        if (output->device->enabled && !output->lockPresented) {
+            return;
+        }
+    }
+    wlr_session_lock_v1_send_locked(server->sessionLock);
+}
+
+static void refreshLockFocus(struct Server *server) {
+    if (!server->locked) {
+        return;
+    }
+    struct wlr_surface *surface = NULL;
+    struct Output *output;
+    wl_list_for_each(output, &server->outputs, link) {
+        struct LockSurface *entry = output->lockSurface;
+        if (!output->device->enabled || !entry || !entry->mapped || !entry->tree) {
+            continue;
+        }
+        if (!surface || entry->surface->surface == server->lockFocus) {
+            surface = entry->surface->surface;
+        }
+    }
+    if (server->lockFocus != surface) {
+        server->lockFocus = surface;
+        keyboardFocus(server, surface);
+        updateTabletPads(server, surface);
+    }
+}
+
+static void updateLockLayout(struct Server *server) {
+    if (!server->locked) {
+        return;
+    }
+    struct wlr_box bounds;
+    wlr_output_layout_get_box(server->layout, NULL, &bounds);
+    wlr_scene_node_set_position(&server->lockBackground->node, bounds.x, bounds.y);
+    wlr_scene_rect_set_size(server->lockBackground, bounds.width, bounds.height);
+    struct Output *output;
+    wl_list_for_each(output, &server->outputs, link) {
+        struct LockSurface *entry = output->lockSurface;
+        if (!entry || !entry->tree) {
+            continue;
+        }
+        struct wlr_box box;
+        wlr_output_layout_get_box(server->layout, output->device, &box);
+        const bool available = output->device->enabled && !wlr_box_empty(&box);
+        wlr_scene_node_set_enabled(&entry->tree->node, available);
+        if (!available) {
+            continue;
+        }
+        wlr_scene_node_set_position(&entry->tree->node, box.x, box.y);
+        if (entry->width != box.width || entry->height != box.height) {
+            entry->width = box.width;
+            entry->height = box.height;
+            const struct wlr_box clip = {.width = box.width, .height = box.height};
+            wlr_scene_subsurface_tree_set_clip(&entry->tree->node, &clip);
+            wlr_session_lock_surface_v1_configure(entry->surface, box.width, box.height);
+        }
+    }
+    refreshLockFocus(server);
+    maybeConfirmLock(server);
+}
+
+static void lockTreeDestroy(
+    struct wl_listener *listener,
+    void *data) {
+    struct LockSurface *entry = wl_container_of(listener, entry, treeDestroy);
+    wl_list_remove(&entry->treeDestroy.link);
+    entry->tree = NULL;
+    refreshLockFocus(entry->output->server);
+}
+
+static void destroyLockSurface(struct LockSurface *entry) {
+    struct Server *server = entry->output->server;
+    entry->output->lockSurface = NULL;
+    wl_list_remove(&entry->map.link);
+    wl_list_remove(&entry->unmap.link);
+    wl_list_remove(&entry->destroy.link);
+    if (entry->tree) {
+        wl_list_remove(&entry->treeDestroy.link);
+        wlr_scene_node_destroy(&entry->tree->node);
+    }
+    free(entry);
+    refreshLockFocus(server);
+}
+
+static void lockSurfaceMap(
+    struct wl_listener *listener,
+    void *data) {
+    struct LockSurface *entry = wl_container_of(listener, entry, map);
+    entry->mapped = true;
+    refreshLockFocus(entry->output->server);
+}
+
+static void lockSurfaceUnmap(
+    struct wl_listener *listener,
+    void *data) {
+    struct LockSurface *entry = wl_container_of(listener, entry, unmap);
+    entry->mapped = false;
+    refreshLockFocus(entry->output->server);
+}
+
+static void lockSurfaceDestroy(
+    struct wl_listener *listener,
+    void *data) {
+    struct LockSurface *entry = wl_container_of(listener, entry, destroy);
+    destroyLockSurface(entry);
+}
+
+static void newLockSurface(
+    struct wl_listener *listener,
+    void *data) {
+    struct Server *server = wl_container_of(listener, server, newLockSurface);
+    struct wlr_session_lock_surface_v1 *surface = data;
+    struct Output *output;
+    wl_list_for_each(output, &server->outputs, link) {
+        if (output->device != surface->output || output->lockSurface) {
+            continue;
+        }
+        struct LockSurface *entry = calloc(1, sizeof(*entry));
+        if (!entry) {
+            wl_resource_post_no_memory(surface->resource);
+            return;
+        }
+        entry->tree = wlr_scene_subsurface_tree_create(server->lockScene, surface->surface);
+        if (!entry->tree) {
+            free(entry);
+            wl_resource_post_no_memory(surface->resource);
+            return;
+        }
+        entry->output = output;
+        entry->surface = surface;
+        output->lockSurface = entry;
+        listen(&entry->tree->node.events.destroy, &entry->treeDestroy, lockTreeDestroy);
+        listen(&surface->surface->events.map, &entry->map, lockSurfaceMap);
+        listen(&surface->surface->events.unmap, &entry->unmap, lockSurfaceUnmap);
+        listen(&surface->events.destroy, &entry->destroy, lockSurfaceDestroy);
+        updateLockLayout(server);
+        return;
+    }
+}
+
+static void resetLockInput(struct Server *server) {
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    const uint32_t time = now.tv_sec * 1000 + now.tv_nsec / 1000000;
+    wlr_pointer_gestures_v1_send_swipe_end(server->gestures, server->seat, time, true);
+    wlr_pointer_gestures_v1_send_pinch_end(server->gestures, server->seat, time, true);
+    wlr_pointer_gestures_v1_send_hold_end(server->gestures, server->seat, time, true);
+    wlr_seat_pointer_end_grab(server->seat);
+    wlr_seat_keyboard_end_grab(server->seat);
+    wlr_seat_touch_end_grab(server->seat);
+    if (server->dragIcon) {
+        wlr_scene_node_set_enabled(&server->dragIcon->node, false);
+    }
+    wlr_seat_pointer_notify_clear_focus(server->seat);
+    wlr_seat_keyboard_notify_clear_focus(server->seat);
+    updateTabletPads(server, NULL);
+    while (server->seat->pointer_state.button_count) {
+        wlr_seat_pointer_notify_button(
+            server->seat,
+            time,
+            server->seat->pointer_state.buttons[0],
+            WL_POINTER_BUTTON_STATE_RELEASED);
+    }
+    while (!wl_list_empty(&server->contacts)) {
+        struct TouchContact *contact = wl_container_of(server->contacts.next, contact, link);
+        struct wlr_touch_point *point = contact->point;
+        destroyTouchContact(contact);
+        clearTouchPoint(server, point);
+    }
+    struct InputDevice *input;
+    wl_list_for_each(input, &server->inputs, link) {
+        if (!input->keyboard) {
+            continue;
+        }
+        for (size_t i = 0; i < input->keyboard->num_keycodes; ++i) {
+            const uint32_t key = input->keyboard->keycodes[i];
+            if (key <= KEY_MAX) {
+                input->consumedKeys[key] = true;
+            }
+        }
+    }
+    struct TabletTool *tool;
+    wl_list_for_each(tool, &server->tabletTools, link) {
+        wlr_tablet_tool_v2_end_grab(tool->tool);
+        wlr_tablet_v2_tablet_tool_notify_proximity_out(tool->tool);
+        tabletSetNode(tool, NULL);
+    }
+    wlr_cursor_set_xcursor(server->cursor, server->cursorTheme, "default");
+    server->titleClickView = NULL;
+    server->shortcutButton = 0;
+}
+
+static void clearLockSurfaces(struct Server *server) {
+    struct Output *output;
+    wl_list_for_each(output, &server->outputs, link) {
+        if (output->lockSurface) {
+            destroyLockSurface(output->lockSurface);
+        }
+    }
+}
+
+static void unlockSession(
+    struct wl_listener *listener,
+    void *data) {
+    struct Server *server = wl_container_of(listener, server, unlock);
+    if (!server->locked || !server->sessionLock->locked_sent) {
+        return;
+    }
+    resetLockInput(server);
+    server->locked = false;
+    server->lockFocus = NULL;
+    clearLockSurfaces(server);
+    wlr_scene_node_set_enabled(&server->lockScene->node, false);
+    wlr_scene_node_set_enabled(&server->desktopScene->node, true);
+    if (server->focused && server->focused->mapped && !server->focused->minimized) {
+        focus(server, server->focused, NULL);
+    } else {
+        focusNext(server);
+    }
+    cursorMoved(server, 0);
+}
+
+static void sessionLockDestroy(
+    struct wl_listener *listener,
+    void *data) {
+    struct Server *server = wl_container_of(listener, server, lockDestroy);
+    server->sessionLock = NULL;
+    wl_list_remove(&server->newLockSurface.link);
+    wl_list_remove(&server->unlock.link);
+    wl_list_remove(&server->lockDestroy.link);
+    if (server->locked) {
+        resetLockInput(server);
+        server->lockFocus = NULL;
+        wlr_scene_node_set_enabled(&server->lockScene->node, false);
+        clearLockSurfaces(server);
+        wlr_scene_node_set_enabled(&server->lockScene->node, true);
+    }
+}
+
+static void newSessionLock(
+    struct wl_listener *listener,
+    void *data) {
+    struct Server *server = wl_container_of(listener, server, newLock);
+    struct wlr_session_lock_v1 *lock = data;
+    if (server->locked || server->sessionLock) {
+        wlr_session_lock_v1_destroy(lock);
+        return;
+    }
+    server->sessionLock = lock;
+    listen(&lock->events.new_surface, &server->newLockSurface, newLockSurface);
+    listen(&lock->events.unlock, &server->unlock, unlockSession);
+    listen(&lock->events.destroy, &server->lockDestroy, sessionLockDestroy);
+    closeWindowMenu(server);
+    endWindowCycle(server);
+    if (server->grabbed) {
+        finishGrab(server, 0);
+    }
+    server->locked = true;
+    resetLockInput(server);
+    struct Output *output;
+    wl_list_for_each(output, &server->outputs, link) {
+        output->lockPresented = false;
+        output->lockCommitPending = false;
+        if (output->device->enabled) {
+            wlr_output_schedule_frame(output->device);
+        }
+    }
+    wlr_scene_node_set_enabled(&server->desktopScene->node, false);
+    wlr_scene_node_set_enabled(&server->lockScene->node, true);
+    updateLockLayout(server);
 }
 
 static int terminate(
@@ -3826,6 +4241,7 @@ int etabli_run_wlroots(
     wl_list_init(&server.layerSurfaces);
     wl_list_init(&server.inputs);
     wl_list_init(&server.contacts);
+    wl_list_init(&server.tabletTools);
     struct DesktopSession desktop = {.outputs = &server.outputs, .launcher = sessionLauncher};
     server.desktopSession = &desktop;
     int status = 1;
@@ -3863,9 +4279,11 @@ int etabli_run_wlroots(
     server.foreign = wlr_foreign_toplevel_manager_v1_create(server.display);
     server.gestures = wlr_pointer_gestures_v1_create(server.display);
     server.tabletManager = wlr_tablet_v2_create(server.display);
+    struct wlr_session_lock_manager_v1 *lockManager = wlr_session_lock_manager_v1_create(server.display);
     if (!server.sceneLayout || !shell || !decorations || !legacyDecorations || !layerShell || !compositor ||
-        !activation || !server.foreign || !server.gestures || !server.tabletManager ||
-        !wlr_subcompositor_create(server.display) || !wlr_data_device_manager_create(server.display) ||
+        !activation || !server.foreign || !server.gestures || !server.tabletManager || !lockManager ||
+        !wlr_screencopy_manager_v1_create(server.display) || !wlr_subcompositor_create(server.display) ||
+        !wlr_data_device_manager_create(server.display) ||
         !wlr_primary_selection_v1_device_manager_create(server.display)) {
         goto cleanup;
     }
@@ -3884,6 +4302,17 @@ int etabli_run_wlroots(
         !server.fullscreen) {
         goto cleanup;
     }
+    server.lockScene = wlr_scene_tree_create(&server.scene->tree);
+    if (!server.lockScene) {
+        goto cleanup;
+    }
+    const float black[4] = {0, 0, 0, 1};
+    server.lockBackground = wlr_scene_rect_create(server.lockScene, 1, 1, black);
+    if (!server.lockBackground) {
+        goto cleanup;
+    }
+    wlr_scene_node_set_enabled(&server.lockScene->node, false);
+    listen(&lockManager->events.new_lock, &server.newLock, newSessionLock);
     listen(&server.layout->events.change, &server.outputLayout, layoutChanged);
     listen(&layerShell->events.new_surface, &server.layer, newLayer);
     listen(&activation->events.request_activate, &server.activation, requestActivation);
