@@ -646,9 +646,22 @@ namespace etabli {
             }
             break;
         case Action::COPY:
-        case Action::CUT:
+        case Action::CUT: {
             clipboard = {{paths.begin(), paths.end()}, action == Action::CUT};
+            if (action == Action::COPY) {
+                attempt([&] {
+                    std::string text;
+                    for (auto path = paths.begin(); path != paths.end(); ++path) {
+                        if (path != paths.begin()) {
+                            text += '\n';
+                        }
+                        text += fileDisplayName(*path);
+                    }
+                    getNativeWindow().setClipboardText(std::move(text));
+                });
+            }
             break;
+        }
         case Action::PASTE:
             if (!clipboard.sources.empty()) {
                 std::erase_if(clipboard.sources, [&](const auto &source) {
