@@ -10,6 +10,7 @@ import etabli.edit.events;
 import etabli.edit.projects.cmake.actions;
 import etabli.edit.projects.cmake.bottom_tabs;
 import etabli.edit.projects.cmake.build_config;
+import etabli.edit.projects.cmake.commands;
 import etabli.edit.projects.cmake.debug.debugger;
 import etabli.edit.projects.cmake.debug.debugger_defaults;
 import etabli.edit.projects.cmake.debug.debuggers;
@@ -482,6 +483,7 @@ namespace etabli::edit {
             if (previous == Operation::CONFIGURE) {
                 std::erase_if(targetExecutables, [](const auto &entry) { return entry.second.has_value(); });
                 targets = cmake.getTargets();
+                targets.emplace_front(Commands::CMAKE_ALL_TARGET);
                 const auto saved = preferences->getCMakeTarget();
                 const auto projectName = getDirectory().filename().string();
                 if (std::ranges::find(targets, saved) != targets.end()) {

@@ -9,17 +9,25 @@ import etabli.edit.projects.cmake.build_config;
 import etabli.edit.projects.cmake.commands;
 
 namespace etabli::edit {
+    namespace {
+        constexpr char NAMED_ALL_TARGET[] = "All (target)";
+    }
 
     void CMakeHelper::build(
         const std::string &target,
         std::function<void(bool success)> onDone) {
         const auto cores = std::thread::hardware_concurrency();
         const auto threadCount = cores > 2u ? cores - 2u : 1u;
+        const auto targetArgument = target == Commands::CMAKE_ALL_TARGET
+                                        ? std::string{}
+                                        : std::format(
+                                              Commands::CMAKE_BUILD_TARGET,
+                                              target == NAMED_ALL_TARGET ? Commands::CMAKE_ALL_TARGET : target);
         const auto command = std::format(
             Commands::CMAKE_BUILD,
             config.cmake,
             buildDir.string(),
-            target,
+            targetArgument,
             std::to_string(threadCount),
             buildType,
             CMAKE_BUILD_PARAMS);
@@ -221,6 +229,10 @@ namespace etabli::edit {
     }
 
     std::optional<std::filesystem::path> CMakeHelper::getTargetExecutable(const std::string &target) const {
+        if (target == Commands::CMAKE_ALL_TARGET) {
+            return std::nullopt;
+        }
+        const auto targetName = target == NAMED_ALL_TARGET ? Commands::CMAKE_ALL_TARGET : target;
         constexpr auto EXECUTABLE_TYPE{"EXECUTABLE"};
         const auto replyDir = directory / buildDir / ".cmake/api/v1/reply";
         try {
@@ -244,7 +256,7 @@ namespace etabli::edit {
                     continue;
                 }
                 for (const auto &entry : config["targets"].getValues()) {
-                    if (entry.getString("name", "") != target) {
+                    if (entry.getString("name", "") != targetName) {
                         continue;
                     }
                     const auto targetFile = replyDir / entry.getString("jsonFile", "");
@@ -401,6 +413,9 @@ namespace etabli::edit {
 
         targets.sort();
         targets.unique();
+        if (const auto namedAll = std::ranges::find(targets, Commands::CMAKE_ALL_TARGET); namedAll != targets.end()) {
+            *namedAll = NAMED_ALL_TARGET;
+        }
         return targets;
     }
 }
