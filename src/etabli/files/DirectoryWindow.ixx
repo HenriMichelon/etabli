@@ -31,11 +31,19 @@ export namespace etabli {
             FileClipboard &clipboard,
             const WindowStateStore &windowStates,
             WindowStateKey locationKey,
+            WindowStateKey columnStateKey,
+            std::array<
+                float,
+                4> columnWidths,
             std::optional<std::filesystem::path> initialDirectory,
             std::optional<WindowState> initialState);
 
         static WindowStateKey nativeGeometryKey(const WindowStateKey &key);
         void saveState();
+        const std::array<
+            float,
+            4> &
+        getColumnWidths() const;
         std::optional<std::filesystem::path> getCurrentDirectory() const;
 
         void onAttach() override;
@@ -53,6 +61,9 @@ export namespace etabli {
         const WindowStateStore &windowStates;
         const std::string rootTitle;
         WindowStateKey locationKey;
+        const WindowStateKey columnStateKey;
+        std::array<float, 4> columnWidths;
+        bool columnWidthsChanged{};
         std::optional<std::filesystem::path> initialDirectory;
         std::optional<WindowState> initialState;
         std::vector<std::filesystem::path> roots;

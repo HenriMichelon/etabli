@@ -987,7 +987,7 @@ export namespace etabli {
             uint32_t key,
             Type type) {
             const auto symbol = keyState ? xkb_keysym_to_utf32(xkb_state_key_get_one_sym(keyState.get(), key + 8)) : 0;
-            const auto modifiers = modifiers();
+            const auto modifiers = this->modifiers();
             queueInput({.type = type, .key = {static_cast<KeyCode>(key), modifiers, symbol}});
             if (type == Type::keyPressed && (!modifiers.ctrl || modifiers.alt) && !modifiers.super) {
                 try {

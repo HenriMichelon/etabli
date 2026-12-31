@@ -124,8 +124,7 @@ namespace etabli {
         const NativeWindowConfiguration &configuration,
         const theme::Theme &appearance,
         SessionMode mode)
-        : windowStates{configuration.role == NativeWindowRole::DESKTOP},
-          appearance{appearance},
+        : appearance{appearance},
           sessionMode{mode},
           window{configuration},
           sessionWindows{
@@ -1327,6 +1326,8 @@ namespace etabli {
             rect.height = parent->rect.height;
             initialState = WindowState{rect, parent->listView, parent->zoom, parent->showHiddenFiles};
         }
+        const WindowStateKey columnStateKey{"directory_columns", id};
+        const auto columnState = restoredState ? restoredState : windowStates.load(columnStateKey);
         const auto directory = std::make_shared<DirectoryWindow>(
             request.title,
             request.roots,
@@ -1336,6 +1337,8 @@ namespace etabli {
             clipboard,
             windowStates,
             locationKey,
+            columnStateKey,
+            columnState.value_or(WindowState{}).directoryColumnWidths,
             request.initialDirectory,
             initialState);
         directories.emplace(id, directory);
@@ -1500,7 +1503,7 @@ namespace etabli {
                         .zoom = directory->getZoom(),
                         .showHiddenFiles = directory->showsHiddenFiles(),
                         .scrollPosition = directory->getScrollPosition(),
-
+                        .directoryColumnWidths = directory->getColumnWidths(),
                     },
                     directory == focused,
                 });

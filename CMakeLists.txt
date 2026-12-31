@@ -258,6 +258,7 @@ target_link_libraries(edit PRIVATE CURL::libcurl MbedTLS::mbedcrypto miniz)
 
 etabli_add_application(etabli "${ETABLI_SRC_DIR}" Etabli.rc)
 add_etabli_sqlite(etabli)
+target_link_libraries(etabli_core PRIVATE etabli_sqlite)
 target_link_libraries(etabli PRIVATE etabli_sqlite PNG::PNG)
 set(SCREENSHOT_SRC_DIR "${ETABLI_SRC_DIR}/screenshot")
 if(WIN32)

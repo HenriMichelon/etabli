@@ -22,6 +22,7 @@ export namespace etabli {
         std::string desktopDateFormat{};
         std::string desktopTimeFormat{};
         DesktopBarConfiguration desktopBar{};
+        std::array<float, 4> directoryColumnWidths{};
     };
 
     struct SessionWindow {
@@ -33,7 +34,7 @@ export namespace etabli {
 
     class WindowStateStore {
     public:
-        WindowStateStore(bool waylandSession = false);
+        WindowStateStore();
         ~WindowStateStore();
 
         std::optional<WindowState> load(const WindowStateKey &key) const;

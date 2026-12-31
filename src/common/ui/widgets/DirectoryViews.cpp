@@ -1,9 +1,7 @@
 module etabli.ui.directory_views;
 
 import std;
-import etabli.json;
 import etabli.log;
-import etabli.preferences_store;
 import etabli.types;
 import etabli.ui.panel;
 import etabli.ui.text;
@@ -14,17 +12,9 @@ import etabli.ui.icon_grid;
 import etabli.ui.scroll_bar;
 import etabli.ui.table;
 import etabli.window_event;
+import etabli.window_state_database;
 
 namespace etabli::ui {
-    namespace {
-        std::string sortKey(const std::filesystem::path &directory) {
-            std::error_code error;
-            const auto canonical = std::filesystem::weakly_canonical(directory, error);
-            const auto path = (error ? directory.lexically_normal() : canonical).u8string();
-            return {path.begin(), path.end()};
-        }
-    }
-
     bool DirectoryViews::navigateSelection(
         const Key &key,
         bool listView,
@@ -56,17 +46,8 @@ namespace etabli::ui {
     }
 
     std::optional<DirectorySort> DirectoryViews::loadSort(const std::filesystem::path &directory) {
-        try {
-            const auto document = PreferencesStore{"etabli", "directory-sort.json"}.load();
-            const auto value = document.getRoot()[sortKey(directory)];
-            if (value.isObject()) {
-                return DirectorySort{
-                    .column = static_cast<int32>(std::clamp<std::int64_t>(value.getInteger("column", 0), 0, 3)),
-                    .descending = value.getBoolean("descending", false),
-                };
-            }
-        } catch (const std::exception &error) {
-            Log::warning("Could not load directory sort preferences: ", error.what());
+        if (const auto sort = loadDirectorySort(directory)) {
+            return DirectorySort{.column = sort->first, .descending = sort->second};
         }
         return std::nullopt;
     }
@@ -74,15 +55,8 @@ namespace etabli::ui {
     void DirectoryViews::saveSort(
         const std::filesystem::path &directory,
         DirectorySort sort) {
-        try {
-            const PreferencesStore store{"etabli", "directory-sort.json"};
-            const auto document = store.load();
-            const auto value = document.getRoot().setObject(sortKey(directory));
-            value.set("column", sort.column);
-            value.set("descending", sort.descending);
-            store.save(document);
-        } catch (const std::exception &error) {
-            Log::warning("Could not save directory sort preferences: ", error.what());
+        if (!saveDirectorySort(directory, sort.column, sort.descending)) {
+            Log::warning("Could not save directory sort preferences for ", directory);
         }
     }
 

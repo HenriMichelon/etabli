@@ -70,6 +70,10 @@ namespace etabli {
         FileClipboard &clipboard,
         const WindowStateStore &windowStates,
         WindowStateKey locationKey,
+        WindowStateKey columnStateKey,
+        std::array<
+            float,
+            4> columnWidths,
         std::optional<std::filesystem::path> initialDirectory,
         std::optional<WindowState> initialState)
         : WorkbenchWindow{
@@ -86,6 +90,8 @@ namespace etabli {
           windowStates{windowStates},
           rootTitle{std::move(title)},
           locationKey{std::move(locationKey)},
+          columnStateKey{std::move(columnStateKey)},
+          columnWidths{columnWidths},
           initialDirectory{std::move(initialDirectory)},
           initialState{initialState},
           roots{std::move(roots)} {}
@@ -132,6 +138,20 @@ namespace etabli {
         table->setHandCursorEnabled(true);
         iconGrid->setHandCursorEnabled(true);
         ui::DirectoryViews::addColumns(*table, columns);
+        for (std::size_t index = 0; index < columnWidths.size(); ++index) {
+            if (columnWidths[index] > 0.0f) {
+                table->setColumnWidth(static_cast<int32>(index), columnWidths[index]);
+            }
+        }
+        subscribe(ui::UIEvent::OnResizeColumn, table->id, [this](const auto &event) {
+            const auto index = static_cast<std::size_t>(event.payload.column);
+            const auto width = event.payload.width;
+            if (index < columnWidths.size() && std::isfinite(width) && width > 0.0f && columnWidths[index] != width) {
+                columnWidths[index] = width;
+                columnWidthsChanged = true;
+                saveState();
+            }
+        });
         table->sort(static_cast<int32>(sort), ui::Table::SortOrder::ASCENDING);
 
         subscribe(ui::UIEvent::OnSortColumn, table->id, [this](const auto &event) {
@@ -240,7 +260,18 @@ namespace etabli {
         };
     }
 
+    const std::array<
+        float,
+        4> &
+    DirectoryWindow::getColumnWidths() const {
+        return columnWidths;
+    }
+
     void DirectoryWindow::saveState() {
+        if (columnWidthsChanged &&
+            windowStates.save(columnStateKey, {.rect = getRect(), .directoryColumnWidths = columnWidths})) {
+            columnWidthsChanged = false;
+        }
         if (history.empty()) {
             return;
         }
