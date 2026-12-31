@@ -34,6 +34,7 @@ export namespace etabli {
             std::optional<std::filesystem::path> initialDirectory,
             std::optional<WindowState> initialState);
 
+        static WindowStateKey nativeGeometryKey(const WindowStateKey &key);
         void saveState();
         std::optional<std::filesystem::path> getCurrentDirectory() const;
 
@@ -50,6 +51,7 @@ export namespace etabli {
         const ui::DirectoryColumnStyle columns;
         FileClipboard &clipboard;
         const WindowStateStore &windowStates;
+        const std::string rootTitle;
         WindowStateKey locationKey;
         std::optional<std::filesystem::path> initialDirectory;
         std::optional<WindowState> initialState;
@@ -57,6 +59,7 @@ export namespace etabli {
         std::vector<std::filesystem::path> history;
         std::size_t historyIndex{};
         Rect lastSavedWindowRect;
+        std::optional<Rect> lastNativeRect;
         std::optional<WindowState> savedState;
         Sort sort{Sort::NAME};
         bool descending{};
@@ -68,6 +71,7 @@ export namespace etabli {
         std::vector<ui::DirectoryEntry> entries;
 
         WindowStateKey currentStateKey() const;
+        std::optional<Rect> getNativeRect() const;
         void showCurrentLocation();
         void navigate(const std::filesystem::path &path);
         void stepHistory(int direction);

@@ -78,6 +78,15 @@ import etabli.app.theme;
 
 namespace etabli {
     namespace {
+        std::string_view directoryOrigin(std::string_view id) {
+            if (id.starts_with("instance/")) {
+                id.remove_prefix(std::string_view{"instance/"}.size());
+                const auto separator = id.find('/');
+                return separator == std::string_view::npos ? std::string_view{} : id.substr(separator + 1);
+            }
+            return id;
+        }
+
         auto runSessionTask(auto operation) {
             std::packaged_task<std::invoke_result_t<decltype(operation)>()> task{std::move(operation)};
             auto future = task.get_future();
@@ -195,6 +204,9 @@ namespace etabli {
         });
         subscriptions.subscribe(APPLICATION_FAVORITES_SAVE_FAILED, [this](const auto &event) {
             showErrorDialog(_T("etabli_favorites_save_failed"), event.payload);
+        });
+        subscriptions.subscribe(LANGUAGE_CHANGE_FAILED, [this](const auto &) {
+            showErrorDialog(_T("etabli_language_settings"), _T("etabli_language_change_error"));
         });
         subscriptions.subscribe(OPEN_DIRECTORY, [this](const auto &event) { openDirectory(event.payload); });
         subscriptions.subscribe(OPEN_TRASH, [this](const auto &) { openTrash(); });
@@ -1275,29 +1287,38 @@ namespace etabli {
     void EtabliWindow::openDirectory(
         const DirectoryRequest &request,
         std::optional<WindowState> restoredState) {
-        const auto existing = directories.find(request.id);
-        if (existing != directories.end()) {
-            sessionWindows.activate(existing->second);
-            return;
-        }
-
-        if (!restoredState && request.parentState && request.roots.size() == 1) {
-            const auto targetKey = WindowStateStore::directoryKey(request.roots.front()).key;
-            for (const auto &directory : directories | std::views::values) {
+        const WindowStateKey locationKey{"location", std::string{directoryOrigin(request.id)}};
+        const auto stateKey = request.roots.size() == 1 ? WindowStateStore::directoryKey(request.roots.front())
+                                                        : locationKey;
+        auto id = request.id;
+        if (!restoredState) {
+            for (const auto &[candidateId, directory] : directories) {
                 const auto current = directory->getCurrentDirectory();
-                if (current && !current->empty() && WindowStateStore::directoryKey(*current).key == targetKey) {
+                if (!current) {
+                    continue;
+                }
+                const auto matches = request.roots.size() == 1
+                                         ? !current->empty() &&
+                                               WindowStateStore::directoryKey(*current).key == stateKey.key
+                                         : current->empty() && directoryOrigin(candidateId) == locationKey.key;
+                if (matches) {
                     sessionWindows.activate(directory);
                     return;
                 }
             }
+
+            for (std::size_t instance = 2; directories.contains(id); ++instance) {
+                id = std::format("instance/{}/{}", instance, request.id);
+            }
+        } else if (directories.contains(id)) {
+            return;
         }
 
-        const WindowStateKey locationKey{"location", request.id};
-        const auto stateKey = request.roots.size() == 1 ? WindowStateStore::directoryKey(request.roots.front())
-                                                        : locationKey;
         const auto saved = restoredState ? restoredState : windowStates.load(stateKey);
         auto rect = getInitialWindowRect(saved);
-        auto initialState = restoredState;
+        auto initialState = saved;
+        const auto locationGeometry = restoredState ? std::nullopt
+                                                    : windowStates.load(DirectoryWindow::nativeGeometryKey(stateKey));
         if (const auto &parent = request.parentState; !saved && parent) {
             rect.width = parent->rect.width;
             rect.height = parent->rect.height;
@@ -1314,9 +1335,13 @@ namespace etabli {
             locationKey,
             request.initialDirectory,
             initialState);
-        directories.emplace(request.id, directory);
+        directories.emplace(id, directory);
         directory->setDefaultKeyboardCloseEnabled(false);
-        sessionWindows.attach(directory, locationKey, restoredState ? std::nullopt : request.parentClientSize);
+        sessionWindows.attach(
+            directory,
+            WindowStateKey{"location", id},
+            restoredState || locationGeometry ? std::nullopt : request.parentClientSize,
+            locationGeometry);
         directory->subscribe(
             ui::UIEvent::OnGotFocus,
             directory->id,
@@ -1325,7 +1350,7 @@ namespace etabli {
                     sessionWindows.activate(focused);
                 }
             });
-        directory->subscribe(ui::UIEvent::OnClose, directory->id, [this, id = request.id](const auto &) {
+        directory->subscribe(ui::UIEvent::OnClose, directory->id, [this, id](const auto &) {
             const auto found = directories.find(id);
             if (found != directories.end()) {
                 const auto closing = found->second;
@@ -1425,17 +1450,18 @@ namespace etabli {
                     (!directory.is_absolute() || !std::filesystem::is_directory(directory, error))) {
                     continue;
                 }
-                if (id == "home" && !homeDirectory.empty() && !directory.empty()) {
+                const auto origin = directoryOrigin(id);
+                if (origin == "home" && !homeDirectory.empty() && !directory.empty()) {
                     openDirectory({id, _T("etabli_home"), {homeDirectory}, std::move(directory)}, entry.state);
-                } else if (id.starts_with("directory/") && !directory.empty()) {
-                    const auto rootKey = std::string_view{id}.substr(std::string_view{"directory/"}.size());
+                } else if (origin.starts_with("directory/") && !directory.empty()) {
+                    const auto rootKey = origin.substr(std::string_view{"directory/"}.size());
                     const auto root = std::filesystem::path{std::u8string{rootKey.begin(), rootKey.end()}};
                     const auto name = root.filename();
                     openDirectory(
                         {id, fileDisplayName(name.empty() ? root : name), {root}, std::move(directory)},
                         entry.state);
-                } else if (id.starts_with("disk/")) {
-                    const auto disk = std::ranges::find(disks, std::string_view{id}.substr(5), &StorageDevice::name);
+                } else if (origin.starts_with("disk/")) {
+                    const auto disk = std::ranges::find(disks, origin.substr(5), &StorageDevice::name);
                     if (disk != disks.end()) {
                         const auto title = std::format("{} {}", _T("etabli_disk"), disk->name);
                         openDirectory({id, title, disk->volumes, std::move(directory)}, entry.state);

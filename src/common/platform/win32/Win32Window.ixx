@@ -160,6 +160,8 @@ export namespace etabli {
             }
         }
 
+        void setTitle(const std::string &title) override { SetWindowTextW(window, wideTitle(title).c_str()); }
+
         void setClipboardText(const std::string &text) override {
             std::string normalized;
             normalized.reserve(text.size());

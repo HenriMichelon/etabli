@@ -297,6 +297,12 @@ namespace etabli {
         }
     }
 
+    void NativeWindow::setTitle(const std::string &title) {
+        if (backend) {
+            backend->setTitle(title);
+        }
+    }
+
     void NativeWindow::setMouseCursor(MouseCursor cursor) {
         mouseCursor = cursor;
         if (backend && !mouseCursorOverride) {

@@ -71,6 +71,13 @@ namespace etabli::ui {
         layoutControls();
     }
 
+    void WindowTitleBar::setTitle(const std::string &text) {
+        title = text;
+        if (caption) {
+            caption->setText(title);
+        }
+    }
+
     void WindowTitleBar::setTitleColor(const Color &color) {
         if (caption) {
             caption->setTextColor(color);

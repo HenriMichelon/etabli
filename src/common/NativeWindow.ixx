@@ -108,6 +108,7 @@ export namespace etabli {
                 backend->activateFrom(*source.backend);
             }
         }
+        void setTitle(const std::string &title);
         bool setDecorationActions(
             bool listView,
             WindowDecorationHandler handler) {

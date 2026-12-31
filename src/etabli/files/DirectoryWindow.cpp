@@ -74,7 +74,7 @@ namespace etabli {
         std::optional<WindowState> initialState)
         : WorkbenchWindow{
               ui::FloatingWindowConfiguration{
-                  .title = std::move(title),
+                  .title = title,
                   .initialRect = initialRect,
                   .workspace = workspace,
                   .minimumWidth = appearance.getDirectoryMinimumWidth(),
@@ -84,6 +84,7 @@ namespace etabli {
           columns{appearance.createDirectoryColumnStyle()},
           clipboard{clipboard},
           windowStates{windowStates},
+          rootTitle{std::move(title)},
           locationKey{std::move(locationKey)},
           initialDirectory{std::move(initialDirectory)},
           initialState{initialState},
@@ -221,10 +222,39 @@ namespace etabli {
         return WindowStateStore::directoryKey(history[historyIndex]);
     }
 
+    WindowStateKey DirectoryWindow::nativeGeometryKey(const WindowStateKey &key) {
+        return {"native_" + key.kind, key.key};
+    }
+
+    std::optional<Rect> DirectoryWindow::getNativeRect() const {
+        if (!usesNativeFrame() || !isAttached() || getNativeWindow().isMaximized()) {
+            return std::nullopt;
+        }
+        const auto size = getNativeWindow().getClientSize();
+        const auto position = getNativeWindow().getNormalPosition();
+        return Rect{
+            static_cast<float>(position ? position->x : 0),
+            static_cast<float>(position ? position->y : 0),
+            static_cast<float>(size.width),
+            static_cast<float>(size.height),
+        };
+    }
+
     void DirectoryWindow::saveState() {
         if (history.empty()) {
             return;
         }
+        const auto stateKey = currentStateKey();
+        if (const auto nativeRect = getNativeRect()) {
+            const auto key = nativeGeometryKey(stateKey);
+            if ((nativeRect != lastNativeRect || !windowStates.load(key)) &&
+                windowStates.save(
+                    key,
+                    {.rect = *nativeRect, .selection = getNativeWindow().getNormalPosition() ? "positioned" : ""})) {
+                lastNativeRect = nativeRect;
+            }
+        }
+
         const auto rect = getRect();
         const auto listView = isListView();
         const auto zoom = getZoom();
@@ -246,17 +276,27 @@ namespace etabli {
             .sortColumn = sortColumn,
             .sortDescending = descending,
         };
-        if (windowStates.save(currentStateKey(), state)) {
+        if (windowStates.save(stateKey, state)) {
             savedState = state;
             lastSavedWindowRect = rect;
         }
     }
 
     void DirectoryWindow::showCurrentLocation() {
-        location->setText(isVolumeList() ? std::string{} : fileDisplayName(history[historyIndex]));
+        const auto &current = history[historyIndex];
+        const auto stateKey = currentStateKey();
+        location->setText(isVolumeList() ? std::string{} : fileDisplayName(current));
+        if (isVolumeList() ||
+            (roots.size() == 1 && stateKey.key == WindowStateStore::directoryKey(roots.front()).key)) {
+            setTitle(rootTitle);
+        } else {
+            const auto name = current.filename();
+            setTitle(fileDisplayName(name.empty() ? current : name));
+        }
         clearView();
         lastSavedWindowRect = getRect();
-        savedState = windowStates.load(currentStateKey());
+        lastNativeRect = getNativeRect();
+        savedState = windowStates.load(stateKey);
         const auto state = initialState.value_or(
             savedState.value_or(WindowState{.showHiddenFiles = showsHiddenFiles()}));
         initialState.reset();
@@ -643,7 +683,7 @@ namespace etabli {
 
     bool DirectoryWindow::onShortcutKey(const Key &key) {
         if (hasNameFilterFocus()) {
-            return false;
+            return WorkbenchWindow::onShortcutKey(key);
         }
         if (key.code == KeyCode::backspace && !key.modifiers.ctrl && !key.modifiers.shift && !key.modifiers.alt &&
             !key.modifiers.super && getFocusedWidget() != location) {

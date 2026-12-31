@@ -82,7 +82,10 @@ namespace etabli {
                     break;
                 }
             });
-        nameFilter.attach(*this, getContent(), appearance.getSettingsFieldHeight(), [this] { onNameFilterChanged(); });
+        nameFilter.attach(*this, getContent(), appearance.getSettingsFieldHeight(), [this] {
+            onNameFilterChanged();
+            setScrollPosition(0.0f);
+        });
     }
 
     std::string WorkbenchWindow::formatFileSize(std::uintmax_t bytes) const {
@@ -208,6 +211,9 @@ namespace etabli {
         if (!iconGrid || !table || key.modifiers.ctrl || key.modifiers.alt || key.modifiers.super) {
             return false;
         }
+        if (hasNameFilterFocus()) {
+            return ui::DirectoryViews::navigateSelection(key, listView, *iconGrid, *table);
+        }
         auto &view = activeView();
         const auto &focused = getFocusedWidget();
         if (focused && focused.get() != &view) {
@@ -226,15 +232,7 @@ namespace etabli {
             }
             return false;
         }
-        const auto selected = getSelectedIndex();
-        const auto next = key.modifiers.shift ? (selected <= 0 ? count - 1 : selected - 1) : (selected + 1) % count;
-        view.setFocus();
-        if (listView) {
-            table->setSelectedRow(next);
-        } else {
-            iconGrid->setSelectedIndex(next);
-        }
-        return true;
+        return ui::DirectoryViews::navigateSelection(key, listView, *iconGrid, *table);
     }
 
     const std::set<int32> &WorkbenchWindow::getSelectedIndices() const {

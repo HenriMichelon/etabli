@@ -18,6 +18,7 @@ import etabli.ui.panel;
 import etabli.ui.icon_svg;
 import etabli.ui.icon_grid;
 import etabli.ui.directory_views;
+import etabli.ui.name_filter;
 import etabli.ui.button;
 import etabli.native_window;
 import etabli.event_manager;
@@ -578,6 +579,11 @@ namespace etabli::ui {
     }
 
     bool FileChooserDialog::onShortcutKey(const Key &key) {
+        if (viewOptions &&
+            (nameFilter.hasFocus() || (key.code == KeyCode::tab && getFocusedWidget().get() == &activeView())) &&
+            DirectoryViews::navigateSelection(key, viewState.listView, *views.icons, *views.list)) {
+            return true;
+        }
         if (viewOptions && viewOptions->matchesToggleHiddenFiles && viewOptions->matchesToggleHiddenFiles(key)) {
             toggleHiddenFiles();
             return true;
@@ -647,7 +653,10 @@ namespace etabli::ui {
         location = bar->create<TextEdit>(Alignment::FILL);
         location->setName("location");
 
-        nameFilter.attach(*this, content, options.filterHeight, [this] { refreshDirectoryViews(true); });
+        nameFilter.attach(*this, content, options.filterHeight, [this] {
+            refreshDirectoryViews(true);
+            scroll->setValue(0.0f);
+        });
         const auto pane = content.create<Panel>(Alignment::FILL);
         pane->setDrawBackground(false);
         pane->skipInvisibleChildren(true);

@@ -30,6 +30,7 @@ export namespace etabli::ui {
         void onDetach() override;
         void onResize() override;
         void eventAspectRatioChanged() override;
+        void setTitle(const std::string &text);
         void setTitleColor(const Color &color);
         void addAction(
             const std::shared_ptr<Widget> &action,

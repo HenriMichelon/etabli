@@ -256,6 +256,12 @@ export namespace etabli {
             }
         }
 
+        void setTitle(const std::string &title) override {
+            if (toplevel) {
+                xdg_toplevel_set_title(toplevel.get(), title.c_str());
+            }
+        }
+
         bool setDecorationActions(
             bool listView,
             WindowDecorationHandler handler) override {
@@ -660,7 +666,7 @@ export namespace etabli {
             static constexpr xdg_toplevel_listener toplevelListener{.configure = onToplevelConfigure, .close = onClose};
             xdg_surface_add_listener(shellSurface.get(), &surfaceListener, this);
             xdg_toplevel_add_listener(toplevel.get(), &toplevelListener, this);
-            xdg_toplevel_set_title(toplevel.get(), title.c_str());
+            setTitle(title);
             if (!appId.empty()) {
                 xdg_toplevel_set_app_id(toplevel.get(), appId.c_str());
             }

@@ -7,6 +7,7 @@ import etabli.ui.core;
 import etabli.ui.icon_grid;
 import etabli.ui.scroll_bar;
 import etabli.ui.table;
+import etabli.window_event;
 
 export namespace etabli::ui {
     struct DirectoryViewsStyle {
@@ -61,6 +62,11 @@ export namespace etabli::ui {
             const DirectoryViewsStyle &style,
             float zoom) const;
         void setListView(bool listView) const;
+        static bool navigateSelection(
+            const Key &key,
+            bool listView,
+            IconGrid &icons,
+            Table &list);
         static std::optional<DirectorySort> loadSort(const std::filesystem::path &directory);
         static void saveSort(
             const std::filesystem::path &directory,

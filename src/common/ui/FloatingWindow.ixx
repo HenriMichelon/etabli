@@ -94,6 +94,7 @@ export namespace etabli::ui {
         void setDefaultKeyboardCloseEnabled(bool enabled) { defaultKeyboardCloseEnabled = enabled; }
         void requestClose() const;
         const std::string &getTitle() const { return configuration.title; }
+        void setTitle(std::string title);
         void useNativeFrame() { nativeFrame = true; }
 
         Panel &getContent() const;

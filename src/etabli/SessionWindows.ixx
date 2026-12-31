@@ -37,14 +37,15 @@ export namespace etabli {
         void attach(
             const std::shared_ptr<ui::FloatingWindow> &content,
             const WindowStateKey &identity,
-            std::optional<WindowSize> parentClientSize = std::nullopt) {
+            std::optional<WindowSize> parentClientSize = std::nullopt,
+            std::optional<WindowState> locationGeometry = std::nullopt) {
             if (configuration.role != NativeWindowRole::DESKTOP) {
                 desktop.addUiWindow(content);
                 return;
             }
 
             WindowStateKey key{"wayland_" + identity.kind, identity.key};
-            const auto saved = states.load(key);
+            const auto saved = locationGeometry ? locationGeometry : states.load(key);
             const auto desktopSize = desktop.getClientSize();
             const auto &rect = saved ? saved->rect : content->getRect();
             const auto width = parentClientSize ? static_cast<float>(parentClientSize->width)

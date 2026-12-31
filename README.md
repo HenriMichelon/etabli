@@ -1,8 +1,21 @@
 # Etabli
 
-## Features
+Établi brings the familiar workflow and style of 1990s desktops to Linux and Windows. 
+Open files from desktop icons, launch programs from the applications menu, and switch between windows from the desktop bar. 
+The project also includes Edit, an IDE built with the same user interface toolkit.
 
-Edit is an IDE for Linux and Windows.
+Etabli is build with a custom C++ 23 framework and UI derived from [Lyse Engine](https://codeberg.org/LysaEngine/lysa_engine) and [Lysa UI](https://codeberg.org/LysaEngine/lysa_ui)
+which takes its roots from the 1996 [nmo-sdk project UI](https://github.com/HenriMichelon/nmo-sdk).
+
+## Établi features
+
+- **Application launcher** for browsing and opening installed applications.
+- **Desktop bar** with access to applications, the clock, and session controls.
+- **File management** for browsing folders, organizing files, and restoring items from the trash.
+- **Desktop customization** with themes and settings for the desktop and its bar.
+- **Optional Wayland session** on Linux with the Établi compositor.
+
+## Edit features
 
 - **Code editing and navigation** with syntax highlighting, a project file tree, and search across files, text, and symbols.
 - **Project detection** for CMake, Go, Flutter, and Docker Compose.
@@ -11,14 +24,14 @@ Edit is an IDE for Linux and Windows.
 - **Integrated terminal** for running shell commands alongside the editor.
 - **HTTP client** for sending requests and reviewing responses.
 
-
 ## Building and running Edit
 
 ### Prerequisites
 
 - Git and [CMake 3.29 or later](https://cmake.org/download/).
 - [Vulkan SDK 1.4 or later](https://vulkan.lunarg.com/). On Linux, source `setup-env.sh` from the SDK installation before configuring CMake.
-- On Windows, install [Visual Studio 2022](https://visualstudio.microsoft.com/) with the **Desktop development with C++** workload, including MSVC and the Windows SDK.
+- On Windows, install [Visual Studio 2022](https://visualstudio.microsoft.com/) with the **Desktop development with C++** workload, 
+including MSVC and the Windows SDK and install [CMake](https://cmake.org/)
 
 CMake downloads additional dependencies during configuration.
 
@@ -54,6 +67,8 @@ cmake --build build-debug --parallel 8
 ```
 
 ### Windows with MSVC
+
+Install Vulkan SDK 1.4 or later using the download link in [Prerequisites](#prerequisites) before configuring CMake.
 
 Run these commands from the **x64 Native Tools Command Prompt for VS 2022**.
 

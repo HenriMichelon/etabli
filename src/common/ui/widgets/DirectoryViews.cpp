@@ -13,6 +13,7 @@ import etabli.ui.grid;
 import etabli.ui.icon_grid;
 import etabli.ui.scroll_bar;
 import etabli.ui.table;
+import etabli.window_event;
 
 namespace etabli::ui {
     namespace {
@@ -22,6 +23,36 @@ namespace etabli::ui {
             const auto path = (error ? directory.lexically_normal() : canonical).u8string();
             return {path.begin(), path.end()};
         }
+    }
+
+    bool DirectoryViews::navigateSelection(
+        const Key &key,
+        bool listView,
+        IconGrid &icons,
+        Table &list) {
+        if ((key.code != KeyCode::down && key.code != KeyCode::tab) || key.modifiers.ctrl || key.modifiers.alt ||
+            key.modifiers.super) {
+            return false;
+        }
+        const auto count = listView ? list.getModelRowCount() : icons.getItemCount();
+        if (count == 0) {
+            return true;
+        }
+
+        auto &view = listView ? static_cast<Widget &>(list) : icons;
+        view.setFocus();
+        if (key.code == KeyCode::down) {
+            return view.eventKeyDown(key.code);
+        }
+
+        const auto selected = listView ? list.getSelectedRow() : icons.getSelectedIndex();
+        const auto next = key.modifiers.shift ? (selected <= 0 ? count - 1 : selected - 1) : (selected + 1) % count;
+        if (listView) {
+            list.setSelectedRow(next);
+        } else {
+            icons.setSelectedIndex(next);
+        }
+        return true;
     }
 
     std::optional<DirectorySort> DirectoryViews::loadSort(const std::filesystem::path &directory) {

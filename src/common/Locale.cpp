@@ -2,6 +2,7 @@ module etabli.locale;
 
 import std;
 import etabli.json;
+import etabli.language_preferences;
 import etabli.utils;
 
 namespace etabli {
@@ -21,8 +22,20 @@ namespace etabli {
         return key;
     }
 
+    namespace {
+        std::string detectLocale() {
+#ifdef __linux__
+            if (const auto *language = std::getenv("LANG"); language && *language) {
+                return language;
+            }
+#endif
+            const auto locale = get_locale();
+            return locale.empty() ? "en" : locale;
+        }
+    }
+
     void Locale::setLocale(const std::string &lang) {
-        currentLocale = lang;
+        currentLocale = lang.empty() ? detectLocale() : lang;
         const auto files = loadedFileNames;
         for (const auto &file : files) {
             load(file);
@@ -31,17 +44,8 @@ namespace etabli {
 
     void Locale::load(const std::string &file) {
         if (currentLocale.empty()) {
-#ifdef __linux__
-            if (const auto *language = std::getenv("LANG"); language && *language) {
-                currentLocale = language;
-            }
-#endif
-            if (currentLocale.empty()) {
-                currentLocale = get_locale();
-            }
-            if (currentLocale.empty()) {
-                currentLocale = "en";
-            }
+            const auto language = loadPreferredLanguage();
+            currentLocale = language == "auto" ? detectLocale() : language;
         }
         auto &loadedFiles = loadedFilesByLocale[currentLocale];
         if (loadedFiles.contains(file)) {

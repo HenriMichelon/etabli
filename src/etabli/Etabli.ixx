@@ -1,7 +1,9 @@
 export module etabli.app;
 
 import std;
+import etabli.language_preferences;
 import etabli.context;
+import etabli.locale;
 import etabli.log;
 import etabli.app.theme_preferences;
 import etabli.event_manager;
@@ -27,11 +29,17 @@ export namespace etabli {
             subscriptions.subscribe(QUIT, [this](const auto &) {
                 quitting = true;
                 nextTheme.reset();
+                languageChanged = false;
                 mainLoop.requestQuit();
             });
             subscriptions.subscribe(REQUEST_THEME_CHANGE, [this](const auto &event) {
-                if (!quitting && !nextTheme && window.getNativeWindow().isOpen()) {
+                if (!quitting && !nextTheme && !languageChanged && window.getNativeWindow().isOpen()) {
                     requestThemeChange(event.payload);
+                }
+            });
+            subscriptions.subscribe(REQUEST_LANGUAGE_CHANGE, [this](const auto &event) {
+                if (!quitting && !nextTheme && !languageChanged && window.getNativeWindow().isOpen()) {
+                    requestLanguageChange(event.payload);
                 }
             });
         }
@@ -40,9 +48,12 @@ export namespace etabli {
 
         std::unique_ptr<theme::Theme> takeNextTheme() { return std::move(nextTheme); }
 
+        bool hasLanguageChanged() const { return languageChanged; }
+
     private:
         std::unique_ptr<theme::Theme> nextTheme;
         bool quitting{};
+        bool languageChanged{};
         MainLoop mainLoop;
         EtabliWindow window;
         EventSubscriptions subscriptions;
@@ -59,6 +70,23 @@ export namespace etabli {
                 Log::warning("Could not apply Établi theme: ", error.what());
             }
             ctx().events.push(THEME_CHANGE_FAILED);
+        }
+
+        void requestLanguageChange(const std::string &language) {
+            const auto previousLocale = Locale::getLocale();
+            try {
+                if (window.saveWindowSession()) {
+                    Locale::setLocale(language == "auto" ? "" : language);
+                    savePreferredLanguage(language);
+                    languageChanged = true;
+                    mainLoop.requestQuit();
+                    return;
+                }
+            } catch (const std::exception &error) {
+                Locale::setLocale(previousLocale);
+                Log::warning("Could not apply Établi language: ", error.what());
+            }
+            ctx().events.push(LANGUAGE_CHANGE_FAILED);
         }
     };
 }

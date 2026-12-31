@@ -75,24 +75,7 @@ export namespace etabli {
                 32,
                 1,
                 &deleteWindow));
-            check(xcb_change_property_checked(
-                connection.get(),
-                XCB_PROP_MODE_REPLACE,
-                window,
-                XCB_ATOM_WM_NAME,
-                XCB_ATOM_STRING,
-                8,
-                title.size(),
-                title.data()));
-            check(xcb_change_property_checked(
-                connection.get(),
-                XCB_PROP_MODE_REPLACE,
-                window,
-                atom("_NET_WM_NAME"),
-                atom("UTF8_STRING"),
-                8,
-                title.size(),
-                title.data()));
+            setTitle(title);
             if (!appId.empty()) {
                 auto windowClass = appId;
                 windowClass.push_back('\0');
@@ -260,6 +243,27 @@ export namespace etabli {
         }
 
         WindowHandles handles() const override { return {WindowSystem::x11, connection.get(), nullptr, window}; }
+
+        void setTitle(const std::string &title) override {
+            check(xcb_change_property_checked(
+                connection.get(),
+                XCB_PROP_MODE_REPLACE,
+                window,
+                XCB_ATOM_WM_NAME,
+                XCB_ATOM_STRING,
+                8,
+                title.size(),
+                title.data()));
+            check(xcb_change_property_checked(
+                connection.get(),
+                XCB_PROP_MODE_REPLACE,
+                window,
+                atom("_NET_WM_NAME"),
+                atom("UTF8_STRING"),
+                8,
+                title.size(),
+                title.data()));
+        }
 
         std::uint32_t getLastInputTimestamp() const override { return lastInputTimestamp; }
 

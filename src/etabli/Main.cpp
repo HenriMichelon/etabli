@@ -35,7 +35,6 @@ int etabliMain(
     const etabli::ContextConfiguration contextConfiguration{.backendConfiguration = {.backend = backend}};
     auto theme = std::make_unique<etabli::theme::Theme>(etabli::theme::loadPreferredTheme());
     etabli::NativeWindowConfiguration configuration{
-        .title = etabli::_T("etabli_title"),
         .mode = session ? etabli::NativeWindowMode::NORMAL : etabli::NativeWindowMode::FULLSCREEN,
         .system = session ? etabli::WindowSystem::wayland : etabli::WindowSystem::automatic,
         .swapChainConfiguration = {.format = etabli::getSwapChainFormat(backend)},
@@ -47,6 +46,7 @@ int etabliMain(
     };
     etabli::Context context{contextConfiguration};
     while (true) {
+        configuration.title = etabli::_T("etabli_title");
         configuration.rendererConfiguration = {};
         if (const auto &color = theme->getDesktopBackground()) {
             configuration.rendererConfiguration.clearColor = {color->r, color->g, color->b, color->a};
@@ -57,11 +57,13 @@ int etabliMain(
             etabli::Etabli application{configuration, *theme, sessionMode};
             const auto result = application.run(etabli::isInterrupted);
             nextTheme = application.takeNextTheme();
-            if (result != 0 || !nextTheme || etabli::isInterrupted()) {
+            if (result != 0 || (!nextTheme && !application.hasLanguageChanged()) || etabli::isInterrupted()) {
                 return result;
             }
         }
-        theme = std::move(nextTheme);
+        if (nextTheme) {
+            theme = std::move(nextTheme);
+        }
     }
 } catch (const std::exception &error) {
     std::cerr << error.what() << '\n';

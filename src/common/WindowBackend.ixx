@@ -80,6 +80,7 @@ export namespace etabli {
         virtual bool isFrameReady() const { return true; }
         virtual void requestNextFrame() {}
         virtual void activateFrom(WindowBackend &) {}
+        virtual void setTitle(const std::string &title) = 0;
         virtual bool setDecorationActions(
             bool,
             WindowDecorationHandler) {

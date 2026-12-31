@@ -74,6 +74,19 @@ namespace etabli::ui {
         return *sideRail;
     }
 
+    void FloatingWindow::setTitle(std::string title) {
+        if (configuration.title == title) {
+            return;
+        }
+        configuration.title = std::move(title);
+        if (titleBar) {
+            titleBar->setTitle(configuration.title);
+        }
+        if (nativeFrame && isAttached()) {
+            getNativeWindow().setTitle(configuration.title);
+        }
+    }
+
     void FloatingWindow::addTitleAction(
         const std::shared_ptr<Widget> &action,
         const std::string &resource) {
