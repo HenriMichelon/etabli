@@ -4,6 +4,7 @@ import std;
 import etabli.geometry_2d;
 import etabli.json;
 import etabli.ui.core;
+import etabli.ui.floating_window;
 
 export namespace etabli::ui {
     struct ThemeInfo {
@@ -17,6 +18,7 @@ export namespace etabli::ui {
         static std::vector<ThemeInfo> available();
         JsonValue getRoot() const;
         std::shared_ptr<Style> createStyle() const;
+        FloatingWindowStyle createWorkbenchWindowStyle(const std::filesystem::path &iconDirectory) const;
         float size(const std::string &key) const;
         float fontScale() const;
         std::optional<float> fontSdfThreshold(const std::string &key) const;

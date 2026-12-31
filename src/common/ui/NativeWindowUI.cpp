@@ -482,6 +482,9 @@ namespace etabli {
             uiState->buttons |= button;
         } else if (event.type == Type::mouseButtonReleased) {
             uiState->buttons &= ~button;
+            if (event.mouse.button == MouseButton::left) {
+                ctx().events.push(ui::UIEvent::OnMouseUp, {.button = event.mouse.button, .x = x, .y = y}, id);
+            }
         }
 
         if (event.type == Type::mouseMoved) {
@@ -515,7 +518,6 @@ namespace etabli {
 
             if (event.type == Type::mouseButtonReleased && event.mouse.button == MouseButton::left) {
                 uiState->pointerWindow.reset();
-                ctx().events.push(ui::UIEvent::OnMouseUp, {.button = event.mouse.button, .x = x, .y = y}, id);
             }
             if (!target) {
                 return false;

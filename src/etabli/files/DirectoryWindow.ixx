@@ -7,6 +7,7 @@ import etabli.app.window_state_store;
 import etabli.directory_watcher;
 import etabli.event_subscriptions;
 import etabli.geometry_2d;
+import etabli.ui.directory_views;
 import etabli.ui.text;
 import etabli.ui.text_edit;
 import etabli.types;
@@ -17,13 +18,6 @@ export namespace etabli {
     struct FileClipboard {
         std::vector<std::filesystem::path> sources;
         bool move{};
-    };
-
-    struct DirectoryEntry {
-        std::filesystem::path path;
-        bool folder{};
-        std::optional<std::uintmax_t> size;
-        std::optional<std::filesystem::file_time_type> modified;
     };
 
     class DirectoryWindow final : public WorkbenchWindow {
@@ -53,6 +47,7 @@ export namespace etabli {
         enum class Activation { OPEN, ITEM_CLICK };
         enum class Action { OPEN, NEW_FOLDER, RENAME, COPY, CUT, PASTE, TRASH };
 
+        const ui::DirectoryColumnStyle columns;
         FileClipboard &clipboard;
         const WindowStateStore &windowStates;
         WindowStateKey locationKey;
@@ -69,8 +64,8 @@ export namespace etabli {
         EventSubscriptions subscriptions;
         std::shared_ptr<ui::TextEdit> location;
         std::shared_ptr<ui::Text> status;
-        std::vector<DirectoryEntry> directoryEntries;
-        std::vector<DirectoryEntry> entries;
+        std::vector<ui::DirectoryEntry> directoryEntries;
+        std::vector<ui::DirectoryEntry> entries;
 
         WindowStateKey currentStateKey() const;
         void showCurrentLocation();

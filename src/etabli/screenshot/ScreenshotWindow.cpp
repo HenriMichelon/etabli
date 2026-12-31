@@ -1,15 +1,18 @@
 module etabli.screenshot.window;
 
 import std;
+import etabli.app.desktop_date_format;
 import etabli.app.theme;
 import etabli.screenshot.capture;
 import etabli.context;
 import etabli.event_manager;
 import etabli.geometry_2d;
+import etabli.json;
 import etabli.ui.floating_window;
 import etabli.ui.form_window;
 import etabli.locale;
 import etabli.log;
+import etabli.preferences_store;
 import etabli.resources.image;
 import etabli.resources.image_manager;
 import etabli.resources.unique;
@@ -34,6 +37,20 @@ namespace etabli {
     namespace {
         constexpr float buttonWidthInRows = 4.0f;
         constexpr int maximumDelay = 60;
+
+        std::filesystem::path getScreenshotSaveDirectory() {
+            try {
+                const auto preferences = PreferencesStore{"etabli", "screenshot.json"}.load();
+                const auto directory = std::filesystem::u8path(preferences.getRoot().getString("lastDirectory"));
+                std::error_code error;
+                if (!directory.empty() && std::filesystem::is_directory(directory, error)) {
+                    return directory;
+                }
+            } catch (const std::exception &error) {
+                Log::warning("Could not load screenshot preferences: ", error.what());
+            }
+            return getScreenshotPicturesDirectory();
+        }
 
         ui::FloatingWindowStyle screenshotStyle(const theme::Theme &appearance) {
             auto style = appearance.createWorkbenchWindowStyle(getResourceDirectory() / "icons");
@@ -107,8 +124,18 @@ namespace etabli {
         if (!image.empty()) {
             const auto status = content.create<ui::Text>(ui::Alignment::BOTTOM);
             addButton("etabli_screenshot_save", [this, status] {
-                const auto folder = getScreenshotPicturesDirectory().u8string();
-                const auto name = image.filename().u8string();
+                const auto folder = getScreenshotSaveDirectory().u8string();
+                const auto time = std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now());
+                const auto localTime = desktopLocalTime(time);
+                const auto name = std::format(
+                    "capture-{:04}-{:02}-{:02}_{:02}-{:02}-{:02}{}",
+                    localTime.tm_year + 1900,
+                    localTime.tm_mon + 1,
+                    localTime.tm_mday,
+                    localTime.tm_hour,
+                    localTime.tm_min,
+                    localTime.tm_sec,
+                    image.extension().string());
                 const auto title = _T("etabli_screenshot_save");
                 ui::OpenFileDialog::saveFile(
                     *this,
@@ -126,15 +153,26 @@ namespace etabli {
                             destination,
                             std::filesystem::copy_options::overwrite_existing,
                             error);
-                        if (!error) {
+                        const char *failureMessage = "etabli_screenshot_save_failed";
+                        if (error) {
+                            Log::warning("Could not save screenshot to ", path, ": ", error.message());
+                        } else {
                             status->setText(_T("etabli_screenshot_saved"));
-                            return;
+                            try {
+                                const auto folder = destination.parent_path().u8string();
+                                const JsonDocument preferences;
+                                preferences.getRoot().set("lastDirectory", std::string{folder.begin(), folder.end()});
+                                PreferencesStore{"etabli", "screenshot.json"}.save(preferences);
+                                return;
+                            } catch (const std::exception &preferenceError) {
+                                Log::warning("Could not save screenshot preferences: ", preferenceError.what());
+                                failureMessage = "etabli_input_failed";
+                            }
                         }
 
-                        Log::warning("Could not save screenshot to ", path, ": ", error.message());
                         const auto dialog = std::make_shared<ui::ConfirmDialog>(
                             _T("etabli_screenshot_save"),
-                            _T("etabli_screenshot_save_failed"),
+                            _T(failureMessage),
                             std::vector<std::string>{_T("etabli_logout_close")});
                         const auto &bounds = window->getRect();
                         dialog->setPos(
@@ -149,7 +187,7 @@ namespace etabli {
                         dialog->show();
                     },
                     {folder.begin(), folder.end()},
-                    {name.begin(), name.end()},
+                    name,
                     title);
             });
             addButton("etabli_open", [this, status] {

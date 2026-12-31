@@ -36,6 +36,7 @@ export namespace etabli::ui {
             std::vector<IconGridItem> items,
             int32 selection = NO_ITEM);
         void setZoom(float factor);
+        void setReferencePixelWidth(float width);
         void setHandCursorEnabled(bool enabled);
         void setMultiSelectionEnabled(bool enabled) { multiSelectionEnabled = enabled; }
         void setClearSelectionOnClick(bool enabled) { clearSelectionOnClick = enabled; }
@@ -47,6 +48,7 @@ export namespace etabli::ui {
 
         void onAttach() override;
         void onResize() override;
+        void eventAspectRatioChanged() override;
         bool onKeyDown(KeyCode key) override;
 
     protected:
@@ -63,6 +65,8 @@ export namespace etabli::ui {
         IconGridStyle style;
         bool handCursorEnabled{};
         float zoom{1.0f};
+        float referencePixelWidth{};
+        float horizontalScale{1.0f};
         std::shared_ptr<VScrollBar> scrollBar;
         std::vector<IconGridItem> items;
         std::vector<std::shared_ptr<DesktopIcon>> visibleIcons;

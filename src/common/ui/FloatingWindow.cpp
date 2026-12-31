@@ -4,6 +4,7 @@ import std;
 import etabli.context;
 import etabli.event_manager;
 import etabli.geometry_2d;
+import etabli.locale;
 import etabli.main_loop;
 import etabli.native_window;
 import etabli.renderers.vector_2d;
@@ -11,6 +12,11 @@ import etabli.resources.unique;
 import etabli.types;
 import etabli.ui.alignment;
 import etabli.ui.box;
+import etabli.ui.button;
+import etabli.ui.check_box;
+import etabli.ui.check_widget;
+import etabli.ui.icon_svg;
+import etabli.ui.menu;
 import etabli.ui.core;
 import etabli.ui.event;
 import etabli.ui.grid;
@@ -21,6 +27,7 @@ import etabli.ui.value_select;
 import etabli.ui.window_resize_bar;
 import etabli.ui.window_title_bar;
 import etabli.utils;
+import etabli.window_backend;
 import etabli.window_event;
 
 namespace etabli::ui {
@@ -49,6 +56,7 @@ namespace etabli::ui {
         : Window{fitInWorkspace(configuration)},
           configuration{std::move(configuration)},
           style{std::move(style)} {
+        setModal(this->configuration.modal);
         const auto &workspace = this->configuration.workspace;
         setMinimumSize(
             std::clamp(this->configuration.minimumWidth, 0.0f, workspace.width),
@@ -73,6 +81,131 @@ namespace etabli::ui {
     }
 
     bool FloatingWindow::isFrameOutline(const Widget &widget) const { return frameOutline.get() == &widget; }
+
+    void FloatingWindow::setTitleActions(
+        FloatingWindowTitleActions actions,
+        bool listView,
+        const std::function<void(
+            WindowDecorationAction,
+            const Rect &)> &onAction) {
+        titleActions = std::move(actions);
+        const auto &style = *titleActions;
+        nativeTitleActions = nativeFrame && getNativeWindow().setDecorationActions(
+                                                listView,
+                                                [self = weak_from_this(),
+                                                 onAction,
+                                                 height = style.fallbackHeight](WindowDecorationAction action, int x) {
+                                                    if (const auto owner = self.lock(); owner && owner->isAttached()) {
+                                                        const auto clientWidth = std::max(
+                                                            1,
+                                                            owner->getNativeWindow().getClientSize().width);
+                                                        onAction(
+                                                            action,
+                                                            {
+                                                                static_cast<float>(x) * owner->getWidth() /
+                                                                    static_cast<float>(clientWidth),
+                                                                owner->getHeight(),
+                                                                height,
+                                                                height,
+                                                            });
+                                                    }
+                                                });
+        if (nativeTitleActions) {
+            return;
+        }
+
+        std::shared_ptr<Box> toolbar;
+        if (nativeFrame) {
+            toolbar = getContent().addAfter(
+                std::make_shared<Box>(),
+                nullptr,
+                Alignment::TOP,
+                std::format("height={}", style.fallbackHeight));
+            toolbar->setDrawBackground(false);
+        }
+
+        const auto addAction =
+            [&](WindowDecorationAction action, const char *icon, const std::string &label, float strokeWidth) {
+                auto button = std::make_shared<Button>();
+                if (toolbar) {
+                    toolbar->addAfter(button, nullptr, Alignment::RIGHTCENTER, style.buttonResource);
+                } else {
+                    addTitleAction(button, style.buttonResource);
+                }
+                button->setName(label);
+                auto glyph = button->create<IconSVG>(
+                    style.iconResource,
+                    Alignment::CENTER,
+                    (style.iconDirectory / icon).string(),
+                    strokeWidth);
+                if (toolbar) {
+                    glyph->setScale(style.iconScale);
+                }
+                sizeTitleActionIcon(glyph);
+                subscribe(UIEvent::OnClick, button->id, [onAction, button, action](const auto &) {
+                    onAction(action, button->getRect());
+                });
+                return std::pair{std::move(button), std::move(glyph)};
+            };
+        addAction(WindowDecorationAction::preferences, "window-preferences.svg", style.preferencesLabel, 0.0f);
+        addAction(WindowDecorationAction::zoom, "zoom.svg", style.zoomLabel, 0.0f);
+        std::tie(titleViewButton, titleViewGlyph) = addAction(
+            WindowDecorationAction::toggleView,
+            listView ? "view-icons.svg" : "view-list.svg",
+            listView ? style.showIconsLabel : style.showListLabel,
+            style.iconStrokeWidth);
+    }
+
+    void FloatingWindow::updateTitleActionView(bool listView) {
+        if (nativeTitleActions) {
+            getNativeWindow().updateDecorationListView(listView);
+        } else if (titleViewButton && titleViewGlyph) {
+            const auto &style = *titleActions;
+            titleViewButton->setName(listView ? style.showIconsLabel : style.showListLabel);
+            titleViewGlyph->setSVG(
+                (style.iconDirectory / (listView ? "view-icons.svg" : "view-list.svg")).string(),
+                style.iconStrokeWidth);
+        }
+    }
+
+    void FloatingWindow::openViewPreferences(
+        const Rect &anchor,
+        FloatingWindowViewPreferences current,
+        const std::function<void(const FloatingWindowViewPreferences &)> &apply) {
+        if (const auto popup = viewPreferencesPopup.lock(); popup && !popup->isClosing()) {
+            popup->close();
+            viewPreferencesPopup.reset();
+            return;
+        }
+
+        Locale::load("common");
+        const auto &origin = getRect();
+        const auto popup = std::make_shared<PopupMenu>(
+            Rect{origin.x + anchor.x, origin.y + anchor.y, 0.0f, 0.0f},
+            [checked = current.showHiddenFiles](MenuBox &menu) {
+                const auto check = std::make_shared<CheckBox>();
+                menu.addItem(_T("file_chooser_hidden"), "", "", "", check);
+                check->setState(checked ? CheckWidget::CHECK : CheckWidget::UNCHECK);
+                menu.addSeparator();
+                menu.addItem(_T("window_view_reset"));
+            },
+            [self = weak_from_this(), current, apply](int32 index) {
+                const auto owner = self.lock();
+                if (!owner || !owner->isAttached() || owner->isClosing()) {
+                    return;
+                }
+                if (index == 0) {
+                    auto updated = current;
+                    updated.showHiddenFiles = !current.showHiddenFiles;
+                    apply(updated);
+                } else if (index == 1) {
+                    apply({});
+                }
+            });
+        popup->inheritStyle(*this);
+        viewPreferencesPopup = popup;
+        getNativeWindow().addUiWindow(popup);
+    }
 
     void FloatingWindow::sizeTitleActionIcon(const std::shared_ptr<Widget> &icon) const {
         if (titleBar) {
@@ -196,6 +329,17 @@ namespace etabli::ui {
     }
 
     void FloatingWindow::onDetach() {
+        if (const auto popup = viewPreferencesPopup.lock()) {
+            popup->close();
+        }
+        viewPreferencesPopup.reset();
+        if (nativeTitleActions) {
+            getNativeWindow().setDecorationActions(false, {});
+            nativeTitleActions = false;
+        }
+        titleViewGlyph.reset();
+        titleViewButton.reset();
+        titleActions.reset();
         onLostFocus();
         titleBar.reset();
         frameOutline.reset();

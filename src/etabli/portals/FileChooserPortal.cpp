@@ -8,14 +8,18 @@ module etabli.app.file_chooser_portal;
 #ifdef __linux__
 import std;
 import etabli.app.theme;
+import etabli.app.keymap;
 import etabli.geometry_2d;
+import etabli.types;
 import etabli.log;
 import etabli.native_window;
 import etabli.renderers.vector_2d;
 import etabli.ui.core;
 import etabli.ui.dialog;
 import etabli.ui.file_chooser_dialog;
+import etabli.ui.floating_window;
 import etabli.window_backend;
+import etabli.window_event;
 
 namespace etabli {
 
@@ -434,6 +438,12 @@ namespace etabli {
                 title,
                 action,
                 filename);
+            if (method == "OpenFile") {
+                dialog->setToggleHiddenFilesShortcut([](const Key &key) {
+                    return Keymap::instance().match(ShortcutContext::FILES, key) ==
+                           ShortcutCommand::TOGGLE_HIDDEN_FILES;
+                });
+            }
             if (method == "OpenFile" && optionBool(options, "multiple")) {
                 dialog->setMultipleSelection([this, handle](const auto &paths) { reply(handle, paths); });
             }
@@ -453,18 +463,14 @@ namespace etabli {
             config.title = title;
             config.role = NativeWindowRole::TOPLEVEL;
             config.mode = NativeWindowMode::NORMAL;
-            config.resizable = false;
+            config.resizable = dialog->isResizable();
             config.paceWaylandFrames = false;
             config.popupParent = nullptr;
-            const auto desktopSize = desktop.getNativeWindow().getClientSize();
+            const auto pixelSize = desktop.getRenderer().getPixelSize();
+            dialog->setNativeResizeScale(pixelSize);
             const auto canvasHeight = dialog->getHeight();
-            config.size.width = std::max(
-                1,
-                static_cast<int>(std::lround(desktopSize.width * dialog->getWidth() / VECTOR_2D_SCREEN_SIZE)));
-            config.size.height = std::max(
-                1,
-                static_cast<int>(
-                    std::lround(desktopSize.height * canvasHeight / configuration.rendererConfiguration.canvasHeight)));
+            config.size.width = std::max(1, static_cast<int>(std::lround(dialog->getWidth() / pixelSize.x)));
+            config.size.height = std::max(1, static_cast<int>(std::lround(canvasHeight / pixelSize.y)));
             config.rendererConfiguration.canvasHeight = canvasHeight;
             config.rendererConfiguration.canvasUnitsPerPixel = canvasHeight / config.size.height;
             request.window = std::make_unique<NativeWindow>(config);
@@ -477,7 +483,7 @@ namespace etabli {
             }
             native.setUiDefaultFontSdfEdgeWidth(appearance.getFontSdfEdgeWidth());
             dialog->inheritStyle(desktop);
-            dialog->setModal(optionBool(options, "modal", true));
+            dialog->useNativeFrame();
             native.fitUiWindowToCanvas(dialog);
             native.addUiWindow(dialog);
             native.setCloseRequestHandler([this, handle] {

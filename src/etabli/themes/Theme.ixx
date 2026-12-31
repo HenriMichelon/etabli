@@ -3,6 +3,7 @@ export module etabli.app.theme;
 import std;
 import etabli.app.session_actions;
 import etabli.ui.icon_grid;
+import etabli.ui.directory_views;
 import etabli.ui.ruler_popup;
 import etabli.geometry_2d;
 import etabli.resources.font;
@@ -162,6 +163,8 @@ export namespace etabli::theme {
         std::string getDirectoryInputResource() const;
         std::string getDirectorySelectionResource() const;
         ui::IconGridStyle createWorkbenchIconGridStyle() const;
+        ui::DirectoryViewsStyle createDirectoryViewsStyle() const;
+        ui::DirectoryColumnStyle createDirectoryColumnStyle() const;
         DirectoryColumnWidths getDirectoryColumnWidths() const;
         float getDirectoryMinimumWidth() const;
         ui::FloatingWindowStyle createWorkbenchWindowStyle(const std::filesystem::path &iconDirectory) const;

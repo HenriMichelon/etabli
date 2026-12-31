@@ -18,6 +18,7 @@ import etabli.window_event;
 export namespace etabli {
     class WorkbenchWindow : public ui::FloatingWindow {
     public:
+        void setReferencePixelWidth(float width);
         float getZoom() const { return zoom; }
         bool isListView() const { return listView; }
 
@@ -44,7 +45,7 @@ export namespace etabli {
             bool showHiddenFiles = false);
 
         void createViews(bool multiSelection = false);
-        static std::string formatFileSize(std::uintmax_t bytes);
+        std::string formatFileSize(std::uintmax_t bytes) const;
         void onGotFocus() override;
         void setListView(bool enabled);
         void setZoom(float factor);
@@ -63,14 +64,10 @@ export namespace etabli {
         ui::NameFilter nameFilter;
 
         Rect decorationActionAnchor;
-        std::shared_ptr<ui::Button> viewButton;
-        std::shared_ptr<ui::Button> zoomButton;
-        std::shared_ptr<ui::Button> preferencesButton;
-        std::shared_ptr<ui::IconSVG> viewGlyph;
         std::weak_ptr<ui::RulerPopup> zoomPopup;
-        std::weak_ptr<ui::PopupMenu> preferencesPopup;
         bool listView{};
         float zoom{1.0f};
+        float referencePixelWidth{};
         bool showHiddenFiles{};
         std::optional<std::tuple<int32, std::size_t, std::size_t, std::uintmax_t>> decorationSummary;
 
@@ -81,7 +78,6 @@ export namespace etabli {
         void openPreferencesPopup();
         void toggleZoomPopup();
         void closeZoomPopup();
-        void updateViewButton();
         void updateDecorationSummary();
         void setDecorationSummary(const std::string &summary);
         virtual std::optional<std::uintmax_t> getItemSize(int32) const { return std::nullopt; }

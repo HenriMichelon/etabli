@@ -2,18 +2,60 @@ export module etabli.ui.dialog;
 
 import std;
 import etabli.native_window;
+import etabli.resources.font;
+import etabli.window_event;
 import etabli.ui.core;
+import etabli.ui.directory_views;
+import etabli.ui.ruler_popup;
 
 export namespace etabli::ui {
 
     enum class OpenFileDialogMode { NATIVE, INTEGRATED };
 
+    struct FileChooserViewOptions {
+        DirectoryViewsStyle style;
+        DirectoryColumnStyle columns;
+        RulerPopupStyle zoomStyle;
+        std::shared_ptr<Style> windowStyle;
+        std::shared_ptr<Font> interfaceFont;
+        std::filesystem::path iconDirectory;
+        std::string toolbarResource;
+        std::string buttonResource;
+        std::string navigationIconResource;
+        std::string actionButtonResource;
+        std::string iconResource;
+        std::string scrollResource;
+        std::string scrollTrackResource;
+        std::string scrollThumbResource;
+        std::string showIcons;
+        std::string showList;
+        std::string zoomLabel;
+        std::string hiddenLabel;
+        std::string preferencesLabel;
+        std::string backLabel;
+        std::string forwardLabel;
+        std::string parentLabel;
+        std::string refreshLabel;
+        float width{};
+        float height{};
+        float contentPadding{};
+        std::optional<float> scrollWidthPixels;
+        float iconStrokeWidth{};
+        float iconScale{1.0f};
+        float filterHeight{};
+        float minZoom{};
+        float maxZoom{};
+        float zoomStep{};
+        std::function<bool(const Key &)> matchesToggleHiddenFiles;
+    };
+
     struct OpenFileDialogOptions {
         OpenFileDialogMode mode{OpenFileDialogMode::INTEGRATED};
-        std::string selectLabel{"Select"};
-        std::string cancelLabel{"Cancel"};
+        std::string selectLabel;
+        std::string cancelLabel;
         std::string resource;
-        std::string saveLabel{"Save"};
+        std::string saveLabel;
+        std::optional<FileChooserViewOptions> directoryViews;
     };
 
     /**

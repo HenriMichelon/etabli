@@ -1,6 +1,7 @@
 module etabli.app.workbench_window;
 
 import std;
+import etabli.ui.directory_views;
 import etabli.app.theme;
 import etabli.geometry_2d;
 import etabli.locale;
@@ -12,8 +13,6 @@ import etabli.types;
 import etabli.ui.alignment;
 import etabli.ui.box;
 import etabli.ui.button;
-import etabli.ui.check_box;
-import etabli.ui.check_widget;
 import etabli.ui.core;
 import etabli.ui.event;
 import etabli.ui.floating_window;
@@ -21,7 +20,6 @@ import etabli.ui.grid;
 import etabli.ui.icon;
 import etabli.ui.icon_grid;
 import etabli.ui.icon_svg;
-import etabli.ui.menu;
 import etabli.ui.panel;
 import etabli.ui.ruler_popup;
 import etabli.ui.scroll_bar;
@@ -56,126 +54,39 @@ namespace etabli {
     void WorkbenchWindow::onAttach() {
         FloatingWindow::onAttach();
         subscribe(MainLoop::PROCESS, [this](const auto &) { updateDecorationSummary(); });
-        auto &content = getContent();
-        if (usesNativeFrame() &&
-            getNativeWindow().setDecorationActions(
-                listView,
-                [self = weak_from_this()](WindowDecorationAction action, int x) {
-                    const auto owner = self.lock();
-                    if (!owner || !owner->isAttached()) {
-                        return;
-                    }
-                    auto &window = static_cast<WorkbenchWindow &>(*owner);
-                    const auto height = window.appearance.getSettingsFieldHeight();
-                    const auto clientWidth = std::max(1, window.getNativeWindow().getClientSize().width);
-                    window.decorationActionAnchor = {
-                        static_cast<float>(x) * window.getWidth() / static_cast<float>(clientWidth),
-                        window.getHeight(),
-                        height,
-                        height};
-                    switch (action) {
-                    case WindowDecorationAction::preferences:
-                        window.openPreferencesPopup();
-                        break;
-                    case WindowDecorationAction::zoom:
-                        window.toggleZoomPopup();
-                        break;
-                    case WindowDecorationAction::toggleView:
-                        window.toggleView();
-                        break;
-                    }
-                })) {
-            nameFilter.attach(*this, content, appearance.getSettingsFieldHeight(), [this] { onNameFilterChanged(); });
-            return;
-        }
-        std::shared_ptr<ui::Box> toolbar;
-        if (usesNativeFrame()) {
-            toolbar = content.create<ui::Box>(
-                std::format("height={}", appearance.getSettingsFieldHeight()),
-                ui::Alignment::TOP);
-            toolbar->setDrawBackground(false);
-        }
-        nameFilter.attach(*this, content, appearance.getSettingsFieldHeight(), [this] { onNameFilterChanged(); });
-        const auto addAction = [this, &toolbar](const std::shared_ptr<ui::Button> &button) {
-            const auto resource = appearance.getTitleActionButtonResource();
-            if (toolbar) {
-                toolbar->addAfter(button, nullptr, ui::Alignment::RIGHTCENTER, resource);
-            } else {
-                addTitleAction(button, resource);
-            }
-        };
-        const auto iconDirectory = getResourceDirectory() / "icons";
-        preferencesButton = std::make_shared<ui::Button>();
-        addAction(preferencesButton);
-        preferencesButton->setName(_T("etabli_window_preferences"));
-        const auto preferencesGlyph = preferencesButton->create<ui::IconSVG>(
-            appearance.getTitleActionIconResource(),
-            ui::Alignment::CENTER,
-            (iconDirectory / "window-preferences.svg").string(),
-            0.0f);
-        zoomButton = std::make_shared<ui::Button>();
-        addAction(zoomButton);
-        viewButton = std::make_shared<ui::Button>();
-        addAction(viewButton);
-        viewGlyph = viewButton->create<ui::IconSVG>(
-            appearance.getTitleActionIconResource(),
-            ui::Alignment::CENTER,
-            (iconDirectory / (listView ? "view-icons.svg" : "view-list.svg")).string(),
-            appearance.getIconStrokeWidth());
-        viewButton->setName(_T(listView ? "etabli_show_icons" : "etabli_show_list"));
-        zoomButton->setName(_T("etabli_zoom"));
-        const auto zoomGlyph = zoomButton->create<ui::IconSVG>(
-            appearance.getTitleActionIconResource(),
-            ui::Alignment::CENTER,
-            (iconDirectory / "zoom.svg").string(),
-            0.0f);
-        if (usesNativeFrame()) {
-            preferencesGlyph->setScale(appearance.getIconScale());
-            viewGlyph->setScale(appearance.getIconScale());
-            zoomGlyph->setScale(appearance.getIconScale());
-        }
-        sizeTitleActionIcon(preferencesGlyph);
-        sizeTitleActionIcon(viewGlyph);
-        sizeTitleActionIcon(zoomGlyph);
-
-        const auto connect = [this](const ui::Button &button, auto action) {
-            subscribe(ui::UIEvent::OnClick, button.id, [this, action](const auto &) { (this->*action)(); });
-        };
-        connect(*viewButton, &WorkbenchWindow::toggleView);
-        connect(*zoomButton, &WorkbenchWindow::toggleZoomPopup);
-        connect(*preferencesButton, &WorkbenchWindow::openPreferencesPopup);
+        setTitleActions(
+            {
+                .iconDirectory = getResourceDirectory() / "icons",
+                .buttonResource = appearance.getTitleActionButtonResource(),
+                .iconResource = appearance.getTitleActionIconResource(),
+                .preferencesLabel = _T("etabli_window_preferences"),
+                .zoomLabel = _T("etabli_zoom"),
+                .showIconsLabel = _T("etabli_show_icons"),
+                .showListLabel = _T("etabli_show_list"),
+                .fallbackHeight = appearance.getSettingsFieldHeight(),
+                .iconScale = appearance.getIconScale(),
+                .iconStrokeWidth = appearance.getIconStrokeWidth(),
+            },
+            listView,
+            [this](WindowDecorationAction action, const Rect &anchor) {
+                decorationActionAnchor = anchor;
+                switch (action) {
+                case WindowDecorationAction::preferences:
+                    openPreferencesPopup();
+                    break;
+                case WindowDecorationAction::zoom:
+                    toggleZoomPopup();
+                    break;
+                case WindowDecorationAction::toggleView:
+                    toggleView();
+                    break;
+                }
+            });
+        nameFilter.attach(*this, getContent(), appearance.getSettingsFieldHeight(), [this] { onNameFilterChanged(); });
     }
 
-    std::string WorkbenchWindow::formatFileSize(std::uintmax_t bytes) {
-        constexpr std::array units{
-            "etabli_bytes",
-            "etabli_kibibytes",
-            "etabli_mebibytes",
-            "etabli_gibibytes",
-            "etabli_tebibytes",
-            "etabli_pebibytes",
-            "etabli_exbibytes"};
-        constexpr double unitSize = 1024.0;
-        if (bytes < 1024) {
-            return std::format("{} {}", bytes, _T(units.front()));
-        }
-
-        auto size = static_cast<double>(bytes);
-        std::size_t unit = 0;
-        while (size >= unitSize && unit + 1 < units.size()) {
-            size /= unitSize;
-            ++unit;
-        }
-
-        auto tenths = static_cast<std::uintmax_t>(std::round(size * 10));
-        if (tenths == 10240 && unit + 1 < units.size()) {
-            tenths = 10;
-            ++unit;
-        }
-        if (tenths % 10 == 0) {
-            return std::format("{} {}", tenths / 10, _T(units[unit]));
-        }
-        return std::format("{}{}{} {}", tenths / 10, _T("etabli_decimal_separator"), tenths % 10, _T(units[unit]));
+    std::string WorkbenchWindow::formatFileSize(std::uintmax_t bytes) const {
+        return ui::DirectoryViews::formatFileSize(bytes, appearance.createDirectoryColumnStyle());
     }
 
     void WorkbenchWindow::updateDecorationSummary() {
@@ -224,24 +135,21 @@ namespace etabli {
         }
     }
 
+    void WorkbenchWindow::setReferencePixelWidth(float width) {
+        referencePixelWidth = width;
+        if (iconGrid) {
+            iconGrid->setReferencePixelWidth(width);
+        }
+    }
+
     void WorkbenchWindow::createViews(bool multiSelection) {
-        auto &content = getContent();
-        iconGrid = content.create<ui::IconGrid>(
-            ui::Alignment::FILL,
-            appearance.createWorkbenchIconGridStyle(),
-            getScrollBar());
-        table = content.create<ui::Table>(
-            ui::Alignment::FILL,
-            appearance.getDirectorySelectionResource(),
-            getScrollBar());
-        iconGrid->setMultiSelectionEnabled(multiSelection);
-        table->setMultiSelectionEnabled(multiSelection);
-        table->setFont(appearance.getListFont());
-        table->getGrid()->setDrawBackground(false);
-        table->addColumn(_T("etabli_column_name"));
-        table->setVisible(listView);
-        iconGrid->setVisible(!listView);
-        applyZoom();
+        ui::DirectoryViews views;
+        const auto style = appearance.createDirectoryViewsStyle();
+        views.create(getContent(), style, getScrollBar(), multiSelection, listView);
+        views.icons->setReferencePixelWidth(referencePixelWidth);
+        views.setZoom(style, zoom);
+        iconGrid = std::move(views.icons);
+        table = std::move(views.list);
     }
 
     void WorkbenchWindow::onGotFocus() {
@@ -252,20 +160,9 @@ namespace etabli {
     }
 
     void WorkbenchWindow::onDetach() {
-        if (usesNativeFrame() && !viewButton) {
-            getNativeWindow().setDecorationActions(false, {});
-        }
         decorationSummary.reset();
         nameFilter.detach();
         closeZoomPopup();
-        if (const auto popup = preferencesPopup.lock()) {
-            popup->close();
-        }
-        preferencesPopup.reset();
-        preferencesButton.reset();
-        viewGlyph.reset();
-        zoomButton.reset();
-        viewButton.reset();
         table.reset();
         iconGrid.reset();
         FloatingWindow::onDetach();
@@ -283,23 +180,12 @@ namespace etabli {
         activeView().setVisible(false);
         listView = enabled;
         closeZoomPopup();
-        updateViewButton();
+        updateTitleActionView(listView);
         getScrollBar()->setValue(0);
         activeView().setVisible(true);
         if (hadFocus) {
             activeView().setFocus();
         }
-    }
-
-    void WorkbenchWindow::updateViewButton() {
-        if (!viewButton) {
-            getNativeWindow().updateDecorationListView(listView);
-            return;
-        }
-        viewButton->setName(_T(listView ? "etabli_show_icons" : "etabli_show_list"));
-        viewGlyph->setSVG(
-            (getResourceDirectory() / "icons" / (listView ? "view-icons.svg" : "view-list.svg")).string(),
-            appearance.getIconStrokeWidth());
     }
 
     void WorkbenchWindow::setZoom(float factor) {
@@ -364,48 +250,30 @@ namespace etabli {
     }
 
     void WorkbenchWindow::applyZoom() {
-        iconGrid->setZoom(zoom);
-        table->setFontScale(appearance.getFontScale() * zoom);
-        table->setDefaultRowHeight(appearance.getLayout().statusBarHeight * zoom);
+        ui::DirectoryViews{iconGrid, table}.setZoom(appearance.createDirectoryViewsStyle(), zoom);
     }
 
     void WorkbenchWindow::openPreferencesPopup() {
         closeZoomPopup();
-        const auto &button = preferencesButton ? preferencesButton->getRect() : decorationActionAnchor;
-        const auto &origin = getRect();
-        const auto popup = std::make_shared<ui::PopupMenu>(
-            Rect{origin.x + button.x, origin.y + button.y, 0, 0},
-            [checked = showsHiddenFiles()](ui::MenuBox &menu) {
-                const auto check = std::make_shared<ui::CheckBox>();
-                menu.addItem(_T("etabli_hidden_file"), "", "", "", check);
-                check->setState(checked ? ui::CheckWidget::CHECK : ui::CheckWidget::UNCHECK);
-                menu.addSeparator();
-                menu.addItem(_T("etabli_reset_window_preferences"));
-            },
-            [self = weak_from_this()](int32 index) {
-                if (const auto owner = self.lock(); owner && owner->isAttached()) {
-                    auto &window = static_cast<WorkbenchWindow &>(*owner);
-                    if (index == 0) {
-                        window.setShowHiddenFiles(!window.showsHiddenFiles());
-                        window.onHiddenFilesChanged();
-                    } else if (index == 1) {
-                        const auto wasShowingHiddenFiles = window.showsHiddenFiles();
-                        window.setShowHiddenFiles(false);
-                        window.setZoom(1.0f);
-                        if (window.isListView()) {
-                            window.toggleView();
-                        } else {
-                            window.onZoomChanged();
-                        }
-                        if (wasShowingHiddenFiles) {
-                            window.onHiddenFilesChanged();
-                        }
-                    }
+        openViewPreferences(
+            decorationActionAnchor,
+            {listView, zoom, showsHiddenFiles()},
+            [this](const ui::FloatingWindowViewPreferences &preferences) {
+                const auto hiddenChanged = showsHiddenFiles() != preferences.showHiddenFiles;
+                const auto zoomChanged = zoom != preferences.zoom;
+                setShowHiddenFiles(preferences.showHiddenFiles);
+                if (zoomChanged) {
+                    setZoom(preferences.zoom);
+                }
+                if (isListView() != preferences.listView) {
+                    toggleView();
+                } else if (zoomChanged && !hiddenChanged) {
+                    onZoomChanged();
+                }
+                if (hiddenChanged) {
+                    onHiddenFilesChanged();
                 }
             });
-        popup->inheritStyle(*this);
-        preferencesPopup = popup;
-        getNativeWindow().addUiWindow(popup);
     }
 
     void WorkbenchWindow::onHiddenFilesChanged() { onZoomChanged(); }
@@ -416,7 +284,7 @@ namespace etabli {
             return;
         }
 
-        const auto &button = zoomButton ? zoomButton->getRect() : decorationActionAnchor;
+        const auto &button = decorationActionAnchor;
         const auto &origin = getRect();
         const auto popup = std::make_shared<ui::RulerPopup>(
             Rect{origin.x + button.x, origin.y + button.y, button.width, button.height},

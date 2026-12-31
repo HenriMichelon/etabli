@@ -5,6 +5,7 @@ import etabli.context;
 import etabli.event_manager;
 import etabli.geometry_2d;
 import etabli.native_window;
+import etabli.renderers.vector_2d;
 import etabli.resources.unique;
 import etabli.types;
 import etabli.ui.alignment;
@@ -70,8 +71,26 @@ namespace etabli::ui {
         }
     }
 
+    void IconGrid::setReferencePixelWidth(float width) {
+        referencePixelWidth = width;
+        if (isAttached() && isVisible()) {
+            updateLayout();
+        }
+    }
+
+    void IconGrid::eventAspectRatioChanged() {
+        Panel::eventAspectRatioChanged();
+        if (referencePixelWidth > 0.0f && isVisible()) {
+            updateLayout();
+        }
+    }
+
     void IconGrid::updateLayout() {
-        columns = std::max(1, static_cast<int32>(getWidth() / std::max(1.0f, style.itemWidth * zoom)));
+        const auto pixelWidth = referencePixelWidth > 0.0f && isAttached() ? getRenderer().getPixelSize().x : 0.0f;
+        horizontalScale = referencePixelWidth > 0.0f && pixelWidth > 0.0f ? pixelWidth / referencePixelWidth : 1.0f;
+        columns = std::max(
+            1,
+            static_cast<int32>(getWidth() / std::max(1.0f, style.itemWidth * zoom * horizontalScale)));
         visibleRows = std::max(1, static_cast<int32>(getHeight() / std::max(1.0f, style.itemHeight * zoom)));
         const auto count = static_cast<int32>(items.size());
         const auto rows = count == 0 ? 0 : (count - 1) / columns + 1;
@@ -86,7 +105,10 @@ namespace etabli::ui {
         visibleIcons.clear();
         const auto count = static_cast<int32>(items.size());
         const auto end = std::min(count, (firstRow + visibleRows) * columns);
-        const auto glyphResource = std::format("width={};height={}", style.glyphWidth * zoom, style.glyphHeight * zoom);
+        const auto glyphResource = std::format(
+            "width={};height={}",
+            style.glyphWidth * zoom * horizontalScale,
+            style.glyphHeight * zoom);
         std::shared_ptr<Panel> row;
         for (auto index = firstRow * columns; index < end; ++index) {
             if (index % columns == 0) {
@@ -96,7 +118,7 @@ namespace etabli::ui {
             }
             const auto &item = items[index];
             const auto icon = row->create<DesktopIcon>(style.itemResource, Alignment::LEFTTOP);
-            icon->setSize(style.itemWidth * zoom, style.itemHeight * zoom);
+            icon->setSize(style.itemWidth * zoom * horizontalScale, style.itemHeight * zoom);
             icon->setPadding(style.itemPadding * zoom);
             icon->setTabStop(false);
             icon->setHandCursorEnabled(handCursorEnabled || item.opensOnClick);

@@ -1,6 +1,8 @@
 module etabli.app.theme;
 
 import std;
+import etabli.locale;
+import etabli.ui.directory_views;
 import etabli.ui.icon_grid;
 import etabli.ui.ruler_popup;
 import etabli.geometry_2d;
@@ -287,6 +289,42 @@ namespace etabli::theme {
         };
     }
 
+    ui::DirectoryViewsStyle Theme::createDirectoryViewsStyle() const {
+        return {
+            .icons = createWorkbenchIconGridStyle(),
+            .selectionResource = getDirectorySelectionResource(),
+            .listFont = getListFont(),
+            .fontScale = getFontScale(),
+            .rowHeight = layout.statusBarHeight,
+            .nameColumn = _T("etabli_column_name"),
+        };
+    }
+
+    ui::DirectoryColumnStyle Theme::createDirectoryColumnStyle() const {
+        const auto widths = getDirectoryColumnWidths();
+        return {
+            .typeColumn = _T("etabli_column_type"),
+            .sizeColumn = _T("etabli_column_size"),
+            .dateColumn = _T("etabli_column_date"),
+            .typeWidth = widths.type,
+            .sizeWidth = widths.size,
+            .dateWidth = widths.date,
+            .folderLabel = _T("etabli_folder"),
+            .fileLabel = _T("etabli_file"),
+            .sizeUnits =
+                {
+                    _T("etabli_bytes"),
+                    _T("etabli_kibibytes"),
+                    _T("etabli_mebibytes"),
+                    _T("etabli_gibibytes"),
+                    _T("etabli_tebibytes"),
+                    _T("etabli_pebibytes"),
+                    _T("etabli_exbibytes"),
+                },
+            .decimalSeparator = _T("etabli_decimal_separator"),
+        };
+    }
+
     DirectoryColumnWidths Theme::getDirectoryColumnWidths() const {
         return {
             .type = layout.statusBarHeight * 2.5f,
@@ -301,38 +339,6 @@ namespace etabli::theme {
     }
 
     ui::FloatingWindowStyle Theme::createWorkbenchWindowStyle(const std::filesystem::path &iconDirectory) const {
-        const auto metrics = decorationMetrics(layout);
-        const auto buttonBackground = ui::ThemeDocument::readColor(document.getRoot()["colors"]["button"]);
-        return {
-            .frameResource = withColor(
-                "style=" + chrome.categoryFrame,
-                floatingWindowBackground ? floatingWindowBackground : categoryFrameBackground),
-            .titleResource = withColor(
-                std::format("height={};style={}", layout.categoryTitleHeight, chrome.categoryTitle),
-                categoryTitleBackground),
-            .closeButtonResource = getTitleActionButtonResource(),
-            .closeIconResource = getTitleActionIconResource(),
-            .sideRailResource = std::format("width={}", layout.categoryScrollWidth),
-            .resizeBarResource = withColor(
-                std::format("height={};style={}", metrics.resizeBarHeight, chrome.categoryGrip),
-                categoryTitleBackground),
-            .gripResource = withColor(
-                sizeResource({metrics.resizeGripSize(), metrics.resizeGripSize()}) + ";style=RAISED",
-                buttonBackground ? buttonBackground : categoryTitleBackground),
-            .gripIconResource = sizeResource({metrics.resizeIconSize, metrics.resizeIconSize}),
-            .closeIcon = ui::IconSVG::load((iconDirectory / chrome.categoryCloseIcon).string(), getIconStrokeWidth()),
-            .gripIcon = ui::IconSVG::load((iconDirectory / chrome.categoryGripIcon).string(), getIconStrokeWidth()),
-            .inactiveTitleColor = inactiveTitleText,
-            .framePadding = layout.categoryFramePadding,
-            .titlePadding = metrics.padding,
-            .resizeEdge = layout.categoryResizeEdge,
-            .scrollStyle =
-                ui::FloatingWindowScrollStyle{
-                    .trackResource = "style=" + chrome.categoryScrollTrack,
-                    .thumbResource = "style=" + chrome.categoryScrollThumb,
-                    .widthPixels = metrics.resizeBarHeight,
-                },
-            .frameControlsUsePixels = true,
-        };
+        return document.createWorkbenchWindowStyle(iconDirectory);
     }
 }

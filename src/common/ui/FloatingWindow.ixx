@@ -6,11 +6,15 @@ import etabli.geometry_2d;
 import etabli.resources.svg;
 import etabli.types;
 import etabli.ui.box;
+import etabli.ui.button;
+import etabli.ui.icon_svg;
+import etabli.ui.menu;
 import etabli.ui.core;
 import etabli.ui.panel;
 import etabli.ui.scroll_bar;
 import etabli.ui.window_resize_bar;
 import etabli.ui.window_title_bar;
+import etabli.window_backend;
 import etabli.window_event;
 
 export namespace etabli::ui {
@@ -21,6 +25,7 @@ export namespace etabli::ui {
         float minimumWidth{2.0f};
         float minimumHeight{2.0f};
         bool resizable{true};
+        bool modal{};
     };
 
     struct FloatingWindowScrollStyle {
@@ -53,6 +58,25 @@ export namespace etabli::ui {
         Rect initialRect;
         Point2D pointer;
         uint32 edges;
+    };
+
+    struct FloatingWindowTitleActions {
+        std::filesystem::path iconDirectory;
+        std::string buttonResource;
+        std::string iconResource;
+        std::string preferencesLabel;
+        std::string zoomLabel;
+        std::string showIconsLabel;
+        std::string showListLabel;
+        float fallbackHeight{};
+        float iconScale{1.0f};
+        float iconStrokeWidth{};
+    };
+
+    struct FloatingWindowViewPreferences {
+        bool listView{};
+        float zoom{1.0f};
+        bool showHiddenFiles{};
     };
 
     class FloatingWindow : public Window {
@@ -96,6 +120,17 @@ export namespace etabli::ui {
         void addTitleAction(
             const std::shared_ptr<Widget> &action,
             const std::string &resource);
+        void setTitleActions(
+            FloatingWindowTitleActions actions,
+            bool listView,
+            const std::function<void(
+                WindowDecorationAction,
+                const Rect &)> &onAction);
+        void updateTitleActionView(bool listView);
+        void openViewPreferences(
+            const Rect &anchor,
+            FloatingWindowViewPreferences current,
+            const std::function<void(const FloatingWindowViewPreferences &)> &apply);
         void sizeTitleActionIcon(const std::shared_ptr<Widget> &icon) const;
         void setFrameSummary(const std::string &summary);
 
@@ -103,6 +138,11 @@ export namespace etabli::ui {
         FloatingWindowConfiguration configuration;
         FloatingWindowStyle style;
         std::shared_ptr<WindowTitleBar> titleBar;
+        std::optional<FloatingWindowTitleActions> titleActions;
+        std::weak_ptr<PopupMenu> viewPreferencesPopup;
+        std::shared_ptr<Button> titleViewButton;
+        std::shared_ptr<IconSVG> titleViewGlyph;
+        bool nativeTitleActions{};
         std::shared_ptr<Box> frameOutline;
         std::shared_ptr<WindowResizeBar> resizeBar;
         std::shared_ptr<Panel> content;

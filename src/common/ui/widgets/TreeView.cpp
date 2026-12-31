@@ -1,8 +1,12 @@
 module etabli.ui.tree_view;
 
 import std;
+import etabli.context;
+import etabli.event_manager;
+import etabli.native_window;
 import etabli.ui.alignment;
 import etabli.ui.core;
+import etabli.ui.event;
 
 namespace etabli::ui {
 
@@ -739,6 +743,10 @@ namespace etabli::ui {
                     const auto doubleClick = isDoubleClick(item);
                     selected = true;
                     selectWithModifiers(item);
+                    ctx().events.push(
+                        UIEvent::OnClickItem,
+                        {.index = rowIndex(item), .item = item, .modifiers = getNativeWindow().getInputModifiers()},
+                        id);
                     if (doubleClick) {
                         notifyDoubleClick(item);
                     }

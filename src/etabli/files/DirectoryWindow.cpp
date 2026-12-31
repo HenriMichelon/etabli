@@ -10,6 +10,7 @@ module;
 module etabli.app.directory_window;
 
 import std;
+import etabli.ui.directory_views;
 import etabli.app.keymap;
 import etabli.app.workbench_window;
 import etabli.ui.icon;
@@ -80,6 +81,7 @@ namespace etabli {
                   .minimumHeight = appearance.getLayout().categoryMinimumSize.height,
               },
               appearance},
+          columns{appearance.createDirectoryColumnStyle()},
           clipboard{clipboard},
           windowStates{windowStates},
           locationKey{std::move(locationKey)},
@@ -128,10 +130,7 @@ namespace etabli {
         table->setClearSelectionOnClick(true);
         table->setHandCursorEnabled(true);
         iconGrid->setHandCursorEnabled(true);
-        const auto widths = appearance.getDirectoryColumnWidths();
-        table->addColumn(_T("etabli_column_type"), widths.type);
-        table->addColumn(_T("etabli_column_size"), widths.size);
-        table->addColumn(_T("etabli_column_date"), widths.date);
+        ui::DirectoryViews::addColumns(*table, columns);
         table->sort(static_cast<int32>(sort), ui::Table::SortOrder::ASCENDING);
 
         subscribe(ui::UIEvent::OnSortColumn, table->id, [this](const auto &event) {
@@ -142,6 +141,9 @@ namespace etabli {
                 if (sort != static_cast<Sort>(column) || descending != order) {
                     sort = static_cast<Sort>(column);
                     descending = order;
+                    if (!isVolumeList()) {
+                        ui::DirectoryViews::saveSort(history[historyIndex], {column, order});
+                    }
                     presentEntries(selectedPaths());
                     saveState();
                 }
@@ -258,13 +260,16 @@ namespace etabli {
         const auto state = initialState.value_or(
             savedState.value_or(WindowState{.showHiddenFiles = showsHiddenFiles()}));
         initialState.reset();
-        if (state.sortColumn >= static_cast<int>(Sort::NAME) && state.sortColumn <= static_cast<int>(Sort::DATE)) {
-            sort = static_cast<Sort>(state.sortColumn);
-            descending = state.sortDescending;
-        } else {
-            sort = Sort::NAME;
-            descending = false;
+        const auto fallback = ui::DirectorySort{
+            .column = std::clamp(state.sortColumn, static_cast<int>(Sort::NAME), static_cast<int>(Sort::DATE)),
+            .descending = state.sortDescending,
+        };
+        if (!isVolumeList() && fallback != ui::DirectorySort{} &&
+            !ui::DirectoryViews::loadSort(history[historyIndex])) {
+            ui::DirectoryViews::saveSort(history[historyIndex], fallback);
         }
+        sort = static_cast<Sort>(fallback.column);
+        descending = fallback.descending;
         table->sort(
             static_cast<int32>(sort),
             descending ? ui::Table::SortOrder::DESCENDING : ui::Table::SortOrder::ASCENDING);
@@ -367,6 +372,14 @@ namespace etabli {
                 directoryEntries.push_back({root, true});
             }
         } else {
+            if (const auto shared = ui::DirectoryViews::loadSort(history[historyIndex]);
+                shared && (shared->column != static_cast<int32>(sort) || shared->descending != descending)) {
+                sort = static_cast<Sort>(shared->column);
+                descending = shared->descending;
+                table->sort(
+                    shared->column,
+                    descending ? ui::Table::SortOrder::DESCENDING : ui::Table::SortOrder::ASCENDING);
+            }
             for (std::filesystem::directory_iterator item{history[historyIndex], error};
                  !error && item != std::filesystem::directory_iterator{};
                  item.increment(error)) {
@@ -374,7 +387,7 @@ namespace etabli {
                     continue;
                 }
                 std::error_code metadataError;
-                DirectoryEntry entry{item->path(), item->is_directory(metadataError)};
+                ui::DirectoryEntry entry{item->path(), item->is_directory(metadataError)};
                 if (item->is_regular_file(metadataError)) {
                     const auto size = item->file_size(metadataError);
                     if (!metadataError) {
@@ -399,22 +412,7 @@ namespace etabli {
     }
 
     void DirectoryWindow::presentEntries(const std::set<std::filesystem::path> &selected) {
-        std::ranges::sort(directoryEntries, [this](const auto &left, const auto &right) {
-            if (left.folder != right.folder) {
-                return left.folder;
-            }
-            auto compare = [this](const auto &a, const auto &b) { return descending ? b < a : a < b; };
-            if (sort == Sort::TYPE && left.path.extension() != right.path.extension()) {
-                return compare(left.path.extension(), right.path.extension());
-            }
-            if (sort == Sort::SIZE && left.size != right.size) {
-                return compare(left.size, right.size);
-            }
-            if (sort == Sort::DATE && left.modified != right.modified) {
-                return compare(left.modified, right.modified);
-            }
-            return compare(left.path, right.path);
-        });
+        ui::DirectoryViews::sortEntries(directoryEntries, static_cast<int32>(sort), descending);
         showEntries(selected);
     }
 
@@ -484,39 +482,20 @@ namespace etabli {
         int32 row,
         int32 column) const {
         const auto &entry = entries[row];
-        switch (static_cast<Sort>(column)) {
-        case Sort::NAME: {
+        if (static_cast<Sort>(column) == Sort::NAME) {
             const auto name = std::make_shared<ui::Text>(
                 fileDisplayName(isVolumeList() ? entry.path : entry.path.filename()));
             name->setUserData(entry.path);
             return name;
         }
-        case Sort::TYPE: {
+        std::string type;
+        if (static_cast<Sort>(column) == Sort::TYPE) {
             const auto extension = entry.path.extension();
-            return std::make_shared<ui::Text>(
-                entry.folder        ? _T(isVolumeList() ? "etabli_volume" : "etabli_folder")
-                : extension.empty() ? _T("etabli_file")
-                                    : fileDisplayName(extension));
+            type = entry.folder        ? _T(isVolumeList() ? "etabli_volume" : "etabli_folder")
+                   : extension.empty() ? columns.fileLabel
+                                       : fileDisplayName(extension);
         }
-        case Sort::SIZE:
-            if (entry.size) {
-                auto cell = std::make_shared<ui::Panel>();
-                cell->setDrawBackground(false);
-                cell->create<ui::Text>(ui::Alignment::RIGHTCENTER, formatFileSize(*entry.size));
-                return cell;
-            }
-            break;
-        case Sort::DATE:
-            if (entry.modified) {
-                const auto elapsed = *entry.modified - std::chrono::file_clock::now();
-                const auto date = std::chrono::floor<std::chrono::minutes>(
-                    std::chrono::system_clock::now() +
-                    std::chrono::duration_cast<std::chrono::system_clock::duration>(elapsed));
-                return std::make_shared<ui::Text>(std::format("{:%F %R}", date));
-            }
-            break;
-        }
-        return {};
+        return ui::DirectoryViews::createDetailCell(column, std::move(type), entry.size, entry.modified, columns);
     }
 
     std::set<std::filesystem::path> DirectoryWindow::selectedPaths() const {

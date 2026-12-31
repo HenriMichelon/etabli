@@ -1,6 +1,8 @@
 module etabli.ui.theme_document;
 
 import std;
+import etabli.ui.icon_svg;
+import etabli.ui.floating_window;
 import etabli.geometry_2d;
 import etabli.json;
 import etabli.ui.core;
@@ -167,4 +169,63 @@ namespace etabli::ui {
         }
         return style;
     }
+
+    FloatingWindowStyle ThemeDocument::createWorkbenchWindowStyle(const std::filesystem::path &iconDirectory) const {
+        const auto root = getRoot();
+        const auto desktop = root["etabli"];
+        const auto layout = desktop["layout"];
+        const auto chrome = desktop["chrome"];
+        const auto colors = root["colors"];
+        const auto desktopColors = desktop["colors"];
+        const auto titleBackground = readColor(colors["foreground"]);
+        const auto frame = readColor(desktopColors["categoryFrameBackground"]);
+        const auto floating = readColor(desktopColors["floatingWindowBackground"]);
+        const auto button = readColor(colors["button"]);
+        const auto resizeBarHeight = layout.getFloat("categoryGripHeight", 18.0f);
+        const auto titleButton = layout.getFloat2("categoryCloseButtonSize", {18.0f, 18.0f})[1];
+        const auto titleIcon = layout.getFloat2("categoryCloseIconSize", {11.0f, 11.0f})[1];
+        const auto gripIcon = layout.getFloat2("categoryGripIconSize", {8.0f, 10.0f})[1];
+        const auto titlePadding = layout.getFloat("categoryTitlePadding", 2.0f);
+        const auto strokeWidth = size("iconStrokeWidth");
+        const auto square = [](float side) { return std::format("width={0};height={0}", side); };
+        const auto withColor = [](std::string resource, const std::optional<Color> &color) {
+            if (color) {
+                resource += ";color=" + formatColor(*color);
+            }
+            return resource;
+        };
+        return {
+            .frameResource = withColor(
+                "style=" + chrome.getString("categoryFrame", "FLAT"),
+                floating ? floating : frame),
+            .titleResource = withColor(
+                std::format(
+                    "height={};style={}",
+                    layout.getFloat("categoryTitleHeight", 27.0f),
+                    chrome.getString("categoryTitle", "FLAT")),
+                titleBackground),
+            .closeButtonResource = square(titleButton),
+            .closeIconResource = square(titleIcon),
+            .sideRailResource = std::format("width={}", layout.getFloat("categoryScrollWidth", 20.0f)),
+            .resizeBarResource = withColor(
+                std::format("height={};style={}", resizeBarHeight, chrome.getString("categoryGrip", "RAISED")),
+                titleBackground),
+            .gripResource = withColor(square(resizeBarHeight) + ";style=RAISED", button ? button : titleBackground),
+            .gripIconResource = square(gripIcon),
+            .closeIcon = IconSVG::load((iconDirectory / icon("etabli", "close")).string(), strokeWidth),
+            .gripIcon = IconSVG::load((iconDirectory / icon("etabli", "categoryGripIcon")).string(), strokeWidth),
+            .inactiveTitleColor = readColor(desktopColors["inactiveTitleText"]),
+            .framePadding = layout.getFloat("categoryFramePadding", 0.0f),
+            .titlePadding = titlePadding,
+            .resizeEdge = layout.getFloat("categoryResizeEdge", 6.0f),
+            .scrollStyle =
+                FloatingWindowScrollStyle{
+                    .trackResource = "style=" + chrome.getString("categoryScrollTrack", "FLAT"),
+                    .thumbResource = "style=" + chrome.getString("categoryScrollThumb", "FLAT"),
+                    .widthPixels = resizeBarHeight,
+                },
+            .frameControlsUsePixels = true,
+        };
+    }
+
 }

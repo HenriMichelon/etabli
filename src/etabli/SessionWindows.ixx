@@ -2,6 +2,7 @@ export module etabli.app.session_windows;
 
 import std;
 import etabli.app.theme;
+import etabli.app.workbench_window;
 import etabli.app.window_state_store;
 import etabli.geometry_2d;
 import etabli.native_window;
@@ -58,8 +59,9 @@ export namespace etabli {
             config.rendererConfiguration.canvasUnitsPerPixel = VECTOR_2D_SCREEN_SIZE / std::max(1, desktopSize.height);
             config.resizable = content->isResizable();
             config.mode = config.resizable && !parentClientSize && saved &&
-                                  (saved->selection == "maximized" || saved->selection == "maximized_positioned") ? NativeWindowMode::MAXIMIZED
-                                                                                       : NativeWindowMode::NORMAL;
+                                  (saved->selection == "maximized" || saved->selection == "maximized_positioned")
+                              ? NativeWindowMode::MAXIMIZED
+                              : NativeWindowMode::NORMAL;
             config.trackPosition = true;
             config.initialPosition.reset();
             if (saved && (saved->selection == "positioned" || saved->selection == "maximized_positioned")) {
@@ -82,6 +84,9 @@ export namespace etabli {
             }
             native->setUiDefaultFontSdfEdgeWidth(appearance.getFontSdfEdgeWidth());
             content->useNativeFrame();
+            if (const auto workbench = std::dynamic_pointer_cast<WorkbenchWindow>(content)) {
+                workbench->setReferencePixelWidth(VECTOR_2D_SCREEN_SIZE / std::max(1, desktopSize.width));
+            }
             native->fitUiWindowToCanvas(content);
             native->addUiWindow(content);
             native->setCloseRequestHandler([weak = std::weak_ptr{content}] {
@@ -170,8 +175,11 @@ export namespace etabli {
             const auto origin = position.value_or(WindowPosition{});
             states.save(
                 host.key,
-                {.rect = {static_cast<float>(origin.x), static_cast<float>(origin.y),
-                          static_cast<float>(size.width), static_cast<float>(size.height)},
+                {.rect =
+                     {static_cast<float>(origin.x),
+                      static_cast<float>(origin.y),
+                      static_cast<float>(size.width),
+                      static_cast<float>(size.height)},
                  .selection = position ? (maximized ? "maximized_positioned" : "positioned")
                                        : (maximized ? "maximized" : "")});
         }

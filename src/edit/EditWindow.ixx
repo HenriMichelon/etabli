@@ -759,7 +759,10 @@ export namespace etabli::edit {
             const auto location = home ? std::filesystem::path{home}.u8string() : std::u8string{};
             ui::OpenFileDialog::openDirectory(
                 *sidebar,
-                {},
+                {
+                    .selectLabel = _T("file_chooser_open"),
+                    .cancelLabel = _T("file_chooser_cancel"),
+                },
                 [this](const std::string &path) {
                     if (path.empty()) {
                         return;

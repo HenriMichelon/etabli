@@ -1,8 +1,7 @@
 module etabli.ui.dialog;
 
 import std;
-import etabli.geometry_2d;
-import etabli.renderers.vector_2d;
+import etabli.native_window;
 import etabli.ui.core;
 import etabli.ui.file_chooser_dialog;
 
@@ -21,14 +20,8 @@ namespace etabli::ui {
             const std::string &suggestedName = "") {
             const auto dialog = std::make_shared<
                 FileChooserDialog>(parent, options, callback, filters, defaultLocation, title, action, suggestedName);
-            const auto canvasHeight = parent.getRenderer().getCanvasHeight();
-            const auto width = std::min(
-                VECTOR_2D_SCREEN_SIZE,
-                canvasHeight < VECTOR_2D_SCREEN_SIZE ? dialog->getWidth() / parent.getAspectRatio()
-                                                     : dialog->getWidth());
-            const auto height = std::min(canvasHeight, dialog->getHeight());
-            dialog->setRect({(VECTOR_2D_SCREEN_SIZE - width) / 2.0f, (canvasHeight - height) / 2.0f, width, height});
-            dialog->add(parent);
+            dialog->inheritStyle(parent);
+            parent.getNativeWindow().addUiWindow(dialog);
             dialog->show();
             return [dialog = std::weak_ptr(dialog)] {
                 if (const auto window = dialog.lock()) {
