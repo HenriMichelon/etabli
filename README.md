@@ -1,4 +1,4 @@
-# Etabli
+# Établi
 
 Établi brings the familiar workflow and style of 1990s desktops to Linux and Windows. 
 Open files from desktop icons, launch programs from the applications menu, and switch between windows from the desktop bar. 
@@ -59,8 +59,6 @@ For the optional Wayland compositor, install the following packages on distribut
 ```bash
 sudo apt install libwlroots-0.18-dev libpango1.0-dev librsvg2-dev libjson-c-dev libdrm-dev libxcb-icccm4-dev 
 ``` 
-
-For optional window tracking through libxfce4windowing, add `libxfce4windowing-0-dev` version 4.19.3 or later.
 
 ```bash
 git clone --recurse-submodules https://codeberg.org/HenriMichelon/etabli.git
