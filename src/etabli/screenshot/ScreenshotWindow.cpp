@@ -41,7 +41,7 @@ namespace etabli {
         std::filesystem::path getScreenshotSaveDirectory() {
             try {
                 const auto preferences = PreferencesStore{"etabli", "screenshot.json"}.load();
-                const auto directory = std::filesystem::u8path(preferences.getRoot().getString("lastDirectory"));
+                const auto directory = std::filesystem::u8path(preferences.getRoot().getString("lastDirectory", ""));
                 std::error_code error;
                 if (!directory.empty() && std::filesystem::is_directory(directory, error)) {
                     return directory;
