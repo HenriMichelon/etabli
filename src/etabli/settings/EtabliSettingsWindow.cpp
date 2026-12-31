@@ -2,6 +2,7 @@ module etabli.app.etabli_settings_window;
 
 import std;
 import etabli.app.events;
+import etabli.language_preferences;
 import etabli.context;
 import etabli.event_manager;
 import etabli.app.settings_window;
@@ -34,6 +35,26 @@ namespace etabli {
     void EtabliSettingsWindow::onAttach() {
         SettingsWindow::onAttach();
         auto &content = getForm();
+        content.create<ui::Text>(ui::Alignment::TOP, _T("etabli_language_settings"));
+        const std::array<std::string, 3> languages{"auto", "en", "fr"};
+        const auto language = loadPreferredLanguage();
+        const auto languageIndex = static_cast<int>(std::ranges::find(languages, language) - languages.begin());
+        const auto languageField = content.create<ui::DropDownList>(
+            std::format("height={}", appearance.getSettingsFieldHeight()),
+            ui::Alignment::TOP,
+            std::vector<std::string>{_T("etabli_language_auto"), "English", "Français"},
+            languageIndex);
+        const auto languageLabel = languageField->getSelectedItem();
+        subscribe(LANGUAGE_CHANGE_FAILED, [languageField, languageLabel](const auto &) {
+            languageField->setItems(languageField->getItems(), languageLabel);
+        });
+        subscribe(ui::UIEvent::OnSelectItem, languageField->id, [languages, language](const auto &event) {
+            const auto index = static_cast<std::size_t>(event.payload.index);
+            if (index < languages.size() && languages[index] != language) {
+                ctx().events.push(REQUEST_LANGUAGE_CHANGE, languages[index]);
+            }
+        });
+
         content.create<ui::Text>(ui::Alignment::TOP, _T("etabli_theme_settings"));
         auto themes = theme::availableThemes();
         const auto preferred = theme::loadPreferredTheme();
