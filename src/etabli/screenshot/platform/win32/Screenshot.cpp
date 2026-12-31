@@ -2,9 +2,9 @@ module;
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
-#include <commdlg.h>
 #include <dwmapi.h>
 #include <shellapi.h>
+#include <shlobj.h>
 #include <windows.h>
 
 module etabli.screenshot.capture;
@@ -224,18 +224,10 @@ namespace etabli {
         }
     }
 
-    std::filesystem::path chooseScreenshotDestination(const std::filesystem::path &suggested) {
-        std::wstring filename(32768, L'\0');
-        const auto name = suggested.filename().wstring();
-        std::ranges::copy(name, filename.begin());
-        OPENFILENAMEW dialog{};
-        dialog.lStructSize = sizeof(dialog);
-        dialog.hwndOwner = GetActiveWindow();
-        dialog.lpstrFilter = L"PNG (*.png)\0*.png\0";
-        dialog.lpstrFile = filename.data();
-        dialog.nMaxFile = static_cast<DWORD>(filename.size());
-        dialog.lpstrDefExt = L"png";
-        dialog.Flags = OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
-        return GetSaveFileNameW(&dialog) ? std::filesystem::path{filename.c_str()} : std::filesystem::path{};
+    std::filesystem::path getScreenshotPicturesDirectory() {
+        PWSTR path = nullptr;
+        const auto result = SHGetKnownFolderPath(FOLDERID_Pictures, 0, nullptr, &path);
+        const std::unique_ptr<wchar_t, decltype(&CoTaskMemFree)> pictures{path, CoTaskMemFree};
+        return SUCCEEDED(result) && pictures ? std::filesystem::path{pictures.get()} : std::filesystem::path{};
     }
 }

@@ -6,13 +6,14 @@ import etabli.ui.core;
 
 export namespace etabli::ui {
 
-    enum class OpenFileDialogMode { NATIVE, LYSA };
+    enum class OpenFileDialogMode { NATIVE, INTEGRATED };
 
     struct OpenFileDialogOptions {
-        OpenFileDialogMode mode{OpenFileDialogMode::NATIVE};
+        OpenFileDialogMode mode{OpenFileDialogMode::INTEGRATED};
         std::string selectLabel{"Select"};
         std::string cancelLabel{"Cancel"};
         std::string resource;
+        std::string saveLabel{"Save"};
     };
 
     /**
@@ -52,6 +53,14 @@ export namespace etabli::ui {
             const OpenFileDialogOptions &options,
             const SelectCallback &callback,
             const std::string &defaultLocation = "",
+            const std::string &title = "");
+
+        static Cancel saveFile(
+            const Window &parent,
+            const OpenFileDialogOptions &options,
+            const SelectCallback &callback,
+            const std::string &defaultLocation = "",
+            const std::string &suggestedName = "",
             const std::string &title = "");
 
         /**

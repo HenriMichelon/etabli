@@ -6,11 +6,14 @@ bin_directory="${launcher%/*}"
 
 if [ "${1:-}" = --start-desktop ]; then
     if command -v dbus-update-activation-environment >/dev/null 2>&1; then
-        if [ -d /run/systemd/system ]; then
-            set -- --systemd
-        else
-            set --
-        fi
+        set --
+        case "${DBUS_SESSION_BUS_ADDRESS:-}" in
+            "unix:path=${XDG_RUNTIME_DIR:-}/bus"|"unix:path=${XDG_RUNTIME_DIR:-}/bus,"*)
+                if [ -d /run/systemd/system ]; then
+                    set -- --systemd
+                fi
+                ;;
+        esac
         dbus-update-activation-environment "$@" "DISPLAY=${DISPLAY:-}" WAYLAND_DISPLAY \
             XDG_CURRENT_DESKTOP XDG_SESSION_DESKTOP XDG_SESSION_TYPE || :
     fi
@@ -31,4 +34,19 @@ XDG_SESSION_TYPE=wayland
 export PATH XDG_CURRENT_DESKTOP XDG_SESSION_DESKTOP XDG_SESSION_TYPE
 unset DISPLAY WAYLAND_DISPLAY WAYLAND_SOCKET WLR_BACKENDS
 
-exec "$bin_directory/etabli-compositor" --session "$launcher"
+session_bus_responds() {
+    [ -n "$1" ] && gdbus call --address "$1" --timeout 2 \
+        --dest org.freedesktop.DBus --object-path /org/freedesktop/DBus \
+        --method org.freedesktop.DBus.GetId >/dev/null 2>&1
+}
+
+if session_bus_responds "${DBUS_SESSION_BUS_ADDRESS:-}"; then
+    exec "$bin_directory/etabli-compositor" --session "$launcher"
+fi
+
+if [ -S "$XDG_RUNTIME_DIR/bus" ] && session_bus_responds "unix:path=$XDG_RUNTIME_DIR/bus"; then
+    export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
+    exec "$bin_directory/etabli-compositor" --session "$launcher"
+fi
+
+exec dbus-run-session -- "$bin_directory/etabli-compositor" --session "$launcher"

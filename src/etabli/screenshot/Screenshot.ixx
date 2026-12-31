@@ -36,5 +36,5 @@ export namespace etabli {
         const std::optional<ScreenshotRegion> &region,
         const std::filesystem::path &path,
         std::stop_token stop);
-    std::filesystem::path chooseScreenshotDestination(const std::filesystem::path &suggested);
+    std::filesystem::path getScreenshotPicturesDirectory();
 }

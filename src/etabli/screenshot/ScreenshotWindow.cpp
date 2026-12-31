@@ -9,12 +9,15 @@ import etabli.geometry_2d;
 import etabli.ui.floating_window;
 import etabli.ui.form_window;
 import etabli.locale;
+import etabli.log;
 import etabli.resources.image;
 import etabli.resources.image_manager;
 import etabli.resources.unique;
 import etabli.ui.alignment;
 import etabli.ui.button;
 import etabli.ui.core;
+import etabli.ui.confirm_dialog;
+import etabli.ui.dialog;
 import etabli.ui.check_widget;
 import etabli.ui.event;
 import etabli.ui.image;
@@ -104,17 +107,50 @@ namespace etabli {
         if (!image.empty()) {
             const auto status = content.create<ui::Text>(ui::Alignment::BOTTOM);
             addButton("etabli_screenshot_save", [this, status] {
-                auto destination = chooseScreenshotDestination(image.filename());
-                if (destination.empty()) {
-                    return;
-                }
-                std::error_code error;
-                std::filesystem::copy_file(
-                    image,
-                    destination,
-                    std::filesystem::copy_options::overwrite_existing,
-                    error);
-                status->setText(_T(error ? "etabli_screenshot_save_failed" : "etabli_screenshot_saved"));
+                const auto folder = getScreenshotPicturesDirectory().u8string();
+                const auto name = image.filename().u8string();
+                const auto title = _T("etabli_screenshot_save");
+                ui::OpenFileDialog::saveFile(
+                    *this,
+                    {.cancelLabel = _T("etabli_trash_cancel"), .saveLabel = title},
+                    [owner = weak_from_this(), status](const std::string &path) {
+                        const auto window = owner.lock();
+                        if (!window || window->isClosing() || path.empty()) {
+                            return;
+                        }
+                        auto &screenshot = static_cast<ScreenshotWindow &>(*window);
+                        const auto destination = std::filesystem::u8path(path);
+                        std::error_code error;
+                        std::filesystem::copy_file(
+                            screenshot.image,
+                            destination,
+                            std::filesystem::copy_options::overwrite_existing,
+                            error);
+                        if (!error) {
+                            status->setText(_T("etabli_screenshot_saved"));
+                            return;
+                        }
+
+                        Log::warning("Could not save screenshot to ", path, ": ", error.message());
+                        const auto dialog = std::make_shared<ui::ConfirmDialog>(
+                            _T("etabli_screenshot_save"),
+                            _T("etabli_screenshot_save_failed"),
+                            std::vector<std::string>{_T("etabli_logout_close")});
+                        const auto &bounds = window->getRect();
+                        dialog->setPos(
+                            bounds.x + (bounds.width - dialog->getWidth()) / 2.0f,
+                            bounds.y + (bounds.height - dialog->getHeight()) / 2.0f);
+                        dialog->setOnClose([weak = std::weak_ptr{dialog}](auto) {
+                            if (const auto confirmed = weak.lock()) {
+                                confirmed->close();
+                            }
+                        });
+                        dialog->add(*window);
+                        dialog->show();
+                    },
+                    {folder.begin(), folder.end()},
+                    {name.begin(), name.end()},
+                    title);
             });
             addButton("etabli_open", [this, status] {
                 try {

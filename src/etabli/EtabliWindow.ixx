@@ -1,6 +1,9 @@
 export module etabli.app.window;
 
 import std;
+#ifdef __linux__
+import etabli.app.file_chooser_portal;
+#endif
 #ifdef ETABLI_SESSION_LOCK
 import etabli.lock;
 #endif
@@ -73,6 +76,9 @@ export namespace etabli {
         SessionWindows sessionWindows;
         Applications applications;
         std::shared_ptr<ui::Window> desktop;
+#ifdef __linux__
+        std::unique_ptr<FileChooserPortal> fileChooserPortal;
+#endif
         std::shared_ptr<DesktopBar> desktopBar;
         std::vector<StorageDevice> disks;
         std::filesystem::path homeDirectory;

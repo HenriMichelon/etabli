@@ -1,5 +1,9 @@
 module etabli.app.window;
 
+#ifdef __linux__
+import etabli.app.file_chooser_portal;
+#endif
+
 import std;
 #ifdef ETABLI_SESSION_LOCK
 import etabli.lock;
@@ -137,6 +141,11 @@ namespace etabli {
         };
         configureAppearance(window);
         desktop = window.addUiWindow(std::make_shared<DesktopWindow>(RECT_FULLSCREEN));
+#ifdef __linux__
+        if (sessionMode == SessionMode::LOGIN) {
+            fileChooserPortal = std::make_unique<FileChooserPortal>(configuration, appearance, *desktop);
+        }
+#endif
         const auto desktopState = windowStates.load({"desktop_settings", ""});
         const auto barState = windowStates.load({"desktop_bar_settings", ""});
         auto barConfiguration = barState ? barState->desktopBar : DesktopBarConfiguration{};
@@ -311,6 +320,11 @@ namespace etabli {
                 }
             }
 #endif
+#ifdef __linux__
+            if (fileChooserPortal) {
+                fileChooserPortal->process();
+            }
+#endif
             updateLogoutDialog();
             updateScreenshotShortcuts();
             updateScreenshotCapture();
@@ -353,6 +367,11 @@ namespace etabli {
                     windows.push_back(popup);
                 }
                 sessionWindows.appendWindows(windows);
+#ifdef __linux__
+                if (fileChooserPortal) {
+                    fileChooserPortal->appendWindows(windows);
+                }
+#endif
                 return windows;
             },
             [&] { return !window.isOpen() || !barWindow->isOpen() || (isInterrupted && isInterrupted()); });

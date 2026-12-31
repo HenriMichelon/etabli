@@ -263,6 +263,8 @@ set(SCREENSHOT_SRC_DIR "${ETABLI_SRC_DIR}/screenshot")
 if(WIN32)
     target_link_libraries(etabli PRIVATE user32 gdi32 dwmapi comdlg32)
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    pkg_check_modules(ETABLI_FILE_CHOOSER_PORTAL REQUIRED IMPORTED_TARGET gio-2.0)
+    target_link_libraries(etabli PRIVATE PkgConfig::ETABLI_FILE_CHOOSER_PORTAL)
     pkg_check_modules(ETABLI_SCREENSHOT_X11 REQUIRED IMPORTED_TARGET x11)
     target_link_libraries(etabli PRIVATE PkgConfig::APPLICATIONS_XCB PkgConfig::ETABLI_SCREENSHOT_X11)
     if(NOT USE_WAYLAND)
@@ -504,6 +506,10 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
                 DESTINATION bin CONFIGURATIONS Release)
         install(FILES "${ETABLI_SESSION_SRC_DIR}/etabli-wayland.desktop"
                 DESTINATION "${CMAKE_INSTALL_DATADIR}/wayland-sessions" CONFIGURATIONS Release)
+        install(FILES "${ETABLI_SESSION_SRC_DIR}/etabli.portal"
+                DESTINATION "${CMAKE_INSTALL_DATADIR}/xdg-desktop-portal/portals" CONFIGURATIONS Release)
+        install(FILES "${ETABLI_SESSION_SRC_DIR}/etabli-portals.conf"
+                DESTINATION "${CMAKE_INSTALL_DATADIR}/xdg-desktop-portal" CONFIGURATIONS Release)
         install(FILES "${ETABLI_SESSION_SRC_DIR}/keyboard-environment.sh"
                 DESTINATION "${ETABLI_SESSION_INSTALL_DIR}" CONFIGURATIONS Release)
     endif()

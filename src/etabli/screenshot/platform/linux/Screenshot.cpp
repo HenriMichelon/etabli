@@ -3,7 +3,7 @@ module;
 #include <X11/Xutil.h>
 #include <X11/cursorfont.h>
 #include <X11/keysym.h>
-#include <gtk/gtk.h>
+#include <gio/gio.h>
 
 module etabli.screenshot.capture;
 
@@ -211,32 +211,8 @@ namespace etabli {
         }
     }
 
-    std::filesystem::path chooseScreenshotDestination(const std::filesystem::path &suggested) {
-        if (!gtk_init_check(nullptr, nullptr)) {
-            return {};
-        }
-        const std::unique_ptr<GtkFileChooserNative, decltype(&g_object_unref)> dialog{
-            gtk_file_chooser_native_new(
-                _T("etabli_screenshot_save").c_str(),
-                nullptr,
-                GTK_FILE_CHOOSER_ACTION_SAVE,
-                _T("etabli_screenshot_save").c_str(),
-                _T("etabli_trash_cancel").c_str()),
-            g_object_unref};
-        auto *chooser = GTK_FILE_CHOOSER(dialog.get());
-        if (const auto *pictures = g_get_user_special_dir(G_USER_DIRECTORY_PICTURES)) {
-            gtk_file_chooser_set_current_folder(chooser, pictures);
-        }
-        auto *filter = gtk_file_filter_new();
-        gtk_file_filter_set_name(filter, "PNG");
-        gtk_file_filter_add_mime_type(filter, "image/png");
-        gtk_file_chooser_add_filter(chooser, filter);
-        gtk_file_chooser_set_current_name(chooser, suggested.filename().string().c_str());
-        gtk_file_chooser_set_do_overwrite_confirmation(chooser, TRUE);
-        if (gtk_native_dialog_run(GTK_NATIVE_DIALOG(dialog.get())) != GTK_RESPONSE_ACCEPT) {
-            return {};
-        }
-        const std::unique_ptr<char, decltype(&g_free)> file{gtk_file_chooser_get_filename(chooser), g_free};
-        return file ? std::filesystem::path{file.get()} : std::filesystem::path{};
+    std::filesystem::path getScreenshotPicturesDirectory() {
+        const auto *pictures = g_get_user_special_dir(G_USER_DIRECTORY_PICTURES);
+        return pictures ? std::filesystem::path{pictures} : std::filesystem::path{};
     }
 }
