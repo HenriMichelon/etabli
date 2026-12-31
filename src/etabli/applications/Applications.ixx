@@ -10,6 +10,7 @@ import etabli.directory_watcher;
 import etabli.event_subscriptions;
 import etabli.geometry_2d;
 import etabli.native_window;
+import etabli.running_applications;
 import etabli.app.session_windows;
 import etabli.app.preferences;
 import etabli.ui.core;
@@ -19,7 +20,12 @@ export namespace etabli {
     public:
         static constexpr std::string_view SESSION_KIND = "category";
 
+        void appendExternalSession(std::vector<SessionWindow> &session) const;
+        void restoreExternalSession(const SessionWindow &entry);
+        void cancelExternalRestore();
+
         Applications(
+            NativeWindow &desktop,
             SessionWindows &windows,
             const WindowStateStore &windowStates,
             const theme::Theme &appearance,
@@ -33,6 +39,18 @@ export namespace etabli {
             const std::shared_ptr<ui::Window> &focused) const;
 
     private:
+        struct ExternalLaunch {
+            std::vector<std::string> applicationIds;
+            std::set<std::uint32_t> processIds;
+        };
+
+        struct ExternalRestore {
+            std::vector<SessionWindow> windows;
+            std::optional<std::size_t> launchesRemaining;
+            std::chrono::steady_clock::time_point nextLaunch{};
+        };
+
+        NativeWindow &desktop;
         SessionWindows &windows;
         const WindowStateStore &windowStates;
         const theme::Theme &appearance;
@@ -45,7 +63,18 @@ export namespace etabli {
         std::vector<std::string> applicationFavorites;
         std::list<std::shared_ptr<CategoryWindow>> categories;
         std::optional<std::chrono::steady_clock::time_point> waitCursorDeadline;
+        std::map<std::string, ExternalLaunch> externalLaunches;
+        std::map<std::string, ExternalRestore> externalRestores;
+        std::set<std::uint64_t> restoredWindowIds;
+        std::chrono::steady_clock::time_point nextExternalPoll{};
+        std::chrono::steady_clock::time_point externalRestoreDeadline{};
         EventSubscriptions subscriptions;
+
+        bool launchExternal(const DesktopEntry &entry);
+        void updateExternalRestore();
+        static int getExternalMatch(
+            const ExternalLaunch &launch,
+            const ExternalApplicationWindow &window);
 
         void updateCatalogWatchers();
         void refreshCatalog();

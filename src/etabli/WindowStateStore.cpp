@@ -35,6 +35,7 @@ namespace etabli {
         }
 
         constexpr unsigned sessionActionsOffset = 6;
+        constexpr unsigned saveExternalSessionFlag = 1u << 30;
 
         WindowState readState(
             sqlite3_stmt *statement,
@@ -51,7 +52,8 @@ namespace etabli {
             const auto bar = sqlite3_column_int(statement, column + 13);
             DesktopBarConfiguration configuration;
             configuration.sessionActions = SessionActionSelection{
-                (static_cast<unsigned>(bar) >> sessionActionsOffset) ^ defaultSessionActionMask};
+                ((static_cast<unsigned>(bar) & ~saveExternalSessionFlag) >> sessionActionsOffset) ^
+                defaultSessionActionMask};
             configuration.enabled(DesktopBarItem::RUNNING_APPLICATIONS) = (bar & 1) != 0;
             configuration.enabled(DesktopBarItem::DATE_TIME) = (bar & 2) != 0;
             configuration.enabled(DesktopBarItem::LOGOUT) = (bar & 8) == 0;
@@ -80,6 +82,7 @@ namespace etabli {
                 readText(statement, column + 12),
                 configuration,
                 {readWidth(0), readWidth(1), readWidth(2), readWidth(3)},
+                (static_cast<unsigned>(bar) & saveExternalSessionFlag) != 0,
             };
         }
 
@@ -99,7 +102,8 @@ namespace etabli {
                              (static_cast<int>(configuration.items.end() - logout - 1) << 4) |
                              static_cast<int>(
                                  (configuration.sessionActions.to_ulong() ^ defaultSessionActionMask)
-                                 << sessionActionsOffset);
+                                 << sessionActionsOffset) |
+                             (state.saveExternalSession ? static_cast<int>(saveExternalSessionFlag) : 0);
             return sqlite3_bind_double(statement, column, rect.x) == SQLITE_OK &&
                    sqlite3_bind_double(statement, column + 1, rect.y) == SQLITE_OK &&
                    sqlite3_bind_double(statement, column + 2, rect.width) == SQLITE_OK &&
@@ -367,6 +371,30 @@ namespace etabli {
             windows.clear();
         }
         return windows;
+    }
+
+    bool WindowStateStore::clearExternalSession() const {
+        if (!database) {
+            return false;
+        }
+        sqlite3_stmt *statement{};
+        if (sqlite3_prepare_v2(
+                database->connection.get(),
+                "DELETE FROM session_window WHERE kind = ?1",
+                -1,
+                &statement,
+                nullptr) != SQLITE_OK) {
+            return false;
+        }
+        const std::unique_ptr<sqlite3_stmt, decltype(&sqlite3_finalize)> query{statement, sqlite3_finalize};
+        return sqlite3_bind_text64(
+                   query.get(),
+                   1,
+                   EXTERNAL_APPLICATION_SESSION_KIND.data(),
+                   EXTERNAL_APPLICATION_SESSION_KIND.size(),
+                   SQLITE_STATIC,
+                   SQLITE_UTF8) == SQLITE_OK &&
+               sqlite3_step(query.get()) == SQLITE_DONE;
     }
 
     bool WindowStateStore::saveSession(std::span<const SessionWindow> windows) const {

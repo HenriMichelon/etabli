@@ -23,6 +23,7 @@ export namespace etabli {
         std::string desktopTimeFormat{};
         DesktopBarConfiguration desktopBar{};
         std::array<float, 4> directoryColumnWidths{};
+        bool saveExternalSession{};
     };
 
     struct SessionWindow {
@@ -34,6 +35,8 @@ export namespace etabli {
 
     class WindowStateStore {
     public:
+        static constexpr std::string_view EXTERNAL_APPLICATION_SESSION_KIND = "external_application";
+
         WindowStateStore();
         ~WindowStateStore();
 
@@ -49,6 +52,7 @@ export namespace etabli {
 
         std::vector<SessionWindow> loadSession() const;
         bool saveSession(std::span<const SessionWindow> windows) const;
+        bool clearExternalSession() const;
 
         static WindowStateKey directoryKey(const std::filesystem::path &path);
 

@@ -24,7 +24,8 @@ export namespace etabli {
 
         static std::vector<std::filesystem::path> getWatchDirectories();
 
-        void launch(const DesktopEntry &entry) const;
+        std::uint32_t launch(const DesktopEntry &entry) const;
+        std::vector<std::string> getWindowApplicationIds(const DesktopEntry &entry) const;
 
         std::span<const DesktopEntry> getEntries() const { return entries; }
 

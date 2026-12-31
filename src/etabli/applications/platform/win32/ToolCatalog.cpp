@@ -2,6 +2,7 @@ module;
 #include <propkey.h>
 #include <shellapi.h>
 #include <shlobj.h>
+#include <shobjidl.h>
 #include <windows.h>
 
 module etabli.app.applications.tool_catalog;
@@ -165,6 +166,7 @@ namespace etabli {
                         {DesktopEntryKind::TOOL,
                          "apps:" + utf8(lowerCase(id)),
                          utf8(label),
+                         {},
                          L"shell:AppsFolder\\" + id,
                          {}});
                 }
@@ -213,14 +215,14 @@ namespace etabli {
         });
     }
 
-    void ToolCatalog::launch(const DesktopEntry &entry) const {
+    std::uint32_t ToolCatalog::launch(const DesktopEntry &entry) const {
         const ShellApartment apartment;
         if (!apartment.isAvailable()) {
             throw std::system_error(static_cast<int>(apartment.result), std::system_category());
         }
         SHELLEXECUTEINFOW request{};
         request.cbSize = sizeof(request);
-        request.fMask = SEE_MASK_FLAG_NO_UI;
+        request.fMask = SEE_MASK_FLAG_NO_UI | SEE_MASK_NOCLOSEPROCESS;
         request.lpFile = entry.target.c_str();
         request.nShow = SW_SHOWNORMAL;
 
@@ -238,5 +240,43 @@ namespace etabli {
         if (!ShellExecuteExW(&request)) {
             throw std::system_error(static_cast<int>(GetLastError()), std::system_category());
         }
+        const std::unique_ptr<void, decltype([](void *handle) { CloseHandle(handle); })> process{request.hProcess};
+        return process ? GetProcessId(process.get()) : 0;
+    }
+
+    std::vector<std::string> ToolCatalog::getWindowApplicationIds(const DesktopEntry &entry) const {
+        if (entry.id.starts_with("apps:")) {
+            return {entry.id.substr(5)};
+        }
+        const ShellApartment apartment;
+        if (!apartment.isAvailable()) {
+            return {};
+        }
+        std::vector<std::string> ids;
+        IShellItem *rawItem{};
+        if (SUCCEEDED(SHCreateItemFromParsingName(entry.target.c_str(), nullptr, IID_PPV_ARGS(&rawItem)))) {
+            const ShellPointer<IShellItem> item{rawItem};
+            if (const auto id = applicationId(item.get()); !id.empty()) {
+                ids.push_back(utf8(lowerCase(id)));
+            }
+        }
+        IShellLinkW *rawLink{};
+        if (SUCCEEDED(CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&rawLink)))) {
+            const ShellPointer<IShellLinkW> link{rawLink};
+            IPersistFile *rawFile{};
+            if (SUCCEEDED(link->QueryInterface(IID_PPV_ARGS(&rawFile)))) {
+                const ShellPointer<IPersistFile> file{rawFile};
+                if (SUCCEEDED(file->Load(entry.target.c_str(), STGM_READ))) {
+                    std::wstring target(32768, L'\0');
+                    if (SUCCEEDED(link->GetPath(target.data(), static_cast<int>(target.size()), nullptr, 0))) {
+                        target.resize(std::char_traits<wchar_t>::length(target.c_str()));
+                        if (!target.empty()) {
+                            ids.push_back(utf8(lowerCase(target)));
+                        }
+                    }
+                }
+            }
+        }
+        return ids;
     }
 }

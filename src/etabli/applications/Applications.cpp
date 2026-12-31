@@ -13,7 +13,9 @@ import etabli.directory_watcher;
 import etabli.event_manager;
 import etabli.event_subscriptions;
 import etabli.geometry_2d;
+import etabli.log;
 import etabli.main_loop;
+import etabli.running_applications;
 import etabli.native_window;
 import etabli.app.session_windows;
 import etabli.app.preferences;
@@ -24,12 +26,14 @@ import etabli.window_event;
 
 namespace etabli {
     Applications::Applications(
+        NativeWindow &desktop,
         SessionWindows &windows,
         const WindowStateStore &windowStates,
         const theme::Theme &appearance,
         std::function<Rect()> getWorkspace,
         std::function<Rect(const std::optional<WindowState> &)> getInitialWindowRect)
-        : windows{windows},
+        : desktop{desktop},
+          windows{windows},
           windowStates{windowStates},
           appearance{appearance},
           getWorkspace{std::move(getWorkspace)},
@@ -47,6 +51,7 @@ namespace etabli {
         subscriptions.subscribe(SHOW_WAIT_CURSOR, [this](const auto &) { showWaitCursor(); });
         subscriptions.subscribe(MainLoop::PROCESS, [this](const auto &) {
             refreshCatalog();
+            updateExternalRestore();
             if (waitCursorDeadline && std::chrono::steady_clock::now() >= *waitCursorDeadline) {
                 clearWaitCursor();
             }
@@ -172,15 +177,204 @@ namespace etabli {
             return;
         }
         windows.setMouseCursorOverride(MouseCursor::wait);
-        try {
-            catalog.launch(*entry);
-        } catch (const std::exception &error) {
+        if (!launchExternal(*entry)) {
             clearWaitCursor();
-            ctx().events.push(TOOL_LAUNCH_FAILED, {entry->label, error.what()});
             return;
         }
         showWaitCursor();
         ctx().events.push(TOOL_LAUNCHED);
+    }
+
+    bool Applications::launchExternal(const DesktopEntry &entry) {
+        try {
+            auto ids = catalog.getWindowApplicationIds(entry);
+            const auto processId = catalog.launch(entry);
+            auto &launch = externalLaunches[entry.id];
+            launch.applicationIds = std::move(ids);
+            if (processId) {
+                launch.processIds.insert(processId);
+            }
+            return true;
+        } catch (const std::exception &error) {
+            Log::warning("Could not launch ", entry.id, ": ", error.what());
+            ctx().events.push(TOOL_LAUNCH_FAILED, {entry.label, error.what()});
+            return false;
+        }
+    }
+
+    int Applications::getExternalMatch(
+        const ExternalLaunch &launch,
+        const ExternalApplicationWindow &window) {
+        if (window.processId && launch.processIds.contains(window.processId)) {
+            return 2;
+        }
+        const auto normalize = [](std::string value) {
+            if (value.ends_with(".desktop")) {
+                value.resize(value.size() - std::string_view{".desktop"}.size());
+            }
+            for (auto &character : value) {
+                if (character >= 'A' && character <= 'Z') {
+                    character = static_cast<char>(character - 'A' + 'a');
+                }
+            }
+            return value;
+        };
+        for (const auto &id : window.applicationIds) {
+            if (!id.empty() && std::ranges::any_of(launch.applicationIds, [&](const auto &candidate) {
+                    return normalize(candidate) == normalize(id);
+                })) {
+                return 1;
+            }
+        }
+        return 0;
+    }
+
+    void Applications::appendExternalSession(std::vector<SessionWindow> &session) const {
+        if (externalLaunches.empty()) {
+            return;
+        }
+        for (const auto &[id, restore] : externalRestores) {
+            session.append_range(restore.windows);
+        }
+        const auto windows = getExternalApplicationWindows(desktop.handles());
+        if (!windows) {
+            Log::warning("Could not retrieve external windows while saving the session");
+            return;
+        }
+        for (const auto &window : *windows) {
+            if (window.rect.width <= 0 || window.rect.height <= 0) {
+                continue;
+            }
+            auto best = externalLaunches.end();
+            int score{};
+            for (auto candidate = externalLaunches.begin(); candidate != externalLaunches.end(); ++candidate) {
+                const auto match = getExternalMatch(candidate->second, window);
+                if (match > score) {
+                    best = candidate;
+                    score = match;
+                }
+            }
+            if (best != externalLaunches.end()) {
+                session.push_back({
+                    {std::string{WindowStateStore::EXTERNAL_APPLICATION_SESSION_KIND}, best->first},
+                    std::u8string{window.title.begin(), window.title.end()},
+                    {.rect = window.rect, .selection = window.maximized ? "maximized" : ""},
+                });
+            }
+        }
+    }
+
+    void Applications::restoreExternalSession(const SessionWindow &entry) {
+        const auto &rect = entry.state.rect;
+        if (std::abs(rect.x) > 100000000.0f || std::abs(rect.y) > 100000000.0f || rect.width < 1.0f ||
+            rect.width > 65535.0f || rect.height < 1.0f || rect.height > 65535.0f) {
+            return;
+        }
+        const auto *app = catalog.find(DesktopEntryKind::TOOL, entry.identity.key);
+        if (!app || app->target.empty()) {
+            return;
+        }
+        externalLaunches[app->id].applicationIds = catalog.getWindowApplicationIds(*app);
+        externalRestores[app->id].windows.push_back(entry);
+        externalRestoreDeadline = std::chrono::steady_clock::now() + std::chrono::seconds{30};
+    }
+
+    void Applications::cancelExternalRestore() {
+        externalRestores.clear();
+        restoredWindowIds.clear();
+    }
+
+    void Applications::updateExternalRestore() {
+        const auto now = std::chrono::steady_clock::now();
+        if (externalRestores.empty() || now < nextExternalPoll) {
+            return;
+        }
+        nextExternalPoll = now + std::chrono::milliseconds{250};
+        if (now >= externalRestoreDeadline) {
+            for (const auto &[id, restore] : externalRestores) {
+                Log::warning("Could not restore ", restore.windows.size(), " window(s) for ", id);
+            }
+            cancelExternalRestore();
+            ctx().events.push(EXTERNAL_SESSION_RESTORE_INCOMPLETE);
+            return;
+        }
+
+        const auto windows = getExternalApplicationWindows(desktop.handles());
+        for (auto current = externalRestores.begin(); current != externalRestores.end();) {
+            auto &[id, restore] = *current;
+            if (windows) {
+                for (auto saved = restore.windows.begin(); saved != restore.windows.end();) {
+                    const ExternalApplicationWindow *best{};
+                    int score{};
+                    const auto matchesTitle = [](const SessionWindow &entry, const ExternalApplicationWindow &window) {
+                        return !entry.directory.empty() &&
+                               std::ranges::equal(entry.directory, window.title, [](char8_t left, char right) {
+                                   return left == static_cast<char8_t>(right);
+                               });
+                    };
+                    for (const auto &window : *windows) {
+                        if (restoredWindowIds.contains(window.id)) {
+                            continue;
+                        }
+                        auto match = getExternalMatch(externalLaunches.at(id), window);
+                        if (!match || std::ranges::any_of(externalRestores, [&](const auto &other) {
+                                return other.first != id &&
+                                       getExternalMatch(externalLaunches.at(other.first), window) > match;
+                            })) {
+                            continue;
+                        }
+                        if (matchesTitle(*saved, window)) {
+                            match += 2;
+                        } else if (std::ranges::any_of(restore.windows, [&](const auto &entry) {
+                                       return matchesTitle(entry, window);
+                                   })) {
+                            continue;
+                        }
+                        if (match > score) {
+                            best = &window;
+                            score = match;
+                        }
+                    }
+                    if (best && best->place(saved->state.rect, saved->state.selection == "maximized")) {
+                        restoredWindowIds.insert(best->id);
+                        saved = restore.windows.erase(saved);
+                    } else {
+                        ++saved;
+                    }
+                }
+            }
+            if (restore.windows.empty()) {
+                current = externalRestores.erase(current);
+                continue;
+            }
+
+            const auto *app = catalog.find(DesktopEntryKind::TOOL, id);
+            if (!app) {
+                current = externalRestores.erase(current);
+                continue;
+            }
+            if (!restore.launchesRemaining) {
+                restore.launchesRemaining = restore.windows.size();
+            }
+            if (*restore.launchesRemaining && now >= restore.nextLaunch) {
+                if (!launchExternal(*app)) {
+                    current = externalRestores.erase(current);
+                    continue;
+                }
+                if (!windows) {
+                    Log::warning("Could not retrieve external window geometry for ", id);
+                    ctx().events.push(EXTERNAL_SESSION_RESTORE_INCOMPLETE);
+                    current = externalRestores.erase(current);
+                    continue;
+                }
+                --*restore.launchesRemaining;
+                restore.nextLaunch = now + std::chrono::seconds{3};
+            }
+            ++current;
+        }
+        if (externalRestores.empty()) {
+            restoredWindowIds.clear();
+        }
     }
 
     void Applications::showWaitCursor() {

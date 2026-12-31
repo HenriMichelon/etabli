@@ -130,17 +130,46 @@ namespace etabli {
         }
     }
 
-    void ToolCatalog::launch(const DesktopEntry &entry) const {
+    std::uint32_t ToolCatalog::launch(const DesktopEntry &entry) const {
         const std::unique_ptr<GDesktopAppInfo, decltype(&g_object_unref)> app{
             g_desktop_app_info_new_from_filename(entry.target.c_str()),
             g_object_unref};
         if (!app) {
             throw std::runtime_error{entry.target.string()};
         }
+        std::uint32_t processId{};
+        const std::unique_ptr<GAppLaunchContext, decltype(&g_object_unref)> context{
+            g_app_launch_context_new(),
+            g_object_unref};
+        g_signal_connect(
+            context.get(),
+            "launched",
+            G_CALLBACK(+[](GAppLaunchContext *, GAppInfo *, GVariant *data, gpointer userData) {
+                gint pid{};
+                if (g_variant_lookup(data, "pid", "i", &pid) && pid > 0) {
+                    *static_cast<std::uint32_t *>(userData) = static_cast<std::uint32_t>(pid);
+                }
+            }),
+            &processId);
         GError *error{};
-        if (!g_app_info_launch(G_APP_INFO(app.get()), nullptr, nullptr, &error)) {
+        if (!g_app_info_launch(G_APP_INFO(app.get()), nullptr, context.get(), &error)) {
             const std::unique_ptr<GError, decltype(&g_error_free)> failure{error, g_error_free};
             throw std::runtime_error{failure ? failure->message : entry.target.string()};
         }
+        return processId;
+    }
+
+    std::vector<std::string> ToolCatalog::getWindowApplicationIds(const DesktopEntry &entry) const {
+        std::vector<std::string> ids{entry.target.stem().string()};
+        const std::unique_ptr<GDesktopAppInfo, decltype(&g_object_unref)> app{
+            g_desktop_app_info_new_from_filename(entry.target.c_str()),
+            g_object_unref};
+        if (app) {
+            if (const auto *windowClass = g_desktop_app_info_get_startup_wm_class(app.get());
+                windowClass && *windowClass) {
+                ids.emplace_back(windowClass);
+            }
+        }
+        return ids;
     }
 }

@@ -241,6 +241,7 @@ struct SurfacePosition {
 };
 
 struct Server {
+    uint32_t nextSessionWindowId;
     struct wl_display *display;
     struct wlr_backend *backend;
     struct wlr_output_manager_v1 *outputManager;
@@ -433,6 +434,7 @@ struct ProcessStats {
 };
 
 struct View {
+    uint32_t sessionWindowId;
     struct Server *server;
     struct wlr_xdg_toplevel *toplevel;
     struct wlr_scene_tree *tree;
@@ -2654,7 +2656,7 @@ static void getWindowActions(
         struct wl_resource *resource = wl_resource_create(
             client,
             &etabli_window_actions_v1_interface,
-            wl_resource_get_version(manager),
+            wl_resource_get_version(manager) < 3 ? wl_resource_get_version(manager) : 3,
             id);
         if (!resource) {
             wl_client_post_no_memory(client);
@@ -2740,10 +2742,16 @@ static void trackWindowPosition(
         "Expected a toplevel without existing position tracking");
 }
 
+static void getExternalSession(
+    struct wl_client *client,
+    struct wl_resource *manager,
+    uint32_t id);
+
 static const struct etabli_window_actions_manager_v1_interface windowActionsManagerImplementation = {
     .destroy = destroyWindowActions,
     .get_actions = getWindowActions,
     .track_position = trackWindowPosition,
+    .get_session = getExternalSession,
 };
 
 static void bindWindowActions(
@@ -7157,6 +7165,122 @@ static bool screenshotClient(
     return pid > 0 && server->desktopSession && pid == server->desktopSession->pid;
 }
 
+static bool externalSessionView(struct View *view) {
+    return view->mapped && view->tree && managedView(view) && !desktopView(view);
+}
+
+static void listExternalSessionWindows(
+    struct wl_client *client,
+    struct wl_resource *resource) {
+    struct Server *server = wl_resource_get_user_data(resource);
+    if (server->locked || !screenshotClient(server, client)) {
+        return;
+    }
+    struct View *view;
+    wl_list_for_each_reverse(view, &server->views, link) {
+        if (!externalSessionView(view)) {
+            continue;
+        }
+        const bool hasNormalGeometry = view->restore.width > 0 && view->restore.height > 0;
+        const struct wlr_box box = (view->maximized || view->fullscreen) && hasNormalGeometry ? view->restore
+                                                                                              : viewBox(view);
+        if (box.width <= 0 || box.height <= 0) {
+            continue;
+        }
+        const pid_t pid = viewProcessId(view);
+        const char *appId = NULL;
+        const char *title = NULL;
+        if (view->toplevel) {
+            appId = view->toplevel->app_id;
+            title = view->toplevel->title;
+        }
+#ifdef ETABLI_XWAYLAND
+        else {
+            appId = view->xsurface->class;
+            title = view->xsurface->title;
+        }
+#endif
+        if (!view->sessionWindowId) {
+            view->sessionWindowId = ++server->nextSessionWindowId;
+        }
+        etabli_external_session_v1_send_window(
+            resource,
+            view->sessionWindowId,
+            pid > 0 ? (uint32_t)pid : 0,
+            appId ? appId : "",
+            title ? title : "",
+            box.x,
+            box.y,
+            box.width,
+            box.height,
+            view->maximized);
+    }
+}
+
+static void placeExternalSessionWindow(
+    struct wl_client *client,
+    struct wl_resource *resource,
+    uint32_t id,
+    int32_t x,
+    int32_t y,
+    int32_t width,
+    int32_t height,
+    uint32_t maximized) {
+    struct Server *server = wl_resource_get_user_data(resource);
+    if (server->locked || !screenshotClient(server, client) || !id || x < -100000000 || x > 100000000 ||
+        y < -100000000 || y > 100000000 || width <= 0 || width > 65535 || height <= 0 || height > 65535) {
+        return;
+    }
+    struct View *view;
+    wl_list_for_each(view, &server->views, link) {
+        if (view->sessionWindowId != id || !externalSessionView(view)) {
+            continue;
+        }
+        const struct wlr_box box = {.x = x, .y = y, .width = width, .height = height};
+        if (maximized && !viewHasFixedSize(view)) {
+            struct wlr_output *output = wlr_output_layout_output_at(server->layout, box.x, box.y);
+            if (output) {
+                setViewState(view, true, false, output);
+                view->restore = box;
+                return;
+            }
+        }
+        if (view->maximized || view->fullscreen) {
+            setViewState(view, false, false, NULL);
+        }
+        configureView(view, &box);
+        recoverWindowPosition(view);
+        if (maximized) {
+            struct wlr_box normal = box;
+            normal.x = view->tree->node.x;
+            normal.y = view->tree->node.y;
+            setViewState(view, true, false, view->output);
+            if (view->maximized) {
+                view->restore = normal;
+            }
+        }
+        return;
+    }
+}
+
+static const struct etabli_external_session_v1_interface externalSessionImplementation = {
+    .destroy = destroyWindowActions,
+    .list_windows = listExternalSessionWindows,
+    .place_window = placeExternalSessionWindow,
+};
+
+static void getExternalSession(
+    struct wl_client *client,
+    struct wl_resource *manager,
+    uint32_t id) {
+    struct wl_resource *resource = wl_resource_create(client, &etabli_external_session_v1_interface, 1, id);
+    if (!resource) {
+        wl_client_post_no_memory(client);
+        return;
+    }
+    wl_resource_set_implementation(resource, &externalSessionImplementation, wl_resource_get_user_data(manager), NULL);
+}
+
 static void setScreenshotShortcut(
     struct wl_client *client,
     struct wl_resource *resource,
@@ -7616,7 +7740,7 @@ int etabli_run_wlroots(
     addSignalListener(&backend->events.new_input, &server.input, newInput);
     addSignalListener(&shell->events.new_toplevel, &server.toplevel, newToplevel);
     addSignalListener(&decorations->events.new_toplevel_decoration, &server.decoration, newDecoration);
-    if (!wl_global_create(server.display, &etabli_window_actions_manager_v1_interface, 3, &server, bindWindowActions)) {
+    if (!wl_global_create(server.display, &etabli_window_actions_manager_v1_interface, 4, &server, bindWindowActions)) {
         goto cleanup;
     }
     if (!wl_global_create(server.display, &etabli_input_settings_manager_v1_interface, 1, &server, bindInputSettings) ||

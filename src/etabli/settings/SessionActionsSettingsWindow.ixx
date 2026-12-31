@@ -12,14 +12,17 @@ export namespace etabli {
             Rect workspace,
             Rect rect,
             SessionActionSelection actions,
+            bool saveExternalSession,
             const theme::Theme &appearance);
 
         SessionActionSelection getActions() const { return actions; }
+        bool savesExternalSession() const { return saveExternalSession; }
 
     protected:
         void onAttach() override;
 
     private:
         SessionActionSelection actions;
+        bool saveExternalSession;
     };
 }

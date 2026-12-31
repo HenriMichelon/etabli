@@ -11,6 +11,7 @@ module;
 module etabli.running_applications;
 
 import std;
+import etabli.geometry_2d;
 import etabli.window_handles;
 
 namespace etabli {
@@ -20,10 +21,13 @@ namespace etabli {
             HWND window;
         };
 
+        std::string utf8(const std::wstring &name);
+
         struct ApplicationEnumeration {
             std::map<std::wstring, ApplicationWindow> applications;
             std::exception_ptr error;
             HWND excluded;
+            std::vector<ExternalApplicationWindow> *external{};
         };
 
         std::wstring applicationId(HWND window) {
@@ -86,6 +90,45 @@ namespace etabli {
                     return TRUE;
                 }
 
+                if (state.external) {
+                    if (processId == GetCurrentProcessId()) {
+                        return TRUE;
+                    }
+                    WINDOWPLACEMENT placement{};
+                    placement.length = sizeof(placement);
+                    if (GetWindowPlacement(window, &placement)) {
+                        const auto &rect = placement.rcNormalPosition;
+                        state.external->push_back({
+                            reinterpret_cast<std::uintptr_t>(window),
+                            processId,
+                            {utf8(appId), utf8(executable)},
+                            utf8(title),
+                            {static_cast<float>(rect.left),
+                             static_cast<float>(rect.top),
+                             static_cast<float>(rect.right - rect.left),
+                             static_cast<float>(rect.bottom - rect.top)},
+                            placement.showCmd == SW_SHOWMAXIMIZED || (placement.flags & WPF_RESTORETOMAXIMIZED) != 0,
+                            [window, processId](Rect rect, bool maximize) {
+                                DWORD currentProcess{};
+                                GetWindowThreadProcessId(window, &currentProcess);
+                                if (currentProcess != processId) {
+                                    return false;
+                                }
+                                WINDOWPLACEMENT restored{};
+                                restored.length = sizeof(restored);
+                                restored.showCmd = maximize ? SW_SHOWMAXIMIZED : SW_SHOWNOACTIVATE;
+                                restored.rcNormalPosition = {
+                                    static_cast<LONG>(rect.x),
+                                    static_cast<LONG>(rect.y),
+                                    static_cast<LONG>(rect.x + rect.width),
+                                    static_cast<LONG>(rect.y + rect.height)};
+                                return SetWindowPlacement(window, &restored) != FALSE;
+                            },
+                        });
+                    }
+                    return TRUE;
+                }
+
                 if (!appId.empty()) {
                     auto name = appId;
                     const auto separator = name.rfind(L'!');
@@ -122,6 +165,22 @@ namespace etabli {
             }
             return converted;
         }
+    }
+
+    std::optional<std::vector<ExternalApplicationWindow>> getExternalApplicationWindows(WindowHandles source) {
+        std::vector<ExternalApplicationWindow> windows;
+        ApplicationEnumeration state{.excluded = static_cast<HWND>(source.window), .external = &windows};
+        const auto initialized = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+        const auto uninitialize = [initialized](void *) {
+            if (SUCCEEDED(initialized)) {
+                CoUninitialize();
+            }
+        };
+        const std::unique_ptr<void, decltype(uninitialize)> apartment{&state, uninitialize};
+        if (!EnumWindows(collectApplication, reinterpret_cast<LPARAM>(&state))) {
+            return std::nullopt;
+        }
+        return windows;
     }
 
     std::optional<std::vector<RunningApplication>> getRunningApplications(

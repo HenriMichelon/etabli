@@ -118,7 +118,7 @@ export namespace etabli::theme {
             return layout.categoryTitleHeight + 5 * getSettingsFieldHeight();
         }
         float getSessionActionsSettingsMinimumHeight() const {
-            return layout.categoryTitleHeight + (2 + sessionActionAppearance.size()) * getSettingsFieldHeight();
+            return layout.categoryTitleHeight + (3 + sessionActionAppearance.size()) * getSettingsFieldHeight();
         }
         float getFormWindowPadding() const { return 0.6f * getSettingsFieldHeight(); }
 

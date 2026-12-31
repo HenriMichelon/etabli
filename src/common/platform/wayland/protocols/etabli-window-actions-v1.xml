@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <protocol name="etabli_window_actions_v1">
-  <interface name="etabli_window_actions_manager_v1" version="3">
+  <interface name="etabli_window_actions_manager_v1" version="4">
     <request name="destroy" type="destructor"/>
     <request name="get_actions">
       <arg name="id" type="new_id" interface="etabli_window_actions_v1"/>
@@ -9,6 +9,9 @@
     <request name="track_position" since="3">
       <arg name="id" type="new_id" interface="etabli_window_position_v1"/>
       <arg name="surface" type="object" interface="wl_surface"/>
+    </request>
+    <request name="get_session" since="4">
+      <arg name="id" type="new_id" interface="etabli_external_session_v1"/>
     </request>
     <enum name="error">
       <entry name="invalid_window" value="0" summary="the surface is not an available toplevel"/>
@@ -81,5 +84,28 @@
       <arg name="height" type="int"/>
     </event>
     <event name="windows_done"/>
+  </interface>
+  <interface name="etabli_external_session_v1" version="1">
+    <request name="destroy" type="destructor"/>
+    <request name="list_windows"/>
+    <request name="place_window">
+      <arg name="id" type="uint"/>
+      <arg name="x" type="int"/>
+      <arg name="y" type="int"/>
+      <arg name="width" type="int"/>
+      <arg name="height" type="int"/>
+      <arg name="maximized" type="uint"/>
+    </request>
+    <event name="window">
+      <arg name="id" type="uint"/>
+      <arg name="pid" type="uint"/>
+      <arg name="app_id" type="string"/>
+      <arg name="title" type="string"/>
+      <arg name="x" type="int"/>
+      <arg name="y" type="int"/>
+      <arg name="width" type="int"/>
+      <arg name="height" type="int"/>
+      <arg name="maximized" type="uint"/>
+    </event>
   </interface>
 </protocol>

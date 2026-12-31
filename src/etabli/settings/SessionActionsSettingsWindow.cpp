@@ -26,6 +26,7 @@ namespace etabli {
         Rect workspace,
         Rect rect,
         SessionActionSelection actions,
+        bool saveExternalSession,
         const theme::Theme &appearance)
         : SettingsWindow{
               _T("etabli_desktop_bar_session_actions"),
@@ -33,10 +34,22 @@ namespace etabli {
               rect,
               appearance.getSessionActionsSettingsMinimumHeight(),
               appearance},
-          actions{actions} {}
+          actions{actions},
+          saveExternalSession{saveExternalSession} {}
 
     void SessionActionsSettingsWindow::onAttach() {
         SettingsWindow::onAttach();
+        const auto sessionRow = createFormRow(appearance.getSettingsFieldHeight());
+        const auto saveSession = sessionRow->create<ui::CheckBox>(ui::Alignment::LEFTCENTER);
+        saveSession->setState(saveExternalSession ? ui::CheckWidget::CHECK : ui::CheckWidget::UNCHECK);
+        sessionRow->create<ui::Text>(ui::Alignment::LEFTCENTER, _T("etabli_save_session"));
+        subscribe(ui::UIEvent::OnStateChange, saveSession->id, [this, saveSession](const auto &) {
+            const auto checked = saveSession->getState() == ui::CheckWidget::CHECK;
+            if (saveExternalSession != checked) {
+                saveExternalSession = checked;
+                ctx().events.push(SAVE_EXTERNAL_SESSION_CHANGED, checked);
+            }
+        });
         const auto iconDirectory = getResourceDirectory() / "icons";
         for (const auto &entry : sessionActionAppearance) {
             const auto index = static_cast<std::size_t>(entry.action);

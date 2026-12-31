@@ -113,6 +113,7 @@ export namespace etabli {
         std::future<std::vector<SessionAction>> sessionActions;
         std::future<std::optional<std::string>> sessionActionResult;
         bool skipAutomaticSessionSave{};
+        bool saveExternalSession{};
         std::unordered_set<KeyCode> capturedKeys;
         EventSubscriptions subscriptions;
 #ifdef ETABLI_POLKIT_AGENT

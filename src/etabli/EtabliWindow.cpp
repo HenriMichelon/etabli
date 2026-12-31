@@ -133,6 +133,7 @@ namespace etabli {
               appearance,
               windowStates},
           applications{
+              window,
               sessionWindows,
               windowStates,
               appearance,
@@ -159,6 +160,7 @@ namespace etabli {
         auto barConfiguration = barState ? barState->desktopBar : DesktopBarConfiguration{};
         if (const auto saved = windowStates.load({"session_actions_settings", ""})) {
             barConfiguration.sessionActions = saved->desktopBar.sessionActions;
+            saveExternalSession = saved->saveExternalSession;
         } else if (sessionMode == SessionMode::LOGIN) {
             barConfiguration.sessionActions.set(static_cast<std::size_t>(SessionAction::LOGOUT));
         }
@@ -193,6 +195,9 @@ namespace etabli {
         homeDirectory = getHomeDirectory();
         createDesktopIcons();
         window.activateUiWindow(desktop);
+        subscriptions.subscribe(EXTERNAL_SESSION_RESTORE_INCOMPLETE, [this](const auto &) {
+            showErrorDialog(_T("etabli_save_session"), _T("etabli_restore_external_session_incomplete"));
+        });
         subscriptions.subscribe(TOOL_LAUNCH_FAILED, [this](const auto &event) {
             const auto &failure = event.payload;
             auto message = _T(failure.label);
@@ -476,7 +481,8 @@ namespace etabli {
         }
 
         if (endsSession(action)) {
-            skipAutomaticSessionSave = sessionMode != SessionMode::LOGIN || saveWindowSession();
+            skipAutomaticSessionSave = (sessionMode != SessionMode::LOGIN && !saveExternalSession) ||
+                                       saveWindowSession();
             if (!skipAutomaticSessionSave) {
                 Log::warning("Could not save Établi session before the power action");
             }
@@ -1173,6 +1179,7 @@ namespace etabli {
                 getWorkspace(),
                 getInitialWindowRect(geometry),
                 preferences ? preferences->desktopBar.sessionActions : SessionActionSelection{defaultSessionActionMask},
+                saveExternalSession,
                 appearance);
             sessionWindows.attach(sessionActionsSettings, key);
             const auto save = [this, key](const auto &) {
@@ -1183,6 +1190,18 @@ namespace etabli {
                 sessionActionsSettings->id,
                 save);
             sessionActionsSettings->subscribe(DESKTOP_SESSION_ACTIONS_CHANGED, save);
+            sessionActionsSettings->subscribe(SAVE_EXTERNAL_SESSION_CHANGED, [this, key](const auto &event) {
+                saveExternalSession = event.payload;
+                auto saved = windowStates.save(key, getSessionActionsSettingsWindowState());
+                if (!saveExternalSession) {
+                    applications.cancelExternalRestore();
+                    saved = windowStates.clearExternalSession() && saved;
+                }
+                if (!saved) {
+                    Log::warning("Could not store the external application session preference");
+                    showErrorDialog(_T("etabli_save_session"), _T("etabli_save_session_failed"));
+                }
+            });
             sessionActionsSettings->subscribe(
                 ui::UIEvent::OnClose,
                 sessionActionsSettings->id,
@@ -1202,6 +1221,7 @@ namespace etabli {
         return {
             .rect = sessionActionsSettings->getRect(),
             .desktopBar = {.sessionActions = sessionActionsSettings->getActions()},
+            .saveExternalSession = sessionActionsSettings->savesExternalSession(),
         };
     }
 
@@ -1372,7 +1392,11 @@ namespace etabli {
         std::shared_ptr<ui::Window> focused;
         for (const auto &entry : windowStates.loadSession()) {
             const auto &id = entry.identity.key;
-            if (entry.identity.kind == "screenshot") {
+            if (entry.identity.kind == WindowStateStore::EXTERNAL_APPLICATION_SESSION_KIND) {
+                if (saveExternalSession) {
+                    applications.restoreExternalSession(entry);
+                }
+            } else if (entry.identity.kind == "screenshot") {
                 openScreenshot(entry.state);
                 if (entry.focused) {
                     focused = screenshot;
@@ -1510,6 +1534,9 @@ namespace etabli {
             }
         }
         applications.appendSession(session, focused);
+        if (saveExternalSession) {
+            applications.appendExternalSession(session);
+        }
         if (screenshot) {
             const auto state = getScreenshotState();
             windowStates.save({"screenshot", ""}, state);
