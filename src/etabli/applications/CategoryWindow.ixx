@@ -64,7 +64,9 @@ export namespace etabli {
         void onZoomChanged() override;
         void sortEntries(ui::Table::SortOrder order);
 
-        void activate(const DesktopEntry &entry);
+        void activate(
+            const DesktopEntry &entry,
+            bool inCurrentWindow = false);
 
         int32 selectedTool() const;
         void onNameFilterChanged() override;

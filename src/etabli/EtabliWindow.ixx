@@ -144,13 +144,25 @@ export namespace etabli {
         void updateScreenshotShortcuts();
         void openTrash(std::optional<WindowState> restoredState = {});
         void openSettings(std::optional<WindowState> restoredState = {});
-        void openKeymap(std::optional<WindowState> restoredState = {});
-        void openDesktopSettings(std::optional<WindowState> restoredState = {});
-        void openDesktopBarSettings(std::optional<WindowState> restoredState = {});
+        void openKeymap(
+            std::optional<WindowState> restoredState = {},
+            const SettingsWindowSource &source = {});
+        void openDesktopSettings(
+            std::optional<WindowState> restoredState = {},
+            const SettingsWindowSource &source = {});
+        void openDesktopBarSettings(
+            std::optional<WindowState> restoredState = {},
+            const SettingsWindowSource &source = {});
         WindowState getDesktopBarSettingsWindowState() const;
-        void openDisplaySettings(std::optional<WindowState> restoredState = {});
-        void openInputSettings(std::optional<WindowState> restoredState = {});
-        void openHardwareSettings(std::optional<WindowState> restoredState = {});
+        void openDisplaySettings(
+            std::optional<WindowState> restoredState = {},
+            const SettingsWindowSource &source = {});
+        void openInputSettings(
+            std::optional<WindowState> restoredState = {},
+            const SettingsWindowSource &source = {});
+        void openHardwareSettings(
+            std::optional<WindowState> restoredState = {},
+            const SettingsWindowSource &source = {});
         static WindowState getSettingsCategoryState(const DesktopSettingsHomeWindow &category);
         template <
             class Window,
@@ -159,19 +171,23 @@ export namespace etabli {
             std::shared_ptr<Window> &category,
             const WindowStateKey &key,
             std::optional<WindowState> restoredState,
-            Create create);
+            Create create,
+            const SettingsWindowSource &source);
         template <class Window>
         void openIdleSettings(
             std::shared_ptr<Window> &settings,
             const WindowStateKey &key,
-            std::optional<WindowState> restoredState = {});
+            std::optional<WindowState> restoredState = {},
+            const SettingsWindowSource &source = {});
         void pollDisplaySettings();
         WindowState getDisplaySettingsWindowState() const;
         WindowState getInputSettingsWindowState() const;
         void openSessionActionsSettings(std::optional<WindowState> restoredState = {});
         WindowState getSessionActionsSettingsWindowState() const;
         void openDateTimeSettings(std::optional<WindowState> restoredState = {});
-        void openEtabliSettings(std::optional<WindowState> restoredState = {});
+        void openEtabliSettings(
+            std::optional<WindowState> restoredState = {},
+            const SettingsWindowSource &source = {});
         WindowState getEtabliSettingsWindowState() const;
         WindowState getDateTimeSettingsWindowState() const;
         WindowState getSettingsWindowState() const;

@@ -21,15 +21,17 @@ import etabli.window_event;
 
 namespace etabli {
     namespace {
-        void openEntry(int32 index) {
+        void openEntry(
+            int32 index,
+            const SettingsWindowSource &source = {}) {
             if (index == 0) {
-                ctx().events.push(OPEN_KEYMAP);
+                ctx().events.push(OPEN_KEYMAP, source);
             } else if (index == 1) {
-                ctx().events.push(OPEN_DESKTOP_SETTINGS);
+                ctx().events.push(OPEN_DESKTOP_SETTINGS, source);
             } else if (index == 2) {
-                ctx().events.push(OPEN_ETABLI_SETTINGS);
+                ctx().events.push(OPEN_ETABLI_SETTINGS, source);
             } else if (index == 3) {
-                ctx().events.push(OPEN_HARDWARE_SETTINGS);
+                ctx().events.push(OPEN_HARDWARE_SETTINGS, source);
             }
         }
     }
@@ -63,9 +65,16 @@ namespace etabli {
         table->setHandCursorEnabled(true);
 
         const auto connect = [this](const ui::Widget &view) {
-            subscribe(ui::UIEvent::OnClickItem, view.id, [](const auto &event) {
+            subscribe(ui::UIEvent::OnClickItem, view.id, [this](const auto &event) {
                 if (event.payload.item) {
-                    openEntry(event.payload.item->template getUserData<int32>());
+                    const auto command = Keymap::instance().matchClick(
+                        ShortcutContext::FILE_SELECTION,
+                        event.payload.modifiers);
+                    openEntry(
+                        event.payload.item->template getUserData<int32>(),
+                        command == ShortcutCommand::OPEN_IN_CURRENT_WINDOW
+                            ? std::static_pointer_cast<ui::FloatingWindow>(shared_from_this())
+                            : nullptr);
                 }
             });
         };

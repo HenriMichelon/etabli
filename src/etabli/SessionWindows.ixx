@@ -38,7 +38,11 @@ export namespace etabli {
             const std::shared_ptr<ui::FloatingWindow> &content,
             const WindowStateKey &identity,
             std::optional<WindowSize> parentClientSize = std::nullopt,
-            std::optional<WindowState> locationGeometry = std::nullopt) {
+            std::optional<WindowState> locationGeometry = std::nullopt,
+            const std::shared_ptr<ui::FloatingWindow> &source = {}) {
+            if (source && source->isAttached() && !source->isClosing() && replace(content, identity, source)) {
+                return;
+            }
             if (configuration.role != NativeWindowRole::DESKTOP) {
                 desktop.addUiWindow(content);
                 return;
@@ -84,17 +88,7 @@ export namespace etabli {
                 native->setUiDefaultFontSdfThreshold(*threshold);
             }
             native->setUiDefaultFontSdfEdgeWidth(appearance.getFontSdfEdgeWidth());
-            content->useNativeFrame();
-            if (const auto workbench = std::dynamic_pointer_cast<WorkbenchWindow>(content)) {
-                workbench->setReferencePixelWidth(VECTOR_2D_SCREEN_SIZE / std::max(1, desktopSize.width));
-            }
-            native->fitUiWindowToCanvas(content);
-            native->addUiWindow(content);
-            native->setCloseRequestHandler([weak = std::weak_ptr{content}] {
-                if (const auto window = weak.lock(); window && !window->isClosing()) {
-                    window->requestClose();
-                }
-            });
+            attachNative(*native, content);
             hosts.push_back({std::move(key), content, std::move(native), config.size});
         }
 
@@ -104,7 +98,7 @@ export namespace etabli {
             if (content->isAttached() && !content->isClosing()) {
                 auto &native = content->getNativeWindow();
                 native.activateUiWindow(content);
-                if (&native != &desktop) {
+                if (&native != &desktop && &native != source) {
                     native.activateFrom(source ? *source : desktop);
                 }
                 lastActive = content;
@@ -162,6 +156,49 @@ export namespace etabli {
         std::vector<SessionWindowHost> hosts;
         std::weak_ptr<ui::Window> lastActive;
         std::optional<MouseCursor> mouseCursorOverride;
+
+        bool replace(
+            const std::shared_ptr<ui::FloatingWindow> &content,
+            const WindowStateKey &identity,
+            const std::shared_ptr<ui::FloatingWindow> &source) {
+            auto &native = source->getNativeWindow();
+            if (&native == &desktop) {
+                content->setRect(source->getRect());
+                desktop.addUiWindow(content);
+                source->requestClose();
+                return true;
+            }
+
+            const auto host = std::ranges::find(hosts, source, &SessionWindowHost::content);
+            if (host == hosts.end()) {
+                return false;
+            }
+
+            rememberNormalSize(*host);
+            saveGeometry(*host);
+            attachNative(native, content);
+            native.setTitle(content->getTitle());
+            host->key = {"wayland_" + identity.kind, identity.key};
+            host->content = content;
+            source->requestClose();
+            return true;
+        }
+
+        void attachNative(
+            NativeWindow &native,
+            const std::shared_ptr<ui::FloatingWindow> &content) {
+            content->useNativeFrame();
+            if (const auto workbench = std::dynamic_pointer_cast<WorkbenchWindow>(content)) {
+                workbench->setReferencePixelWidth(VECTOR_2D_SCREEN_SIZE / std::max(1, desktop.getClientSize().width));
+            }
+            native.fitUiWindowToCanvas(content);
+            native.addUiWindow(content);
+            native.setCloseRequestHandler([weak = std::weak_ptr{content}] {
+                if (const auto window = weak.lock(); window && !window->isClosing()) {
+                    window->requestClose();
+                }
+            });
+        }
 
         static void rememberNormalSize(SessionWindowHost &host) {
             if (!host.window->isMaximized()) {

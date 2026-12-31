@@ -1,6 +1,7 @@
 export module etabli.app.applications;
 
 import std;
+import etabli.ui.floating_window;
 import etabli.app.applications.category_window;
 import etabli.app.applications.events;
 import etabli.app.applications.tool_catalog;
@@ -86,7 +87,8 @@ export namespace etabli {
         std::shared_ptr<ui::Window> openCategory(
             const std::string &id,
             std::optional<WindowState> restoredState = {},
-            NativeWindow *source = nullptr);
+            NativeWindow *source = nullptr,
+            const std::shared_ptr<ui::FloatingWindow> &replaceSource = {});
         void activateCategory(
             std::string_view id,
             NativeWindow *source = nullptr);

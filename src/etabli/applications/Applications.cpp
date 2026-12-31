@@ -45,7 +45,11 @@ namespace etabli {
         });
         subscriptions.subscribe(OPEN_CATEGORY, [this](const auto &event) {
             const auto &request = event.payload;
-            openCategory(request.id, {}, request.source ? this->windows.find(*request.source) : nullptr);
+            openCategory(
+                request.id,
+                {},
+                request.source ? this->windows.find(*request.source) : nullptr,
+                request.replaceSource);
         });
         subscriptions.subscribe(LAUNCH_TOOL, [this](const auto &event) { launch(event.payload); });
         subscriptions.subscribe(SHOW_WAIT_CURSOR, [this](const auto &) { showWaitCursor(); });
@@ -390,7 +394,8 @@ namespace etabli {
     std::shared_ptr<ui::Window> Applications::openCategory(
         const std::string &id,
         std::optional<WindowState> restoredState,
-        NativeWindow *source) {
+        NativeWindow *source,
+        const std::shared_ptr<ui::FloatingWindow> &replaceSource) {
         const auto open = std::ranges::find(categories, std::string_view{id}, &CategoryWindow::getCategoryId);
         if (open != categories.end()) {
             activateCategory(id, source);
@@ -425,7 +430,7 @@ namespace etabli {
             saved && saved->showHiddenFiles,
             appearance);
         category->setDefaultKeyboardCloseEnabled(false);
-        windows.attach(category, {std::string{SESSION_KIND}, id});
+        windows.attach(category, {std::string{SESSION_KIND}, id}, {}, {}, replaceSource);
         if (saved) {
             category->setScrollPosition(saved->scrollPosition);
         }

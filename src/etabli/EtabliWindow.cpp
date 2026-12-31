@@ -99,14 +99,15 @@ namespace etabli {
     void EtabliWindow::openIdleSettings(
         std::shared_ptr<Window> &settings,
         const WindowStateKey &key,
-        std::optional<WindowState> restoredState) {
+        std::optional<WindowState> restoredState,
+        const SettingsWindowSource &source) {
         if (sessionMode != SessionMode::LOGIN) {
             return;
         }
         if (!settings) {
             const auto saved = restoredState ? restoredState : windowStates.load(key);
             settings = std::make_shared<Window>(getWorkspace(), getInitialWindowRect(saved), appearance);
-            sessionWindows.attach(settings, key);
+            sessionWindows.attach(settings, key, {}, {}, source);
             const auto save = [this, key, &settings](const auto &) {
                 windowStates.save(key, {.rect = settings->getRect()});
             };
@@ -215,20 +216,32 @@ namespace etabli {
         subscriptions.subscribe(OPEN_DIRECTORY, [this](const auto &event) { openDirectory(event.payload); });
         subscriptions.subscribe(OPEN_TRASH, [this](const auto &) { openTrash(); });
         subscriptions.subscribe(OPEN_SETTINGS, [this](const auto &) { openSettings(); });
-        subscriptions.subscribe(OPEN_KEYMAP, [this](const auto &) { openKeymap(); });
+        subscriptions.subscribe(OPEN_KEYMAP, [this](const auto &event) { openKeymap({}, event.payload); });
         subscriptions.subscribe(OPEN_SCREENSHOT, [this](const auto &) { openScreenshot(); });
-        subscriptions.subscribe(OPEN_DESKTOP_SETTINGS, [this](const auto &) { openDesktopSettings(); });
-        subscriptions.subscribe(OPEN_ETABLI_SETTINGS, [this](const auto &) { openEtabliSettings(); });
-        subscriptions.subscribe(OPEN_DISPLAY_SETTINGS, [this](const auto &) { openDisplaySettings(); });
-        subscriptions.subscribe(OPEN_INPUT_SETTINGS, [this](const auto &) { openInputSettings(); });
-        subscriptions.subscribe(OPEN_HARDWARE_SETTINGS, [this](const auto &) { openHardwareSettings(); });
-        subscriptions.subscribe(OPEN_POWER_SETTINGS, [this](const auto &) {
-            openIdleSettings(powerSettings, {"power_settings", ""});
+        subscriptions.subscribe(OPEN_DESKTOP_SETTINGS, [this](const auto &event) {
+            openDesktopSettings({}, event.payload);
         });
-        subscriptions.subscribe(OPEN_LOCK_SCREEN_SETTINGS, [this](const auto &) {
-            openIdleSettings(lockScreenSettings, {"lock_screen_settings", ""});
+        subscriptions.subscribe(OPEN_ETABLI_SETTINGS, [this](const auto &event) {
+            openEtabliSettings({}, event.payload);
         });
-        subscriptions.subscribe(OPEN_DESKTOP_BAR_SETTINGS, [this](const auto &) { openDesktopBarSettings(); });
+        subscriptions.subscribe(OPEN_DISPLAY_SETTINGS, [this](const auto &event) {
+            openDisplaySettings({}, event.payload);
+        });
+        subscriptions.subscribe(OPEN_INPUT_SETTINGS, [this](const auto &event) {
+            openInputSettings({}, event.payload);
+        });
+        subscriptions.subscribe(OPEN_HARDWARE_SETTINGS, [this](const auto &event) {
+            openHardwareSettings({}, event.payload);
+        });
+        subscriptions.subscribe(OPEN_POWER_SETTINGS, [this](const auto &event) {
+            openIdleSettings(powerSettings, {"power_settings", ""}, {}, event.payload);
+        });
+        subscriptions.subscribe(OPEN_LOCK_SCREEN_SETTINGS, [this](const auto &event) {
+            openIdleSettings(lockScreenSettings, {"lock_screen_settings", ""}, {}, event.payload);
+        });
+        subscriptions.subscribe(OPEN_DESKTOP_BAR_SETTINGS, [this](const auto &event) {
+            openDesktopBarSettings({}, event.payload);
+        });
         subscriptions.subscribe(OPEN_SESSION_ACTIONS_SETTINGS, [this](const auto &) { openSessionActionsSettings(); });
         subscriptions.subscribe(OPEN_DATE_TIME_SETTINGS, [this](const auto &) { openDateTimeSettings(); });
         subscriptions.subscribe(KeyEvent::GLOBAL_SHORTCUT, [this](const auto &signal) {
@@ -938,7 +951,9 @@ namespace etabli {
         sessionWindows.activate(settings);
     }
 
-    void EtabliWindow::openKeymap(std::optional<WindowState> restoredState) {
+    void EtabliWindow::openKeymap(
+        std::optional<WindowState> restoredState,
+        const SettingsWindowSource &source) {
         if (!keymapSettings) {
             const auto saved = restoredState ? restoredState : windowStates.load({"keymap", ""});
             keymapSettings = std::make_shared<KeymapWindow>(
@@ -946,7 +961,7 @@ namespace etabli {
                 getInitialWindowRect(saved),
                 saved ? saved->selection : std::string{},
                 appearance);
-            sessionWindows.attach(keymapSettings, {"keymap", ""});
+            sessionWindows.attach(keymapSettings, {"keymap", ""}, {}, {}, source);
             keymapSettings->subscribe(ui::UIEvent::OnClose, keymapSettings->id, [this](const auto &) {
                 windowStates.save({"keymap", ""}, getKeymapWindowState());
                 const auto closing = std::exchange(keymapSettings, {});
@@ -980,12 +995,13 @@ namespace etabli {
         std::shared_ptr<Window> &category,
         const WindowStateKey &key,
         std::optional<WindowState> restoredState,
-        Create create) {
+        Create create,
+        const SettingsWindowSource &source) {
         if (!category) {
             const auto saved = restoredState ? restoredState : windowStates.load(key);
             category = create(saved);
             category->setDefaultKeyboardCloseEnabled(false);
-            sessionWindows.attach(category, key);
+            sessionWindows.attach(category, key, {}, {}, source);
             if (saved) {
                 category->setScrollPosition(saved->scrollPosition);
             }
@@ -1003,7 +1019,9 @@ namespace etabli {
         sessionWindows.activate(category);
     }
 
-    void EtabliWindow::openDesktopSettings(std::optional<WindowState> restoredState) {
+    void EtabliWindow::openDesktopSettings(
+        std::optional<WindowState> restoredState,
+        const SettingsWindowSource &source) {
         openSettingsCategory(
             desktopSettingsHome,
             {"desktop_settings_home", ""},
@@ -1018,10 +1036,13 @@ namespace etabli {
                     sessionMode != SessionMode::APPLICATION,
                     appearance,
                     sessionMode == SessionMode::LOGIN);
-            });
+            },
+            source);
     }
 
-    void EtabliWindow::openHardwareSettings(std::optional<WindowState> restoredState) {
+    void EtabliWindow::openHardwareSettings(
+        std::optional<WindowState> restoredState,
+        const SettingsWindowSource &source) {
         if (sessionMode != SessionMode::LOGIN) {
             return;
         }
@@ -1037,10 +1058,13 @@ namespace etabli {
                     saved ? saved->zoom : 1.0f,
                     saved && saved->showHiddenFiles,
                     appearance);
-            });
+            },
+            source);
     }
 
-    void EtabliWindow::openEtabliSettings(std::optional<WindowState> restoredState) {
+    void EtabliWindow::openEtabliSettings(
+        std::optional<WindowState> restoredState,
+        const SettingsWindowSource &source) {
         if (!etabliSettings) {
             const WindowStateKey key{"etabli_settings", ""};
             const auto saved = restoredState ? restoredState : windowStates.load(key);
@@ -1048,7 +1072,7 @@ namespace etabli {
                 getWorkspace(),
                 getInitialWindowRect(saved),
                 appearance);
-            sessionWindows.attach(etabliSettings, key);
+            sessionWindows.attach(etabliSettings, key, {}, {}, source);
             const auto save = [this, key](const auto &) { windowStates.save(key, getEtabliSettingsWindowState()); };
             etabliSettings->subscribe(ui::FloatingWindow::OnGeometryCommitted, etabliSettings->id, save);
             etabliSettings->subscribe(ui::UIEvent::OnClose, etabliSettings->id, [this, save](const auto &event) {
@@ -1062,7 +1086,9 @@ namespace etabli {
 
     WindowState EtabliWindow::getEtabliSettingsWindowState() const { return {.rect = etabliSettings->getRect()}; }
 
-    void EtabliWindow::openDesktopBarSettings(std::optional<WindowState> restoredState) {
+    void EtabliWindow::openDesktopBarSettings(
+        std::optional<WindowState> restoredState,
+        const SettingsWindowSource &source) {
         if (!desktopBarSettings) {
             const WindowStateKey key{"desktop_bar_settings", ""};
             const auto saved = windowStates.load(key);
@@ -1073,7 +1099,7 @@ namespace etabli {
                 getInitialWindowRect(geometry),
                 preferences ? preferences->desktopBar : DesktopBarConfiguration{},
                 appearance);
-            sessionWindows.attach(desktopBarSettings, key);
+            sessionWindows.attach(desktopBarSettings, key, {}, {}, source);
             const auto save = [this, key](const auto &) { windowStates.save(key, getDesktopBarSettingsWindowState()); };
             desktopBarSettings->subscribe(ui::FloatingWindow::OnGeometryCommitted, desktopBarSettings->id, save);
             desktopBarSettings->subscribe(DESKTOP_BAR_CONFIGURATION_CHANGED, save);
@@ -1093,7 +1119,9 @@ namespace etabli {
         return {.rect = desktopBarSettings->getRect(), .desktopBar = desktopBarSettings->getConfiguration()};
     }
 
-    void EtabliWindow::openDisplaySettings(std::optional<WindowState> restoredState) {
+    void EtabliWindow::openDisplaySettings(
+        std::optional<WindowState> restoredState,
+        const SettingsWindowSource &source) {
         if (sessionMode == SessionMode::APPLICATION) {
             return;
         }
@@ -1105,7 +1133,7 @@ namespace etabli {
                 getInitialWindowRect(saved),
                 saved ? saved->selection : std::string{},
                 appearance);
-            sessionWindows.attach(displaySettings, key);
+            sessionWindows.attach(displaySettings, key, {}, {}, source);
             const auto save = [this, key](const auto &) { windowStates.save(key, getDisplaySettingsWindowState()); };
             displaySettings->subscribe(ui::FloatingWindow::OnGeometryCommitted, displaySettings->id, save);
             displaySettings->subscribe(DisplaySettingsWindow::OnSelectionChanged, displaySettings->id, save);
@@ -1118,7 +1146,9 @@ namespace etabli {
         sessionWindows.activate(displaySettings);
     }
 
-    void EtabliWindow::openInputSettings(std::optional<WindowState> restoredState) {
+    void EtabliWindow::openInputSettings(
+        std::optional<WindowState> restoredState,
+        const SettingsWindowSource &source) {
         if (sessionMode != SessionMode::LOGIN) {
             return;
         }
@@ -1130,7 +1160,7 @@ namespace etabli {
                 getInitialWindowRect(saved),
                 saved ? saved->selection : std::string{},
                 appearance);
-            sessionWindows.attach(inputSettings, key);
+            sessionWindows.attach(inputSettings, key, {}, {}, source);
             const auto save = [this, key](const auto &) { windowStates.save(key, getInputSettingsWindowState()); };
             inputSettings->subscribe(ui::FloatingWindow::OnGeometryCommitted, inputSettings->id, save);
             inputSettings->subscribe(InputSettingsWindow::OnSelectionChanged, inputSettings->id, save);

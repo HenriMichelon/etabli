@@ -1,6 +1,7 @@
 export module etabli.app.applications.events;
 
 import std;
+import etabli.ui.floating_window;
 import etabli.event_manager;
 import etabli.types;
 
@@ -18,6 +19,7 @@ export namespace etabli {
     struct OpenCategoryRequest {
         std::string id;
         std::optional<unique_id> source;
+        std::shared_ptr<ui::FloatingWindow> replaceSource{};
     };
 
     inline constexpr Event<ApplicationFavoriteRequest> SET_APPLICATION_FAVORITE{};

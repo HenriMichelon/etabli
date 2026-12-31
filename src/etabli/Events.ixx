@@ -1,6 +1,7 @@
 export module etabli.app.events;
 
 import std;
+import etabli.ui.floating_window;
 import etabli.app.desktop_bar_item;
 import etabli.app.session_actions;
 import etabli.app.window_state_store;
@@ -20,25 +21,27 @@ export namespace etabli {
         std::optional<unique_id> sourceWindowId{};
     };
 
+    using SettingsWindowSource = std::shared_ptr<ui::FloatingWindow>;
+
     inline constexpr Event<DirectoryRequest> OPEN_DIRECTORY{};
     inline constexpr Event<> SHOW_WAIT_CURSOR{};
     inline constexpr Event<> OPEN_TRASH{};
     inline constexpr Event<> OPEN_SETTINGS{};
     inline constexpr Event<> OPEN_SCREENSHOT{};
-    inline constexpr Event<> OPEN_KEYMAP{};
-    inline constexpr Event<> OPEN_DESKTOP_SETTINGS{};
-    inline constexpr Event<> OPEN_ETABLI_SETTINGS{};
+    inline constexpr Event<SettingsWindowSource> OPEN_KEYMAP{};
+    inline constexpr Event<SettingsWindowSource> OPEN_DESKTOP_SETTINGS{};
+    inline constexpr Event<SettingsWindowSource> OPEN_ETABLI_SETTINGS{};
     inline constexpr Event<std::string> REQUEST_THEME_CHANGE{};
     inline constexpr Event<> THEME_CHANGE_FAILED{};
     inline constexpr Event<std::string> REQUEST_LANGUAGE_CHANGE{};
     inline constexpr Event<> LANGUAGE_CHANGE_FAILED{};
     inline constexpr Event<> OPEN_DATE_TIME_SETTINGS{};
-    inline constexpr Event<> OPEN_DESKTOP_BAR_SETTINGS{};
-    inline constexpr Event<> OPEN_DISPLAY_SETTINGS{};
-    inline constexpr Event<> OPEN_INPUT_SETTINGS{};
-    inline constexpr Event<> OPEN_HARDWARE_SETTINGS{};
-    inline constexpr Event<> OPEN_POWER_SETTINGS{};
-    inline constexpr Event<> OPEN_LOCK_SCREEN_SETTINGS{};
+    inline constexpr Event<SettingsWindowSource> OPEN_DESKTOP_BAR_SETTINGS{};
+    inline constexpr Event<SettingsWindowSource> OPEN_DISPLAY_SETTINGS{};
+    inline constexpr Event<SettingsWindowSource> OPEN_INPUT_SETTINGS{};
+    inline constexpr Event<SettingsWindowSource> OPEN_HARDWARE_SETTINGS{};
+    inline constexpr Event<SettingsWindowSource> OPEN_POWER_SETTINGS{};
+    inline constexpr Event<SettingsWindowSource> OPEN_LOCK_SCREEN_SETTINGS{};
     inline constexpr Event<> OPEN_SESSION_ACTIONS_SETTINGS{};
     inline constexpr Event<SessionActionSelection> DESKTOP_SESSION_ACTIONS_CHANGED{};
     inline constexpr Event<bool> SAVE_EXTERNAL_SESSION_CHANGED{};

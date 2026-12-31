@@ -63,9 +63,16 @@ namespace etabli {
         iconGrid->setHandCursorEnabled(true);
         table->setHandCursorEnabled(true);
 
-        const auto open = [](const auto &event) {
+        const auto open = [this](const auto &event) {
             if (event.payload.item) {
-                ctx().events.push(*event.payload.item->template getUserData<const Event<> *>());
+                const auto command = Keymap::instance().matchClick(
+                    ShortcutContext::FILE_SELECTION,
+                    event.payload.modifiers);
+                ctx().events.push(
+                    *event.payload.item->template getUserData<const Event<SettingsWindowSource> *>(),
+                    command == ShortcutCommand::OPEN_IN_CURRENT_WINDOW
+                        ? std::static_pointer_cast<ui::FloatingWindow>(shared_from_this())
+                        : nullptr);
             }
         };
         subscribe(ui::UIEvent::OnClickItem, iconGrid->id, open);
@@ -144,7 +151,7 @@ namespace etabli {
 
     void DesktopSettingsHomeWindow::openEntry(int32 index) const {
         if (index >= 0 && static_cast<std::size_t>(index) < entries.size()) {
-            ctx().events.push(*entries[index].open);
+            ctx().events.push(*entries[index].open, {});
         }
     }
 }

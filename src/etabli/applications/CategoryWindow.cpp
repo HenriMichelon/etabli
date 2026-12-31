@@ -142,7 +142,12 @@ namespace etabli {
         const auto connect = [this](const ui::Widget &view) {
             subscribe(ui::UIEvent::OnClickItem, view.id, [this](const auto &event) {
                 if (event.payload.item) {
-                    activate(event.payload.item->template getUserData<DesktopEntry>());
+                    const auto command = Keymap::instance().matchClick(
+                        ShortcutContext::FILE_SELECTION,
+                        event.payload.modifiers);
+                    activate(
+                        event.payload.item->template getUserData<DesktopEntry>(),
+                        command == ShortcutCommand::OPEN_IN_CURRENT_WINDOW);
                 }
             });
             subscribe(ui::UIEvent::OnMouseDown, view.id, [this](const auto &event) {
@@ -251,11 +256,17 @@ namespace etabli {
         return false;
     }
 
-    void CategoryWindow::activate(const DesktopEntry &entry) {
+    void CategoryWindow::activate(
+        const DesktopEntry &entry,
+        bool inCurrentWindow) {
         if (entry.kind == DesktopEntryKind::TOOL) {
             ctx().events.push(LAUNCH_TOOL, entry.id);
             return;
         }
-        ctx().events.push(OPEN_CATEGORY, {entry.id, getNativeWindow().id});
+        ctx().events.push(
+            OPEN_CATEGORY,
+            {entry.id,
+             getNativeWindow().id,
+             inCurrentWindow ? std::static_pointer_cast<ui::FloatingWindow>(shared_from_this()) : nullptr});
     }
 }

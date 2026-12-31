@@ -1,6 +1,7 @@
 export module etabli.app.desktop_settings_home_window;
 
 import std;
+import etabli.app.events;
 import etabli.app.theme;
 import etabli.app.workbench_window;
 import etabli.event_manager;
@@ -33,7 +34,7 @@ export namespace etabli {
         struct Entry {
             std::string label;
             const char *icon;
-            const Event<> *open;
+            const Event<SettingsWindowSource> *open;
         };
 
         std::vector<Entry> entries;
