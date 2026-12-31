@@ -9,6 +9,8 @@ which takes its roots from the 1996 [nmo-sdk project UI](https://github.com/Henr
 
 ## Établi
 
+![etablie](docs/images/etabli-1.png)
+
 - **Application launcher** for browsing and opening installed applications.
 - **Desktop bar** with access to applications, the clock, and session controls.
 - **File management** for browsing folders, organizing files, and restoring items from the trash.
