@@ -323,6 +323,10 @@ export namespace etabli::ui {
         void setSelectedIndices(std::set<int32> indices);
         int32 getSelectedRow() const { return selectedRow; }
         void setSelectedRow(int32 row);
+        void clearSelection();
+        int32 getRowAt(
+            float x,
+            float y) const;
         int32 getModelRowCount() const { return modelRowCount; }
 
         void onResize() override;

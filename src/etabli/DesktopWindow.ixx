@@ -16,6 +16,9 @@ export namespace etabli {
     private:
         std::vector<std::weak_ptr<ui::DesktopIcon>> navigationIcons;
 
+        void onPointerClick(
+            float x,
+            float y) override;
         bool onShortcutKey(const Key &key) override;
     };
 }

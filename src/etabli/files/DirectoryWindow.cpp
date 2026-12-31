@@ -336,6 +336,7 @@ namespace etabli {
             return;
         }
         saveState();
+        clearNameFilter();
         history.resize(history.empty() ? 0 : historyIndex + 1);
         history.push_back(std::move(target));
         historyIndex = history.size() - 1;
@@ -683,6 +684,10 @@ namespace etabli {
 
     bool DirectoryWindow::onShortcutKey(const Key &key) {
         if (hasNameFilterFocus()) {
+            if (Keymap::instance().match(ShortcutContext::FILE_SELECTION, key) == ShortcutCommand::OPEN) {
+                runAction(Action::OPEN);
+                return true;
+            }
             return WorkbenchWindow::onShortcutKey(key);
         }
         if (key.code == KeyCode::backspace && !key.modifiers.ctrl && !key.modifiers.shift && !key.modifiers.alt &&

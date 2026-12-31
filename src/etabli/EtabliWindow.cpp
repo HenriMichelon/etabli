@@ -552,7 +552,9 @@ namespace etabli {
 
     void EtabliWindow::createDesktopIcons() {
         const auto &layout = appearance.getLayout();
+        desktop->getWidget().setFocusChildrenOnBackgroundClick(false);
         const auto surface = desktop->create<ui::Panel>(ui::Alignment::FILL);
+        surface->setFocusChildrenOnBackgroundClick(false);
         surface->setDrawBackground(false);
         const auto iconDirectory = getResourceDirectory() / "icons";
         Point2D nextPosition{layout.desktopPadding, layout.desktopPadding};

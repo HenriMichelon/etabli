@@ -282,6 +282,8 @@ export namespace etabli::ui {
          * Returns true if the widget accepts the keyboard focus.
          */
         bool isFocusable() const { return allowFocus; }
+        bool isMouseMoveOnFocus() const { return mouseMoveOnFocus; }
+        void setFocusChildrenOnBackgroundClick(bool enabled) { focusChildrenOnBackgroundClick = enabled; }
 
         /**
          * Returns true if the widget is part of the focus cycle.
@@ -865,6 +867,7 @@ export namespace etabli::ui {
         bool overlap{false};
         bool focused{false};
         bool allowFocus{false};
+        bool focusChildrenOnBackgroundClick{true};
         bool tabStop{true};
         bool allowChildren{true};
         bool drawBackground{true};
@@ -938,7 +941,5 @@ export namespace etabli::ui {
         uint32 redraw(uint32 layer);
 
         void setStyle(Style *style) { this->style = style; }
-
-        bool isMouseMoveOnFocus() const { return mouseMoveOnFocus; }
     };
 }

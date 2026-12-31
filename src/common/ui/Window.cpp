@@ -8,6 +8,7 @@ import etabli.renderers.vector_2d;
 import etabli.resources.font;
 import etabli.ui.event;
 import etabli.ui.panel;
+import etabli.window_event;
 
 namespace etabli::ui {
 
@@ -265,6 +266,9 @@ namespace etabli::ui {
         }
         if (!consumed) {
             consumed |= onMouseDown(B, X, Y);
+        }
+        if (B != MouseButton::wheel) {
+            onPointerClick(X, Y);
         }
         if (!consumed) {
             ctx().events.push(UIEvent::OnMouseDown, {.button = B, .x = X, .y = Y}, id);

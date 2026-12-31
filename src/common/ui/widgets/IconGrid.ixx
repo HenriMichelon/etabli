@@ -45,6 +45,9 @@ export namespace etabli::ui {
         int32 getSelectedIndex() const { return selected; }
         int32 getItemCount() const { return static_cast<int32>(items.size()); }
         void setSelectedIndex(int32 index);
+        int32 getItemAt(
+            float x,
+            float y) const;
 
         void onAttach() override;
         void onResize() override;

@@ -352,6 +352,10 @@ export namespace etabli::ui {
          */
         virtual bool onKeyUp(KeyCode key) { return false; }
 
+        virtual void onPointerClick(
+            float x,
+            float y) {}
+
         /**
          * Event called when a mouse button was pressed inside the Window.
          * @param button The mouse button.

@@ -13,6 +13,18 @@ namespace etabli {
         navigationIcons.push_back(icon);
     }
 
+    void DesktopWindow::onPointerClick(
+        float x,
+        float y) {
+        const auto hitIcon = std::ranges::any_of(navigationIcons, [x, y](const auto &candidate) {
+            const auto icon = candidate.lock();
+            return icon && icon->isVisible() && icon->isEnabled() && icon->getRect().contains(x, y);
+        });
+        if (!hitIcon && std::dynamic_pointer_cast<ui::DesktopIcon>(getFocusedWidget())) {
+            clearFocusedWidget();
+        }
+    }
+
     bool DesktopWindow::onShortcutKey(const Key &key) {
         const auto horizontal = key.code == KeyCode::left || key.code == KeyCode::right;
         const auto vertical = key.code == KeyCode::up || key.code == KeyCode::down;

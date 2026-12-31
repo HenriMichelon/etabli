@@ -236,6 +236,19 @@ namespace etabli::ui {
         return true;
     }
 
+    int32 IconGrid::getItemAt(
+        float x,
+        float y) const {
+        if (!isEnabled() || !isVisible() || !getRect().contains(x, y)) {
+            return NO_ITEM;
+        }
+        const auto hit = std::ranges::find_if(visibleIcons, [x, y](const auto &icon) {
+            return icon->getRect().contains(x, y);
+        });
+        return hit == visibleIcons.end() ? NO_ITEM
+                                         : firstRow * columns + static_cast<int32>(hit - visibleIcons.begin());
+    }
+
     bool IconGrid::eventMouseDown(
         MouseButton button,
         float x,
@@ -250,11 +263,8 @@ namespace etabli::ui {
         if (button != MouseButton::left && button != MouseButton::right) {
             return false;
         }
-        const auto hit = std::ranges::find_if(visibleIcons, [x, y](const auto &icon) {
-            return icon->getRect().contains(x, y);
-        });
-        const auto icon = hit == visibleIcons.end() ? nullptr : *hit;
-        const auto index = icon ? firstRow * columns + static_cast<int32>(hit - visibleIcons.begin()) : NO_ITEM;
+        const auto index = getItemAt(x, y);
+        const auto icon = index == NO_ITEM ? nullptr : visibleIcons[index - firstRow * columns];
         setFocus();
         const auto modifiers = getNativeWindow().getInputModifiers();
         const auto modifiesSelection = multiSelectionEnabled && (modifiers.ctrl || modifiers.shift);

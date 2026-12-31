@@ -822,7 +822,9 @@ namespace etabli::ui {
             refresh();
         }
         if (!consumed) {
-            setFocus();
+            if (allowFocus || focusChildrenOnBackgroundClick) {
+                setFocus();
+            }
             if (!onMouseDown(button, x, y)) {
                 ctx().events.push(UIEvent::OnMouseDown, {.button = button, .x = x, .y = y}, id);
             }

@@ -7,7 +7,7 @@ The project also includes Edit, an IDE built with the same user interface toolki
 Etabli is build with a custom C++ 23 framework and UI derived from [Lyse Engine](https://codeberg.org/LysaEngine/lysa_engine) and [Lysa UI](https://codeberg.org/LysaEngine/lysa_ui)
 which takes its roots from the 1996 [nmo-sdk project UI](https://github.com/HenriMichelon/nmo-sdk).
 
-## Établi features
+## Établi
 
 - **Application launcher** for browsing and opening installed applications.
 - **Desktop bar** with access to applications, the clock, and session controls.
@@ -15,7 +15,7 @@ which takes its roots from the 1996 [nmo-sdk project UI](https://github.com/Henr
 - **Desktop customization** with themes and settings for the desktop and its bar.
 - **Optional Wayland session** on Linux with the Établi compositor.
 
-## Edit features
+## Edit
 
 - **Code editing and navigation** with syntax highlighting, a project file tree, and search across files, text, and symbols.
 - **Project detection** for CMake, Go, Flutter, and Docker Compose.
@@ -24,7 +24,7 @@ which takes its roots from the 1996 [nmo-sdk project UI](https://github.com/Henr
 - **Integrated terminal** for running shell commands alongside the editor.
 - **HTTP client** for sending requests and reviewing responses.
 
-## Building and running Edit
+## Building and running
 
 ### Prerequisites
 
@@ -63,7 +63,7 @@ git clone --recurse-submodules https://codeberg.org/HenriMichelon/etabli.git
 cd etabli
 cmake -S . -B build-debug -G Ninja -DCMAKE_BUILD_TYPE=Debug -DCMAKE_C_COMPILER=clang-22 -DCMAKE_CXX_COMPILER=clang++-22
 cmake --build build-debug --parallel 8
-./build-debug/bin/edit
+./build-debug/bin/etabli
 ```
 
 ### Windows with MSVC
@@ -77,5 +77,5 @@ git clone --recurse-submodules https://codeberg.org/HenriMichelon/etabli.git
 cd etabli
 cmake -S . -B build-debug -G "Visual Studio 17 2022" -A x64
 cmake --build build-debug --config Debug --parallel 4
-.\build-debug\Debug\bin\edit.exe
+.\build-debug\Debug\bin\etabli.exe
 ```

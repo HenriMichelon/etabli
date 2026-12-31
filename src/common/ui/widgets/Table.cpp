@@ -544,6 +544,11 @@ namespace etabli::ui {
 
     void Table::setSelectedRow(int32 row) { selectRow(row, {}); }
 
+    void Table::clearSelection() {
+        clickedRow = NO_ROW;
+        setSelectedRow(NO_ROW);
+    }
+
     void Table::setSelectedIndices(std::set<int32> indices) {
         if (!rowScroll || !multiSelectionEnabled) {
             return;
@@ -576,6 +581,17 @@ namespace etabli::ui {
         }
     }
 
+    int32 Table::getRowAt(
+        float x,
+        float y) const {
+        if (!rowScroll || !isEnabled() || !isVisible() || !grid->getRect().contains(x, y)) {
+            return NO_ROW;
+        }
+        const auto cell = grid->getCellAt(x, y);
+        const auto row = cell ? firstRow + static_cast<int32>(cell->getRow()) : NO_ROW;
+        return row < modelRowCount ? row : NO_ROW;
+    }
+
     bool Table::handleRowMouseDown(
         MouseButton button,
         float x,
@@ -591,8 +607,7 @@ namespace etabli::ui {
             return false;
         }
 
-        const auto cell = grid->getCellAt(x, y);
-        const auto row = cell ? firstRow + static_cast<int32>(cell->getRow()) : NO_ROW;
+        const auto row = getRowAt(x, y);
         setFocus();
         const auto modifiers = getNativeWindow().getInputModifiers();
         const auto modifiesSelection = multiSelectionEnabled && (modifiers.ctrl || modifiers.shift);

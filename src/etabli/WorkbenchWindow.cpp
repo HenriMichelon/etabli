@@ -69,6 +69,7 @@ namespace etabli {
             },
             listView,
             [this](WindowDecorationAction action, const Rect &anchor) {
+                resetItemNavigation();
                 decorationActionAnchor = anchor;
                 switch (action) {
                 case WindowDecorationAction::preferences:
@@ -205,6 +206,31 @@ namespace etabli {
 
     int32 WorkbenchWindow::getSelectedIndex() const {
         return listView ? table->getSelectedRow() : iconGrid->getSelectedIndex();
+    }
+
+    void WorkbenchWindow::onPointerClick(
+        float x,
+        float y) {
+        if (!iconGrid || !table) {
+            return;
+        }
+        const auto hitItem = listView ? table->getRowAt(x, y) != ui::Table::NO_ROW
+                                      : iconGrid->getItemAt(x, y) != ui::IconGrid::NO_ITEM;
+        if (!hitItem) {
+            resetItemNavigation();
+        }
+    }
+
+    void WorkbenchWindow::resetItemNavigation() {
+        if (!iconGrid || !table) {
+            return;
+        }
+        iconGrid->setSelectedIndex(ui::IconGrid::NO_ITEM);
+        table->clearSelection();
+        auto &view = activeView();
+        if (getFocusedWidget().get() == &view && !view.isMouseMoveOnFocus()) {
+            clearFocusedWidget();
+        }
     }
 
     bool WorkbenchWindow::onShortcutKey(const Key &key) {

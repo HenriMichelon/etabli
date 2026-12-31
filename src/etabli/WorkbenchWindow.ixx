@@ -52,6 +52,9 @@ export namespace etabli {
         void setShowHiddenFiles(bool enabled) { showHiddenFiles = enabled; }
         ui::Widget &activeView() const;
         int32 getSelectedIndex() const;
+        void onPointerClick(
+            float x,
+            float y) override;
         bool onShortcutKey(const Key &key) override;
         const std::set<int32> &getSelectedIndices() const;
         void setSelectedIndices(std::set<int32> indices);
@@ -78,6 +81,7 @@ export namespace etabli {
         void openPreferencesPopup();
         void toggleZoomPopup();
         void closeZoomPopup();
+        void resetItemNavigation();
         void updateDecorationSummary();
         void setDecorationSummary(const std::string &summary);
         virtual std::optional<std::uintmax_t> getItemSize(int32) const { return std::nullopt; }
