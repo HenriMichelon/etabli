@@ -641,6 +641,17 @@ namespace etabli::edit {
         if (&focusedWidget != this) {
             return false;
         }
+        const auto key = input.code;
+        const auto ctrl = input.modifiers.ctrl;
+        const auto shift = input.modifiers.shift;
+        const auto alt = input.modifiers.alt;
+        if ((ctrl || shift) && (key == KeyCode::left || key == KeyCode::right) && session != nullptr &&
+            session->isRunning()) {
+            const auto modifier = 1 + static_cast<int>(shift) + 2 * static_cast<int>(alt) + 4 * static_cast<int>(ctrl);
+            send("\x1b[1;" + std::to_string(modifier) + (key == KeyCode::left ? "D" : "C"));
+            clearSelection();
+            return true;
+        }
         const auto command = Keymap::match(ShortcutContext::TAB_NAVIGATION, input);
         if (command != ShortcutCommand::NONE) {
             if (tabBar && tabBar->getCount() > 1) {
@@ -651,10 +662,6 @@ namespace etabli::edit {
             }
             return true;
         }
-        const auto key = input.code;
-        const auto ctrl = input.modifiers.ctrl;
-        const auto shift = input.modifiers.shift;
-        const auto alt = input.modifiers.alt;
         const auto symbol = input.symbol >= U'A' && input.symbol <= U'Z' ? input.symbol + (U'a' - U'A') : input.symbol;
         if (ctrl && shift && (symbol == U'c' || key == KeyCode::c)) {
             copySelection();
@@ -680,11 +687,6 @@ namespace etabli::edit {
         }
 
         const auto prefix = std::string{alt ? "\x1b" : ""};
-        if (ctrl && ((key == KeyCode::left) || (key == KeyCode::right))) {
-            send(prefix + (key == KeyCode::left ? "\x1b[1;5D" : "\x1b[1;5C"));
-            clearSelection();
-            return true;
-        }
         if (const auto sequence = KEY_SEQUENCES.find(key); sequence != KEY_SEQUENCES.end()) {
             const auto &codes = sequence->second;
             send(prefix + (session->getEmulator().isApplicationCursorKeys() ? codes.application : codes.normal));
@@ -819,6 +821,61 @@ namespace etabli::edit {
             });
     }
 
+    bool TerminalPanel::reportMouse(
+        const MouseButton button,
+        const float x,
+        const float y,
+        const bool pressed) const {
+        int code;
+        switch (button) {
+        case MouseButton::left:
+            code = 0;
+            break;
+        case MouseButton::middle:
+            code = 1;
+            break;
+        case MouseButton::right:
+            code = 2;
+            break;
+        case MouseButton::wheel:
+            code = pressed ? 65 : 64;
+            break;
+        default:
+            return false;
+        }
+
+        return sendMouseReport(code, x, y, !pressed && button != MouseButton::wheel);
+    }
+
+    bool TerminalPanel::sendMouseReport(
+        const int code,
+        const float x,
+        const float y,
+        const bool released) const {
+        if (!isEnabled() || !isVisible() || !gridRect.contains(x, y) || session == nullptr || !session->isRunning() ||
+            !session->getEmulator().isMouseTracking()) {
+            return false;
+        }
+        const auto position = positionAt(x, y);
+        const auto column = std::min(position.column + 1, columns);
+        const auto row = position.line - firstDisplayedLine() + 1;
+        const auto modifiers = getNativeWindow().getInputModifiers();
+        const auto modifierBits = 4 * static_cast<int>(modifiers.shift) + 8 * static_cast<int>(modifiers.alt) +
+                                  16 * static_cast<int>(modifiers.ctrl);
+        if (session->getEmulator().isSgrMouseEncoding()) {
+            send(
+                "\x1b[<" + std::to_string(code + modifierBits) + ";" + std::to_string(column) + ";" +
+                std::to_string(row) + (released ? "m" : "M"));
+        } else if (column <= 223 && row <= 223) {
+            std::string report{"\x1b[M"};
+            report += static_cast<char>(32 + (released ? 3 : code) + modifierBits);
+            report += static_cast<char>(32 + column);
+            report += static_cast<char>(32 + row);
+            send(report);
+        }
+        return true;
+    }
+
     bool TerminalPanel::scrollWithWheel(
         const MouseButton button,
         const float x,
@@ -830,24 +887,6 @@ namespace etabli::edit {
         if (!isVisible() || !getRect().contains(x, y)) {
             return false;
         }
-        if (session != nullptr && gridRect.contains(x, y) && session->getEmulator().isMouseTracking()) {
-            const auto position = positionAt(x, y);
-            const auto column = std::min(position.column + 1, columns);
-            const auto row = position.line - firstDisplayedLine() + 1;
-            const auto wheelCode = notches < 0.0f ? 64 : 65;
-            if (session->getEmulator().isSgrMouseEncoding()) {
-                session->write(
-                    "\x1b[<" + std::to_string(wheelCode) + ";" + std::to_string(column) + ";" + std::to_string(row) +
-                    "M");
-            } else if (column <= 223 && row <= 223) {
-                std::string report{"\x1b[M"};
-                report += static_cast<char>(32 + wheelCode);
-                report += static_cast<char>(32 + column);
-                report += static_cast<char>(32 + row);
-                session->write(report);
-            }
-            return true;
-        }
         scrollBar->setValue(scrollBar->getValue() + notches * Theme::TERMINAL_WHEEL_LINES);
         return true;
     }
@@ -856,7 +895,8 @@ namespace etabli::edit {
         const MouseButton button,
         const float x,
         const float y) {
-        if (scrollWithWheel(button, x, y, 1.0f)) {
+        const auto localSelection = button == MouseButton::left && getNativeWindow().getInputModifiers().shift;
+        if ((!localSelection && reportMouse(button, x, y, true)) || scrollWithWheel(button, x, y, 1.0f)) {
             return true;
         }
         if ((button != MouseButton::left) || !isEnabled() || !isVisible()) {
@@ -877,19 +917,20 @@ namespace etabli::edit {
         const MouseButton button,
         const float x,
         const float y) {
-        if (scrollWithWheel(button, x, y, -1.0f)) {
+        if (button == MouseButton::left && selecting) {
+            selecting = false;
             return true;
         }
-        if (button == MouseButton::left) {
-            selecting = false;
-        }
-        return false;
+        return reportMouse(button, x, y, false) || scrollWithWheel(button, x, y, -1.0f);
     }
 
     bool TerminalPanel::onMouseMove(
         const std::uint32_t buttonsState,
         const float x,
         const float y) {
+        if (buttonsState == 0 && session != nullptr && session->getEmulator().isMouseHoverTracking()) {
+            return sendMouseReport(32 + 3, x, y, false);
+        }
         if (selecting && (buttonsState & static_cast<std::uint32_t>(MouseButton::left))) {
             selectionCaret = positionAt(x, y);
             hasSelection = selectionCaret != selectionAnchor;

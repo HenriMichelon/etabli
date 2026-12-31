@@ -94,6 +94,8 @@ export namespace etabli::edit {
 
         auto isMouseTracking() const { return mouseTrackingMode != 0; }
 
+        auto isMouseHoverTracking() const { return mouseTrackingMode == 1003; }
+
         auto isSgrMouseEncoding() const { return sgrMouseEncoding; }
 
         const auto &getTitle() const { return title; }

@@ -187,6 +187,18 @@ export namespace etabli::edit {
             std::size_t line,
             std::size_t column) const;
 
+        bool reportMouse(
+            MouseButton button,
+            float x,
+            float y,
+            bool pressed) const;
+
+        bool sendMouseReport(
+            int code,
+            float x,
+            float y,
+            bool released) const;
+
         bool scrollWithWheel(
             MouseButton button,
             float x,
