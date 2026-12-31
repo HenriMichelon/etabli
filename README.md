@@ -2,9 +2,9 @@
 
 Établi brings the familiar workflow and style of 1990s desktops to Linux and Windows. 
 Open files from desktop icons, launch programs from the applications menu, and switch between windows from the desktop bar. 
-The project also includes Edit, an IDE built with the same user interface toolkit.
+It also includes Edit, an IDE built with the same framework.
 
-This project is built on a custom C++ 23 framework and UI derived from [Lyse Engine](https://codeberg.org/LysaEngine/lysa_engine) and [Lysa UI](https://codeberg.org/LysaEngine/lysa_ui)
+This project is built on a custom C++ 23 framework derived from [Lyse Engine](https://codeberg.org/LysaEngine/lysa_engine) and an UI toolkit derived from [Lysa UI](https://codeberg.org/LysaEngine/lysa_ui)
 which roots dating backs to the original 1996 [UI add-on of the nmo-sdk project](https://github.com/HenriMichelon/nmo-sdk).
 
 The UI's 2D vector rendering is implemented with Vulkan or DirectX 12 through [Vireo RHI](https://codeberg.org/LysaEngine/vireo_rhi).
