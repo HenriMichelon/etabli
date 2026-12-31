@@ -255,7 +255,8 @@ namespace etabli {
         clearView();
         lastSavedWindowRect = getRect();
         savedState = windowStates.load(currentStateKey());
-        const auto state = initialState.value_or(savedState.value_or(WindowState{}));
+        const auto state = initialState.value_or(
+            savedState.value_or(WindowState{.showHiddenFiles = showsHiddenFiles()}));
         initialState.reset();
         if (state.sortColumn >= static_cast<int>(Sort::NAME) && state.sortColumn <= static_cast<int>(Sort::DATE)) {
             sort = static_cast<Sort>(state.sortColumn);
@@ -689,6 +690,10 @@ namespace etabli {
             return true;
         case ShortcutCommand::REFRESH:
             refresh();
+            return true;
+        case ShortcutCommand::TOGGLE_HIDDEN_FILES:
+            setShowHiddenFiles(!showsHiddenFiles());
+            onHiddenFilesChanged();
             return true;
         case ShortcutCommand::OPEN:
             runAction(Action::OPEN);

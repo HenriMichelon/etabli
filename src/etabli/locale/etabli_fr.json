@@ -173,6 +173,7 @@
     "etabli_parent": "Dossier parent",
     "etabli_window_preferences": "Préférences de la fenêtre",
     "etabli_hidden_file": "Fichiers masqués",
+    "etabli_toggle_hidden_files": "Afficher ou masquer les fichiers masqués",
     "etabli_reset_window_preferences": "Réinitialiser",
     "etabli_zoom": "Zoom",
     "etabli_title": "Établi",
