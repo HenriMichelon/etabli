@@ -1,7 +1,6 @@
 export module etabli.edit.status_bar;
 
 import std;
-import vireo;
 import etabli.context;
 import etabli.edit.events;
 import etabli.edit.sources.text_position;
@@ -51,21 +50,14 @@ export namespace etabli::edit {
             fileType->setVisible(false);
             const auto fileTypeSeparator = content->create<ui::VLine>(separatorResource, ui::Alignment::RIGHT);
             fileTypeSeparator->setVisible(false);
-            const auto backend = content->create<ui::Text>(
-                ui::Alignment::LEFTCENTER,
-                getBackendName(window.handles().system));
-            backend->setTextColor(theme.SECONDARY_TEXT_COLOR);
-            const auto messageSeparator = content->create<ui::VLine>(separatorResource, ui::Alignment::LEFT);
             const auto resizeSections =
-                [bar, versionSection, versionSeparator, version, messageSeparator, fileTypeSeparator](
-                    const Theme &appearance) {
+                [bar, versionSection, versionSeparator, version, fileTypeSeparator](const Theme &appearance) {
                     const auto width = appearance.SEPARATOR_WIDTH;
                     const auto padding = appearance.COMPACT_PADDING;
                     const auto separatorWidth = width / bar->getAspectRatio();
                     const auto verticalInset = bar->getWidget().getVBorder() + padding;
                     const auto separatorHeight = std::max(0.0f, bar->getHeight() - 2.0f * verticalInset);
                     versionSeparator->setSize(separatorWidth, separatorHeight);
-                    messageSeparator->setSize(separatorWidth, 0.0f);
                     fileTypeSeparator->setSize(separatorWidth, 0.0f);
                     versionSection->setSize(version->getRequestedWidth() + separatorWidth + 2.0f * padding, 0.0f);
                 };
@@ -82,11 +74,11 @@ export namespace etabli::edit {
                 bar->setHeight(appearance.BAR_HEIGHT);
                 bar->setFontScale(appearance.INTERFACE_FONT_SCALE * appearance.SECONDARY_TEXT_SCALE);
                 content->setPadding(appearance.COMPACT_PADDING);
-                for (const auto &text : {version, fileType, backend, position}) {
+                for (const auto &text : {version, fileType, position}) {
                     text->setTextColor(appearance.SECONDARY_TEXT_COLOR);
                 }
                 const auto resource = "color=" + to_string(appearance.SEPARATOR_COLOR);
-                for (const auto &separator : {versionSeparator, fileTypeSeparator, messageSeparator}) {
+                for (const auto &separator : {versionSeparator, fileTypeSeparator}) {
                     separator->setResource(std::make_shared<ui::StyleResource>(resource));
                     separator->refresh();
                 }
@@ -141,28 +133,5 @@ export namespace etabli::edit {
     private:
         std::shared_ptr<Timer> messageTimer;
         EventSubscriptions subscriptions;
-
-        static const char *getBackendName(const WindowSystem system) {
-            auto presentationSystem = vireo::PresentationSystem::DEFAULT;
-            switch (system) {
-            case WindowSystem::x11:
-                presentationSystem = vireo::PresentationSystem::X11;
-                break;
-            case WindowSystem::wayland:
-                presentationSystem = vireo::PresentationSystem::WAYLAND;
-                break;
-            default:
-                break;
-            }
-
-            switch (ctx().getVireo(presentationSystem).getBackend()) {
-            case vireo::Backend::VULKAN:
-                return "Vulkan";
-            case vireo::Backend::DIRECTX:
-                return "DirectX";
-            default:
-                return "Unknown backend";
-            }
-        }
     };
 }
