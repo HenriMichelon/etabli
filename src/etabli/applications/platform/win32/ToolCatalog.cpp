@@ -172,6 +172,19 @@ namespace etabli {
         }
     }
 
+    std::vector<std::filesystem::path> ToolCatalog::getWatchDirectories() {
+        std::vector<std::filesystem::path> directories;
+        for (const auto *location : {&FOLDERID_Programs, &FOLDERID_CommonPrograms}) {
+            PWSTR value{};
+            const auto result = SHGetKnownFolderPath(*location, KF_FLAG_DONT_VERIFY, nullptr, &value);
+            const std::unique_ptr<wchar_t, decltype(&CoTaskMemFree)> directory{value, CoTaskMemFree};
+            if (SUCCEEDED(result) && directory) {
+                directories.emplace_back(directory.get());
+            }
+        }
+        return directories;
+    }
+
     void ToolCatalog::loadPlatformEntries() {
         const ShellApartment apartment;
         if (!apartment.isAvailable()) {
@@ -179,13 +192,8 @@ namespace etabli {
         }
         std::set<std::string> seen;
         std::set<std::wstring> appIds;
-        for (const auto *location : {&FOLDERID_Programs, &FOLDERID_CommonPrograms}) {
-            PWSTR value{};
-            const auto result = SHGetKnownFolderPath(*location, KF_FLAG_DEFAULT, nullptr, &value);
-            const std::unique_ptr<wchar_t, decltype(&CoTaskMemFree)> directory{value, CoTaskMemFree};
-            if (SUCCEEDED(result) && directory) {
-                collectPrograms(entries, seen, appIds, directory.get(), {});
-            }
+        for (const auto &directory : getWatchDirectories()) {
+            collectPrograms(entries, seen, appIds, directory, {});
         }
         collectPackagedApplications(entries, appIds);
         std::ranges::sort(entries, [](const auto &left, const auto &right) {

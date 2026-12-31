@@ -6,6 +6,7 @@ import etabli.app.applications.events;
 import etabli.app.applications.tool_catalog;
 import etabli.app.theme;
 import etabli.app.window_state_store;
+import etabli.directory_watcher;
 import etabli.event_subscriptions;
 import etabli.geometry_2d;
 import etabli.native_window;
@@ -37,13 +38,17 @@ export namespace etabli {
         const theme::Theme &appearance;
         const std::function<Rect()> getWorkspace;
         const std::function<Rect(const std::optional<WindowState> &)> getInitialWindowRect;
-        const ToolCatalog catalog;
+        ToolCatalog catalog;
+        const std::vector<std::filesystem::path> catalogDirectories{ToolCatalog::getWatchDirectories()};
+        std::map<std::pair<std::filesystem::path, bool>, std::unique_ptr<DirectoryWatcher>> catalogWatchers;
         const PreferencesStore favoritePreferences{"etabli", "application-favorites.json"};
         std::vector<std::string> applicationFavorites;
         std::list<std::shared_ptr<CategoryWindow>> categories;
         std::optional<std::chrono::steady_clock::time_point> waitCursorDeadline;
         EventSubscriptions subscriptions;
 
+        void updateCatalogWatchers();
+        void refreshCatalog();
         void loadApplicationFavorites();
         void setApplicationFavorite(const ApplicationFavoriteRequest &request);
         void launch(const std::string &id);

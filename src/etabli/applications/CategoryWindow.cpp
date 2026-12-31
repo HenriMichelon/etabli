@@ -47,10 +47,24 @@ namespace etabli {
               zoom,
               showHiddenFiles},
           category{std::move(category)},
-          catalog{catalog} {
+          catalog{catalog},
+          favoriteIds{
+              favorites.begin(),
+              favorites.end()} {
+        populateTools();
+    }
+
+    void CategoryWindow::populateTools() {
+        tools.clear();
         const auto &id = this->category.id;
         if (id.empty()) {
-            tools = {ALL_APPLICATIONS_ENTRY, CATEGORIES_ENTRY};
+            for (const auto &favorite : favoriteIds) {
+                if (const auto *entry = catalog.find(DesktopEntryKind::TOOL, favorite)) {
+                    tools.push_back(*entry);
+                }
+            }
+            tools.push_back(ALL_APPLICATIONS_ENTRY);
+            tools.push_back(CATEGORIES_ENTRY);
             if (const auto *utilities = catalog.find(DesktopEntryKind::CATEGORY, UTILITIES_CATEGORY_ID)) {
                 tools.push_back(*utilities);
             }
@@ -71,27 +85,21 @@ namespace etabli {
                 }
             }
         }
-        setFavorites(favorites);
     }
 
     void CategoryWindow::setFavorites(std::span<const std::string> favorites) {
         favoriteIds.assign(favorites.begin(), favorites.end());
-        if (!category.id.empty()) {
-            return;
+        if (category.id.empty()) {
+            refreshCatalog();
         }
+    }
 
+    void CategoryWindow::refreshCatalog() {
         const auto selection = iconGrid ? selectedTool() : ui::IconGrid::NO_ITEM;
         const auto selected = selection >= 0 ? std::optional{tools[selection]} : std::nullopt;
         const auto scroll = iconGrid ? getScrollPosition() : 0.0f;
-        tools.erase(tools.begin(), tools.begin() + pinnedCount);
-        std::vector<DesktopEntry> pins;
-        for (const auto &id : favorites) {
-            if (const auto *entry = catalog.find(DesktopEntryKind::TOOL, id)) {
-                pins.push_back(*entry);
-            }
-        }
-        pinnedCount = std::ssize(pins);
-        tools.insert_range(tools.begin(), std::move(pins));
+        populateTools();
+        applySort();
 
         if (iconGrid) {
             const auto match = std::ranges::find_if(tools, [&selected](const auto &entry) {
@@ -213,15 +221,19 @@ namespace etabli {
         if (category.id.empty() || order == ui::Table::SortOrder::NONE) {
             return;
         }
-        const auto selection = selectedTool();
-        const auto selectedId = selection >= 0 ? tools[selection].id : std::string{};
-        std::stable_sort(tools.begin() + pinnedCount, tools.end(), [order](const auto &left, const auto &right) {
+        sortOrder = order;
+        refreshCatalog();
+    }
+
+    void CategoryWindow::applySort() {
+        if (sortOrder == ui::Table::SortOrder::NONE) {
+            return;
+        }
+        std::stable_sort(tools.begin(), tools.end(), [order = sortOrder](const auto &left, const auto &right) {
             const auto leftName = _T(left.label);
             const auto rightName = _T(right.label);
             return order == ui::Table::SortOrder::ASCENDING ? leftName < rightName : rightName < leftName;
         });
-        const auto selected = std::ranges::find(tools, selectedId, &DesktopEntry::id);
-        showEntries(selected == tools.end() ? ui::Table::NO_ROW : static_cast<int32>(selected - tools.begin()));
     }
 
     bool CategoryWindow::onShortcutKey(const Key &key) {

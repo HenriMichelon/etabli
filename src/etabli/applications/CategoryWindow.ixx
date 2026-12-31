@@ -39,6 +39,7 @@ export namespace etabli {
 
         std::string_view getCategoryId() const { return category.id; }
 
+        void refreshCatalog();
         void setFavorites(std::span<const std::string> favorites);
         void onAttach() override;
         bool shouldFocusFirstWidgetOnRestore() const override { return false; }
@@ -50,12 +51,14 @@ export namespace etabli {
         const ToolCatalog &catalog;
         std::vector<DesktopEntry> tools;
         std::vector<std::string> favoriteIds;
-        std::ptrdiff_t pinnedCount{};
+        ui::Table::SortOrder sortOrder{ui::Table::SortOrder::NONE};
 
         void showFavoriteMenu(
             float x,
             float y);
 
+        void populateTools();
+        void applySort();
         void showEntries(int32 selection);
         void toggleView() override;
         void onZoomChanged() override;

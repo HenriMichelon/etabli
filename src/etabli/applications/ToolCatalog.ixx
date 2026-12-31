@@ -21,6 +21,8 @@ export namespace etabli {
     public:
         ToolCatalog();
 
+        static std::vector<std::filesystem::path> getWatchDirectories();
+
         void launch(const DesktopEntry &entry) const;
 
         std::span<const DesktopEntry> getEntries() const { return entries; }

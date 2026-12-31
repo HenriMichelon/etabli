@@ -50,6 +50,23 @@ namespace etabli {
         };
     }
 
+    std::vector<std::filesystem::path> ToolCatalog::getWatchDirectories() {
+        std::vector<std::filesystem::path> directories;
+        const auto appendDataDirectories = [&directories](const std::filesystem::path &root) {
+            directories.push_back(root / "applications");
+            directories.push_back(root / "desktop-directories");
+        };
+        appendDataDirectories(g_get_user_data_dir());
+        for (auto directory = g_get_system_data_dirs(); *directory; ++directory) {
+            appendDataDirectories(*directory);
+        }
+        directories.push_back(std::filesystem::path{g_get_user_config_dir()} / "menus");
+        for (auto directory = g_get_system_config_dirs(); *directory; ++directory) {
+            directories.push_back(std::filesystem::path{*directory} / "menus");
+        }
+        return directories;
+    }
+
     void ToolCatalog::loadPlatformEntries() {
         const MenuResources resources;
         if (auto menu = loadXdgMenu()) {

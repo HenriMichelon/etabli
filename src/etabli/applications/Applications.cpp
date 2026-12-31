@@ -8,6 +8,7 @@ import etabli.app.events;
 import etabli.app.theme;
 import etabli.app.window_state_store;
 import etabli.context;
+import etabli.directory_watcher;
 import etabli.event_manager;
 import etabli.event_subscriptions;
 import etabli.geometry_2d;
@@ -33,6 +34,7 @@ namespace etabli {
           appearance{appearance},
           getWorkspace{std::move(getWorkspace)},
           getInitialWindowRect{std::move(getInitialWindowRect)} {
+        updateCatalogWatchers();
         loadApplicationFavorites();
         subscriptions.subscribe(SET_APPLICATION_FAVORITE, [this](const auto &event) {
             setApplicationFavorite(event.payload);
@@ -44,10 +46,74 @@ namespace etabli {
         subscriptions.subscribe(LAUNCH_TOOL, [this](const auto &event) { launch(event.payload); });
         subscriptions.subscribe(SHOW_WAIT_CURSOR, [this](const auto &) { showWaitCursor(); });
         subscriptions.subscribe(MainLoop::PROCESS, [this](const auto &) {
+            refreshCatalog();
             if (waitCursorDeadline && std::chrono::steady_clock::now() >= *waitCursorDeadline) {
                 clearWaitCursor();
             }
         });
+    }
+
+    void Applications::updateCatalogWatchers() {
+        std::set<std::pair<std::filesystem::path, bool>> roots;
+        for (const auto &directory : catalogDirectories) {
+            auto root = directory;
+            std::error_code error;
+            while (!root.empty() && !std::filesystem::is_directory(root, error)) {
+                if (root == root.parent_path()) {
+                    root.clear();
+                } else {
+                    root = root.parent_path();
+                }
+            }
+            if (!root.empty()) {
+                roots.emplace(root, root == directory);
+                if (root == directory && root.has_relative_path()) {
+                    roots.emplace(root.parent_path(), false);
+                }
+            }
+        }
+        std::erase_if(catalogWatchers, [&roots](const auto &entry) { return !roots.contains(entry.first); });
+        for (const auto &[root, recursive] : roots) {
+            if (catalogWatchers.contains({root, recursive})) {
+                continue;
+            }
+            try {
+                catalogWatchers.emplace(
+                    std::pair{root, recursive},
+                    std::make_unique<DirectoryWatcher>(root, DirectoryWatcher::Options{.recursive = recursive}));
+            } catch (const std::exception &error) {
+                std::clog << error.what() << '\n';
+            }
+        }
+    }
+
+    void Applications::refreshCatalog() {
+        bool changed{};
+        for (const auto &[source, watcher] : catalogWatchers) {
+            const auto batch = watcher->takeChanges();
+            if (!batch) {
+                continue;
+            }
+            const auto &[root, recursive] = source;
+            changed |= recursive || batch->rescan || std::ranges::any_of(batch->changes, [&](const auto &change) {
+                           return std::ranges::any_of(catalogDirectories, [&](const auto &directory) {
+                               const auto relative = directory.lexically_relative(root);
+                               return !relative.empty() && relative.begin()->string() == change.path;
+                           });
+                       });
+        }
+        if (!changed) {
+            return;
+        }
+        try {
+            updateCatalogWatchers();
+            catalog = ToolCatalog{};
+            for (const auto &category : categories) {
+                category->refreshCatalog();
+            }
+        } catch (const std::exception &error) {
+            std::clog << error.what() << '\n';
+        }
     }
 
     void Applications::loadApplicationFavorites() {
