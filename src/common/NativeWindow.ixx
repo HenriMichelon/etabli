@@ -50,6 +50,7 @@ export namespace etabli {
         bool resizable = true;
         bool trackPosition = false;
         std::optional<WindowPosition> initialPosition;
+        std::optional<WindowHandles> externalSurface;
     };
 
     class NativeWindow : public UniqueResource {
@@ -69,7 +70,7 @@ export namespace etabli {
         std::optional<NativeWindowEvent> pollEvent();
         NativeWindowEvent waitEvent();
         WindowHandles handles() const;
-        static bool requestSessionLock();
+        static SessionLockResult requestSessionLock();
         void setScreenshotShortcut(
             std::size_t slot,
             unsigned code,

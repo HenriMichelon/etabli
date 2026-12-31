@@ -305,12 +305,10 @@ struct Server {
     struct wlr_scene_rect *lockBackground;
     struct wlr_session_lock_v1 *sessionLock;
 #ifdef ETABLI_SESSION_LOCK
-    struct wl_client *lockerClient;
-    struct wl_listener lockerClientDestroy;
+    struct wl_resource *locker;
     struct wl_event_source *lockerTimer;
     struct wl_resource *lockRequest;
-    pid_t lockerPid;
-    int lockerStartTicks;
+    bool lockPending;
     bool managedLock;
 #endif
     struct wlr_surface *lockFocus;
@@ -6698,9 +6696,9 @@ static void startDrag(
 #ifdef ETABLI_SESSION_LOCK
 static void replyToLockRequest(
     struct Server *server,
-    bool started) {
+    enum etabli_session_actions_v1_lock_status status) {
     if (server->lockRequest) {
-        etabli_session_actions_v1_send_lock_result(server->lockRequest, started);
+        etabli_session_actions_v1_send_lock_result(server->lockRequest, status);
         server->lockRequest = NULL;
     }
 }
@@ -6718,7 +6716,7 @@ static void maybeConfirmLock(struct Server *server) {
     }
     wlr_session_lock_v1_send_locked(server->sessionLock);
 #ifdef ETABLI_SESSION_LOCK
-    replyToLockRequest(server, true);
+    replyToLockRequest(server, ETABLI_SESSION_ACTIONS_V1_LOCK_STATUS_LOCKED);
 #endif
 }
 
@@ -6972,9 +6970,9 @@ static void newSessionLock(
     struct Server *server = wl_container_of(listener, server, newLock);
     struct wlr_session_lock_v1 *lock = data;
 #ifdef ETABLI_SESSION_LOCK
-    const bool managed = server->lockerClient == wl_resource_get_client(lock->resource);
+    const bool managed = server->locker && wl_resource_get_client(server->locker) == wl_resource_get_client(lock->resource);
     const bool canResume = server->managedLock && managed;
-    if (server->lockerClient && !managed) {
+    if ((managed && !server->lockPending) || (server->lockPending && !managed)) {
         wlr_session_lock_v1_destroy(lock);
         return;
     }
@@ -6988,6 +6986,7 @@ static void newSessionLock(
     server->sessionLock = lock;
 #ifdef ETABLI_SESSION_LOCK
     server->managedLock = managed;
+    server->lockPending = false;
 #endif
     addSignalListener(&lock->events.new_surface, &server->newLockSurface, newLockSurface);
     addSignalListener(&lock->events.unlock, &server->unlock, unlockSession);
@@ -7026,109 +7025,57 @@ static void newSessionLock(
 }
 
 #ifdef ETABLI_SESSION_LOCK
-static void lockerDisconnected(
-    struct wl_listener *listener,
-    void *data) {
-    struct Server *server = wl_container_of(listener, server, lockerClientDestroy);
-    server->lockerClient = NULL;
-}
-
-static int spawnLocker(struct Server *server) {
-    char executable[4096];
-    const char name[] = "etabli-lock";
-    const ssize_t length = readlink("/proc/self/exe", executable, sizeof(executable) - 1);
-    if (length < 0 || (size_t)length == sizeof(executable) - 1) {
-        return length < 0 ? errno : ENAMETOOLONG;
-    }
-    executable[length] = '\0';
-    char *filename = strrchr(executable, '/');
-    if (!filename || (size_t)(filename + 1 - executable) + sizeof(name) > sizeof(executable)) {
-        return ENAMETOOLONG;
-    }
-    memcpy(filename + 1, name, sizeof(name));
-
-    int sockets[2];
-    if (socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, sockets) != 0) {
-        return errno;
-    }
-    struct wl_client *client = wl_client_create(server->display, sockets[0]);
-    if (!client) {
-        close(sockets[0]);
-        close(sockets[1]);
-        return ENOMEM;
-    }
-
-    char descriptor[32];
-    snprintf(descriptor, sizeof(descriptor), "%d", sockets[1]);
-    char *const arguments[] = {executable, descriptor, NULL};
-    posix_spawn_file_actions_t actions;
-    int result = posix_spawn_file_actions_init(&actions);
-    if (result == 0) {
-        result = posix_spawn_file_actions_adddup2(&actions, sockets[1], sockets[1]);
-        if (result == 0) {
-            result = posix_spawn(&server->lockerPid, executable, &actions, NULL, arguments, environ);
-        }
-        posix_spawn_file_actions_destroy(&actions);
-    }
-    close(sockets[1]);
-    if (result != 0) {
-        wl_client_destroy(client);
-        return result;
-    }
-
-    server->lockerClient = client;
-    server->lockerStartTicks = 5;
-    server->lockerClientDestroy.notify = lockerDisconnected;
-    wl_client_add_destroy_listener(client, &server->lockerClientDestroy);
-    return 0;
-}
-
 static int watchLocker(void *data) {
     struct Server *server = data;
-    if (server->lockerPid > 0) {
-        const pid_t result = waitpid(server->lockerPid, NULL, WNOHANG);
-        if (result == server->lockerPid || (result < 0 && errno == ECHILD)) {
-            server->lockerPid = 0;
-            if (server->lockerClient) {
-                wl_client_destroy(server->lockerClient);
-            }
+    if (server->lockPending || server->lockRequest) {
+        enum etabli_session_actions_v1_lock_status status = ETABLI_SESSION_ACTIONS_V1_LOCK_STATUS_LOCKER_UNAVAILABLE;
+        const char *reason = "desktop did not register a lock client";
+        if (server->sessionLock) {
+            status = ETABLI_SESSION_ACTIONS_V1_LOCK_STATUS_PRESENTATION_TIMEOUT;
+            reason = "presentation was not confirmed on every enabled output";
+        } else if (server->locker) {
+            status = ETABLI_SESSION_ACTIONS_V1_LOCK_STATUS_SURFACE_UNAVAILABLE;
+            reason = "desktop did not create a Wayland session lock";
         }
+        wlr_log(WLR_ERROR, "Établi session lock timed out: %s", reason);
+        replyToLockRequest(server, status);
     }
-    if (!server->sessionLock && server->lockerPid > 0) {
-        if (!server->lockerClient || --server->lockerStartTicks <= 0) {
-            if (server->lockerClient) {
-                wl_client_destroy(server->lockerClient);
-            }
-            kill(server->lockerPid, SIGKILL);
-        }
-    }
-    if (!server->lockerPid && !server->managedLock) {
-        replyToLockRequest(server, false);
-    }
-    if (!server->lockerPid && server->managedLock && !server->sessionLock) {
-        const int error = spawnLocker(server);
-        if (error != 0) {
-            wlr_log(WLR_ERROR, "Could not restart établi-lock: %s", strerror(error));
-        }
-    }
-    if (server->lockerPid || server->managedLock) {
-        wl_event_source_timer_update(server->lockerTimer, 1000);
-    }
+    server->lockPending = false;
     return 0;
 }
 
 static void startManagedLock(struct Server *server) {
-    if (!server->lockerTimer || server->locked || server->lockerPid) {
+    if (!server->locker || server->sessionLock || server->lockPending || (server->locked && !server->managedLock)) {
         return;
     }
-    if (wl_event_source_timer_update(server->lockerTimer, 1000) < 0) {
-        replyToLockRequest(server, false);
+    if (wl_event_source_timer_update(server->lockerTimer, 5000) < 0) {
+        wlr_log_errno(WLR_ERROR, "Could not arm the Établi session lock timer");
+        replyToLockRequest(server, ETABLI_SESSION_ACTIONS_V1_LOCK_STATUS_REJECTED);
         return;
     }
-    const int error = spawnLocker(server);
-    if (error != 0) {
-        wlr_log(WLR_ERROR, "Could not launch établi-lock: %s", strerror(error));
-        replyToLockRequest(server, false);
+    server->lockPending = true;
+    etabli_session_actions_v1_send_lock_requested(server->locker);
+}
+
+static bool desktopSessionClient(
+    struct Server *server,
+    struct wl_client *client) {
+    pid_t pid = 0;
+    wl_client_get_credentials(client, &pid, NULL, NULL);
+    return pid > 0 && pid == server->desktopSession->pid;
+}
+
+static void registerLocker(
+    struct wl_client *client,
+    struct wl_resource *resource) {
+    struct Server *server = wl_resource_get_user_data(resource);
+    if (!desktopSessionClient(server, client) || server->locker) {
+        wlr_log(WLR_ERROR, "Rejected Établi lock client registration");
+        return;
+    }
+    server->locker = resource;
+    if (server->lockRequest || (server->managedLock && !server->sessionLock)) {
+        startManagedLock(server);
     }
 }
 
@@ -7136,29 +7083,54 @@ static void requestSessionLock(
     struct wl_client *client,
     struct wl_resource *resource) {
     struct Server *server = wl_resource_get_user_data(resource);
-    pid_t pid = 0;
-    wl_client_get_credentials(client, &pid, NULL, NULL);
-    if (pid <= 0 || pid != server->desktopSession->pid || !server->lockerTimer || server->lockRequest) {
-        etabli_session_actions_v1_send_lock_result(resource, false);
+    if (!desktopSessionClient(server, client) || server->lockRequest) {
+        wlr_log(
+            WLR_ERROR,
+            "Rejected Établi session lock request from an unexpected client or while another request is pending");
+        etabli_session_actions_v1_send_lock_result(resource, ETABLI_SESSION_ACTIONS_V1_LOCK_STATUS_REJECTED);
         return;
     }
     if (server->sessionLock && server->sessionLock->locked_sent) {
-        etabli_session_actions_v1_send_lock_result(resource, true);
+        etabli_session_actions_v1_send_lock_result(resource, ETABLI_SESSION_ACTIONS_V1_LOCK_STATUS_LOCKED);
         return;
     }
     server->lockRequest = resource;
-    startManagedLock(server);
+    if (server->locker) {
+        startManagedLock(server);
+    } else if (wl_event_source_timer_update(server->lockerTimer, 2000) < 0) {
+        wlr_log_errno(WLR_ERROR, "Could not wait for Établi lock client registration");
+        replyToLockRequest(server, ETABLI_SESSION_ACTIONS_V1_LOCK_STATUS_REJECTED);
+    }
+}
+
+static void lockRenderFailed(
+    struct wl_client *client,
+    struct wl_resource *resource) {
+    struct Server *server = wl_resource_get_user_data(resource);
+    if (server->locker == resource && desktopSessionClient(server, client)) {
+        replyToLockRequest(server, ETABLI_SESSION_ACTIONS_V1_LOCK_STATUS_RENDER_FAILED);
+    }
 }
 
 static const struct etabli_session_actions_v1_interface sessionActionsImplementation = {
     .destroy = destroyWindowActions,
     .lock = requestSessionLock,
+    .register_locker = registerLocker,
+    .lock_render_failed = lockRenderFailed,
 };
 
 static void sessionActionsDestroyed(struct wl_resource *resource) {
     struct Server *server = wl_resource_get_user_data(resource);
     if (server->lockRequest == resource) {
         server->lockRequest = NULL;
+    }
+    if (server->locker == resource) {
+        if (server->lockRequest || server->lockPending || (server->locked && server->managedLock)) {
+            wlr_log(WLR_ERROR, "Établi lock client disconnected while locking or locked");
+        }
+        server->locker = NULL;
+        server->lockPending = false;
+        replyToLockRequest(server, ETABLI_SESSION_ACTIONS_V1_LOCK_STATUS_LOCKER_DISCONNECTED);
     }
 }
 
@@ -7488,7 +7460,7 @@ static int updateIdle(void *data) {
             server->nextIdleLockAttempt = now + 5000;
             startManagedLock(server);
         }
-        const bool locking = idleLockDue && server->lockerTimer && !server->locked;
+        const bool locking = idleLockDue && server->lockPending && !server->locked;
 #else
         const bool locking = false;
 #endif
@@ -7757,9 +7729,6 @@ cleanup:
     if (server.lockerTimer) {
         wl_event_source_remove(server.lockerTimer);
     }
-    if (server.lockerPid > 0) {
-        kill(server.lockerPid, SIGTERM);
-    }
 #endif
     if (server.outputConfigurationIdle) {
         wl_event_source_remove(server.outputConfigurationIdle);
@@ -7797,11 +7766,6 @@ cleanup:
     if (server.inputMethodPid > 0) {
         reapDesktop(server.inputMethodPid);
     }
-#ifdef ETABLI_SESSION_LOCK
-    if (server.lockerPid > 0) {
-        reapDesktop(server.lockerPid);
-    }
-#endif
     if (backend) {
         wlr_backend_destroy(backend);
     }

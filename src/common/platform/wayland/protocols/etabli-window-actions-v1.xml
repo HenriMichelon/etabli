@@ -46,11 +46,23 @@
     </event>
   </interface>
   <interface name="etabli_session_actions_v1" version="1">
+    <enum name="lock_status">
+      <entry name="rejected" value="0"/>
+      <entry name="locked" value="1"/>
+      <entry name="locker_unavailable" value="2"/>
+      <entry name="surface_unavailable" value="3"/>
+      <entry name="presentation_timeout" value="4"/>
+      <entry name="render_failed" value="5"/>
+      <entry name="locker_disconnected" value="6"/>
+    </enum>
     <request name="destroy" type="destructor"/>
     <request name="lock"/>
     <event name="lock_result">
-      <arg name="started" type="uint"/>
+      <arg name="status" type="uint" enum="lock_status"/>
     </event>
+    <request name="register_locker"/>
+    <request name="lock_render_failed"/>
+    <event name="lock_requested"/>
   </interface>
   <interface name="etabli_screenshot_v1" version="1">
     <request name="destroy" type="destructor"/>

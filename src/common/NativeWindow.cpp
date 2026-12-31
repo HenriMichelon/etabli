@@ -67,11 +67,11 @@ namespace etabli {
     }
 #endif
 
-    bool NativeWindow::requestSessionLock() {
+    SessionLockResult NativeWindow::requestSessionLock() {
 #ifdef USE_WAYLAND
         return WaylandWindow::requestSessionLock();
 #else
-        return false;
+        return SessionLockResult::COMPOSITOR_UNAVAILABLE;
 #endif
     }
 
@@ -142,6 +142,16 @@ namespace etabli {
         const auto system = configuration.system;
         if (configuration.role != NativeWindowRole::TOPLEVEL && system != WindowSystem::wayland) {
             throw std::invalid_argument("Desktop surfaces require Wayland");
+        }
+        if (const auto &surface = configuration.externalSurface) {
+#ifdef USE_WAYLAND
+            if (system == WindowSystem::wayland && surface->system == system && surface->connection &&
+                surface->window) {
+                backend = std::make_unique<WaylandWindow>(*surface, configuration.size);
+                return;
+            }
+#endif
+            throw std::invalid_argument("External surfaces require valid Wayland handles");
         }
         const auto maximized = configuration.mode == NativeWindowMode::MAXIMIZED;
         const auto fullscreen = configuration.mode == NativeWindowMode::FULLSCREEN;

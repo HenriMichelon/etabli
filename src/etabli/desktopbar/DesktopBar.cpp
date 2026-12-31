@@ -1,7 +1,6 @@
 module etabli.app.desktop_bar;
 
 import std;
-import etabli.app.applications.events;
 import etabli.app.date_time_bar_item;
 import etabli.app.desktop_bar_item;
 import etabli.app.events;
@@ -35,20 +34,6 @@ namespace etabli {
         items.clear();
         updateItems();
         create<ui::Text>(ui::Alignment::LEFTCENTER, _T("etabli_title"));
-        status = create<ui::Text>(ui::Alignment::LEFTCENTER);
-        subscribe(TOOL_LAUNCH_FAILED, [status = status](const auto &event) {
-            const auto &failure = event.payload;
-            auto message = std::format("{} {}", _T("etabli_launch_failed"), _T(failure.label));
-            if (!failure.reason.empty()) {
-                message += " — " + failure.reason;
-            }
-            status->setText(message);
-        });
-        subscribe(APPLICATION_FAVORITES_SAVE_FAILED, [status = status](const auto &event) {
-            status->setText(std::format("{} — {}", _T("etabli_favorites_save_failed"), event.payload));
-        });
-        subscribe(APPLICATION_FAVORITES_SAVED, [status = status](const auto &) { status->setText({}); });
-        subscribe(TOOL_LAUNCHED, [status = status](const auto &) { status->setText({}); });
         subscribe(DESKTOP_DATE_FORMAT_CHANGED, [this](const auto &event) { dateFormat = event.payload; });
         subscribe(DESKTOP_TIME_FORMAT_CHANGED, [this](const auto &event) { timeFormat = event.payload; });
         subscribe(DESKTOP_BAR_CONFIGURATION_CHANGED, [this](const auto &event) {
@@ -68,8 +53,6 @@ namespace etabli {
             updateItems();
         }
     }
-
-    void DesktopBar::setStatus(const std::string &message) { status->setText(message); }
 
     void DesktopBar::updateItems() {
         for (const auto &item : items) {

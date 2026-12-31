@@ -1,6 +1,9 @@
 export module etabli.app.window;
 
 import std;
+#ifdef ETABLI_SESSION_LOCK
+import etabli.lock;
+#endif
 #ifdef ETABLI_POLKIT_AGENT
 import etabli.app.authentication_agent;
 import etabli.app.authentication_dialog;
@@ -61,6 +64,10 @@ export namespace etabli {
         WindowStateStore windowStates;
         const theme::Theme &appearance;
         const SessionMode sessionMode;
+#ifdef ETABLI_SESSION_LOCK
+        std::unique_ptr<Lock> lockScreen;
+        std::chrono::steady_clock::time_point nextLockConnection{};
+#endif
         NativeWindow window;
         std::unique_ptr<NativeWindow> barWindow;
         SessionWindows sessionWindows;
@@ -113,6 +120,9 @@ export namespace etabli {
         void closeLogoutDialog();
         void requestSessionAction(SessionAction action);
         void updateLogoutDialog();
+        void showErrorDialog(
+            const std::string &title,
+            const std::string &message);
         void openScreenshot(
             std::optional<WindowState> restoredState = {},
             std::filesystem::path image = {},

@@ -5,6 +5,7 @@ import etabli.app.applications.category_window;
 import etabli.app.applications.events;
 import etabli.app.applications.tool_catalog;
 import etabli.app.events;
+import etabli.app.session_actions;
 import etabli.app.theme;
 import etabli.app.window_state_store;
 import etabli.context;
@@ -180,6 +181,10 @@ namespace etabli {
 
         if (id == SCREENSHOT_TOOL_ID) {
             ctx().events.push(OPEN_SCREENSHOT);
+            return;
+        }
+        if (id == LOCK_TOOL_ID) {
+            ctx().events.push(REQUEST_SESSION_ACTION, SessionAction::LOCK);
             return;
         }
         windows.setMouseCursorOverride(MouseCursor::wait);

@@ -9,34 +9,16 @@ import etabli.event_manager;
 import etabli.geometry_2d;
 import etabli.locale;
 import etabli.ui.alignment;
-import etabli.ui.confirm_dialog;
 import etabli.ui.core;
 import etabli.ui.desktop_icon;
 import etabli.ui.dialog_box;
 import etabli.ui.event;
 import etabli.ui.modal_dialog;
 import etabli.ui.panel;
-import etabli.ui.text;
 import etabli.utils;
 import etabli.window_event;
 
 namespace etabli {
-    namespace {
-        void setStatus(
-            ui::Text &status,
-            const std::string &message,
-            float fontScale) {
-            status.setFontScale(fontScale);
-            status.setText(message);
-            const auto &content = *status.getParent();
-            const auto availableWidth = content.getWidth() - 2 * content.getPadding();
-            const auto textWidth = status.getRequestedWidth();
-            if (availableWidth > 0.0f && textWidth > availableWidth) {
-                status.setFontScale(fontScale * availableWidth / textWidth);
-            }
-        }
-    }
-
     LogoutDialog::LogoutDialog(const theme::Theme &appearance)
         : ui::ModalDialog{
               _T("etabli_logout"),
@@ -53,8 +35,6 @@ namespace etabli {
         dialog.setCloseAction([this] { requestClose(); });
         dialog.setTitleSeparatorVisible(false);
         dialog.setButtonBarVisible(false);
-        auto &content = dialog.getContent();
-        status = content.create<ui::Text>(ui::Alignment::BOTTOM, _T("etabli_logout_loading"));
     }
 
     bool LogoutDialog::onKeyDown(KeyCode key) {
@@ -82,8 +62,6 @@ namespace etabli {
         }
 
         auto &content = getDialog().getContent();
-        const auto statusHeight = status->getRequestedHeight();
-        status->setText(orderedActions.empty() ? _T("etabli_logout_unavailable") : std::string{});
         const auto aspect = getAspectRatio();
         const auto side = appearance.getLogoutActionSide();
         const auto width = side / aspect;
@@ -101,9 +79,8 @@ namespace etabli {
         const auto chromeWidth = bounds.width - content.getWidth();
         const auto chromeHeight = bounds.height - content.getHeight();
         const auto margins = 2 * content.getPadding();
-        const auto contentWidth = orderedActions.empty() ? status->getRequestedWidth() : gridWidth;
-        const auto dialogWidth = nativePopup ? bounds.width : contentWidth + chromeWidth + margins;
-        const auto dialogHeight = gridHeight + statusHeight + chromeHeight + 2 * margins + spacing;
+        const auto dialogWidth = nativePopup ? bounds.width : gridWidth + chromeWidth + margins;
+        const auto dialogHeight = gridHeight + chromeHeight + 2 * margins + spacing;
         content.getParent()->setSize(dialogWidth, dialogHeight);
         const auto popupHeight = nativePopup ? std::optional{static_cast<int>(
                                                    std::clamp(std::ceil(dialogHeight), 1.0f, 65535.0f))}
@@ -162,28 +139,5 @@ namespace etabli {
         for (const auto &button : buttons) {
             button->setEnabled(false);
         }
-        setStatus(*status, _T("etabli_logout_pending"), appearance.getFontScale());
     }
-
-    void LogoutDialog::showError(const std::string &details) {
-        busy = false;
-        for (const auto &button : buttons) {
-            button->setEnabled(true);
-        }
-        setStatus(*status, _T("etabli_logout_failed"), appearance.getFontScale());
-        if (!details.empty()) {
-            const auto confirmation = std::make_shared<ui::ConfirmDialog>(
-                _T("etabli_logout_failed"),
-                details,
-                std::vector<std::string>{_T("etabli_logout_close")});
-            confirmation->setOnClose([weak = std::weak_ptr{confirmation}](auto) {
-                if (const auto dialog = weak.lock()) {
-                    dialog->close();
-                }
-            });
-            confirmation->add(static_cast<const ui::Window &>(*this));
-            confirmation->show();
-        }
-    }
-
 }

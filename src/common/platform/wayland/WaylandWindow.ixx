@@ -20,6 +20,7 @@ export module etabli.platform.wayland;
 
 import std;
 import etabli.geometry_2d;
+import etabli.log;
 import etabli.platform.wayland.popup;
 import etabli.platform.wayland.toplevels;
 import etabli.resources.cursor_images;
@@ -30,18 +31,20 @@ import etabli.window_handles;
 export namespace etabli {
     class WaylandWindow final : public WindowBackend {
     public:
-        static bool requestSessionLock() {
+        static SessionLockResult requestSessionLock() {
             const std::unique_ptr<wl_display, decltype(&wl_display_disconnect)> display{
                 wl_display_connect(nullptr),
                 wl_display_disconnect};
             if (!display) {
-                return false;
+                Log::warning("Could not connect to Wayland to request a session lock");
+                return SessionLockResult::CONNECTION_FAILED;
             }
             const std::unique_ptr<wl_registry, decltype(&wl_registry_destroy)> registry{
                 wl_display_get_registry(display.get()),
                 wl_registry_destroy};
             if (!registry) {
-                return false;
+                Log::warning("Could not get the Wayland registry to request a session lock");
+                return SessionLockResult::CONNECTION_FAILED;
             }
             using Actions = std::unique_ptr<etabli_session_actions_v1, decltype(&etabli_session_actions_v1_destroy)>;
             Actions actions{nullptr, etabli_session_actions_v1_destroy};
@@ -56,38 +59,81 @@ export namespace etabli {
                 [](void *, wl_registry *, uint32_t) {},
             };
             wl_registry_add_listener(registry.get(), &registryListener, &actions);
-            if (wl_display_roundtrip(display.get()) < 0 || !actions) {
-                return false;
+            if (wl_display_roundtrip(display.get()) < 0) {
+                Log::warning("Could not read the Wayland registry to request a session lock");
+                return SessionLockResult::CONNECTION_FAILED;
             }
-            std::optional<bool> started;
+            if (!actions) {
+                return SessionLockResult::COMPOSITOR_UNAVAILABLE;
+            }
+            std::optional<std::uint32_t> status;
             static constexpr etabli_session_actions_v1_listener listener{
                 [](void *data, etabli_session_actions_v1 *, uint32_t result) {
-                    *static_cast<std::optional<bool> *>(data) = result != 0;
+                    *static_cast<std::optional<std::uint32_t> *>(data) = result;
                 },
+                [](void *, etabli_session_actions_v1 *) {},
             };
-            etabli_session_actions_v1_add_listener(actions.get(), &listener, &started);
+            etabli_session_actions_v1_add_listener(actions.get(), &listener, &status);
             etabli_session_actions_v1_lock(actions.get());
             if (wl_display_roundtrip(display.get()) < 0) {
-                return false;
+                Log::warning("Could not send the Wayland session lock request");
+                return SessionLockResult::CONNECTION_FAILED;
             }
             const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{8};
-            while (!started) {
+            while (!status) {
                 const auto remaining = std::chrono::ceil<std::chrono::milliseconds>(
                     deadline - std::chrono::steady_clock::now());
                 if (remaining.count() <= 0) {
-                    return false;
+                    return SessionLockResult::NO_RESPONSE;
                 }
                 pollfd descriptor{wl_display_get_fd(display.get()), POLLIN, 0};
                 const int ready = poll(&descriptor, 1, static_cast<int>(remaining.count()));
                 if (ready < 0 && errno == EINTR) {
                     continue;
                 }
-                if (ready <= 0 || !(descriptor.revents & POLLIN) || wl_display_dispatch(display.get()) < 0) {
-                    return false;
+                if (ready == 0) {
+                    return SessionLockResult::NO_RESPONSE;
+                }
+                if (ready < 0 || !(descriptor.revents & POLLIN) || wl_display_dispatch(display.get()) < 0) {
+                    Log::warning("The Wayland connection failed while waiting for session lock confirmation");
+                    return SessionLockResult::CONNECTION_FAILED;
                 }
             }
-            return *started;
+            switch (*status) {
+            case ETABLI_SESSION_ACTIONS_V1_LOCK_STATUS_LOCKED:
+                return SessionLockResult::LOCKED;
+            case ETABLI_SESSION_ACTIONS_V1_LOCK_STATUS_LOCKER_UNAVAILABLE:
+                return SessionLockResult::LOCKER_UNAVAILABLE;
+            case ETABLI_SESSION_ACTIONS_V1_LOCK_STATUS_SURFACE_UNAVAILABLE:
+                return SessionLockResult::SURFACE_UNAVAILABLE;
+            case ETABLI_SESSION_ACTIONS_V1_LOCK_STATUS_PRESENTATION_TIMEOUT:
+                return SessionLockResult::PRESENTATION_TIMEOUT;
+            case ETABLI_SESSION_ACTIONS_V1_LOCK_STATUS_RENDER_FAILED:
+                return SessionLockResult::RENDER_FAILED;
+            case ETABLI_SESSION_ACTIONS_V1_LOCK_STATUS_LOCKER_DISCONNECTED:
+                return SessionLockResult::LOCKER_DISCONNECTED;
+            default:
+                return SessionLockResult::REJECTED;
+            }
         }
+
+        WaylandWindow(
+            WindowHandles handles,
+            WindowSize size)
+            : display{
+                  static_cast<wl_display *>(handles.connection),
+                  [](wl_display *) {}},
+              screenshotClient{false},
+              externalSurface{static_cast<wl_surface *>(handles.window)},
+              useVulkan{true},
+              trackToplevels{false},
+              isPopup{false},
+              paceFrames{true},
+              width{size.width},
+              height{size.height},
+              pendingWidth{size.width},
+              pendingHeight{size.height},
+              configured{true} {}
 
         WaylandWindow(
             const std::string &title,
@@ -260,7 +306,7 @@ export namespace etabli {
             if (!paceFrames || frameCallback) {
                 return;
             }
-            frameCallback.reset(wl_surface_frame(surface.get()));
+            frameCallback.reset(wl_surface_frame(externalSurface ? externalSurface : surface.get()));
             if (!frameCallback) {
                 return;
             }
@@ -297,7 +343,9 @@ export namespace etabli {
             return std::move(screenshotWindows);
         }
 
-        WindowHandles handles() const override { return {WindowSystem::wayland, display.get(), surface.get()}; }
+        WindowHandles handles() const override {
+            return {WindowSystem::wayland, display.get(), externalSurface ? externalSurface : surface.get()};
+        }
 
         void activateFrom(WindowBackend &source) override {
             auto *origin = dynamic_cast<WaylandWindow *>(&source);
@@ -519,6 +567,7 @@ export namespace etabli {
         std::unique_ptr<wl_shm, decltype(&wl_shm_destroy)> shm{nullptr, wl_shm_destroy};
         std::unique_ptr<xdg_wm_base, decltype(&xdg_wm_base_destroy)> shell{nullptr, xdg_wm_base_destroy};
         std::unique_ptr<wl_surface, decltype(&wl_surface_destroy)> surface{nullptr, wl_surface_destroy};
+        wl_surface *externalSurface = nullptr;
         std::unique_ptr<xdg_surface, decltype(&xdg_surface_destroy)> shellSurface{nullptr, xdg_surface_destroy};
         std::unique_ptr<xdg_toplevel, decltype(&xdg_toplevel_destroy)> toplevel{nullptr, xdg_toplevel_destroy};
         std::unique_ptr<etabli_window_actions_manager_v1, decltype(&etabli_window_actions_manager_v1_destroy)>

@@ -1,6 +1,9 @@
 module etabli.app.window;
 
 import std;
+#ifdef ETABLI_SESSION_LOCK
+import etabli.lock;
+#endif
 #ifdef ETABLI_POLKIT_AGENT
 import etabli.app.authentication_agent;
 import etabli.app.authentication_dialog;
@@ -173,6 +176,17 @@ namespace etabli {
         homeDirectory = getHomeDirectory();
         createDesktopIcons();
         window.activateUiWindow(desktop);
+        subscriptions.subscribe(TOOL_LAUNCH_FAILED, [this](const auto &event) {
+            const auto &failure = event.payload;
+            auto message = _T(failure.label);
+            if (!failure.reason.empty()) {
+                message += " — " + failure.reason;
+            }
+            showErrorDialog(_T("etabli_launch_failed"), message);
+        });
+        subscriptions.subscribe(APPLICATION_FAVORITES_SAVE_FAILED, [this](const auto &event) {
+            showErrorDialog(_T("etabli_favorites_save_failed"), event.payload);
+        });
         subscriptions.subscribe(OPEN_DIRECTORY, [this](const auto &event) { openDirectory(event.payload); });
         subscriptions.subscribe(OPEN_TRASH, [this](const auto &) { openTrash(); });
         subscriptions.subscribe(OPEN_SETTINGS, [this](const auto &) { openSettings(); });
@@ -281,6 +295,22 @@ namespace etabli {
             subscriptions.subscribe(MainLoop::PROCESS, [this](const auto &) { pollDisplaySettings(); });
         }
         subscriptions.subscribe(MainLoop::PROCESS, [this](const auto &) {
+#ifdef ETABLI_SESSION_LOCK
+            if (sessionMode == SessionMode::LOGIN) {
+                const auto now = std::chrono::steady_clock::now();
+                if (!lockScreen && now >= nextLockConnection) {
+                    nextLockConnection = now + std::chrono::seconds{1};
+                    auto locker = std::make_unique<Lock>(this->appearance);
+                    if (locker->connect()) {
+                        lockScreen = std::move(locker);
+                    }
+                }
+                if (lockScreen && !lockScreen->process()) {
+                    lockScreen.reset();
+                    nextLockConnection = now + std::chrono::seconds{1};
+                }
+            }
+#endif
             updateLogoutDialog();
             updateScreenshotShortcuts();
             updateScreenshotCapture();
@@ -424,13 +454,14 @@ namespace etabli {
         const auto direct = !logoutDialog;
         if (logoutDialog) {
             logoutDialog->setBusy();
-        } else if (sessionMode == SessionMode::LOGIN) {
-            desktopBar->setStatus(_T("etabli_logout_pending"));
         }
         sessionActionResult = runSessionTask([action, direct, mode = sessionMode]() -> std::optional<std::string> {
             if (direct) {
                 const auto available = getAvailableSessionActions(mode);
                 if (std::ranges::find(available, action) == available.end()) {
+                    if (action == SessionAction::LOCK) {
+                        Log::warning("Session locking is unavailable in this Établi session");
+                    }
                     return std::string{};
                 }
             }
@@ -450,40 +481,42 @@ namespace etabli {
                 desktopBar->setAvailableSessionActions(available);
             }
             if (logoutDialog) {
-                if (const auto height = logoutDialog->setActions(std::move(actions), barWindow != nullptr)) {
+                if (actions.empty()) {
+                    closeLogoutDialog();
+                    showErrorDialog(_T("etabli_logout"), _T("etabli_logout_unavailable"));
+                } else if (const auto height = logoutDialog->setActions(std::move(actions), barWindow != nullptr)) {
                     const auto size = logoutDialog->getNativeWindow().getClientSize();
                     barWindow->resizeLayerPopup({size.width, *height});
                 }
             }
         }
         if (sessionActionResult.valid() && sessionActionResult.wait_for(0s) == std::future_status::ready) {
-            if (const auto error = sessionActionResult.get()) {
+            const auto error = sessionActionResult.get();
+            closeLogoutDialog();
+            if (error) {
                 skipAutomaticSessionSave = false;
-                if (logoutDialog) {
-                    logoutDialog->showError(*error);
-                } else if (sessionMode == SessionMode::LOGIN) {
-                    desktopBar->setStatus(error->empty() ? _T("etabli_session_action_unavailable") : *error);
-                } else {
-                    const auto message = error->empty() ? _T("etabli_session_action_unavailable") : *error;
-                    const auto dialog = std::make_shared<ui::ConfirmDialog>(
-                        _T("etabli_logout_failed"),
-                        message,
-                        std::vector<std::string>{_T("etabli_logout_close")});
-                    dialog->setOnClose([weak = std::weak_ptr{dialog}](auto) {
-                        if (const auto confirmation = weak.lock()) {
-                            confirmation->close();
-                        }
-                    });
-                    dialog->add(*desktop);
-                    dialog->show();
-                }
-            } else {
-                if (sessionMode == SessionMode::LOGIN) {
-                    desktopBar->setStatus({});
-                }
-                closeLogoutDialog();
+                showErrorDialog(
+                    _T("etabli_logout_failed"),
+                    error->empty() ? _T("etabli_session_action_unavailable") : *error);
             }
         }
+    }
+
+    void EtabliWindow::showErrorDialog(
+        const std::string &title,
+        const std::string &message) {
+        Log::warning(title, " ", message);
+        const auto dialog = std::make_shared<ui::ConfirmDialog>(
+            title,
+            message,
+            std::vector<std::string>{_T("etabli_logout_close")});
+        dialog->setOnClose([weak = std::weak_ptr{dialog}](auto) {
+            if (const auto confirmation = weak.lock()) {
+                confirmation->close();
+            }
+        });
+        dialog->add(*desktop);
+        dialog->show();
     }
 
     void EtabliWindow::createDesktopIcons() {

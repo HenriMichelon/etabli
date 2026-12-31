@@ -12,6 +12,19 @@ export namespace etabli {
         POPUP,
     };
 
+    enum class SessionLockResult {
+        LOCKED,
+        REJECTED,
+        COMPOSITOR_UNAVAILABLE,
+        CONNECTION_FAILED,
+        NO_RESPONSE,
+        LOCKER_UNAVAILABLE,
+        SURFACE_UNAVAILABLE,
+        PRESENTATION_TIMEOUT,
+        RENDER_FAILED,
+        LOCKER_DISCONNECTED,
+    };
+
     enum class WindowDecorationAction {
         preferences = 0,
         zoom = 1,

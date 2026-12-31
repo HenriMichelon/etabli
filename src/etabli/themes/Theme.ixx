@@ -59,6 +59,19 @@ export namespace etabli::theme {
         float date;
     };
 
+    struct LockScreenLayout {
+        Size size;
+        float padding;
+        float spacing;
+        float headerHeight;
+        float iconSide;
+        float labelHeight;
+        float fieldHeight;
+        float statusHeight;
+        float titleScale;
+        float statusScale;
+    };
+
     class Theme {
     public:
         static constexpr float MIN_ICON_ZOOM_PERCENT = 50.0f;
@@ -73,6 +86,10 @@ export namespace etabli::theme {
         const char *getHardwareSettingsIcon() const { return "etabli-hardware-settings.svg"; }
         const char *getPowerSettingsIcon() const { return "etabli-power-settings.svg"; }
         const char *getLockScreenSettingsIcon() const { return "etabli-lock-screen-settings.svg"; }
+        LockScreenLayout getLockScreenLayout() const;
+        std::string getLockScreenHeaderResource() const;
+        std::optional<Color> getLockScreenErrorColor() const;
+        ui::FloatingWindowStyle createLockScreenWindowStyle(const std::filesystem::path &iconDirectory) const;
         float getIdleSettingsLabelWidth() const { return 11 * getSettingsFieldHeight(); }
         float getIdleSettingsMinimumWidth() const { return getIdleSettingsLabelWidth() + 6 * getSettingsFieldHeight(); }
         float getIdleSettingsMinimumHeight(std::size_t rows) const {

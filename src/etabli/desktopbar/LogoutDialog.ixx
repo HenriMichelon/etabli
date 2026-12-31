@@ -5,7 +5,6 @@ import etabli.app.session_actions;
 import etabli.app.theme;
 import etabli.ui.desktop_icon;
 import etabli.ui.modal_dialog;
-import etabli.ui.text;
 import etabli.window_event;
 
 export namespace etabli {
@@ -17,7 +16,6 @@ export namespace etabli {
             std::vector<SessionAction> actions,
             bool nativePopup);
         void setBusy();
-        void showError(const std::string &details);
 
         void _eventAttach() override;
 
@@ -28,7 +26,6 @@ export namespace etabli {
         const theme::Theme &appearance;
         bool busy{};
         std::vector<std::shared_ptr<ui::DesktopIcon>> buttons;
-        std::shared_ptr<ui::Text> status;
 
         void requestClose();
     };

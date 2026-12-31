@@ -163,6 +163,49 @@ namespace etabli::theme {
         inactiveTitleText = ui::ThemeDocument::readColor(desktopColors["inactiveTitleText"]);
     }
 
+    LockScreenLayout Theme::getLockScreenLayout() const {
+        const auto row = getSettingsFieldHeight();
+        const auto padding = getFormWindowPadding();
+        const auto spacing = std::max(layout.categoryTitlePadding, padding * 0.5f);
+        const auto iconSide = 1.5f * row;
+        const auto headerHeight = iconSide + 2.0f * spacing;
+        const auto fieldHeight = 1.4f * row;
+        const auto statusHeight = 1.25f * row;
+        return {
+            .size =
+                {layout.categoryMinimumSize.width + 6.0f * row,
+                 headerHeight + row + fieldHeight + statusHeight +
+                     2.0f * (spacing + padding + layout.categoryFramePadding)},
+            .padding = padding,
+            .spacing = spacing,
+            .headerHeight = headerHeight,
+            .iconSide = iconSide,
+            .labelHeight = row,
+            .fieldHeight = fieldHeight,
+            .statusHeight = statusHeight,
+            .titleScale = 1.3f * getFontScale(),
+            .statusScale = 0.9f * getFontScale(),
+        };
+    }
+
+    std::string Theme::getLockScreenHeaderResource() const {
+        return withColor(
+            std::format("height={};style={}", getLockScreenLayout().headerHeight, chrome.categoryTitle),
+            categoryTitleBackground);
+    }
+
+    std::optional<Color> Theme::getLockScreenErrorColor() const {
+        const auto colors = document.getRoot()["colors"];
+        return ui::ThemeDocument::readColor(colors["textError"]);
+    }
+
+    ui::FloatingWindowStyle Theme::createLockScreenWindowStyle(const std::filesystem::path &iconDirectory) const {
+        auto style = createWorkbenchWindowStyle(iconDirectory);
+        style.scrollStyle.reset();
+        style.sideRailResource.clear();
+        return style;
+    }
+
     std::shared_ptr<ui::Style> Theme::createStyle() const { return document.createStyle(); }
 
     std::shared_ptr<Font> Theme::getListFont() const {

@@ -7,7 +7,9 @@ module etabli.app.session_actions;
 
 import std;
 #ifdef ETABLI_SESSION_LOCK
+import etabli.locale;
 import etabli.native_window;
+import etabli.window_backend;
 #endif
 
 namespace etabli {
@@ -196,8 +198,29 @@ namespace etabli {
 
         if (action == SessionAction::LOCK) {
 #ifdef ETABLI_SESSION_LOCK
-            if (mode == SessionMode::LOGIN && NativeWindow::requestSessionLock()) {
-                return {};
+            if (mode == SessionMode::LOGIN) {
+                switch (NativeWindow::requestSessionLock()) {
+                case SessionLockResult::LOCKED:
+                    return {};
+                case SessionLockResult::REJECTED:
+                    return _T("etabli_lock_rejected");
+                case SessionLockResult::COMPOSITOR_UNAVAILABLE:
+                    return _T("etabli_lock_compositor_unavailable");
+                case SessionLockResult::CONNECTION_FAILED:
+                    return _T("etabli_lock_connection_failed");
+                case SessionLockResult::NO_RESPONSE:
+                    return _T("etabli_lock_no_response");
+                case SessionLockResult::LOCKER_UNAVAILABLE:
+                    return _T("etabli_lock_locker_unavailable");
+                case SessionLockResult::SURFACE_UNAVAILABLE:
+                    return _T("etabli_lock_surface_unavailable");
+                case SessionLockResult::PRESENTATION_TIMEOUT:
+                    return _T("etabli_lock_presentation_timeout");
+                case SessionLockResult::RENDER_FAILED:
+                    return _T("etabli_lock_render_failed");
+                case SessionLockResult::LOCKER_DISCONNECTED:
+                    return _T("etabli_lock_locker_disconnected");
+                }
             }
 #endif
             return std::string{};
