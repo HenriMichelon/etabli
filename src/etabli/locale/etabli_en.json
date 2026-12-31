@@ -1,6 +1,5 @@
 {
     "etabli_authentication": "Authentication required",
-    "etabli_authentication_cancel": "Cancel",
     "etabli_authentication_choose_account": "Choose an account",
     "etabli_authentication_retry": "Retry",
     "etabli_authentication_submit": "Authenticate",

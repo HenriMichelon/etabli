@@ -123,9 +123,9 @@ export namespace etabli::theme {
         float getFormWindowPadding() const { return 0.6f * getSettingsFieldHeight(); }
 
         Size getAuthenticationDialogSize() const {
-            return {layout.categoryMinimumSize.width + 3 * getSettingsFieldHeight(), 8 * getSettingsFieldHeight()};
+            return {layout.categoryMinimumSize.width + 6 * getSettingsFieldHeight(), 8 * getSettingsFieldHeight()};
         }
-        float getAuthenticationButtonWidth() const { return 5 * getSettingsFieldHeight(); }
+        float getAuthenticationButtonHorizontalPadding() const { return getFormWindowPadding(); }
 
         Size getLogoutDialogSize() const {
             return {layout.categoryMinimumSize.width + 5 * getSettingsFieldHeight(), 4 * getSettingsFieldHeight()};
@@ -168,6 +168,8 @@ export namespace etabli::theme {
         DirectoryColumnWidths getDirectoryColumnWidths() const;
         float getDirectoryMinimumWidth() const;
         ui::FloatingWindowStyle createWorkbenchWindowStyle(const std::filesystem::path &iconDirectory) const;
+        ui::FloatingWindowStyle createUnscrollableWorkbenchWindowStyle(
+            const std::filesystem::path &iconDirectory) const;
 
     private:
         ui::ThemeDocument document;

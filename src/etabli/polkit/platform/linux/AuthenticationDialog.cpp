@@ -35,7 +35,7 @@ namespace etabli {
                        appearance.getAuthenticationDialogSize().height},
                   .workspace = workspace,
                   .resizable = false},
-              appearance.createWorkbenchWindowStyle(getResourceDirectory() / "icons"),
+              appearance.createUnscrollableWorkbenchWindowStyle(getResourceDirectory() / "icons"),
               appearance.getFormWindowPadding()},
           agent{agent},
           view{request},
@@ -47,7 +47,6 @@ namespace etabli {
         ui::FormWindow::onAttach();
         auto &content = getForm();
         const auto row = std::format("height={}", appearance.getSettingsFieldHeight());
-        const auto buttonWidth = appearance.getAuthenticationButtonWidth();
         content.create<ui::Text>(row, ui::Alignment::TOP, view.message);
         const auto singleIdentity = view.identities.size() == 1;
         identities = content.create<ui::DropDownList>(
@@ -63,8 +62,11 @@ namespace etabli {
         status = content.create<ui::Text>(row, ui::Alignment::TOP);
 
         const auto buttons = createFormRow(appearance.getSettingsFieldHeight(), ui::Alignment::BOTTOM);
-        createFormButton(*buttons, buttonWidth, _T("etabli_authentication_cancel"), [this] { agent.cancel(view.id); });
-        auto [button, label] = createFormButton(*buttons, buttonWidth, "", [this] { submit(); });
+        auto [button, label] = createFormButton(
+            *buttons,
+            2 * appearance.getAuthenticationButtonHorizontalPadding(),
+            "",
+            [this] { submit(); });
         action = std::move(button);
         actionLabel = std::move(label);
         subscribe(ui::UIEvent::OnSelectItem, identities->id, [this](const auto &event) {
@@ -129,6 +131,9 @@ namespace etabli {
         action->setEnabled(promptActive || failed);
         action->setVisible(promptActive || failed);
         actionLabel->setText(_T(failed ? "etabli_authentication_retry" : "etabli_authentication_submit"));
+        float labelWidth, labelHeight;
+        actionLabel->getSize(labelWidth, labelHeight);
+        action->setWidth(labelWidth + 2 * appearance.getAuthenticationButtonHorizontalPadding());
     }
 
     void AuthenticationDialog::submit() {

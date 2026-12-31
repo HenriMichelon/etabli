@@ -202,6 +202,11 @@ namespace etabli::theme {
     }
 
     ui::FloatingWindowStyle Theme::createLockScreenWindowStyle(const std::filesystem::path &iconDirectory) const {
+        return createUnscrollableWorkbenchWindowStyle(iconDirectory);
+    }
+
+    ui::FloatingWindowStyle Theme::createUnscrollableWorkbenchWindowStyle(
+        const std::filesystem::path &iconDirectory) const {
         auto style = createWorkbenchWindowStyle(iconDirectory);
         style.scrollStyle.reset();
         style.sideRailResource.clear();
