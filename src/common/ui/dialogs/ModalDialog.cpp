@@ -1,5 +1,7 @@
 module etabli.ui.modal_dialog;
 
+import std;
+import etabli.native_window;
 import etabli.utils;
 import etabli.renderers.vector_2d;
 import etabli.ui.core;
@@ -35,6 +37,10 @@ namespace etabli::ui {
             [&] { return parent.isAttached(); },
             "the Window opening a ModalDialog must be added to a native window");
         inheritStyle(parent);
+        const auto canvasHeight = parent.getRenderer().getCanvasHeight();
+        setPos(
+            std::max(0.0f, (VECTOR_2D_SCREEN_SIZE - getWidth()) / 2.0f),
+            std::max(0.0f, (canvasHeight - getHeight()) / 2.0f));
         parent.getNativeWindow().addUiWindow(shared_from_this());
         setVisible(false);
     }

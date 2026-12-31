@@ -379,6 +379,7 @@ namespace etabli {
                 std::nullopt,
                 WindowState{getRect(), isListView(), getZoom(), showsHiddenFiles()},
                 getNativeWindow().getClientSize(),
+                getNativeWindow().id,
             });
     }
 
@@ -698,9 +699,19 @@ namespace etabli {
         if (WorkbenchWindow::onShortcutKey(key)) {
             return true;
         }
-        const auto context = getFocusedWidget().get() == &activeView() ? ShortcutContext::FILE_SELECTION
-                                                                       : ShortcutContext::FILES;
-        switch (Keymap::instance().match(context, key)) {
+        const auto focus = getFocusedWidget();
+        const auto context = focus.get() == &activeView() ? ShortcutContext::FILE_SELECTION : ShortcutContext::FILES;
+        const auto &keymap = Keymap::instance();
+        auto command = keymap.match(context, key);
+        if (context == ShortcutContext::FILES && command == ShortcutCommand::NONE &&
+            !dynamic_cast<ui::TextEdit *>(focus.get())) {
+            const auto selectionCommand = keymap.match(ShortcutContext::FILE_SELECTION, key);
+            if (selectionCommand == ShortcutCommand::COPY || selectionCommand == ShortcutCommand::CUT ||
+                selectionCommand == ShortcutCommand::PASTE) {
+                command = selectionCommand;
+            }
+        }
+        switch (command) {
         case ShortcutCommand::BACK:
             goBack();
             return true;

@@ -6,6 +6,7 @@ import etabli.app.session_actions;
 import etabli.app.window_state_store;
 import etabli.event_manager;
 import etabli.geometry_2d;
+import etabli.types;
 import etabli.window_event;
 
 export namespace etabli {
@@ -16,6 +17,7 @@ export namespace etabli {
         std::optional<std::filesystem::path> initialDirectory{};
         std::optional<WindowState> parentState{};
         std::optional<WindowSize> parentClientSize{};
+        std::optional<unique_id> sourceWindowId{};
     };
 
     inline constexpr Event<DirectoryRequest> OPEN_DIRECTORY{};

@@ -1292,6 +1292,7 @@ namespace etabli {
         const WindowStateKey locationKey{"location", std::string{directoryOrigin(request.id)}};
         const auto stateKey = request.roots.size() == 1 ? WindowStateStore::directoryKey(request.roots.front())
                                                         : locationKey;
+        auto *source = request.sourceWindowId ? sessionWindows.find(*request.sourceWindowId) : nullptr;
         auto id = request.id;
         if (!restoredState) {
             for (const auto &[candidateId, directory] : directories) {
@@ -1304,7 +1305,7 @@ namespace etabli {
                                                WindowStateStore::directoryKey(*current).key == stateKey.key
                                          : current->empty() && directoryOrigin(candidateId) == locationKey.key;
                 if (matches) {
-                    sessionWindows.activate(directory);
+                    sessionWindows.activate(directory, source);
                     return;
                 }
             }
@@ -1361,7 +1362,7 @@ namespace etabli {
                 closing->close();
             }
         });
-        sessionWindows.activate(directory);
+        sessionWindows.activate(directory, source);
     }
 
     void EtabliWindow::restoreWindowSession() {
