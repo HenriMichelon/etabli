@@ -11,7 +11,7 @@ import etabli.event_subscriptions;
 import etabli.geometry_2d;
 import etabli.native_window;
 import etabli.app.session_windows;
-import etabli.preferences_store;
+import etabli.app.preferences;
 import etabli.ui.core;
 
 export namespace etabli {
@@ -41,7 +41,7 @@ export namespace etabli {
         ToolCatalog catalog;
         const std::vector<std::filesystem::path> catalogDirectories{ToolCatalog::getWatchDirectories()};
         std::map<std::pair<std::filesystem::path, bool>, std::unique_ptr<DirectoryWatcher>> catalogWatchers;
-        const PreferencesStore favoritePreferences{"etabli", "application-favorites.json"};
+        const EtabliPreferences preferences;
         std::vector<std::string> applicationFavorites;
         std::list<std::shared_ptr<CategoryWindow>> categories;
         std::optional<std::chrono::steady_clock::time_point> waitCursorDeadline;

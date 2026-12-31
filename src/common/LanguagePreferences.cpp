@@ -1,16 +1,13 @@
 module etabli.language_preferences;
 
 import std;
-import etabli.json;
+import etabli.common_preferences;
 import etabli.log;
-import etabli.preferences_store;
 
 namespace etabli {
     std::string loadPreferredLanguage() {
         try {
-            const PreferencesStore store{"etabli", "language.json"};
-            const auto document = store.load();
-            const auto language = document.getRoot().getString("language", "auto");
+            const auto language = CommonPreferences{}.getLanguage();
             if (language == "en" || language == "fr") {
                 return language;
             }
@@ -20,10 +17,5 @@ namespace etabli {
         return "auto";
     }
 
-    void savePreferredLanguage(const std::string &language) {
-        const PreferencesStore store{"etabli", "language.json"};
-        const auto document = store.load();
-        document.getRoot().set("language", language);
-        store.save(document);
-    }
+    void savePreferredLanguage(const std::string &language) { CommonPreferences{}.setLanguage(language); }
 }

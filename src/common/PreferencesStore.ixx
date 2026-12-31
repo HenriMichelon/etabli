@@ -13,6 +13,7 @@ export namespace etabli {
         const std::filesystem::path &getPath() const { return path; }
         JsonDocument load() const;
         void save(const JsonDocument &document) const;
+        void update(const std::function<void(const JsonValue &)> &change) const;
 
     private:
         std::filesystem::path path;

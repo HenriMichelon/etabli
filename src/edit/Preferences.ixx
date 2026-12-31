@@ -61,6 +61,8 @@ export namespace etabli::edit {
             std::vector<std::string>>
         getLanguageServerCommands() const;
 
+        PreferencesStore getFileChooserStore() const { return store; }
+
         SourceTreeSettings getSourceTreeSettings() const;
         void setSourceTreeSettings(const SourceTreeSettings &settings) const;
 

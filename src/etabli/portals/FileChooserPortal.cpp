@@ -15,6 +15,7 @@ import etabli.log;
 import etabli.native_window;
 import etabli.renderers.vector_2d;
 import etabli.ui.core;
+import etabli.app.preferences;
 import etabli.ui.dialog;
 import etabli.ui.file_chooser_dialog;
 import etabli.ui.floating_window;
@@ -420,6 +421,7 @@ namespace etabli {
             }
 
             ui::OpenFileDialogOptions labels;
+            labels.viewPreferences = EtabliPreferences{}.getFileChooserStore();
             const auto acceptLabel = optionString(options, "accept_label");
             if (!acceptLabel.empty()) {
                 labels.selectLabel = acceptLabel;

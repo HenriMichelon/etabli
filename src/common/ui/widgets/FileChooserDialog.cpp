@@ -7,6 +7,7 @@ module etabli.ui.file_chooser_dialog;
 
 import std;
 import etabli.utils;
+import etabli.common_preferences;
 import etabli.ui.theme_document;
 import etabli.ui.monospace_font;
 import etabli.ui.key_chord;
@@ -57,8 +58,7 @@ namespace etabli::ui {
         ThemeDocument loadChooserTheme() {
             constexpr auto defaultTheme = "etabli3d";
             try {
-                const auto preferences = PreferencesStore{"etabli", "theme.json"}.load();
-                return ThemeDocument::load(preferences.getRoot().getString("theme", defaultTheme));
+                return ThemeDocument::load(CommonPreferences{}.getTheme());
             } catch (const std::exception &error) {
                 Log::warning("Could not load file chooser theme: ", error.what());
                 return ThemeDocument::load(defaultTheme);
@@ -200,11 +200,14 @@ namespace etabli::ui {
             return _T(key);
         }
 
-        FileChooserViewState loadViewState() {
+        FileChooserViewState loadViewState(const std::optional<PreferencesStore> &preferences) {
             FileChooserViewState state;
+            if (!preferences) {
+                return state;
+            }
             try {
-                const auto document = PreferencesStore{"etabli", "file-chooser.json"}.load();
-                const auto root = document.getRoot();
+                const auto document = preferences->load();
+                const auto root = document.getRoot()["fileChooser"];
                 state.listView = root.getBoolean("listView", state.listView);
                 const auto zoom = root.getFloat("zoom", state.zoom);
                 if (std::isfinite(zoom)) {
@@ -250,7 +253,7 @@ namespace etabli::ui {
             if (!options.resource.empty()) {
                 frame.frameResource += ";" + options.resource;
             }
-            auto state = loadViewState();
+            auto state = loadViewState(options.viewPreferences);
             std::optional<FileChooserViewOptions> views;
             if (action == FileChooserAction::SAVE_FILE) {
                 frame.scrollStyle.reset();
@@ -359,6 +362,7 @@ namespace etabli::ui {
           actionRowHeight(presentation.actionRowHeight),
           showHiddenFiles(presentation.state.showHiddenFiles),
           viewOptions(std::move(presentation.views)),
+          viewPreferences(options.viewPreferences),
           viewState(presentation.state),
           savedViewState(viewState) {}
 
@@ -868,28 +872,30 @@ namespace etabli::ui {
 
     void FileChooserDialog::saveViewState() {
         viewState.showHiddenFiles = showHiddenFiles;
-        if (viewState == savedViewState) {
+        if (!viewPreferences || viewState == savedViewState) {
             return;
         }
         try {
-            const PreferencesStore store{"etabli", "file-chooser.json"};
-            const auto document = store.load();
-            const auto root = document.getRoot();
-            const auto saveChanged = [&](const char *key, auto value, auto saved) {
-                if (value != saved || !root[key].isValid()) {
-                    root.set(key, value);
+            viewPreferences->update([&](const JsonValue &documentRoot) {
+                auto root = documentRoot["fileChooser"];
+                if (!root.isObject()) {
+                    root = documentRoot.setObject("fileChooser");
                 }
-            };
-            saveChanged("listView", viewState.listView, savedViewState.listView);
-            saveChanged("zoom", viewState.zoom, savedViewState.zoom);
-            saveChanged("showHiddenFiles", viewState.showHiddenFiles, savedViewState.showHiddenFiles);
-            if (viewState.width > 0.0f) {
-                saveChanged("width", viewState.width, savedViewState.width);
-            }
-            if (viewState.height > 0.0f) {
-                saveChanged("height", viewState.height, savedViewState.height);
-            }
-            store.save(document);
+                const auto saveChanged = [&](const char *key, auto value, auto saved) {
+                    if (value != saved || !root[key].isValid()) {
+                        root.set(key, value);
+                    }
+                };
+                saveChanged("listView", viewState.listView, savedViewState.listView);
+                saveChanged("zoom", viewState.zoom, savedViewState.zoom);
+                saveChanged("showHiddenFiles", viewState.showHiddenFiles, savedViewState.showHiddenFiles);
+                if (viewState.width > 0.0f) {
+                    saveChanged("width", viewState.width, savedViewState.width);
+                }
+                if (viewState.height > 0.0f) {
+                    saveChanged("height", viewState.height, savedViewState.height);
+                }
+            });
             savedViewState = viewState;
         } catch (const std::exception &error) {
             Log::warning("Could not save file chooser preferences: ", error.what());

@@ -1,10 +1,21 @@
 module;
 
 #ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
 #include <stdlib.h>
+#include <windows.h>
+#else
+#include <errno.h>
+#include <stdio.h>
+#include <sys/file.h>
 #endif
 
 module etabli.preferences_store;
+
+import std;
+import etabli.json;
 
 namespace etabli {
     PreferencesStore::PreferencesStore(
@@ -40,6 +51,45 @@ namespace etabli {
             return {};
         }
         return JsonDocument::load(path);
+    }
+
+    void PreferencesStore::update(const std::function<void(const JsonValue &)> &change) const {
+        if (path.empty()) {
+            throw std::runtime_error{"User preferences directory unavailable"};
+        }
+        std::filesystem::create_directories(path.parent_path());
+        auto lockPath = path;
+        lockPath += ".lock";
+#ifdef _WIN32
+        const auto handle = CreateFileW(
+            lockPath.c_str(),
+            GENERIC_READ | GENERIC_WRITE,
+            FILE_SHARE_READ | FILE_SHARE_WRITE,
+            nullptr,
+            OPEN_ALWAYS,
+            FILE_ATTRIBUTE_NORMAL,
+            nullptr);
+        const std::unique_ptr<void, decltype(&CloseHandle)> lock{
+            handle == INVALID_HANDLE_VALUE ? nullptr : handle,
+            CloseHandle};
+        OVERLAPPED range{};
+        if (!lock || !LockFileEx(handle, LOCKFILE_EXCLUSIVE_LOCK, 0, 1, 0, &range)) {
+            throw std::runtime_error{"Could not lock user preferences"};
+        }
+#else
+        const std::unique_ptr<FILE, decltype(&fclose)> lock{fopen(lockPath.c_str(), "a"), fclose};
+        if (!lock) {
+            throw std::runtime_error{"Could not open user preferences lock"};
+        }
+        while (flock(fileno(lock.get()), LOCK_EX) != 0) {
+            if (errno != EINTR) {
+                throw std::runtime_error{"Could not lock user preferences"};
+            }
+        }
+#endif
+        const auto document = load();
+        change(document.getRoot());
+        save(document);
     }
 
     void PreferencesStore::save(const JsonDocument &document) const {

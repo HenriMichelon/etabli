@@ -1,8 +1,7 @@
 module etabli.app.keymap;
 
 import std;
-import etabli.json;
-import etabli.preferences_store;
+import etabli.app.preferences;
 import etabli.ui.key_chord;
 import etabli.window_event;
 
@@ -160,12 +159,10 @@ namespace etabli {
               std::begin(defaults),
               std::end(defaults)} {
         try {
-            const auto document = PreferencesStore{"etabli", "keymap.json"}.load();
-            const auto root = document.getRoot();
+            const auto shortcuts = EtabliPreferences{}.getShortcuts();
             for (auto &entry : entries) {
-                const auto value = root[entry.id];
-                if (value.isString()) {
-                    const auto encoded = value.getString();
+                if (const auto shortcut = shortcuts.find(entry.id); shortcut != shortcuts.end()) {
+                    const auto &encoded = shortcut->second;
                     if (encoded.empty()) {
                         entry.binding.reset();
                     } else if (const auto binding = decodeBinding(encoded, entry.defaultBinding)) {
@@ -234,13 +231,11 @@ namespace etabli {
 
     bool Keymap::save(std::vector<ShortcutEntry> updated) {
         try {
-            const PreferencesStore store{"etabli", "keymap.json"};
-            const auto document = store.load();
-            const auto root = document.getRoot();
+            std::map<std::string, std::string> shortcuts;
             for (const auto &entry : updated) {
-                root.set(entry.id, encodeBinding(entry.binding));
+                shortcuts.emplace(entry.id, encodeBinding(entry.binding));
             }
-            store.save(document);
+            EtabliPreferences{}.setShortcuts(shortcuts);
             entries = std::move(updated);
             return true;
         } catch (const std::exception &) {

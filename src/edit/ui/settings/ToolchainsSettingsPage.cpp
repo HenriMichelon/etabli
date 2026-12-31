@@ -9,6 +9,7 @@ import etabli.locale;
 import etabli.ui.alignment;
 import etabli.ui.button;
 import etabli.ui.core;
+import etabli.edit.preferences;
 import etabli.ui.dialog;
 import etabli.ui.drop_down_list;
 import etabli.ui.event;
@@ -114,7 +115,7 @@ namespace etabli::edit {
             subscribe(ui::UIEvent::OnClick, browse->id, [this, field, label, save](const auto &) {
                 ui::OpenFileDialog::openFile(
                     getWindow(),
-                    {},
+                    {.viewPreferences = Preferences{}.getFileChooserStore()},
                     [owner = weak_from_this(), field, save](const std::string &path) {
                         if (const auto page = owner.lock(); page && !path.empty()) {
                             field->setText(path);

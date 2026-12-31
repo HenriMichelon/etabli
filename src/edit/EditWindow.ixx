@@ -762,6 +762,7 @@ export namespace etabli::edit {
                 {
                     .selectLabel = _T("file_chooser_open"),
                     .cancelLabel = _T("file_chooser_cancel"),
+                    .viewPreferences = Preferences{}.getFileChooserStore(),
                 },
                 [this](const std::string &path) {
                     if (path.empty()) {

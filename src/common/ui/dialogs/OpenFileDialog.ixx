@@ -2,6 +2,7 @@ export module etabli.ui.dialog;
 
 import std;
 import etabli.native_window;
+import etabli.preferences_store;
 import etabli.resources.font;
 import etabli.window_event;
 import etabli.ui.core;
@@ -56,6 +57,7 @@ export namespace etabli::ui {
         std::string resource;
         std::string saveLabel;
         std::optional<FileChooserViewOptions> directoryViews;
+        std::optional<PreferencesStore> viewPreferences;
     };
 
     /**

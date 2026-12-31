@@ -9,7 +9,7 @@ export module etabli.compositor.window_decoration;
 
 import std;
 import etabli.locale;
-import etabli.preferences_store;
+import etabli.common_preferences;
 import etabli.window_decoration_metrics;
 
 namespace {
@@ -143,19 +143,15 @@ namespace {
     bool refreshAppearance(AppearanceState &state) {
         if (auto source = readFile(state.preferencePath); source != state.preferenceSource) {
             state.preferenceSource = std::move(source);
-            if (!state.preferenceSource) {
+            try {
+                const auto name = etabli::CommonPreferences{}.getTheme();
+                const bool valid = !name.empty() && std::ranges::all_of(name, [](char character) {
+                    return (character >= 'a' && character <= 'z') || (character >= 'A' && character <= 'Z') ||
+                           (character >= '0' && character <= '9') || character == '-' || character == '_';
+                });
+                state.themeName = valid ? name : "etabli3d";
+            } catch (const std::exception &) {
                 state.themeName = "etabli3d";
-            } else {
-                Json preference{json_tokener_parse(state.preferenceSource->c_str()), json_object_put};
-                if (json_object_is_type(preference.get(), json_type_object)) {
-                    const auto *selected = json_object_get_string(field(preference.get(), "theme"));
-                    const std::string_view name = selected ? selected : "";
-                    const bool valid = !name.empty() && std::ranges::all_of(name, [](char character) {
-                        return (character >= 'a' && character <= 'z') || (character >= 'A' && character <= 'Z') ||
-                               (character >= '0' && character <= '9') || character == '-' || character == '_';
-                    });
-                    state.themeName = valid ? name : "etabli3d";
-                }
             }
         }
         auto source = readFile(state.root / "themes" / (state.themeName + ".json"));
@@ -182,8 +178,7 @@ namespace {
             if (value.root.filename() == "bin") {
                 value.root = value.root.parent_path();
             }
-            const etabli::PreferencesStore preferences{"etabli", "theme.json"};
-            value.preferencePath = preferences.getPath();
+            value.preferencePath = etabli::CommonPreferences{}.getPath();
             if (!refreshAppearance(value)) {
                 const auto fallback = readFile(value.root / "themes/etabli3d.json");
                 Json theme{fallback ? json_tokener_parse(fallback->c_str()) : nullptr, json_object_put};

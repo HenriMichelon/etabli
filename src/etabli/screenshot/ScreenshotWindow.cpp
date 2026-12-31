@@ -7,12 +7,11 @@ import etabli.screenshot.capture;
 import etabli.context;
 import etabli.event_manager;
 import etabli.geometry_2d;
-import etabli.json;
+import etabli.app.preferences;
 import etabli.ui.floating_window;
 import etabli.ui.form_window;
 import etabli.locale;
 import etabli.log;
-import etabli.preferences_store;
 import etabli.resources.image;
 import etabli.resources.image_manager;
 import etabli.resources.unique;
@@ -40,8 +39,7 @@ namespace etabli {
 
         std::filesystem::path getScreenshotSaveDirectory() {
             try {
-                const auto preferences = PreferencesStore{"etabli", "screenshot.json"}.load();
-                const auto directory = std::filesystem::u8path(preferences.getRoot().getString("lastDirectory", ""));
+                const auto directory = EtabliPreferences{}.getScreenshotDirectory();
                 std::error_code error;
                 if (!directory.empty() && std::filesystem::is_directory(directory, error)) {
                     return directory;
@@ -139,7 +137,9 @@ namespace etabli {
                 const auto title = _T("etabli_screenshot_save");
                 ui::OpenFileDialog::saveFile(
                     *this,
-                    {.cancelLabel = _T("etabli_trash_cancel"), .saveLabel = title},
+                    {.cancelLabel = _T("etabli_trash_cancel"),
+                     .saveLabel = title,
+                     .viewPreferences = EtabliPreferences{}.getFileChooserStore()},
                     [owner = weak_from_this(), status](const std::string &path) {
                         const auto window = owner.lock();
                         if (!window || window->isClosing() || path.empty()) {
@@ -159,10 +159,7 @@ namespace etabli {
                         } else {
                             status->setText(_T("etabli_screenshot_saved"));
                             try {
-                                const auto folder = destination.parent_path().u8string();
-                                const JsonDocument preferences;
-                                preferences.getRoot().set("lastDirectory", std::string{folder.begin(), folder.end()});
-                                PreferencesStore{"etabli", "screenshot.json"}.save(preferences);
+                                EtabliPreferences{}.setScreenshotDirectory(destination.parent_path());
                                 return;
                             } catch (const std::exception &preferenceError) {
                                 Log::warning("Could not save screenshot preferences: ", preferenceError.what());

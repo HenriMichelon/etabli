@@ -2,9 +2,8 @@ module etabli.app.theme_preferences;
 
 import std;
 import etabli.app.theme;
-import etabli.json;
+import etabli.common_preferences;
 import etabli.log;
-import etabli.preferences_store;
 import etabli.ui.theme_document;
 
 namespace etabli::theme {
@@ -24,9 +23,7 @@ namespace etabli::theme {
     std::string loadPreferredTheme() {
         constexpr auto defaultTheme = "etabli3d";
         try {
-            const PreferencesStore store{"etabli", "theme.json"};
-            const auto document = store.load();
-            const auto id = document.getRoot().getString("theme", defaultTheme);
+            const auto id = CommonPreferences{}.getTheme();
             const Theme theme{id};
             return id;
         } catch (const std::exception &error) {
@@ -37,10 +34,7 @@ namespace etabli::theme {
 
     bool savePreferredTheme(const std::string &id) {
         try {
-            const PreferencesStore store{"etabli", "theme.json"};
-            const auto document = store.load();
-            document.getRoot().set("theme", id);
-            store.save(document);
+            CommonPreferences{}.setTheme(id);
             return true;
         } catch (const std::exception &error) {
             Log::warning("Could not save Établi theme: ", error.what());

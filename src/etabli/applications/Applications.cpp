@@ -15,9 +15,8 @@ import etabli.event_subscriptions;
 import etabli.geometry_2d;
 import etabli.main_loop;
 import etabli.native_window;
-import etabli.json;
 import etabli.app.session_windows;
-import etabli.preferences_store;
+import etabli.app.preferences;
 import etabli.ui.core;
 import etabli.ui.event;
 import etabli.ui.floating_window;
@@ -119,17 +118,7 @@ namespace etabli {
 
     void Applications::loadApplicationFavorites() {
         try {
-            const auto document = favoritePreferences.load();
-            const auto favorites = document.getRoot()["favorites"];
-            if (!favorites.isArray()) {
-                return;
-            }
-            for (std::size_t index = 0; index < favorites.getSize(); ++index) {
-                auto id = favorites[index].getString();
-                if (!id.empty() && !std::ranges::contains(applicationFavorites, id)) {
-                    applicationFavorites.push_back(std::move(id));
-                }
-            }
+            applicationFavorites = preferences.getApplicationFavorites();
         } catch (const std::exception &error) {
             std::clog << error.what() << '\n';
         }
@@ -154,12 +143,7 @@ namespace etabli {
         }
 
         try {
-            const JsonDocument document;
-            const auto favorites = document.getRoot().setArray("favorites");
-            for (const auto &id : updated) {
-                favorites.add(id);
-            }
-            favoritePreferences.save(document);
+            preferences.setApplicationFavorites(updated);
         } catch (const std::exception &error) {
             ctx().events.push(APPLICATION_FAVORITES_SAVE_FAILED, std::string{error.what()});
             return;

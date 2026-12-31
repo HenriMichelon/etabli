@@ -3,6 +3,7 @@ export module etabli.ui.file_chooser_dialog;
 import std;
 import etabli.types;
 import etabli.geometry_2d;
+import etabli.preferences_store;
 import etabli.window_event;
 import etabli.ui.button;
 import etabli.ui.core;
@@ -87,6 +88,7 @@ namespace etabli::ui {
         std::shared_ptr<TreeView> tree;
 
         std::optional<FileChooserViewOptions> viewOptions;
+        std::optional<PreferencesStore> viewPreferences;
         FileChooserViewState viewState;
         FileChooserViewState savedViewState;
         DirectorySort directorySort;
