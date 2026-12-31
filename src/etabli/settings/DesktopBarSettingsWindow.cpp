@@ -4,6 +4,7 @@ import std;
 import etabli.app.desktop_bar_item;
 import etabli.app.events;
 import etabli.app.settings_window;
+import etabli.ui.form_window;
 import etabli.app.theme;
 import etabli.context;
 import etabli.event_manager;
@@ -51,12 +52,9 @@ namespace etabli {
 
     void DesktopBarSettingsWindow::onAttach() {
         SettingsWindow::onAttach();
-        auto &content = getContent();
-        const auto rowResource = std::format("height={}", appearance.getSettingsFieldHeight());
         const auto iconDirectory = getResourceDirectory() / "icons";
         for (std::size_t index = 0; index < checks.size(); ++index) {
-            const auto row = content.create<ui::Panel>(rowResource, ui::Alignment::TOP);
-            row->setDrawBackground(false);
+            const auto row = createFormRow(appearance.getSettingsFieldHeight());
             checks[index] = row->create<ui::CheckBox>(ui::Alignment::LEFTCENTER);
             const auto settings = row->create<ui::Button>(
                 appearance.getDirectoryButtonResource(),

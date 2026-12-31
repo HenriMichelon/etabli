@@ -2,6 +2,7 @@ module etabli.app.idle_settings_window;
 
 import std;
 import etabli.app.settings_window;
+import etabli.ui.form_window;
 import etabli.app.theme;
 import etabli.context;
 import etabli.event_manager;
@@ -48,13 +49,11 @@ namespace etabli {
 
     void IdleSettingsWindow::onAttach() {
         SettingsWindow::onAttach();
-        auto &content = getContent();
-        const auto rowResource = std::format("height={}", appearance.getSettingsFieldHeight());
         for (const auto &field : fields) {
-            const auto row = content.create<ui::Panel>(rowResource, ui::Alignment::TOP);
-            row->setDrawBackground(false);
-            row->create<ui::Text>(ui::Alignment::LEFT, _T(field.label))
-                ->setSize(appearance.getIdleSettingsLabelWidth(), appearance.getSettingsFieldHeight());
+            const auto row = createLabeledFormRow(
+                appearance.getSettingsFieldHeight(),
+                appearance.getIdleSettingsLabelWidth(),
+                _T(field.label));
             auto control = row->create<ui::DropDownList>(ui::Alignment::FILL);
             if (field.delay) {
                 for (const auto delay : delays) {

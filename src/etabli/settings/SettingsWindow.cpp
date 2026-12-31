@@ -4,6 +4,7 @@ import std;
 import etabli.app.theme;
 import etabli.geometry_2d;
 import etabli.ui.floating_window;
+import etabli.ui.form_window;
 import etabli.utils;
 
 namespace etabli {
@@ -13,14 +14,16 @@ namespace etabli {
         Rect rect,
         float minimumHeight,
         const theme::Theme &appearance)
-        : ui::FloatingWindow{
+        : ui::FormWindow{
               ui::FloatingWindowConfiguration{
                   .title = std::move(title),
                   .initialRect = rect,
                   .workspace = workspace,
-                  .minimumWidth = appearance.getLayout().categoryMinimumSize.width,
-                  .minimumHeight = minimumHeight},
-              appearance.createWorkbenchWindowStyle(getResourceDirectory() / "icons")},
+                  .minimumWidth = appearance.getLayout().categoryMinimumSize.width +
+                                  2 * appearance.getFormWindowPadding(),
+                  .minimumHeight = minimumHeight + 2 * appearance.getFormWindowPadding()},
+              appearance.createWorkbenchWindowStyle(getResourceDirectory() / "icons"),
+              appearance.getFormWindowPadding()},
           appearance{appearance} {
         setDefaultKeyboardCloseEnabled(false);
     }

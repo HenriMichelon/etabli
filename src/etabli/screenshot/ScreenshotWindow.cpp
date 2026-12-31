@@ -7,6 +7,7 @@ import etabli.context;
 import etabli.event_manager;
 import etabli.geometry_2d;
 import etabli.ui.floating_window;
+import etabli.ui.form_window;
 import etabli.locale;
 import etabli.resources.image;
 import etabli.resources.image_manager;
@@ -29,7 +30,6 @@ import etabli.utils;
 namespace etabli {
     namespace {
         constexpr float buttonWidthInRows = 4.0f;
-        constexpr float paddingInRows = 0.6f;
         constexpr int maximumDelay = 60;
 
         ui::FloatingWindowStyle screenshotStyle(const theme::Theme &appearance) {
@@ -47,15 +47,17 @@ namespace etabli {
         ScreenshotOptions options,
         std::filesystem::path image,
         bool failed)
-        : ui::FloatingWindow{
+        : ui::FormWindow{
               ui::FloatingWindowConfiguration{
                   .title = _T("etabli_screenshot"),
                   .initialRect = rect,
                   .workspace = workspace,
-                  .minimumWidth = appearance.getSettingsFieldHeight() * (3 * buttonWidthInRows + 2 * paddingInRows),
+                  .minimumWidth = 3 * buttonWidthInRows * appearance.getSettingsFieldHeight() +
+                                  2 * appearance.getFormWindowPadding(),
                   .minimumHeight = appearance.getSettingsFieldHeight() * 11.0f,
                   .resizable = false},
-              screenshotStyle(appearance)},
+              screenshotStyle(appearance),
+              appearance.getFormWindowPadding()},
           appearance{appearance},
           options{options},
           image{std::move(image)},
@@ -88,22 +90,15 @@ namespace etabli {
     }
 
     void ScreenshotWindow::onAttach() {
-        ui::FloatingWindow::onAttach();
-        auto &content = getContent();
+        ui::FormWindow::onAttach();
+        auto &content = getForm();
         const auto themeRowHeight = appearance.getSettingsFieldHeight();
         const auto fieldHeight = themeRowHeight * 1.35f;
         const auto delayWidth = themeRowHeight * 2.75f;
         const auto buttonWidth = themeRowHeight * buttonWidthInRows;
-        content.setPadding(themeRowHeight * paddingInRows);
-        const auto field = std::format("height={}", fieldHeight);
-        const auto actions = content.create<ui::Panel>(
-            std::format("height={}", themeRowHeight * 1.6f),
-            ui::Alignment::BOTTOM);
-        actions->setDrawBackground(false);
-        const auto addButton = [this, &actions, buttonWidth](const char *label, auto action) {
-            const auto button = actions->create<ui::Button>(std::format("width={}", buttonWidth), ui::Alignment::RIGHT);
-            button->create<ui::Text>(ui::Alignment::CENTER, _T(label));
-            subscribe(ui::UIEvent::OnClick, button->id, [action](const auto &) { action(); });
+        const auto actions = createFormRow(themeRowHeight * 1.6f, ui::Alignment::BOTTOM);
+        const auto addButton = [this, &actions, buttonWidth](const char *label, std::function<void()> action) {
+            createFormButton(*actions, buttonWidth, _T(label), std::move(action));
         };
 
         if (!image.empty()) {
@@ -165,8 +160,7 @@ namespace etabli {
         std::array<std::shared_ptr<ui::RadioButton>, modes.size()> radios;
         std::array<std::shared_ptr<ui::Text>, modes.size()> labels;
         for (std::size_t index = 0; index < modes.size(); ++index) {
-            const auto row = content.create<ui::Panel>(field, ui::Alignment::TOP);
-            row->setDrawBackground(false);
+            const auto row = createFormRow(fieldHeight);
             auto &radio = radios[index];
             radio = row->create<ui::RadioButton>(radioResource, ui::Alignment::LEFTCENTER);
             radio->setState(modes[index].first == options.mode ? ui::CheckWidget::CHECK : ui::CheckWidget::UNCHECK);
@@ -201,8 +195,7 @@ namespace etabli {
             });
         }
 
-        const auto delayRow = content.create<ui::Panel>(field, ui::Alignment::TOP);
-        delayRow->setDrawBackground(false);
+        const auto delayRow = createFormRow(fieldHeight);
         delayRow->create<ui::Text>(ui::Alignment::LEFTCENTER, _T("etabli_screenshot_delay"));
         delayField = delayRow->create<ui::SpinBox>(
             std::format("width={};height={}", delayWidth, fieldHeight),

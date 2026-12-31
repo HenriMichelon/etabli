@@ -4,6 +4,7 @@ import std;
 import etabli.app.events;
 import etabli.app.session_actions;
 import etabli.app.settings_window;
+import etabli.ui.form_window;
 import etabli.app.theme;
 import etabli.context;
 import etabli.event_manager;
@@ -36,13 +37,10 @@ namespace etabli {
 
     void SessionActionsSettingsWindow::onAttach() {
         SettingsWindow::onAttach();
-        auto &content = getContent();
-        const auto rowResource = std::format("height={}", appearance.getSettingsFieldHeight());
         const auto iconDirectory = getResourceDirectory() / "icons";
         for (const auto &entry : sessionActionAppearance) {
             const auto index = static_cast<std::size_t>(entry.action);
-            const auto row = content.create<ui::Panel>(rowResource, ui::Alignment::TOP);
-            row->setDrawBackground(false);
+            const auto row = createFormRow(appearance.getSettingsFieldHeight());
             const auto check = row->create<ui::CheckBox>(ui::Alignment::LEFTCENTER);
             check->setState(actions.test(index) ? ui::CheckWidget::CHECK : ui::CheckWidget::UNCHECK);
             const auto icon = row->create<ui::IconSVG>(

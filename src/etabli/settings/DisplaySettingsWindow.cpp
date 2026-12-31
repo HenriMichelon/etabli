@@ -2,6 +2,7 @@ module etabli.app.display_settings_window;
 
 import std;
 import etabli.app.settings_window;
+import etabli.ui.form_window;
 import etabli.app.theme;
 import etabli.context;
 import etabli.event_manager;
@@ -103,27 +104,25 @@ namespace etabli {
 
     void DisplaySettingsWindow::onAttach() {
         SettingsWindow::onAttach();
-        auto &content = getContent();
-        const auto rowResource = std::format("height={}", appearance.getSettingsFieldHeight());
+        auto &content = getForm();
         const auto layoutResource = std::format("height={}", appearance.getDisplayLayoutHeight());
-        const auto buttonResource = std::format("width={}", appearance.getDisplaySettingsButtonWidth());
-        const auto row = [&] {
-            auto panel = content.create<ui::Panel>(rowResource, ui::Alignment::TOP);
-            panel->setDrawBackground(false);
-            return panel;
+        const auto row = [this] { return createFormRow(appearance.getSettingsFieldHeight()); };
+        const auto field = [this](const char *label) {
+            return createLabeledFormRow(
+                appearance.getSettingsFieldHeight(),
+                appearance.getDisplaySettingsLabelWidth(),
+                _T(label));
         };
-        const auto field = [&](const char *label) {
-            auto panel = row();
-            const auto caption = panel->create<ui::Text>(ui::Alignment::LEFT, _T(label));
-            caption->setSize(appearance.getDisplaySettingsLabelWidth(), appearance.getSettingsFieldHeight());
-            return panel;
-        };
-        const auto button = [&](ui::Panel &panel, const char *label, auto action, ui::Alignment alignment) {
-            const auto widget = panel.create<ui::Button>(buttonResource, alignment);
-            widget->create<ui::Text>(ui::Alignment::CENTER, _T(label));
-            subscribe(ui::UIEvent::OnClick, widget->id, [action](const auto &) { action(); });
-            return widget;
-        };
+        const auto button =
+            [this](ui::Panel &panel, const char *label, std::function<void()> action, ui::Alignment alignment) {
+                return createFormButton(
+                           panel,
+                           appearance.getDisplaySettingsButtonWidth(),
+                           _T(label),
+                           std::move(action),
+                           alignment)
+                    .button;
+            };
 
         layout = content.create<ui::DisplayLayout>(
             layoutResource,

@@ -3,6 +3,7 @@ module etabli.app.keymap_window;
 import std;
 import etabli.app.keymap;
 import etabli.app.settings_window;
+import etabli.ui.form_window;
 import etabli.app.theme;
 import etabli.geometry_2d;
 import etabli.locale;
@@ -67,7 +68,7 @@ namespace etabli {
 
     void KeymapWindow::onAttach() {
         SettingsWindow::onAttach();
-        auto &content = getContent();
+        auto &content = getForm();
         const auto field = "height=" + std::to_string(appearance.getSettingsFieldHeight());
         std::vector<std::string> labels;
         for (const auto &group : groups) {

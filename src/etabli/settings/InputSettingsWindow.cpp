@@ -2,6 +2,7 @@ module etabli.app.input_settings_window;
 
 import std;
 import etabli.app.settings_window;
+import etabli.ui.form_window;
 import etabli.app.theme;
 import etabli.context;
 import etabli.event_manager;
@@ -68,15 +69,13 @@ namespace etabli {
 
     void InputSettingsWindow::onAttach() {
         SettingsWindow::onAttach();
-        auto &content = getContent();
+        auto &content = getForm();
         content.skipInvisibleChildren(true);
-        const auto rowResource = std::format("height={}", appearance.getSettingsFieldHeight());
-        const auto field = [&](const char *label) {
-            auto row = content.create<ui::Panel>(rowResource, ui::Alignment::TOP);
-            row->setDrawBackground(false);
-            row->create<ui::Text>(ui::Alignment::LEFT, _T(label))
-                ->setSize(appearance.getInputSettingsLabelWidth(), appearance.getSettingsFieldHeight());
-            return row;
+        const auto field = [this](const char *label) {
+            return createLabeledFormRow(
+                appearance.getSettingsFieldHeight(),
+                appearance.getInputSettingsLabelWidth(),
+                _T(label));
         };
         deviceField = field("etabli_input_device")->create<ui::DropDownList>(ui::Alignment::FILL);
         subscribe(ui::UIEvent::OnSelectItem, deviceField->id, [this](const auto &event) {

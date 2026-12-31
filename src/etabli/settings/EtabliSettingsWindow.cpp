@@ -5,6 +5,7 @@ import etabli.app.events;
 import etabli.context;
 import etabli.event_manager;
 import etabli.app.settings_window;
+import etabli.ui.form_window;
 import etabli.app.theme;
 import etabli.app.theme_preferences;
 import etabli.geometry_2d;
@@ -32,7 +33,7 @@ namespace etabli {
 
     void EtabliSettingsWindow::onAttach() {
         SettingsWindow::onAttach();
-        auto &content = getContent();
+        auto &content = getForm();
         content.create<ui::Text>(ui::Alignment::TOP, _T("etabli_theme_settings"));
         auto themes = theme::availableThemes();
         const auto preferred = theme::loadPreferredTheme();

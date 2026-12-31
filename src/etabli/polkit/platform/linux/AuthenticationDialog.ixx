@@ -6,13 +6,13 @@ import etabli.app.theme;
 import etabli.geometry_2d;
 import etabli.ui.button;
 import etabli.ui.drop_down_list;
-import etabli.ui.floating_window;
+import etabli.ui.form_window;
 import etabli.ui.text;
 import etabli.ui.text_edit;
 import etabli.window_event;
 
 export namespace etabli {
-    class AuthenticationDialog : public ui::FloatingWindow {
+    class AuthenticationDialog : public ui::FormWindow {
     public:
         AuthenticationDialog(
             AuthenticationAgent &agent,

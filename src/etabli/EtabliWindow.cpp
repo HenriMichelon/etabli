@@ -352,7 +352,15 @@ namespace etabli {
                 *request,
                 appearance,
                 getWorkspace());
-            sessionWindows.attach(dialog, WindowStateKey{"authentication", ""});
+            const auto &rect = dialog->getRect();
+            const auto scale = window.getClientSize().height / VECTOR_2D_SCREEN_SIZE;
+            sessionWindows.attach(
+                dialog,
+                WindowStateKey{"authentication", ""},
+                WindowSize{
+                    static_cast<int>(std::clamp(rect.width * scale, 1.0f, 65535.0f)),
+                    static_cast<int>(std::clamp(rect.height * scale, 1.0f, 65535.0f)),
+                });
             sessionWindows.activate(dialog);
             authenticationDialog = std::move(dialog);
         } catch (const std::exception &error) {

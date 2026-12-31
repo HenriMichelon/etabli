@@ -102,8 +102,10 @@ export namespace etabli::theme {
         float getSessionActionsSettingsMinimumHeight() const {
             return layout.categoryTitleHeight + (2 + sessionActionAppearance.size()) * getSettingsFieldHeight();
         }
+        float getFormWindowPadding() const { return 0.6f * getSettingsFieldHeight(); }
+
         Size getAuthenticationDialogSize() const {
-            return {layout.categoryMinimumSize.width + 9 * getSettingsFieldHeight(), 8 * getSettingsFieldHeight()};
+            return {layout.categoryMinimumSize.width + 3 * getSettingsFieldHeight(), 8 * getSettingsFieldHeight()};
         }
         float getAuthenticationButtonWidth() const { return 5 * getSettingsFieldHeight(); }
 

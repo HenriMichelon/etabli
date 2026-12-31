@@ -4,6 +4,7 @@ import std;
 import etabli.app.desktop_date_format;
 import etabli.app.events;
 import etabli.app.settings_window;
+import etabli.ui.form_window;
 import etabli.app.theme;
 import etabli.context;
 import etabli.event_manager;
@@ -42,7 +43,7 @@ namespace etabli {
 
     void DesktopSettingsWindow::onAttach() {
         SettingsWindow::onAttach();
-        auto &content = getContent();
+        auto &content = getForm();
         const auto field = std::format("height={}", appearance.getSettingsFieldHeight());
         const auto addFormatField = [&](const char *label,
                                         const char *help,

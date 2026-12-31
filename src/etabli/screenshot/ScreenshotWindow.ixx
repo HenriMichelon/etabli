@@ -5,12 +5,12 @@ import etabli.screenshot.capture;
 import etabli.app.theme;
 import etabli.event_manager;
 import etabli.geometry_2d;
-import etabli.ui.floating_window;
+import etabli.ui.form_window;
 import etabli.ui.spin_box;
 import etabli.resources.image;
 
 export namespace etabli {
-    class ScreenshotWindow : public ui::FloatingWindow {
+    class ScreenshotWindow : public ui::FormWindow {
     public:
         inline static constexpr Event<ScreenshotOptions> CAPTURE{};
         inline static constexpr Event<> RESTART{};
