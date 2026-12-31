@@ -4,8 +4,10 @@
 Open files from desktop icons, launch programs from the applications menu, and switch between windows from the desktop bar. 
 The project also includes Edit, an IDE built with the same user interface toolkit.
 
-Etabli is build with a custom C++ 23 framework and UI derived from [Lyse Engine](https://codeberg.org/LysaEngine/lysa_engine) and [Lysa UI](https://codeberg.org/LysaEngine/lysa_ui)
-which takes its roots from the 1996 [nmo-sdk project UI](https://github.com/HenriMichelon/nmo-sdk).
+This project is built on a custom C++ 23 framework and UI derived from [Lyse Engine](https://codeberg.org/LysaEngine/lysa_engine) and [Lysa UI](https://codeberg.org/LysaEngine/lysa_ui)
+which roots dating backs to the original 1996 [UI add-on of the nmo-sdk project](https://github.com/HenriMichelon/nmo-sdk).
+
+The UI's 2D vector rendering is implemented with Vulkan or DirectX 12 through [Vireo RHI](https://codeberg.org/LysaEngine/vireo_rhi).
 
 ## Établi
 
@@ -66,6 +68,13 @@ cd etabli
 cmake -S . -B build-debug -G Ninja -DCMAKE_BUILD_TYPE=Debug -DCMAKE_C_COMPILER=clang-22 -DCMAKE_CXX_COMPILER=clang++-22
 cmake --build build-debug --parallel 8
 ./build-debug/bin/etabli
+```
+
+If you want to install Etabli with his compositor and use it as your desktop environment :
+```bash
+cmake -S . -B build-release -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang-22 -DCMAKE_CXX_COMPILER=clang++-22
+cmake --build build-release --parallel 8
+sudo cmake --install build-release --config Release
 ```
 
 ### Windows with MSVC

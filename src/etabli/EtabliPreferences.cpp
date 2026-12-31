@@ -30,7 +30,8 @@ namespace etabli {
     }
 
     std::filesystem::path EtabliPreferences::getScreenshotDirectory() const {
-        const auto path = store.load().getRoot()["screenshot"].getString("lastDirectory", "");
+        const auto document = store.load();
+        const auto path = document.getRoot()["screenshot"].getString("lastDirectory", "");
         return std::filesystem::u8path(path);
     }
 
