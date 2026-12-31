@@ -222,7 +222,11 @@ export namespace etabli {
                     if (initialPosition) {
                         normalPosition = initialPosition;
                         etabli_window_position_v1_restore(
-                            positionProtocol.get(), initialPosition->x, initialPosition->y, width, height);
+                            positionProtocol.get(),
+                            initialPosition->x,
+                            initialPosition->y,
+                            width,
+                            height);
                     }
                 }
             }
@@ -238,6 +242,10 @@ export namespace etabli {
                 }
                 readEvents(wait);
                 checkDispatch(wl_display_dispatch_pending(display.get()));
+                if (events.empty()) {
+                    queueKeyboardRepeat();
+                    checkDispatch(0);
+                }
             } while (wait && events.empty());
             return takeEvent();
         }
@@ -639,6 +647,10 @@ export namespace etabli {
         std::optional<uint32_t> pointerSerial;
         std::optional<uint32_t> leftPressSerial;
         bool keyboardFocused = false;
+        int32_t repeatRate = 0;
+        int32_t repeatDelay = 0;
+        std::optional<uint32_t> repeatingKey;
+        std::chrono::steady_clock::time_point repeatDeadline;
         std::unique_ptr<xkb_context, decltype(&xkb_context_unref)> keyContext{
             xkb_context_new(XKB_CONTEXT_NO_FLAGS), xkb_context_unref};
         std::unique_ptr<xkb_state, decltype(&xkb_state_unref)> keyState{nullptr, xkb_state_unref};
@@ -971,6 +983,32 @@ export namespace etabli {
 
         Mouse mouseEvent() const { return {mouseX, mouseY, modifiers()}; }
 
+        void queueKeyInput(
+            uint32_t key,
+            Type type) {
+            const auto symbol = keyState ? xkb_keysym_to_utf32(xkb_state_key_get_one_sym(keyState.get(), key + 8)) : 0;
+            const auto modifiers = modifiers();
+            queueInput({.type = type, .key = {static_cast<KeyCode>(key), modifiers, symbol}});
+            if (type == Type::keyPressed && (!modifiers.ctrl || modifiers.alt) && !modifiers.super) {
+                try {
+                    queueTextInput(symbol);
+                } catch (...) {
+                    callbackError = std::current_exception();
+                }
+            }
+        }
+
+        void queueKeyboardRepeat() {
+            if (!repeatingKey) {
+                return;
+            }
+            const auto now = std::chrono::steady_clock::now();
+            if (now >= repeatDeadline) {
+                queueKeyInput(*repeatingKey, Type::keyPressed);
+                repeatDeadline = now + std::chrono::nanoseconds{1'000'000'000 / repeatRate};
+            }
+        }
+
         static void onKeymap(
             void *context,
             wl_keyboard *,
@@ -978,6 +1016,7 @@ export namespace etabli {
             int32_t fd,
             uint32_t size) {
             auto &self = *static_cast<WaylandWindow *>(context);
+            self.repeatingKey.reset();
             self.keyState.reset();
             if (format != WL_KEYBOARD_KEYMAP_FORMAT_XKB_V1 || !self.keyContext || !size) {
                 close(fd);
@@ -1008,6 +1047,9 @@ export namespace etabli {
             uint32_t caps) {
             auto &self = *static_cast<WaylandWindow *>(context);
             if (!(caps & WL_SEAT_CAPABILITY_KEYBOARD)) {
+                self.repeatingKey.reset();
+                self.repeatRate = 0;
+                self.keyboardFocused = false;
                 self.keyboard.reset();
                 self.keyState.reset();
             } else if (!self.keyboard) {
@@ -1016,11 +1058,13 @@ export namespace etabli {
                     .enter =
                         [](void *context, wl_keyboard *, uint32_t, wl_surface *surface, wl_array *) {
                             auto &self = *static_cast<WaylandWindow *>(context);
+                            self.repeatingKey.reset();
                             self.keyboardFocused = surface == self.surface.get();
                         },
                     .leave =
                         [](void *context, wl_keyboard *, uint32_t, wl_surface *) {
                             auto &self = *static_cast<WaylandWindow *>(context);
+                            self.repeatingKey.reset();
                             self.keyboardFocused = false;
                             if (self.keyState) {
                                 auto *state = self.keyState.get();
@@ -1045,19 +1089,15 @@ export namespace etabli {
                             if (type == Type::keyPressed) {
                                 self.clipboardSerial = serial;
                             }
-                            const auto symbol = self.keyState
-                                                    ? xkb_keysym_to_utf32(
-                                                          xkb_state_key_get_one_sym(self.keyState.get(), key + 8))
-                                                    : 0;
-                            const auto modifiers = self.modifiers();
-                            self.queueInput({.type = type, .key = {static_cast<KeyCode>(key), modifiers, symbol}});
-                            if (type == Type::keyPressed && (!modifiers.ctrl || modifiers.alt) && !modifiers.super) {
-                                try {
-                                    self.queueTextInput(symbol);
-                                } catch (...) {
-                                    self.callbackError = std::current_exception();
-                                }
+                            if (type == Type::keyPressed && self.repeatRate > 0 && self.keyState &&
+                                xkb_keymap_key_repeats(xkb_state_get_keymap(self.keyState.get()), key + 8)) {
+                                self.repeatingKey = key;
+                                self.repeatDeadline = std::chrono::steady_clock::now() +
+                                                      std::chrono::milliseconds{self.repeatDelay};
+                            } else if (type == Type::keyReleased && self.repeatingKey == key) {
+                                self.repeatingKey.reset();
                             }
+                            self.queueKeyInput(key, type);
                         },
                     .modifiers =
                         [](void *context,
@@ -1070,6 +1110,15 @@ export namespace etabli {
                             auto &self = *static_cast<WaylandWindow *>(context);
                             if (self.keyState) {
                                 xkb_state_update_mask(self.keyState.get(), depressed, latched, locked, 0, 0, group);
+                            }
+                        },
+                    .repeat_info =
+                        [](void *context, wl_keyboard *, int32_t rate, int32_t delay) {
+                            auto &self = *static_cast<WaylandWindow *>(context);
+                            self.repeatRate = std::max(0, rate);
+                            self.repeatDelay = std::max(0, delay);
+                            if (self.repeatRate == 0) {
+                                self.repeatingKey.reset();
                             }
                         }};
                 self.keyboard.reset(wl_seat_get_keyboard(seat));
@@ -1205,6 +1254,9 @@ export namespace etabli {
                 self.clipboardText.reset();
                 self.clipboardSerial.reset();
                 self.leftPressSerial.reset();
+                self.repeatingKey.reset();
+                self.repeatRate = 0;
+                self.keyboardFocused = false;
                 self.keyboard.reset();
                 self.pointer.reset();
                 self.keyState.reset();
@@ -1231,7 +1283,13 @@ export namespace etabli {
                 fd.events |= POLLOUT;
             }
 
-            const int ready = poll(fds.data(), fds.size(), wait ? -1 : 0);
+            int timeout = wait ? -1 : 0;
+            if (wait && repeatingKey) {
+                const auto remaining = std::chrono::ceil<std::chrono::milliseconds>(
+                    repeatDeadline - std::chrono::steady_clock::now());
+                timeout = static_cast<int>(std::max(remaining, std::chrono::milliseconds::zero()).count());
+            }
+            const int ready = poll(fds.data(), fds.size(), timeout);
             const int pollError = errno;
             if (ready > 0 && (fd.revents & POLLIN)) {
                 checkDispatch(wl_display_read_events(display.get()));
@@ -1317,8 +1375,12 @@ export namespace etabli {
             } else if (interfaceName == "wl_shm" && !self.shm) {
                 self.shm.reset(static_cast<wl_shm *>(wl_registry_bind(registry, name, &wl_shm_interface, 1)));
             } else if (interfaceName == "wl_seat" && !self.seat) {
-                static constexpr wl_seat_listener listener{.capabilities = onSeatCapabilities};
-                self.seat.reset(static_cast<wl_seat *>(wl_registry_bind(registry, name, &wl_seat_interface, 1)));
+                static constexpr wl_seat_listener listener{
+                    .capabilities = onSeatCapabilities,
+                    .name = [](void *, wl_seat *, const char *) {}};
+                const auto seatVersion = std::min(version, uint32_t{WL_KEYBOARD_REPEAT_INFO_SINCE_VERSION});
+                self.seat.reset(
+                    static_cast<wl_seat *>(wl_registry_bind(registry, name, &wl_seat_interface, seatVersion)));
                 if (self.seat) {
                     self.seatName = name;
                     wl_seat_add_listener(self.seat.get(), &listener, &self);
