@@ -51,15 +51,20 @@ namespace etabli {
     }
 
     void LogoutBarItem::resizeIcons() {
-        const auto *bar = getParent();
+        auto *bar = getParent();
         const auto inset = bar ? bar->getPadding() + bar->getVBorder() : 0.0f;
         const auto height = std::max(0.0f, appearance.getLayout().statusBarHeight - 2 * inset);
         const auto width = height / getAspectRatio();
         const auto &icons = getChildren();
-        const auto count = static_cast<float>(icons.size());
-        setSize(count * width + std::max(0.0f, count - 1.0f), height);
         for (const auto &icon : icons) {
             icon->setSize(width, height);
+        }
+        const auto count = static_cast<float>(icons.size());
+        const auto spacing = getPadding() + 1.0f;
+        const auto horizontalInset = getPadding() + getHBorder();
+        setSize(count * width + std::max(0.0f, count - 1.0f) * spacing + 2 * horizontalInset, height);
+        if (bar) {
+            bar->resizeChildren();
         }
     }
 }

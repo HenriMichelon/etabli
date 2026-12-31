@@ -70,7 +70,7 @@ namespace etabli {
         }
         const auto text = std::format("{} {}", formatted.value_or(std::string{}), time.value_or(std::string{}));
         if (clock->getText() != text) {
-            clock->setText(text, false);
+            clock->setText(text);
         }
         updateClockWidth(effectiveDateFormat, effectiveTimeFormat, std::to_string(date.tm_year + 1900).size());
     }
@@ -102,7 +102,6 @@ namespace etabli {
         float textWidth{}, textHeight{};
         clock->getSize(textWidth, textHeight);
         const auto labelWidth = std::max(width / aspect, textWidth);
-        clock->setSize(labelWidth, textHeight);
         const auto padding = getPadding();
         const auto pixelWidth = getWindow().getRenderer().getPixelSize().x;
         setSize(labelWidth + 2 * (padding + getHBorder()) + pixelWidth, textHeight + 2 * (padding + getVBorder()));
