@@ -21,9 +21,15 @@ export namespace etabli {
         std::optional<unique_id> sourceWindowId{};
     };
 
+    struct DefaultApplicationRequest {
+        std::filesystem::path file;
+        unique_id sourceWindowId;
+    };
+
     using SettingsWindowSource = std::shared_ptr<ui::FloatingWindow>;
 
     inline constexpr Event<DirectoryRequest> OPEN_DIRECTORY{};
+    inline constexpr Event<DefaultApplicationRequest> OPEN_DEFAULT_APPLICATION{};
     inline constexpr Event<> SHOW_WAIT_CURSOR{};
     inline constexpr Event<> OPEN_TRASH{};
     inline constexpr Event<> OPEN_SETTINGS{};

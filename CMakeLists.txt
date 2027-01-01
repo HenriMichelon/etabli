@@ -516,7 +516,7 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     endif()
     set(ETABLI_ICON_INSTALL_DIR "${CMAKE_INSTALL_DATADIR}/icons/hicolor/256x256/apps")
     target_link_libraries(edit PRIVATE liblzma)
-    pkg_check_modules(ETABLI_APPLICATION_MENU REQUIRED IMPORTED_TARGET gio-unix-2.0 gtk+-3.0)
+    pkg_check_modules(ETABLI_APPLICATION_MENU REQUIRED IMPORTED_TARGET gio-unix-2.0)
     target_link_libraries(etabli PRIVATE PkgConfig::ETABLI_APPLICATION_MENU)
     install(FILES "${EDIT_SRC_DIR}/edit.desktop"
             DESTINATION "${CMAKE_INSTALL_DATADIR}/applications" CONFIGURATIONS Release RENAME etabli-edit.desktop)

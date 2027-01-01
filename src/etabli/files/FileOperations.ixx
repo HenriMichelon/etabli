@@ -23,6 +23,28 @@ export namespace etabli {
         std::function<void()> open;
     };
 
+    struct FileApplicationIcon {
+        std::string path;
+        std::vector<char> png;
+    };
+
+    struct DefaultApplicationChoice {
+        std::string label;
+        bool recommended;
+        FileApplicationIcon icon;
+        std::function<void()> select;
+    };
+
+    struct FileAssociations {
+        std::string typeLabel;
+        std::string defaultLabel;
+        FileApplicationIcon defaultIcon;
+        std::vector<DefaultApplicationChoice> choices;
+        std::function<void()> openSystemSettings;
+        std::function<std::string(const std::string &)> setCustomCommand;
+    };
+
+    FileAssociations readFileAssociations(const std::filesystem::path &path);
     std::vector<FileApplication> listFileApplications(const std::filesystem::path &path);
     std::string fileDisplayName(const std::filesystem::path &path);
     std::string fileTypeDisplayName(const std::filesystem::path &path);

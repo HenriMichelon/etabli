@@ -2,9 +2,11 @@ module;
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
+#include <png.h>
 #include <shellapi.h>
 #include <shlobj.h>
 #include <shobjidl.h>
+#include <shlwapi.h>
 #include <windows.h>
 
 module etabli.app.file_operations;
@@ -16,6 +18,93 @@ namespace etabli {
     namespace {
         constexpr auto release = [](auto *object) { object->Release(); };
         constexpr auto freeMemory = [](void *memory) { CoTaskMemFree(memory); };
+
+        std::wstring associationString(
+            IQueryAssociations &query,
+            ASSOCSTR property) {
+            DWORD length{};
+            if (query.GetString(ASSOCF_NONE, property, L"open", nullptr, &length) != S_FALSE || length <= 1) {
+                return {};
+            }
+            std::wstring value(length, L'\0');
+            if (query.GetString(ASSOCF_NONE, property, L"open", value.data(), &length) != S_OK) {
+                return {};
+            }
+            value.resize(std::char_traits<wchar_t>::length(value.c_str()));
+            return value;
+        }
+
+        std::vector<char> applicationIcon(const std::wstring &executable) {
+            if (executable.empty()) {
+                return {};
+            }
+            IShellItemImageFactory *rawFactory{};
+            if (FAILED(SHCreateItemFromParsingName(executable.c_str(), nullptr, IID_PPV_ARGS(&rawFactory)))) {
+                return {};
+            }
+            const std::unique_ptr<IShellItemImageFactory, decltype(release)> factory{rawFactory, release};
+            HBITMAP rawBitmap{};
+            if (FAILED(factory->GetImage({48, 48}, SIIGBF_ICONONLY, &rawBitmap))) {
+                return {};
+            }
+            const auto deleteBitmap = [](HBITMAP bitmap) { DeleteObject(bitmap); };
+            const std::unique_ptr<std::remove_pointer_t<HBITMAP>, decltype(deleteBitmap)> bitmap{
+                rawBitmap,
+                deleteBitmap};
+            BITMAP details{};
+            if (!GetObjectW(bitmap.get(), sizeof(details), &details) || details.bmWidth <= 0 || details.bmHeight <= 0) {
+                return {};
+            }
+            BITMAPINFO info{};
+            info.bmiHeader.biSize = sizeof(info.bmiHeader);
+            info.bmiHeader.biWidth = details.bmWidth;
+            info.bmiHeader.biHeight = -details.bmHeight;
+            info.bmiHeader.biPlanes = 1;
+            info.bmiHeader.biBitCount = 32;
+            info.bmiHeader.biCompression = BI_RGB;
+            const auto deleteContext = [](HDC context) { DeleteDC(context); };
+            const std::unique_ptr<std::remove_pointer_t<HDC>, decltype(deleteContext)> context{
+                CreateCompatibleDC(nullptr),
+                deleteContext};
+            const auto height = static_cast<UINT>(details.bmHeight);
+            std::vector<unsigned char> pixels(static_cast<std::size_t>(details.bmWidth) * height * 4);
+            if (!context || GetDIBits(context.get(), bitmap.get(), 0, height, pixels.data(), &info, DIB_RGB_COLORS) !=
+                                static_cast<int>(height)) {
+                return {};
+            }
+
+            bool hasAlpha{};
+            for (std::size_t pixel = 0; pixel < pixels.size(); pixel += 4) {
+                const auto alpha = static_cast<unsigned>(pixels[pixel + 3]);
+                if (alpha == 0) {
+                    continue;
+                }
+                hasAlpha = true;
+                for (std::size_t component = 0; component < 3; ++component) {
+                    auto &channel = pixels[pixel + component];
+                    channel = static_cast<unsigned char>(std::min(255u, (channel * 255u + alpha / 2) / alpha));
+                }
+            }
+            if (!hasAlpha) {
+                return {};
+            }
+
+            png_image image{};
+            image.version = PNG_IMAGE_VERSION;
+            image.width = static_cast<png_uint_32>(details.bmWidth);
+            image.height = height;
+            image.format = PNG_FORMAT_BGRA;
+            png_alloc_size_t size{};
+            if (!png_image_write_to_memory(&image, nullptr, &size, 0, pixels.data(), 0, nullptr)) {
+                return {};
+            }
+            std::vector<char> encoded(size);
+            if (!png_image_write_to_memory(&image, encoded.data(), &size, 0, pixels.data(), 0, nullptr)) {
+                return {};
+            }
+            encoded.resize(size);
+            return encoded;
+        }
 
         std::string trashDeletionDate(IShellItem *item) {
             constexpr PROPERTYKEY dateDeleted{
@@ -211,6 +300,37 @@ namespace etabli {
         }
         checkShellResult(result, message);
         return applications;
+    }
+
+    FileAssociations readFileAssociations(const std::filesystem::path &path) {
+        constexpr auto message = "etabli_default_application_failed";
+        FileAssociations associations;
+        associations.typeLabel = fileTypeDisplayName(path);
+        if (associations.typeLabel.empty()) {
+            associations.typeLabel = fileDisplayName(path.extension());
+        }
+        associations.openSystemSettings = [] {
+            const auto
+                result = ShellExecuteW(nullptr, L"open", L"ms-settings:defaultapps", nullptr, nullptr, SW_SHOWNORMAL);
+            if (reinterpret_cast<std::intptr_t>(result) <= 32) {
+                throw std::runtime_error{_T("etabli_default_application_system_failed")};
+            }
+        };
+
+        const auto apartment = initializeShell(message);
+        IShellItem *rawItem{};
+        checkShellResult(SHCreateItemFromParsingName(path.c_str(), nullptr, IID_PPV_ARGS(&rawItem)), message);
+        const std::unique_ptr<IShellItem, decltype(release)> item{rawItem, release};
+        IQueryAssociations *rawQuery{};
+        if (SUCCEEDED(item->BindToHandler(nullptr, BHID_AssociationArray, IID_PPV_ARGS(&rawQuery)))) {
+            const std::unique_ptr<IQueryAssociations, decltype(release)> query{rawQuery, release};
+            const auto name = associationString(*query, ASSOCSTR_FRIENDLYAPPNAME);
+            if (!name.empty()) {
+                associations.defaultLabel = fileDisplayName(name);
+                associations.defaultIcon.png = applicationIcon(associationString(*query, ASSOCSTR_EXECUTABLE));
+            }
+        }
+        return associations;
     }
 
     std::vector<TrashEntry> listTrash(bool showHiddenFiles) {

@@ -120,6 +120,17 @@ export namespace etabli::theme {
         float getSessionActionsSettingsMinimumHeight() const {
             return layout.categoryTitleHeight + (3 + sessionActionAppearance.size()) * getSettingsFieldHeight();
         }
+        float getDefaultApplicationIconSize() const { return getSettingsFieldHeight() * 0.75f; }
+        float getDefaultApplicationIconSpacing() const { return getSettingsFieldHeight() / 4.0f; }
+        Size getDefaultApplicationMinimumSize() const {
+            return {17 * getSettingsFieldHeight(), 11 * getSettingsFieldHeight()};
+        }
+        Rect getDefaultApplicationInitialRect() const {
+            auto rect = layout.categoryInitialRect;
+            rect.width = 23 * getSettingsFieldHeight();
+            rect.height = 17 * getSettingsFieldHeight();
+            return rect;
+        }
         float getFormWindowPadding() const { return 0.6f * getSettingsFieldHeight(); }
 
         Size getAuthenticationDialogSize() const {

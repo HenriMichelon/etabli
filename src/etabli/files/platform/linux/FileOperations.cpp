@@ -13,11 +13,120 @@ extern char **environ;
 module etabli.app.file_operations;
 
 import std;
+import etabli.app.applications.application_icon_resolver;
 import etabli.locale;
 import etabli.process_runner;
 
 namespace etabli {
     namespace {
+        constexpr auto freeApplications = [](GList *list) { g_list_free_full(list, g_object_unref); };
+        using ApplicationList = std::unique_ptr<GList, decltype(freeApplications)>;
+
+        std::string queryContentType(GFile *file) {
+            GError *queryError{};
+            const std::unique_ptr<GFileInfo, decltype(&g_object_unref)> info{
+                g_file_query_info(
+                    file,
+                    G_FILE_ATTRIBUTE_STANDARD_CONTENT_TYPE,
+                    G_FILE_QUERY_INFO_NONE,
+                    nullptr,
+                    &queryError),
+                g_object_unref};
+            if (!info) {
+                const std::unique_ptr<GError, decltype(&g_error_free)> error{queryError, g_error_free};
+                throw std::runtime_error{error ? error->message : _T("etabli_launch_failed")};
+            }
+            const auto *type = g_file_info_get_content_type(info.get());
+            return type ? type : "";
+        }
+
+        const char *visibleApplicationLabel(GAppInfo *application) {
+            const auto *label = g_app_info_get_display_name(application);
+            if (!label || !*label || !g_app_info_should_show(application) ||
+                (!g_app_info_supports_files(application) && !g_app_info_supports_uris(application))) {
+                return nullptr;
+            }
+            return label;
+        }
+
+        void setDefaultApplication(
+            GAppInfo *application,
+            const std::string &type) {
+            GError *setError{};
+            if (!g_app_info_set_as_default_for_type(application, type.c_str(), &setError)) {
+                const std::unique_ptr<GError, decltype(&g_error_free)> error{setError, g_error_free};
+                throw std::runtime_error{error ? error->message : _T("etabli_default_application_failed")};
+            }
+        }
+
+        std::string setCustomCommand(
+            const std::string &command,
+            const std::string &type) {
+            GError *parseError{};
+            char **rawArguments{};
+            const auto parsed = g_shell_parse_argv(command.c_str(), nullptr, &rawArguments, &parseError);
+            const std::unique_ptr<char *, decltype(&g_strfreev)> arguments{rawArguments, g_strfreev};
+            const std::unique_ptr<GError, decltype(&g_error_free)> error{parseError, g_error_free};
+            if (!parsed || !arguments || !arguments.get()[0]) {
+                throw std::runtime_error{error ? error->message : _T("etabli_custom_command_invalid")};
+            }
+
+            const std::unique_ptr<char, decltype(&g_free)> executable{
+                g_find_program_in_path(arguments.get()[0]),
+                g_free};
+            if (!executable) {
+                throw std::runtime_error{_T("etabli_custom_command_executable_missing")};
+            }
+
+            std::string exec;
+            for (auto **argument = arguments.get(); *argument; ++argument) {
+                if (!exec.empty()) {
+                    exec += ' ';
+                }
+                std::string literal;
+                for (const char character :
+                     std::string_view{argument == arguments.get() ? executable.get() : *argument}) {
+                    literal += character;
+                    if (character == '%') {
+                        literal += '%';
+                    }
+                }
+                const std::unique_ptr<char, decltype(&g_free)> quoted{g_shell_quote(literal.c_str()), g_free};
+                exec += quoted.get();
+            }
+
+            const auto label = command.substr(command.find_first_not_of(" \t\r\n"));
+            GError *createError{};
+            const std::unique_ptr<GAppInfo, decltype(&g_object_unref)> application{
+                g_app_info_create_from_commandline(exec.c_str(), label.c_str(), G_APP_INFO_CREATE_NONE, &createError),
+                g_object_unref};
+            if (!application) {
+                const std::unique_ptr<GError, decltype(&g_error_free)> failure{createError, g_error_free};
+                throw std::runtime_error{failure ? failure->message : _T("etabli_custom_command_invalid")};
+            }
+
+            const auto *createdCommand = g_app_info_get_commandline(application.get());
+            const ApplicationList registered{g_app_info_get_all_for_type(type.c_str()), freeApplications};
+            for (auto *item = registered.get(); item; item = item->next) {
+                auto *existing = G_APP_INFO(item->data);
+                if (g_strcmp0(g_app_info_get_commandline(existing), createdCommand) == 0) {
+                    setDefaultApplication(existing, type);
+                    const auto *displayName = g_app_info_get_display_name(existing);
+                    return displayName ? displayName : label;
+                }
+            }
+
+            try {
+                setDefaultApplication(application.get(), type);
+            } catch (...) {
+                if (g_app_info_can_delete(application.get())) {
+                    g_app_info_delete(application.get());
+                }
+                throw;
+            }
+            return label;
+        }
+
         void runFileCommand(
             std::vector<std::string> arguments,
             bool background) {
@@ -72,33 +181,16 @@ namespace etabli {
 
     std::vector<FileApplication> listFileApplications(const std::filesystem::path &path) {
         const std::shared_ptr<GFile> file{g_file_new_for_path(path.c_str()), g_object_unref};
-        GError *queryError{};
-        const std::unique_ptr<GFileInfo, decltype(&g_object_unref)> info{
-            g_file_query_info(
-                file.get(),
-                G_FILE_ATTRIBUTE_STANDARD_CONTENT_TYPE,
-                G_FILE_QUERY_INFO_NONE,
-                nullptr,
-                &queryError),
-            g_object_unref};
-        if (!info) {
-            const std::unique_ptr<GError, decltype(&g_error_free)> error{queryError, g_error_free};
-            throw std::runtime_error{error ? error->message : _T("etabli_launch_failed")};
-        }
-        const auto *type = g_file_info_get_content_type(info.get());
-        if (!type) {
+        const auto type = queryContentType(file.get());
+        if (type.empty()) {
             return {};
         }
-        const auto freeApplications = [](GList *list) { g_list_free_full(list, g_object_unref); };
-        const std::unique_ptr<GList, decltype(freeApplications)> apps{
-            g_app_info_get_all_for_type(type),
-            freeApplications};
+        const ApplicationList apps{g_app_info_get_all_for_type(type.c_str()), freeApplications};
         std::vector<FileApplication> applications;
         for (auto *item = apps.get(); item; item = item->next) {
             auto *app = G_APP_INFO(item->data);
-            const auto *label = g_app_info_get_display_name(app);
-            if (!label || !*label || !g_app_info_should_show(app) ||
-                (!g_app_info_supports_files(app) && !g_app_info_supports_uris(app))) {
+            const auto *label = visibleApplicationLabel(app);
+            if (!label) {
                 continue;
             }
             const std::shared_ptr<GAppInfo> application{G_APP_INFO(g_object_ref(app)), g_object_unref};
@@ -114,6 +206,55 @@ namespace etabli {
                  }});
         }
         return applications;
+    }
+
+    FileAssociations readFileAssociations(const std::filesystem::path &path) {
+        const std::unique_ptr<GFile, decltype(&g_object_unref)> file{g_file_new_for_path(path.c_str()), g_object_unref};
+        const auto type = queryContentType(file.get());
+        if (type.empty()) {
+            return {};
+        }
+
+        FileAssociations associations;
+        associations.setCustomCommand = [type](const std::string &command) { return setCustomCommand(command, type); };
+        const ApplicationIconResolver icons;
+        const std::unique_ptr<char, decltype(&g_free)> description{
+            g_content_type_get_description(type.c_str()),
+            g_free};
+        associations.typeLabel = description ? description.get() : type;
+        const std::unique_ptr<GAppInfo, decltype(&g_object_unref)> current{
+            g_app_info_get_default_for_type(type.c_str(), false),
+            g_object_unref};
+        if (current) {
+            if (const auto *label = g_app_info_get_display_name(current.get())) {
+                associations.defaultLabel = label;
+                associations.defaultIcon.path = icons.resolve(g_app_info_get_icon(current.get()));
+            }
+        }
+
+        const ApplicationList recommended{g_app_info_get_recommended_for_type(type.c_str()), freeApplications};
+        const ApplicationList installed{g_app_info_get_all(), freeApplications};
+        std::set<std::string> seen;
+        const auto addChoices = [&](GList *items, bool isRecommended) {
+            for (auto *item = items; item; item = item->next) {
+                auto *app = G_APP_INFO(item->data);
+                const auto *label = visibleApplicationLabel(app);
+                const auto *id = g_app_info_get_id(app);
+                if (!label || !id || !seen.insert(id).second) {
+                    continue;
+                }
+                const std::shared_ptr<GAppInfo> application{G_APP_INFO(g_object_ref(app)), g_object_unref};
+                associations.choices.push_back({
+                    label,
+                    isRecommended,
+                    {.path = icons.resolve(g_app_info_get_icon(app))},
+                    [application, type] { setDefaultApplication(application.get(), type); },
+                });
+            }
+        };
+        addChoices(recommended.get(), true);
+        addChoices(installed.get(), false);
+        return associations;
     }
 
     std::vector<TrashEntry> listTrash(bool showHiddenFiles) {

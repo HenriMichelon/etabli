@@ -738,21 +738,20 @@ namespace etabli {
         float y) {
         std::vector<std::pair<Action, std::string>> actions;
         const auto count = getSelectedIndices().size();
-        bool showOpenWith{};
+        std::optional<std::filesystem::path> file;
         std::vector<FileApplication> applications;
         if (count == 1 && !isVolumeList()) {
             const auto paths = selectedPaths();
             if (!paths.empty()) {
                 const auto &path = *paths.begin();
                 std::error_code statusError;
-                showOpenWith = std::filesystem::is_regular_file(path, statusError);
-                if (showOpenWith) {
+                if (std::filesystem::is_regular_file(path, statusError)) {
+                    file = path;
                     try {
                         applications = listFileApplications(path);
                         std::ranges::stable_sort(applications, {}, &FileApplication::label);
                     } catch (const std::exception &error) {
                         ctx().events.push(TOOL_LAUNCH_FAILED, {fileDisplayName(path.filename()), error.what()});
-                        return;
                     }
                 }
             }
@@ -781,29 +780,37 @@ namespace etabli {
         getNativeWindow().addUiWindow(
             std::make_shared<ui::PopupMenu>(
                 Rect{origin.x + x, origin.y + y, 0, 0},
-                [actions, showOpenWith, applications = std::move(applications)](ui::MenuBox &menu) {
+                [self = weak_from_this(), actions, file, applications = std::move(applications)](ui::MenuBox &menu) {
                     for (const auto &[action, label] : actions) {
                         menu.addItem(label);
-                        if (!showOpenWith || action != Action::OPEN) {
+                        if (!file || action != Action::OPEN) {
                             continue;
                         }
-                        if (applications.empty()) {
-                            const auto index = menu.addItem(_T("etabli_open_with"));
-                            menu.getItem(index)->setEnabled(false);
-                            continue;
-                        }
-
                         const auto submenu = menu.getParent()->create<ui::MenuBox>(ui::Alignment::NONE);
                         for (const auto &application : applications) {
                             submenu->addItem(application.label);
                         }
+                        if (!applications.empty()) {
+                            submenu->addSeparator();
+                        }
+                        const auto settingsIndex = submenu->addItem(_T("etabli_default_application"));
                         menu.addSubmenu(_T("etabli_open_with"), submenu);
 
                         auto &popup = menu.getWindow();
                         popup.subscribe(
                             ui::UIEvent::OnSelectItem,
                             submenu->id,
-                            [&popup, applications](const EventMessage<ui::UIEventItem> &event) {
+                            [&popup, self, file = *file, applications, settingsIndex](
+                                const EventMessage<ui::UIEventItem> &event) {
+                                if (event.payload.index == settingsIndex) {
+                                    popup.close();
+                                    if (const auto owner = self.lock(); owner && owner->isAttached()) {
+                                        ctx().events.push(
+                                            OPEN_DEFAULT_APPLICATION,
+                                            {file, owner->getNativeWindow().id});
+                                    }
+                                    return;
+                                }
                                 const auto application = applications.at(event.payload.index);
                                 popup.close();
                                 try {
@@ -815,7 +822,7 @@ namespace etabli {
                             });
                     }
                 },
-                [self = weak_from_this(), actions, showOpenWith](int index) {
+                [self = weak_from_this(), actions, showOpenWith = file.has_value()](int index) {
                     if (showOpenWith && index == 1) {
                         return;
                     }

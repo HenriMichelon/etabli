@@ -7,6 +7,7 @@ import etabli.native_window;
 import etabli.ui.alignment;
 import etabli.ui.core;
 import etabli.ui.event;
+import etabli.ui.scroll_bar;
 
 namespace etabli::ui {
 
@@ -16,10 +17,11 @@ namespace etabli::ui {
         children.clear();
     }
 
-    TreeView::TreeView()
+    TreeView::TreeView(std::shared_ptr<VScrollBar> scrollBar)
         : Widget(TREEVIEW),
           innerHeight(0),
-          itemsHeight(0) {
+          itemsHeight(0),
+          vScroll{std::move(scrollBar)} {
         allowFocus = true;
         consumeMouseEvent = true;
         redrawOnMouseMove = true;
@@ -40,15 +42,17 @@ namespace etabli::ui {
             selectionResource = resSelection;
             pointedResource = resPointed;
             box = std::make_shared<Box>();
-            vScroll = std::make_shared<VScrollBar>(0.0f, 0.0f);
-            add(vScroll, Alignment::RIGHT, resScroll);
-            vScroll->setTabStop(false);
+            if (!vScroll) {
+                vScroll = std::make_shared<VScrollBar>(0.0f, 0.0f);
+                add(vScroll, Alignment::RIGHT, resScroll);
+                vScroll->setTabStop(false);
+                vScroll->setStep(2);
+            }
             add(box, Alignment::FILL, resBox);
             box->setDrawBackground(false);
             box->skipInvisibleChildren(true);
             box->setPadding(1);
             box->_setScrollChildren(true);
-            vScroll->setStep(2);
             subscribe(UIEvent::OnValueChange, vScroll->id, [this](auto evt) { this->onVScrollChange(evt.payload); });
         }
     }

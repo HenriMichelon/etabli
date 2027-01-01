@@ -52,7 +52,7 @@ export namespace etabli::ui {
             ~Item() override;
         };
 
-        TreeView();
+        TreeView(std::shared_ptr<VScrollBar> scrollBar = {});
 
         ~TreeView() override;
 

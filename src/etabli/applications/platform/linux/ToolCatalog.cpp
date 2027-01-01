@@ -1,33 +1,16 @@
 module;
 #include <gio/gdesktopappinfo.h>
-#include <gtk/gtk.h>
 
 module etabli.app.applications.tool_catalog;
 
 import std;
+import etabli.app.applications.application_icon_resolver;
 import etabli.app.applications.xdg_menu;
 
 namespace etabli {
     namespace {
         struct MenuResources {
-            const std::unique_ptr<GtkIconTheme, decltype(&g_object_unref)> icons{gtk_icon_theme_new(), g_object_unref};
-
-            std::string getIcon(GIcon *icon) const {
-                if (!icon) {
-                    return {};
-                }
-                std::unique_ptr<GtkIconInfo, decltype(&g_object_unref)> info{
-                    gtk_icon_theme_lookup_by_gicon(icons.get(), icon, 48, GTK_ICON_LOOKUP_USE_BUILTIN),
-                    g_object_unref};
-                const auto *filename = info ? gtk_icon_info_get_filename(info.get()) : nullptr;
-                if (filename) {
-                    const std::string path{filename};
-                    if (path.ends_with(".png") || path.ends_with(".svg")) {
-                        return path;
-                    }
-                }
-                return {};
-            }
+            const ApplicationIconResolver icons;
 
             void appendApplication(
                 std::vector<DesktopEntry> &entries,
@@ -43,7 +26,7 @@ namespace etabli {
                     {DesktopEntryKind::TOOL,
                      id,
                      g_app_info_get_display_name(info),
-                     getIcon(g_app_info_get_icon(info)),
+                     icons.resolve(g_app_info_get_icon(info)),
                      filename,
                      parent});
             }
@@ -76,7 +59,7 @@ namespace etabli {
                     const std::unique_ptr<GIcon, decltype(&g_object_unref)> icon{
                         g_icon_new_for_string(entry.icon.c_str(), nullptr),
                         g_object_unref};
-                    entry.icon = resources.getIcon(icon.get());
+                    entry.icon = resources.icons.resolve(icon.get());
                 }
             }
             return;

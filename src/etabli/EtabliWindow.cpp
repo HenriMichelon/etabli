@@ -43,6 +43,7 @@ import etabli.app.workbench_window;
 import etabli.app.settings_home_window;
 import etabli.app.keymap_window;
 import etabli.app.keymap;
+import etabli.app.default_application_window;
 import etabli.app.directory_window;
 import etabli.app.trash_window;
 import etabli.app.file_operations;
@@ -218,6 +219,25 @@ namespace etabli {
             showErrorDialog(_T("etabli_language_settings"), _T("etabli_language_change_error"));
         });
         subscriptions.subscribe(OPEN_DIRECTORY, [this](const auto &event) { openDirectory(event.payload); });
+        subscriptions.subscribe(OPEN_DEFAULT_APPLICATION, [this](const auto &event) {
+            const auto &request = event.payload;
+            const auto filename = fileDisplayName(request.file.filename());
+            try {
+                auto associations = readFileAssociations(request.file);
+                const auto &key = DefaultApplicationWindow::STATE_KEY;
+                const auto settingsWindow = std::make_shared<DefaultApplicationWindow>(
+                    filename,
+                    std::move(associations),
+                    getWorkspace(),
+                    this->appearance,
+                    windowStates,
+                    windowStates.load(key));
+                sessionWindows.attach(settingsWindow, key);
+                sessionWindows.activate(settingsWindow, sessionWindows.find(request.sourceWindowId));
+            } catch (const std::exception &error) {
+                showErrorDialog(_T("etabli_default_application_failed"), filename + " — " + error.what());
+            }
+        });
         subscriptions.subscribe(OPEN_TRASH, [this](const auto &) { openTrash(); });
         subscriptions.subscribe(OPEN_SETTINGS, [this](const auto &) { openSettings(); });
         subscriptions.subscribe(OPEN_KEYMAP, [this](const auto &event) { openKeymap({}, event.payload); });
