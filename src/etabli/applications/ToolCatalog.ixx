@@ -20,7 +20,7 @@ export namespace etabli {
 
     class ToolCatalog {
     public:
-        ToolCatalog();
+        ToolCatalog(bool includePlatformEntries = false);
 
         static std::vector<std::filesystem::path> getWatchDirectories();
 

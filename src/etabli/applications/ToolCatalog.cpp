@@ -5,8 +5,10 @@ import etabli.json;
 import etabli.utils;
 
 namespace etabli {
-    ToolCatalog::ToolCatalog() {
-        loadPlatformEntries();
+    ToolCatalog::ToolCatalog(const bool includePlatformEntries) {
+        if (includePlatformEntries) {
+            loadPlatformEntries();
+        }
         const auto &resources = getResourceDirectory();
         const auto document = JsonDocument::load(resources / "etabli" / "tool-catalog.json");
         const auto catalog = document.getRoot();

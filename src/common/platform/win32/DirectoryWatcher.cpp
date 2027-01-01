@@ -6,13 +6,28 @@ import std;
 import etabli.log;
 
 namespace etabli {
+    namespace {
+        std::optional<std::string> getRelativePathUtf8(const std::filesystem::path &path) {
+            try {
+                const auto utf8 = path.generic_u8string();
+                return std::string{utf8.begin(), utf8.end()};
+            } catch (const std::system_error &error) {
+                Log::warning("DirectoryWatcher: Could not convert an entry path to UTF-8: ", error.what());
+                return {};
+            }
+        }
+    }
+
     bool DirectoryWatcher::configurationReady() const { return true; }
 
     DirectoryWatcher::DirectoryWatcher(
         const std::filesystem::path &root,
         Options configuration)
         : options{std::move(configuration)},
-          directoryPath{std::filesystem::weakly_canonical(std::filesystem::absolute(root)).string()},
+          directoryPath{[&root] {
+              const auto utf8 = std::filesystem::weakly_canonical(std::filesystem::absolute(root)).u8string();
+              return std::string{utf8.begin(), utf8.end()};
+          }()},
           ignores{options.ignoredPaths} {
         stopEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
         if (!stopEvent) {
@@ -30,7 +45,14 @@ namespace etabli {
 
     void DirectoryWatcher::start() {
         if (!worker.joinable() && !stopped) {
-            worker = std::thread([this] { run(); });
+            worker = std::thread([this] {
+                try {
+                    run();
+                } catch (const std::exception &error) {
+                    Log::warning("DirectoryWatcher: Monitoring stopped: ", error.what());
+                    rescan();
+                }
+            });
         }
     }
 
@@ -46,18 +68,20 @@ namespace etabli {
     }
 
     void DirectoryWatcher::run() {
-        const auto name = std::filesystem::path{directoryPath}.wstring();
+        const auto root = std::filesystem::u8path(directoryPath);
+        const auto closeHandle = [](HANDLE handle) { CloseHandle(handle); };
         const auto ioEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
         if (!ioEvent) {
             rescan();
             Log::warning("DirectoryWatcher: CreateEvent failed");
             return;
         }
+        const std::unique_ptr<void, decltype(closeHandle)> ioEventOwner{ioEvent, closeHandle};
         bool hadRoot{false};
         std::set<std::string> directories;
         const auto rememberTree = [&](const std::string &relative) {
             std::error_code error;
-            const auto path = std::filesystem::path{directoryPath} / relative;
+            const auto path = root / std::filesystem::u8path(relative);
             if (!relative.empty()) {
                 directories.insert(relative);
             }
@@ -68,12 +92,14 @@ namespace etabli {
             const auto end = std::filesystem::recursive_directory_iterator{};
             while (!stopped && iterator != end && !error) {
                 const auto entry = *iterator;
-                const auto name = entry.path().lexically_relative(directoryPath).generic_string();
                 if (entry.is_symlink(error)) {
                     iterator.disable_recursion_pending();
                 } else if (entry.is_directory(error)) {
-                    directories.insert(name);
-                    if (!options.recursive || isIgnored(name, true)) {
+                    const auto name = getRelativePathUtf8(entry.path().lexically_relative(root));
+                    if (name) {
+                        directories.insert(*name);
+                    }
+                    if (!name || !options.recursive || isIgnored(*name, true)) {
                         iterator.disable_recursion_pending();
                     }
                 }
@@ -85,7 +111,7 @@ namespace etabli {
         };
         while (!stopped) {
             const auto directory = CreateFileW(
-                name.c_str(),
+                root.c_str(),
                 FILE_LIST_DIRECTORY,
                 FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
                 nullptr,
@@ -102,6 +128,7 @@ namespace etabli {
                 }
                 continue;
             }
+            std::unique_ptr<void, decltype(closeHandle)> directoryOwner{directory, closeHandle};
             directories.clear();
             rememberTree("");
             if (!hadRoot) {
@@ -143,12 +170,16 @@ namespace etabli {
                 }
                 for (DWORD offset = 0; offset < bytes;) {
                     const auto *info = reinterpret_cast<const FILE_NOTIFY_INFORMATION *>(buffer + offset);
-                    auto relative = std::filesystem::path{std::wstring{
-                                                              info->FileName,
-                                                              info->FileNameLength / sizeof(wchar_t)}}
-                                        .generic_string();
-                    const auto attributes = GetFileAttributesW(
-                        (std::filesystem::path{directoryPath} / relative).c_str());
+                    offset = info->NextEntryOffset ? offset + info->NextEntryOffset : bytes;
+                    const std::filesystem::path relativePath{
+                        std::wstring_view{info->FileName, info->FileNameLength / sizeof(wchar_t)}};
+                    const auto name = getRelativePathUtf8(relativePath);
+                    if (!name) {
+                        rescan();
+                        continue;
+                    }
+                    const auto &relative = *name;
+                    const auto attributes = GetFileAttributesW((root / relativePath).c_str());
                     bool directoryEntry = attributes != INVALID_FILE_ATTRIBUTES &&
                                           (attributes & FILE_ATTRIBUTE_DIRECTORY);
                     uint32 kinds{0};
@@ -189,13 +220,9 @@ namespace etabli {
                             directories.insert(relative);
                         }
                     }
-                    if (!info->NextEntryOffset) {
-                        break;
-                    }
-                    offset += info->NextEntryOffset;
                 }
             }
-            CloseHandle(directory);
+            directoryOwner.reset();
             if (!stopped) {
                 hadRoot = false;
                 rescan();
@@ -204,6 +231,5 @@ namespace etabli {
                 }
             }
         }
-        CloseHandle(ioEvent);
     }
 }

@@ -58,6 +58,9 @@ export namespace etabli {
         const std::function<Rect()> getWorkspace;
         const std::function<Rect(const std::optional<WindowState> &)> getInitialWindowRect;
         ToolCatalog catalog;
+        std::future<ToolCatalog> catalogLoad;
+        bool catalogReady{false};
+        bool catalogReloadRequested{true};
         const std::vector<std::filesystem::path> catalogDirectories{ToolCatalog::getWatchDirectories()};
         std::map<std::pair<std::filesystem::path, bool>, std::unique_ptr<DirectoryWatcher>> catalogWatchers;
         const EtabliPreferences preferences;
@@ -66,6 +69,7 @@ export namespace etabli {
         std::optional<std::chrono::steady_clock::time_point> waitCursorDeadline;
         std::map<std::string, ExternalLaunch> externalLaunches;
         std::map<std::string, ExternalRestore> externalRestores;
+        std::vector<SessionWindow> pendingExternalRestores;
         std::set<std::uint64_t> restoredWindowIds;
         std::chrono::steady_clock::time_point nextExternalPoll{};
         std::chrono::steady_clock::time_point externalRestoreDeadline{};

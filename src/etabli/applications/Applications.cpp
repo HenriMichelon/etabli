@@ -91,7 +91,7 @@ namespace etabli {
                     std::pair{root, recursive},
                     std::make_unique<DirectoryWatcher>(root, DirectoryWatcher::Options{.recursive = recursive}));
             } catch (const std::exception &error) {
-                std::clog << error.what() << '\n';
+                Log::warning("Could not watch the application catalog: ", error.what());
             }
         }
     }
@@ -107,21 +107,34 @@ namespace etabli {
             changed |= recursive || batch->rescan || std::ranges::any_of(batch->changes, [&](const auto &change) {
                            return std::ranges::any_of(catalogDirectories, [&](const auto &directory) {
                                const auto relative = directory.lexically_relative(root);
-                               return !relative.empty() && relative.begin()->string() == change.path;
+                               return !relative.empty() && *relative.begin() == std::filesystem::u8path(change.path);
                            });
                        });
         }
-        if (!changed) {
-            return;
-        }
         try {
-            updateCatalogWatchers();
-            catalog = ToolCatalog{};
-            for (const auto &category : categories) {
-                category->refreshCatalog();
+            if (changed) {
+                updateCatalogWatchers();
+                catalogReloadRequested = true;
+            }
+            if (catalogLoad.valid()) {
+                if (catalogLoad.wait_for(std::chrono::seconds{0}) != std::future_status::ready) {
+                    return;
+                }
+                catalog = catalogLoad.get();
+                catalogReady = true;
+                for (const auto &category : categories) {
+                    category->refreshCatalog();
+                }
+                for (const auto &entry : std::exchange(pendingExternalRestores, {})) {
+                    restoreExternalSession(entry);
+                }
+            }
+            if (catalogReloadRequested) {
+                catalogReloadRequested = false;
+                catalogLoad = std::async(std::launch::async, [] { return ToolCatalog{true}; });
             }
         } catch (const std::exception &error) {
-            std::clog << error.what() << '\n';
+            Log::warning("Could not load the application catalog: ", error.what());
         }
     }
 
@@ -234,6 +247,7 @@ namespace etabli {
     }
 
     void Applications::appendExternalSession(std::vector<SessionWindow> &session) const {
+        session.append_range(pendingExternalRestores);
         if (externalLaunches.empty()) {
             return;
         }
@@ -274,6 +288,10 @@ namespace etabli {
             rect.width > 65535.0f || rect.height < 1.0f || rect.height > 65535.0f) {
             return;
         }
+        if (!catalogReady) {
+            pendingExternalRestores.push_back(entry);
+            return;
+        }
         const auto *app = catalog.find(DesktopEntryKind::TOOL, entry.identity.key);
         if (!app || app->target.empty()) {
             return;
@@ -284,6 +302,7 @@ namespace etabli {
     }
 
     void Applications::cancelExternalRestore() {
+        pendingExternalRestores.clear();
         externalRestores.clear();
         restoredWindowIds.clear();
     }
