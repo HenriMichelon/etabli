@@ -165,6 +165,10 @@ namespace etabli {
     }
 
     bool DefaultApplicationWindow::onKeyDown(KeyCode key) {
+        if (key == KeyCode::escape) {
+            requestClose();
+            return true;
+        }
         if (key == KeyCode::enter || key == KeyCode::keypadEnter) {
             if (customCommand && getFocusedWidget() == customCommand) {
                 const auto command = customCommand->getText();
