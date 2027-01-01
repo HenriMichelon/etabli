@@ -143,12 +143,21 @@ namespace etabli {
                 table->setColumnWidth(static_cast<int32>(index), columnWidths[index]);
             }
         }
-        subscribe(ui::UIEvent::OnResizeColumn, table->id, [this](const auto &event) {
-            const auto index = static_cast<std::size_t>(event.payload.column);
-            const auto width = event.payload.width;
-            if (index < columnWidths.size() && std::isfinite(width) && width > 0.0f && columnWidths[index] != width) {
-                columnWidths[index] = width;
-                columnWidthsChanged = true;
+        table->setColumnFitOrder({
+            static_cast<int32>(Sort::NAME),
+            static_cast<int32>(Sort::TYPE),
+            static_cast<int32>(Sort::SIZE),
+            static_cast<int32>(Sort::DATE),
+        });
+        subscribe(ui::UIEvent::OnResizeColumn, table->id, [this](const auto &) {
+            for (std::size_t index = 0; index < columnWidths.size(); ++index) {
+                const auto width = table->getColumnWidth(static_cast<int32>(index));
+                if (std::isfinite(width) && width > 0.0f && columnWidths[index] != width) {
+                    columnWidths[index] = width;
+                    columnWidthsChanged = true;
+                }
+            }
+            if (columnWidthsChanged) {
                 saveState();
             }
         });

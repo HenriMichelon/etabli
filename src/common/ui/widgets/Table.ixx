@@ -159,6 +159,8 @@ export namespace etabli::ui {
          */
         float getColumnWidth(int32 index) const;
 
+        void setColumnFitOrder(std::vector<int32> order);
+
         /**
          * Sets whether clicking the header of a column sorts the table.
          */
@@ -363,6 +365,9 @@ export namespace etabli::ui {
         int32 resizedColumn{NO_COLUMN};
         float resizeStartX{0.0f};
         float resizeStartWidth{0.0f};
+        std::vector<int32> columnFitOrder;
+        std::vector<float> preferredColumnWidths;
+        std::vector<float> resizeStartColumnWidths;
         MouseCursor cursor{MouseCursor::arrow};
         bool handCursorEnabled{};
         std::function<bool(int32)> rowOpensOnClick;
@@ -384,6 +389,10 @@ export namespace etabli::ui {
         int32 clickedRow{NO_ROW};
         std::chrono::steady_clock::time_point lastClick{};
 
+        float getColumnAreaWidth() const;
+        void applyColumnWidths(const std::vector<float> &widths);
+        void fitColumns();
+        void resizeFittedColumn(float delta);
         void updateRowViewport();
         void renderRows();
         void updateRowSelection();

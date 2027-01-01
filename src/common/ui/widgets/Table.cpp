@@ -101,6 +101,11 @@ namespace etabli::ui {
         column.indicator->setVisible(false);
         columns.push_back(column);
         grid->addColumn(width);
+        if (!columnFitOrder.empty()) {
+            columnFitOrder.push_back(getColumnCount() - 1);
+            preferredColumnWidths.push_back(width);
+            fitColumns();
+        }
         updateHeader();
         return getColumnCount() - 1;
     }
@@ -112,6 +117,15 @@ namespace etabli::ui {
         header->remove(columns[index].header);
         columns.erase(columns.begin() + index);
         grid->removeColumn(static_cast<uint32>(index));
+        if (!columnFitOrder.empty()) {
+            preferredColumnWidths.erase(preferredColumnWidths.begin() + index);
+            std::erase(columnFitOrder, index);
+            for (auto &column : columnFitOrder) {
+                if (column > index) {
+                    --column;
+                }
+            }
+        }
         if (sortedColumn == index) {
             sortedColumn = NO_COLUMN;
             sortOrder = SortOrder::NONE;
@@ -124,6 +138,8 @@ namespace etabli::ui {
             setPushed(false);
             resetCursor();
         }
+        resizeStartColumnWidths.clear();
+        fitColumns();
         updateIndicators();
         updateHeader();
     }
@@ -133,6 +149,9 @@ namespace etabli::ui {
             header->remove(column.header);
         }
         columns.clear();
+        columnFitOrder.clear();
+        preferredColumnWidths.clear();
+        resizeStartColumnWidths.clear();
         while (grid->getColumnCount() > 0) {
             grid->removeColumn(grid->getColumnCount() - 1);
         }
@@ -168,8 +187,13 @@ namespace etabli::ui {
         if ((index < 0) || (index >= getColumnCount())) {
             return;
         }
-        grid->setColumnWidth(static_cast<uint32>(index), width);
-        updateHeader();
+        if (!columnFitOrder.empty()) {
+            preferredColumnWidths[index] = width;
+            fitColumns();
+        } else {
+            grid->setColumnWidth(static_cast<uint32>(index), width);
+            updateHeader();
+        }
     }
 
     float Table::getColumnWidth(const int32 index) const {
@@ -177,6 +201,86 @@ namespace etabli::ui {
             return 0.0f;
         }
         return grid->getColumnRealWidth(static_cast<uint32>(index));
+    }
+
+    void Table::setColumnFitOrder(std::vector<int32> order) {
+        if (order.empty() || resizedColumn != NO_COLUMN || order.size() != columns.size()) {
+            return;
+        }
+        auto indices = order;
+        std::ranges::sort(indices);
+        for (int32 index = 0; index < getColumnCount(); ++index) {
+            if (indices[index] != index) {
+                return;
+            }
+        }
+        if (columnFitOrder.empty()) {
+            preferredColumnWidths.reserve(columns.size());
+            for (int32 index = 0; index < getColumnCount(); ++index) {
+                preferredColumnWidths.push_back(grid->getColumnWidth(index));
+            }
+        }
+        columnFitOrder = std::move(order);
+        fitColumns();
+    }
+
+    float Table::getColumnAreaWidth() const {
+        return std::max(0.0f, grid->getWidth() - 2 * (grid->getHBorder() + grid->getPadding()));
+    }
+
+    void Table::applyColumnWidths(const std::vector<float> &widths) {
+        for (int32 index = 0; index < getColumnCount(); ++index) {
+            grid->setColumnWidth(index, widths[index]);
+        }
+        updateHeader();
+    }
+
+    void Table::fitColumns() {
+        if (columnFitOrder.empty() || resizedColumn != NO_COLUMN) {
+            return;
+        }
+        const auto available = getColumnAreaWidth();
+        if (available <= 0.0f) {
+            return;
+        }
+        const auto minimum = std::min(MIN_COLUMN_WIDTH, available / getColumnCount());
+        auto widths = preferredColumnWidths;
+        auto remaining = available;
+        for (auto &width : widths) {
+            width = std::max(minimum, width);
+            remaining -= width;
+        }
+        if (remaining >= 0.0f) {
+            widths[columnFitOrder.front()] += remaining;
+        } else {
+            for (const auto index : columnFitOrder) {
+                const auto reduction = std::min(-remaining, widths[index] - minimum);
+                widths[index] -= reduction;
+                remaining += reduction;
+            }
+        }
+        applyColumnWidths(widths);
+    }
+
+    void Table::resizeFittedColumn(const float delta) {
+        const auto available = getColumnAreaWidth();
+        const auto minimum = std::min(MIN_COLUMN_WIDTH, available / getColumnCount());
+        auto widths = resizeStartColumnWidths;
+        const auto maxWidth = std::max(minimum, available - minimum * (getColumnCount() - 1));
+        const auto width = std::clamp(resizeStartWidth + delta, minimum, maxWidth);
+        auto remaining = width - resizeStartWidth;
+        for (const bool following : {true, false}) {
+            for (const auto index : columnFitOrder) {
+                if (index == resizedColumn || (index > resizedColumn) != following) {
+                    continue;
+                }
+                const auto adjustment = std::min(remaining, std::max(0.0f, widths[index] - minimum));
+                widths[index] -= adjustment;
+                widths[resizedColumn] += adjustment;
+                remaining -= adjustment;
+            }
+        }
+        applyColumnWidths(widths);
     }
 
     void Table::setColumnSortable(
@@ -490,6 +594,7 @@ namespace etabli::ui {
         if (!rowScroll || !isVisible()) {
             return;
         }
+        fitColumns();
         const auto available = std::max(0.0f, grid->getHeight() - 2 * (grid->getVBorder() + grid->getPadding()));
         visibleRowCount = rowHeight > 0.0f ? static_cast<int32>(available / rowHeight) : 0;
         rowScroll->setMax(static_cast<float>(std::max(0, modelRowCount - std::max(1, visibleRowCount))));
@@ -695,6 +800,7 @@ namespace etabli::ui {
         if (rowScroll) {
             updateRowViewport();
         } else {
+            fitColumns();
             updateHeader();
         }
     }
@@ -721,6 +827,12 @@ namespace etabli::ui {
                 resizedColumn = index;
                 resizeStartX = x;
                 resizeStartWidth = grid->getColumnRealWidth(index);
+                if (!columnFitOrder.empty()) {
+                    resizeStartColumnWidths.clear();
+                    for (int32 column = 0; column < getColumnCount(); ++column) {
+                        resizeStartColumnWidths.push_back(getColumnWidth(column));
+                    }
+                }
                 setCursor(MouseCursor::resizeHorizontal);
                 mouseMoveOnFocus = true;
                 setPushed(true);
@@ -738,6 +850,10 @@ namespace etabli::ui {
         if (resizedColumn != NO_COLUMN) {
             const auto delta = getEffectiveLayoutDirection() == TextDirection::RTL ? resizeStartX - x
                                                                                    : x - resizeStartX;
+            if (!resizeStartColumnWidths.empty()) {
+                resizeFittedColumn(delta);
+                return true;
+            }
             auto width = std::max(MIN_COLUMN_WIDTH, resizeStartWidth + delta);
             if (rowScroll) {
                 auto reserved = 0.0f;
@@ -771,6 +887,17 @@ namespace etabli::ui {
             mouseMoveOnFocus = false;
             setPushed(false);
             setCursor(getHoverCursor(x, y));
+            if (!resizeStartColumnWidths.empty()) {
+                const auto changed = std::abs(getColumnWidth(index) - resizeStartWidth) > 0.001f;
+                resizeStartColumnWidths.clear();
+                if (!changed) {
+                    fitColumns();
+                    return true;
+                }
+                for (int32 column = 0; column < getColumnCount(); ++column) {
+                    preferredColumnWidths[column] = getColumnWidth(column);
+                }
+            }
             ctx().events.push(UIEvent::OnResizeColumn, {.column = index, .width = grid->getColumnRealWidth(index)}, id);
             return true;
         }
