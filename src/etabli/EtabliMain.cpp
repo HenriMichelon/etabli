@@ -15,6 +15,8 @@ import etabli.locale;
 import etabli.log;
 import etabli.native_window;
 #ifdef _WIN32
+import etabli.app.applications.events;
+import etabli.event_manager;
 import etabli.preferences_store;
 #endif
 import etabli.utils;
@@ -42,6 +44,46 @@ namespace {
     }
 
 #ifdef _WIN32
+    std::error_code startShellAppRuntime() {
+        if (GetShellWindow()) {
+            return {};
+        }
+
+        wchar_t systemDirectory[MAX_PATH]{};
+        const auto length = GetSystemDirectoryW(systemDirectory, MAX_PATH);
+        if (!length) {
+            return {static_cast<int>(GetLastError()), std::system_category()};
+        }
+        if (length >= MAX_PATH) {
+            return {ERROR_INSUFFICIENT_BUFFER, std::system_category()};
+        }
+
+        const auto executable = std::filesystem::path{systemDirectory} / L"ShellAppRuntime.exe";
+        STARTUPINFOW startup{};
+        startup.cb = sizeof(startup);
+        PROCESS_INFORMATION process{};
+        if (!CreateProcessW(
+                executable.c_str(),
+                nullptr,
+                nullptr,
+                nullptr,
+                FALSE,
+                0,
+                nullptr,
+                nullptr,
+                &startup,
+                &process)) {
+            const auto error = GetLastError();
+            if (error == ERROR_FILE_NOT_FOUND) {
+                return {};
+            }
+            return {static_cast<int>(error), std::system_category()};
+        }
+        CloseHandle(process.hThread);
+        CloseHandle(process.hProcess);
+        return {};
+    }
+
     std::filesystem::path getSessionLogPath() {
         const etabli::PreferencesStore log{"etabli", "session.log"};
         return log.getPath();
@@ -116,6 +158,9 @@ int etabliMain(
         .paceWaylandFrames = paceWaylandFrames,
     };
     etabli::Context context{contextConfiguration};
+#ifdef _WIN32
+    auto shellRuntimeError = sessionMode == etabli::SessionMode::LOGIN ? startShellAppRuntime() : std::error_code{};
+#endif
     while (true) {
         configuration.title = etabli::_T("etabli_title");
         configuration.rendererConfiguration = {};
@@ -126,6 +171,16 @@ int etabliMain(
         std::unique_ptr<etabli::theme::Theme> nextTheme;
         {
             etabli::Etabli application{configuration, *theme, sessionMode};
+#ifdef _WIN32
+            if (const auto error = std::exchange(shellRuntimeError, {})) {
+                const auto message = std::format(
+                    "{} (0x{:08X})",
+                    error.message(),
+                    static_cast<unsigned>(error.value()));
+                etabli::Log::warning("Could not start ShellAppRuntime.exe: ", message);
+                context.events.push(etabli::TOOL_LAUNCH_FAILED, {"ShellAppRuntime.exe", message});
+            }
+#endif
             const auto result = application.run(etabli::isInterrupted);
             nextTheme = application.takeNextTheme();
             if (result != 0 || (!nextTheme && !application.hasLanguageChanged()) || etabli::isInterrupted()) {

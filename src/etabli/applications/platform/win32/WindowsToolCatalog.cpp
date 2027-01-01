@@ -25,6 +25,15 @@ namespace etabli {
 
         template <typename T> using ShellPointer = std::unique_ptr<T, decltype([](T *value) { value->Release(); })>;
 
+        std::system_error shellError(
+            std::string_view operation,
+            std::uint32_t code) {
+            return std::system_error(
+                static_cast<int>(code),
+                std::system_category(),
+                std::format("{} (0x{:08X})", operation, code));
+        }
+
         std::string utf8(std::wstring_view value) {
             if (value.empty()) {
                 return {};
@@ -232,27 +241,42 @@ namespace etabli {
     std::uint32_t ToolCatalog::launch(const DesktopEntry &entry) const {
         const ShellApartment apartment;
         if (!apartment.isAvailable()) {
-            throw std::system_error(static_cast<int>(apartment.result), std::system_category());
+            throw shellError("CoInitializeEx", static_cast<std::uint32_t>(apartment.result));
+        }
+        if (entry.id.starts_with("apps:")) {
+            IApplicationActivationManager *rawManager{};
+            const auto createResult = CoCreateInstance(
+                CLSID_ApplicationActivationManager,
+                nullptr,
+                CLSCTX_LOCAL_SERVER,
+                IID_PPV_ARGS(&rawManager));
+            if (FAILED(createResult)) {
+                throw shellError(
+                    "CoCreateInstance(IApplicationActivationManager)",
+                    static_cast<std::uint32_t>(createResult));
+            }
+            const ShellPointer<IApplicationActivationManager> manager{rawManager};
+            CoAllowSetForegroundWindow(manager.get(), nullptr);
+            constexpr std::wstring_view appsFolderPrefix = L"shell:AppsFolder\\";
+            DWORD processId{};
+            const auto launchResult = manager->ActivateApplication(
+                entry.target.c_str() + appsFolderPrefix.size(),
+                nullptr,
+                AO_NONE,
+                &processId);
+            if (FAILED(launchResult)) {
+                throw shellError("ActivateApplication", static_cast<std::uint32_t>(launchResult));
+            }
+            return processId;
         }
         SHELLEXECUTEINFOW request{};
         request.cbSize = sizeof(request);
-        request.fMask = SEE_MASK_FLAG_NO_UI | SEE_MASK_NOCLOSEPROCESS;
+        request.fMask = SEE_MASK_FLAG_NO_UI | SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC;
         request.lpFile = entry.target.c_str();
         request.nShow = SW_SHOWNORMAL;
 
-        PIDLIST_ABSOLUTE target{};
-        if (entry.id.starts_with("apps:")) {
-            const auto result = SHParseDisplayName(entry.target.c_str(), nullptr, &target, 0, nullptr);
-            if (FAILED(result)) {
-                throw std::system_error(static_cast<int>(result), std::system_category());
-            }
-            request.fMask |= SEE_MASK_INVOKEIDLIST;
-            request.lpIDList = target;
-            request.lpFile = nullptr;
-        }
-        const std::unique_ptr<void, decltype(&CoTaskMemFree)> item{target, CoTaskMemFree};
         if (!ShellExecuteExW(&request)) {
-            throw std::system_error(static_cast<int>(GetLastError()), std::system_category());
+            throw shellError("ShellExecuteExW", GetLastError());
         }
         const std::unique_ptr<void, decltype([](void *handle) { CloseHandle(handle); })> process{request.hProcess};
         return process ? GetProcessId(process.get()) : 0;

@@ -45,10 +45,17 @@ export namespace etabli {
             std::set<std::uint32_t> processIds;
         };
 
+        struct PendingLaunch {
+            std::string id;
+            std::string label;
+            std::future<ExternalLaunch> result;
+        };
+
         struct ExternalRestore {
             std::vector<SessionWindow> windows;
             std::optional<std::size_t> launchesRemaining;
             std::chrono::steady_clock::time_point nextLaunch{};
+            std::optional<PendingLaunch> pendingLaunch;
         };
 
         NativeWindow &desktop;
@@ -68,6 +75,7 @@ export namespace etabli {
         std::list<std::shared_ptr<CategoryWindow>> categories;
         std::optional<std::chrono::steady_clock::time_point> waitCursorDeadline;
         std::map<std::string, ExternalLaunch> externalLaunches;
+        std::list<PendingLaunch> pendingLaunches;
         std::map<std::string, ExternalRestore> externalRestores;
         std::vector<SessionWindow> pendingExternalRestores;
         std::set<std::uint64_t> restoredWindowIds;
@@ -75,7 +83,13 @@ export namespace etabli {
         std::chrono::steady_clock::time_point externalRestoreDeadline{};
         EventSubscriptions subscriptions;
 
-        bool launchExternal(const DesktopEntry &entry);
+        std::optional<PendingLaunch> launchExternal(const DesktopEntry &entry);
+        bool finishExternalLaunch(PendingLaunch &pending);
+        void reportLaunchFailure(
+            const std::string &id,
+            const std::string &label,
+            const std::exception &error);
+        void updateExternalLaunches();
         void updateExternalRestore();
         static int getExternalMatch(
             const ExternalLaunch &launch,

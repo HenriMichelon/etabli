@@ -120,7 +120,7 @@ target_sources(etabli_core PUBLIC FILE_SET display_settings_backend TYPE CXX_MOD
     "${SRC_DIR}/platform/wayland/WaylandInputSettings.ixx")
 
 if(WIN32)
-    target_link_libraries(etabli_core PRIVATE dwmapi shell32)
+    target_link_libraries(etabli_core PRIVATE dwmapi shell32 version)
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     find_package(PkgConfig REQUIRED)
     pkg_check_modules(APPLICATIONS_XCB REQUIRED IMPORTED_TARGET xcb)

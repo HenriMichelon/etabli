@@ -7,6 +7,7 @@ module;
 #include <propsys.h>
 #include <shellapi.h>
 #include <shobjidl.h>
+#include <winver.h>
 
 module etabli.running_applications;
 
@@ -66,6 +67,55 @@ namespace etabli {
             }
             path.resize(length);
             return path;
+        }
+
+        std::wstring shellApplicationName(const std::wstring &appId) {
+            if (appId.empty()) {
+                return {};
+            }
+            const auto path = L"shell:AppsFolder\\" + appId;
+            IShellItem *item{};
+            if (FAILED(SHCreateItemFromParsingName(path.c_str(), nullptr, IID_PPV_ARGS(&item)))) {
+                return {};
+            }
+            const std::unique_ptr<IShellItem, decltype([](IShellItem *value) { value->Release(); })> application{item};
+            PWSTR value{};
+            const auto result = application->GetDisplayName(SIGDN_NORMALDISPLAY, &value);
+            const std::unique_ptr<wchar_t, decltype(&CoTaskMemFree)> name{value, CoTaskMemFree};
+            return SUCCEEDED(result) && name ? name.get() : L"";
+        }
+
+        std::wstring executableDescription(const std::wstring &executable) {
+            if (executable.empty()) {
+                return {};
+            }
+            const auto size = GetFileVersionInfoSizeW(executable.c_str(), nullptr);
+            if (size == 0) {
+                return {};
+            }
+            std::vector<std::byte> data(size);
+            if (!GetFileVersionInfoW(executable.c_str(), 0, size, data.data())) {
+                return {};
+            }
+
+            void *translations{};
+            UINT length{};
+            if (!VerQueryValueW(data.data(), L"\\VarFileInfo\\Translation", &translations, &length)) {
+                return {};
+            }
+            const auto *languages = static_cast<const WORD *>(translations);
+            for (std::size_t index = 0; index + 1 < length / sizeof(WORD); index += 2) {
+                const auto query = std::format(
+                    L"\\StringFileInfo\\{:04x}{:04x}\\FileDescription",
+                    languages[index],
+                    languages[index + 1]);
+                void *description{};
+                UINT characters{};
+                if (VerQueryValueW(data.data(), query.c_str(), &description, &characters) && characters > 1) {
+                    return {static_cast<const wchar_t *>(description), characters - 1};
+                }
+            }
+            return {};
         }
 
         BOOL CALLBACK collectApplication(
@@ -136,7 +186,30 @@ namespace etabli {
                     return TRUE;
                 }
 
-                if (!executable.empty() && (state.shellWindow || appId.empty())) {
+                if (state.shellWindow) {
+                    auto key = executable;
+                    CharLowerBuffW(key.data(), static_cast<DWORD>(key.size()));
+                    if (!appId.empty()) {
+                        key = L"app:" + appId;
+                    } else if (!key.empty()) {
+                        key = L"exe:" + key;
+                    } else {
+                        key = L"pid:" + std::to_wstring(processId);
+                    }
+                    auto [entry, inserted] = state.applications.try_emplace(std::move(key));
+                    if (inserted) {
+                        auto name = shellApplicationName(appId);
+                        if (name.empty()) {
+                            name = executableDescription(executable);
+                        }
+                        if (name.empty()) {
+                            name = title.empty() ? std::filesystem::path{executable}.stem().native() : std::move(title);
+                        }
+                        entry->second = {std::move(name), window};
+                    } else if (window == state.foreground) {
+                        entry->second.window = window;
+                    }
+                } else if (!executable.empty() && appId.empty()) {
                     auto key = executable;
                     CharLowerBuffW(key.data(), static_cast<DWORD>(key.size()));
                     auto [entry, inserted] = state.applications.try_emplace(

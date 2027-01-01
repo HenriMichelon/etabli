@@ -55,6 +55,7 @@ namespace etabli {
         subscriptions.subscribe(SHOW_WAIT_CURSOR, [this](const auto &) { showWaitCursor(); });
         subscriptions.subscribe(MainLoop::PROCESS, [this](const auto &) {
             refreshCatalog();
+            updateExternalLaunches();
             updateExternalRestore();
             if (waitCursorDeadline && std::chrono::steady_clock::now() >= *waitCursorDeadline) {
                 clearWaitCursor();
@@ -193,29 +194,69 @@ namespace etabli {
             ctx().events.push(REQUEST_SESSION_ACTION, SessionAction::LOCK);
             return;
         }
-        windows.setMouseCursorOverride(MouseCursor::wait);
-        if (!launchExternal(*entry)) {
+        auto pending = launchExternal(*entry);
+        if (!pending) {
             clearWaitCursor();
             return;
         }
+        pendingLaunches.push_back(std::move(*pending));
         showWaitCursor();
-        ctx().events.push(TOOL_LAUNCHED);
     }
 
-    bool Applications::launchExternal(const DesktopEntry &entry) {
+    std::optional<Applications::PendingLaunch> Applications::launchExternal(const DesktopEntry &entry) {
         try {
-            auto ids = catalog.getWindowApplicationIds(entry);
-            const auto processId = catalog.launch(entry);
-            auto &launch = externalLaunches[entry.id];
-            launch.applicationIds = std::move(ids);
-            if (processId) {
-                launch.processIds.insert(processId);
-            }
+            PendingLaunch pending{entry.id, entry.label, {}};
+            std::packaged_task<ExternalLaunch()> task{[catalog = this->catalog, entry] {
+                ExternalLaunch result;
+                result.applicationIds = catalog.getWindowApplicationIds(entry);
+                if (const auto processId = catalog.launch(entry)) {
+                    result.processIds.insert(processId);
+                }
+                return result;
+            }};
+            pending.result = task.get_future();
+            std::thread{std::move(task)}.detach();
+            return pending;
+        } catch (const std::exception &error) {
+            reportLaunchFailure(entry.id, entry.label, error);
+            return std::nullopt;
+        }
+    }
+
+    bool Applications::finishExternalLaunch(PendingLaunch &pending) {
+        try {
+            auto result = pending.result.get();
+            auto &launch = externalLaunches[pending.id];
+            launch.applicationIds = std::move(result.applicationIds);
+            launch.processIds.merge(result.processIds);
             return true;
         } catch (const std::exception &error) {
-            Log::warning("Could not launch ", entry.id, ": ", error.what());
-            ctx().events.push(TOOL_LAUNCH_FAILED, {entry.label, error.what()});
+            reportLaunchFailure(pending.id, pending.label, error);
             return false;
+        }
+    }
+
+    void Applications::reportLaunchFailure(
+        const std::string &id,
+        const std::string &label,
+        const std::exception &error) {
+        Log::warning("Could not launch ", id, ": ", error.what());
+        ctx().events.push(TOOL_LAUNCH_FAILED, {label, error.what()});
+    }
+
+    void Applications::updateExternalLaunches() {
+        for (auto pending = pendingLaunches.begin(); pending != pendingLaunches.end();) {
+            if (pending->result.wait_for(std::chrono::seconds{0}) != std::future_status::ready) {
+                ++pending;
+                continue;
+            }
+            if (finishExternalLaunch(*pending)) {
+                showWaitCursor();
+                ctx().events.push(TOOL_LAUNCHED);
+            } else {
+                clearWaitCursor();
+            }
+            pending = pendingLaunches.erase(pending);
         }
     }
 
@@ -325,6 +366,21 @@ namespace etabli {
         const auto windows = getExternalApplicationWindows(desktop.handles());
         for (auto current = externalRestores.begin(); current != externalRestores.end();) {
             auto &[id, restore] = *current;
+            if (restore.pendingLaunch &&
+                restore.pendingLaunch->result.wait_for(std::chrono::seconds{0}) == std::future_status::ready) {
+                if (!finishExternalLaunch(*restore.pendingLaunch)) {
+                    current = externalRestores.erase(current);
+                    continue;
+                }
+                restore.pendingLaunch.reset();
+                restore.nextLaunch = now + std::chrono::seconds{3};
+                if (!windows) {
+                    Log::warning("Could not retrieve external window geometry for ", id);
+                    ctx().events.push(EXTERNAL_SESSION_RESTORE_INCOMPLETE);
+                    current = externalRestores.erase(current);
+                    continue;
+                }
+            }
             if (windows) {
                 for (auto saved = restore.windows.begin(); saved != restore.windows.end();) {
                     const ExternalApplicationWindow *best{};
@@ -367,7 +423,11 @@ namespace etabli {
                 }
             }
             if (restore.windows.empty()) {
-                current = externalRestores.erase(current);
+                if (restore.pendingLaunch) {
+                    ++current;
+                } else {
+                    current = externalRestores.erase(current);
+                }
                 continue;
             }
 
@@ -379,19 +439,13 @@ namespace etabli {
             if (!restore.launchesRemaining) {
                 restore.launchesRemaining = restore.windows.size();
             }
-            if (*restore.launchesRemaining && now >= restore.nextLaunch) {
-                if (!launchExternal(*app)) {
-                    current = externalRestores.erase(current);
-                    continue;
-                }
-                if (!windows) {
-                    Log::warning("Could not retrieve external window geometry for ", id);
-                    ctx().events.push(EXTERNAL_SESSION_RESTORE_INCOMPLETE);
+            if (!restore.pendingLaunch && *restore.launchesRemaining && now >= restore.nextLaunch) {
+                restore.pendingLaunch = launchExternal(*app);
+                if (!restore.pendingLaunch) {
                     current = externalRestores.erase(current);
                     continue;
                 }
                 --*restore.launchesRemaining;
-                restore.nextLaunch = now + std::chrono::seconds{3};
             }
             ++current;
         }
