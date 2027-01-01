@@ -422,6 +422,7 @@ namespace etabli {
 
             ui::OpenFileDialogOptions labels;
             labels.viewPreferences = EtabliPreferences{}.getFileChooserStore();
+            labels.openOnDoubleClick = [] { return EtabliPreferences{}.getOpenOnDoubleClick(); };
             const auto acceptLabel = optionString(options, "accept_label");
             if (!acceptLabel.empty()) {
                 labels.selectLabel = acceptLabel;

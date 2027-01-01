@@ -58,6 +58,7 @@ export namespace etabli::ui {
         std::string saveLabel;
         std::optional<FileChooserViewOptions> directoryViews;
         std::optional<PreferencesStore> viewPreferences;
+        std::function<bool()> openOnDoubleClick;
     };
 
     /**

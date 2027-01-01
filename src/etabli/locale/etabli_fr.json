@@ -129,6 +129,7 @@
     "etabli_running_applications_unavailable": "Liste des applications indisponible",
     "etabli_date_time_settings": "Dates & heure",
     "etabli_application_settings": "Etabli",
+    "etabli_open_on_double_click": "Navigation par double clic",
     "etabli_language_settings": "Langue",
     "etabli_language_auto": "Auto",
     "etabli_language_change_error": "Impossible d’appliquer la langue sélectionnée.",

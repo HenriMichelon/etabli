@@ -102,5 +102,14 @@ namespace etabli {
         });
     }
 
+    bool EtabliPreferences::getOpenOnDoubleClick() const {
+        const auto document = store.load();
+        return document.getRoot()["openOnDoubleClick"].getBoolean();
+    }
+
+    void EtabliPreferences::setOpenOnDoubleClick(bool enabled) const {
+        store.update([&](const JsonValue &root) { root.set("openOnDoubleClick", enabled); });
+    }
+
     PreferencesStore EtabliPreferences::getFileChooserStore() const { return store; }
 }

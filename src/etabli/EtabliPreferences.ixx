@@ -25,6 +25,8 @@ export namespace etabli {
         void setVolumeVisibility(
             const std::string &id,
             bool visible) const;
+        bool getOpenOnDoubleClick() const;
+        void setOpenOnDoubleClick(bool enabled) const;
         PreferencesStore getFileChooserStore() const;
 
     private:

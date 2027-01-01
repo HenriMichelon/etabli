@@ -320,7 +320,10 @@ export namespace etabli::ui {
             CellFactory factory,
             int32 selection = NO_ROW);
         void setMultiSelectionEnabled(bool enabled) { multiSelectionEnabled = enabled; }
-        void setClearSelectionOnClick(bool enabled) { clearSelectionOnClick = enabled; }
+        void setClearSelectionOnClick(bool enabled) {
+            clearSelectionOnClick = enabled;
+            clickedRow = NO_ROW;
+        }
         const std::set<int32> &getSelectedIndices() const { return selectionState.indices; }
         void setSelectedIndices(std::set<int32> indices);
         int32 getSelectedRow() const { return selectedRow; }

@@ -45,6 +45,8 @@ export namespace etabli {
             bool showHiddenFiles = false);
 
         void createViews(bool multiSelection = false);
+        void useItemClickPreference();
+        bool activatesOnItemClick(bool doubleClick) const { return doubleClick || !openOnDoubleClick; }
         std::string formatFileSize(std::uintmax_t bytes) const;
         void onGotFocus() override;
         void setListView(bool enabled);
@@ -72,6 +74,7 @@ export namespace etabli {
         float zoom{1.0f};
         float referencePixelWidth{};
         bool showHiddenFiles{};
+        bool openOnDoubleClick{};
         std::optional<std::tuple<int32, std::size_t, std::size_t, std::uintmax_t>> decorationSummary;
 
         bool onTextInput(const std::string &text) override;

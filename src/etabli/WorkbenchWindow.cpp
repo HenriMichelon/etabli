@@ -3,6 +3,9 @@ module etabli.app.workbench_window;
 import std;
 import etabli.ui.directory_views;
 import etabli.app.theme;
+import etabli.app.events;
+import etabli.app.preferences;
+import etabli.event_manager;
 import etabli.geometry_2d;
 import etabli.locale;
 import etabli.main_loop;
@@ -144,6 +147,18 @@ namespace etabli {
         if (iconGrid) {
             iconGrid->setReferencePixelWidth(width);
         }
+    }
+
+    void WorkbenchWindow::useItemClickPreference() {
+        const auto updateClickMode = [this](bool doubleClick) {
+            openOnDoubleClick = doubleClick;
+            iconGrid->setClearSelectionOnClick(!doubleClick);
+            table->setClearSelectionOnClick(!doubleClick);
+        };
+        updateClickMode(EtabliPreferences{}.getOpenOnDoubleClick());
+        subscribe(OPEN_ON_DOUBLE_CLICK_CHANGED, [updateClickMode](const auto &event) {
+            updateClickMode(event.payload);
+        });
     }
 
     void WorkbenchWindow::createViews(bool multiSelection) {

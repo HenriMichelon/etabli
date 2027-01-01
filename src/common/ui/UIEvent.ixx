@@ -108,6 +108,7 @@ export namespace etabli::ui {
         int32 index;
         std::shared_ptr<Widget> item;
         KeyModifiers modifiers;
+        bool doubleClick{};
     };
 
     /**

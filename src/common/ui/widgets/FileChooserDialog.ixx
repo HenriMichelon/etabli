@@ -76,6 +76,7 @@ namespace etabli::ui {
         std::vector<OpenFileDialog::Filter> filters;
         std::function<void(const std::vector<std::string> &)> multipleCallback;
         std::function<bool(const std::filesystem::path &)> fileFilter;
+        std::function<bool()> openOnDoubleClick;
         std::filesystem::path directory;
         FileChooserAction action;
         std::string suggestedName;

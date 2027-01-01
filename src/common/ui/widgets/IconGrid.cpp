@@ -283,13 +283,16 @@ namespace etabli::ui {
             return true;
         }
 
-        if (icon) {
-            ctx().events.push(UIEvent::OnClickItem, {.index = index, .item = icon, .modifiers = modifiers}, id);
-        }
-
         constexpr auto doubleClickInterval = std::chrono::milliseconds{400};
         const auto now = std::chrono::steady_clock::now();
-        if (index != NO_ITEM && index == clicked && now - lastClick <= doubleClickInterval) {
+        const auto doubleClick = index != NO_ITEM && index == clicked && now - lastClick <= doubleClickInterval;
+        if (icon) {
+            ctx().events.push(
+                UIEvent::OnClickItem,
+                {.index = index, .item = icon, .modifiers = modifiers, .doubleClick = doubleClick},
+                id);
+        }
+        if (doubleClick) {
             ctx().events.push(UIEvent::OnDoubleClickItem, {.index = index, .item = icon}, id);
             clicked = NO_ITEM;
         } else {

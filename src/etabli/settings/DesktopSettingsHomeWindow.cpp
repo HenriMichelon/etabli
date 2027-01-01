@@ -87,13 +87,12 @@ namespace etabli {
     void DesktopSettingsHomeWindow::onAttach() {
         WorkbenchWindow::onAttach();
         createViews();
-        iconGrid->setClearSelectionOnClick(true);
-        table->setClearSelectionOnClick(true);
+        useItemClickPreference();
         iconGrid->setHandCursorEnabled(true);
         table->setHandCursorEnabled(true);
 
         const auto open = [this](const auto &event) {
-            if (event.payload.item) {
+            if (event.payload.item && activatesOnItemClick(event.payload.doubleClick)) {
                 const auto command = Keymap::instance().matchClick(
                     ShortcutContext::FILE_SELECTION,
                     event.payload.modifiers);

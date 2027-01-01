@@ -41,7 +41,10 @@ export namespace etabli::ui {
         void setReferencePixelWidth(float width);
         void setHandCursorEnabled(bool enabled);
         void setMultiSelectionEnabled(bool enabled) { multiSelectionEnabled = enabled; }
-        void setClearSelectionOnClick(bool enabled) { clearSelectionOnClick = enabled; }
+        void setClearSelectionOnClick(bool enabled) {
+            clearSelectionOnClick = enabled;
+            clicked = NO_ITEM;
+        }
         const std::set<int32> &getSelectedIndices() const { return selectionState.indices; }
         void setSelectedIndices(std::set<int32> indices);
         int32 getSelectedIndex() const { return selected; }

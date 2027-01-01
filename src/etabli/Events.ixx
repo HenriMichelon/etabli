@@ -53,6 +53,7 @@ export namespace etabli {
     inline constexpr Event<> OPEN_SESSION_ACTIONS_SETTINGS{};
     inline constexpr Event<SessionActionSelection> DESKTOP_SESSION_ACTIONS_CHANGED{};
     inline constexpr Event<bool> SAVE_EXTERNAL_SESSION_CHANGED{};
+    inline constexpr Event<bool> OPEN_ON_DOUBLE_CLICK_CHANGED{};
     inline constexpr Event<> EXTERNAL_SESSION_RESTORE_INCOMPLETE{};
     inline constexpr Event<DesktopBarConfiguration> DESKTOP_BAR_CONFIGURATION_CHANGED{};
     inline constexpr Event<std::string> DESKTOP_DATE_FORMAT_CHANGED{};

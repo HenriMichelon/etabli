@@ -743,11 +743,14 @@ namespace etabli::ui {
                 item = children.back();
             }
         }
-        ctx().events.push(UIEvent::OnClickItem, {.index = row, .item = item, .modifiers = modifiers}, id);
-
         constexpr auto doubleClickInterval = std::chrono::milliseconds{400};
         const auto now = std::chrono::steady_clock::now();
-        if (row == clickedRow && now - lastClick <= doubleClickInterval) {
+        const auto doubleClick = row == clickedRow && now - lastClick <= doubleClickInterval;
+        ctx().events.push(
+            UIEvent::OnClickItem,
+            {.index = row, .item = item, .modifiers = modifiers, .doubleClick = doubleClick},
+            id);
+        if (doubleClick) {
             ctx().events.push(UIEvent::OnDoubleClickItem, {.index = row, .item = item}, id);
             clickedRow = NO_ROW;
         } else {

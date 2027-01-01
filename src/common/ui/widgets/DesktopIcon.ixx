@@ -45,6 +45,11 @@ export namespace etabli::ui {
 
         void setDefaultKeyboardActivationEnabled(bool enabled) { defaultKeyboardActivationEnabled = enabled; }
 
+        void setOpenOnDoubleClick(bool enabled) {
+            openOnDoubleClick = enabled;
+            lastClick.reset();
+        }
+
         void setSecondaryActivationEnabled(bool enabled) { secondaryActivationEnabled = enabled; }
 
         void setHandCursorEnabled(bool enabled) {
@@ -136,7 +141,9 @@ export namespace etabli::ui {
                 const auto click = !dragging && getScreenRect().contains(event.payload.x, event.payload.y);
                 finishDrag();
                 if (click) {
-                    activate();
+                    activateFromClick();
+                } else {
+                    lastClick.reset();
                 }
             });
         }
@@ -147,18 +154,21 @@ export namespace etabli::ui {
         }
 
         void onHide() override {
+            lastClick.reset();
             secondaryPressed = false;
             finishDrag();
             resetHoverCursor();
         }
 
         void onDetach() override {
+            lastClick.reset();
             secondaryPressed = false;
             finishDrag();
             resetHoverCursor();
         }
 
         void onDisable() override {
+            lastClick.reset();
             secondaryPressed = false;
             finishDrag();
             resetHoverCursor();
@@ -168,6 +178,9 @@ export namespace etabli::ui {
             MouseButton button,
             float x,
             float y) override {
+            if (button == MouseButton::right) {
+                lastClick.reset();
+            }
             if (secondaryActivationEnabled && button == MouseButton::right) {
                 secondaryPressed = isEnabled() && isVisible() && getRect().contains(x, y);
                 return secondaryPressed;
@@ -207,9 +220,10 @@ export namespace etabli::ui {
                 return true;
             }
             if (!inside) {
+                lastClick.reset();
                 return false;
             }
-            activate();
+            activateFromClick();
             return true;
         }
 
@@ -224,6 +238,7 @@ export namespace etabli::ui {
         void onGotFocus() override { setDrawBackground(presentation != Presentation::ICON_ONLY); }
 
         void onLostFocus() override {
+            lastClick.reset();
             finishDrag();
             setDrawBackground(presentation == Presentation::BUTTON);
         }
@@ -236,6 +251,8 @@ export namespace etabli::ui {
         std::optional<Point2D> press;
         Point2D initialPosition{};
         bool dragging{};
+        bool openOnDoubleClick{};
+        std::optional<std::chrono::steady_clock::time_point> lastClick;
         bool defaultKeyboardActivationEnabled{true};
         bool secondaryActivationEnabled{};
         bool secondaryPressed{};
@@ -254,6 +271,7 @@ export namespace etabli::ui {
                 return;
             }
 
+            lastClick.reset();
             dragging = true;
             const auto &area = getParent()->getRect();
             const auto &rect = getRect();
@@ -284,6 +302,19 @@ export namespace etabli::ui {
                 }
                 handCursorActive = false;
             }
+        }
+
+        void activateFromClick() {
+            if (openOnDoubleClick) {
+                constexpr auto doubleClickInterval = std::chrono::milliseconds{400};
+                const auto now = std::chrono::steady_clock::now();
+                if (!lastClick || now - *lastClick > doubleClickInterval) {
+                    lastClick = now;
+                    return;
+                }
+                lastClick.reset();
+            }
+            activate();
         }
 
         void activate() const { ctx().events.push(ACTIVATED, id); }

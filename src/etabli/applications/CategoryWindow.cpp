@@ -156,14 +156,13 @@ namespace etabli {
     void CategoryWindow::onAttach() {
         WorkbenchWindow::onAttach();
         createViews();
-        iconGrid->setClearSelectionOnClick(true);
-        table->setClearSelectionOnClick(true);
+        useItemClickPreference();
         iconGrid->setHandCursorEnabled(true);
         table->setHandCursorEnabled(true);
 
         const auto connect = [this](const ui::Widget &view) {
             subscribe(ui::UIEvent::OnClickItem, view.id, [this](const auto &event) {
-                if (event.payload.item) {
+                if (event.payload.item && activatesOnItemClick(event.payload.doubleClick)) {
                     const auto command = Keymap::instance().matchClick(
                         ShortcutContext::FILE_SELECTION,
                         event.payload.modifiers);

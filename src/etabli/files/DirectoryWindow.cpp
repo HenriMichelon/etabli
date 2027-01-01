@@ -137,8 +137,7 @@ namespace etabli {
         status = content.create<ui::Text>(ui::Alignment::BOTTOM);
         status->setVisible(false);
         createViews(true);
-        iconGrid->setClearSelectionOnClick(true);
-        table->setClearSelectionOnClick(true);
+        useItemClickPreference();
         table->setHandCursorEnabled(true);
         iconGrid->setHandCursorEnabled(true);
         ui::DirectoryViews::addColumns(*table, columns);
@@ -185,7 +184,7 @@ namespace etabli {
         });
         const auto connectView = [this](const ui::Widget &widget) {
             subscribe(ui::UIEvent::OnClickItem, widget.id, [this](const auto &event) {
-                if (event.payload.item) {
+                if (event.payload.item && activatesOnItemClick(event.payload.doubleClick)) {
                     const auto command = Keymap::instance().matchClick(
                         ShortcutContext::FILE_SELECTION,
                         event.payload.modifiers);

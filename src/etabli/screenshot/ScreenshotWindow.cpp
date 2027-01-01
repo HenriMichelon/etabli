@@ -139,7 +139,8 @@ namespace etabli {
                     *this,
                     {.cancelLabel = _T("etabli_trash_cancel"),
                      .saveLabel = title,
-                     .viewPreferences = EtabliPreferences{}.getFileChooserStore()},
+                     .viewPreferences = EtabliPreferences{}.getFileChooserStore(),
+                     .openOnDoubleClick = [] { return EtabliPreferences{}.getOpenOnDoubleClick(); }},
                     [owner = weak_from_this(), status](const std::string &path) {
                         const auto window = owner.lock();
                         if (!window || window->isClosing() || path.empty()) {

@@ -749,16 +749,21 @@ namespace etabli::ui {
                     selectWithModifiers(item);
                     ctx().events.push(
                         UIEvent::OnClickItem,
-                        {.index = rowIndex(item), .item = item, .modifiers = getNativeWindow().getInputModifiers()},
+                        {.index = rowIndex(item),
+                         .item = item,
+                         .modifiers = getNativeWindow().getInputModifiers(),
+                         .doubleClick = doubleClick},
                         id);
                     if (doubleClick) {
                         notifyDoubleClick(item);
                     }
                 }
                 if (!selected) {
+                    clickedItem.reset();
                     unselectAll();
                 }
             } else if (button == MouseButton::right) {
+                clickedItem.reset();
                 const auto &item = itemAt(items, x, y);
                 unselectAll(item == nullptr);
                 select(item);

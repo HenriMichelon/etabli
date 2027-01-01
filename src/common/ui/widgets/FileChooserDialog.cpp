@@ -346,6 +346,7 @@ namespace etabli::ui {
               0.0f),
           callback(callback ? callback : [](const std::string &) {}),
           filters(filters),
+          openOnDoubleClick(options.openOnDoubleClick),
           directory(std::filesystem::u8path(defaultLocation)),
           action(action),
           suggestedName(suggestedName),
@@ -700,8 +701,14 @@ namespace etabli::ui {
                 return;
             }
             const auto *entry = std::any_cast<DirectoryEntry>(&click.item->getUserData());
-            if (entry && entry->folder) {
+            const auto requireDoubleClick = openOnDoubleClick && openOnDoubleClick();
+            if (!entry || (requireDoubleClick && !click.doubleClick)) {
+                return;
+            }
+            if (entry->folder) {
                 showDirectory(entry->path);
+            } else if (requireDoubleClick && action == FileChooserAction::OPEN_FILE) {
+                choose(0);
             }
         });
     }

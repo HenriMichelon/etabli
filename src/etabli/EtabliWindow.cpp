@@ -658,6 +658,7 @@ namespace etabli {
         surface->setDrawBackground(false);
         const auto iconDirectory = getResourceDirectory() / "icons";
         Point2D nextPosition{layout.desktopPadding, layout.desktopPadding};
+        const auto openOnDoubleClick = EtabliPreferences{}.getOpenOnDoubleClick();
         const auto addIcon = [&](const std::string &key, const std::string &title, const char *glyph, auto action) {
             const auto &size = layout.desktopIconSize;
             if (nextPosition.x > layout.desktopPadding &&
@@ -706,6 +707,12 @@ namespace etabli {
                     }
                 });
             icon->setDefaultKeyboardActivationEnabled(false);
+            icon->setOpenOnDoubleClick(openOnDoubleClick);
+            icon->subscribe(OPEN_ON_DOUBLE_CLICK_CHANGED, [weak = std::weak_ptr{icon}](const auto &event) {
+                if (const auto widget = weak.lock()) {
+                    widget->setOpenOnDoubleClick(event.payload);
+                }
+            });
             icon->setPadding(layout.iconPadding);
             icon->setContent(title, (iconDirectory / glyph).string(), appearance.getGlyphResource());
             icon->subscribe(ui::DesktopIcon::ACTIVATED, icon->id, [action](const auto &) { action(); });
