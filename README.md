@@ -32,7 +32,7 @@ The UI's 2D vector rendering is implemented with Vulkan or DirectX 12 through [V
 | File actions | `Enter` Open, `Super+Click` Open in current window, `Ctrl+C` Copy, `Ctrl+X` Cut, `Ctrl+V` Paste, `Insert` New folder, `F2` Rename, `Delete` Move to trash |
 | Controls and inputs | `Enter` Activate focused control or confirm a name or location, `Esc` Cancel name entry or clear the name filter |
 
-Key bindings listed in Établi settings can be customized there. `Super` is the Windows key on most keyboards.
+`Super` is the Windows key on most keyboards.
 
 ## Edit
 

@@ -1,0 +1,22 @@
+[
+    {
+        "kind": "category",
+        "id": "etabli.utilities",
+        "label": "etabli_utilities",
+        "icon": "etabli-folder.svg"
+    },
+    {
+        "kind": "tool",
+        "id": "etabli.screenshot",
+        "label": "etabli_screenshot",
+        "icon": "etabli-screenshot.svg",
+        "category": "etabli.utilities"
+    },
+    {
+        "kind": "tool",
+        "id": "etabli.lock",
+        "label": "etabli_session_lock",
+        "icon": "etabli-lock.svg",
+        "category": "etabli.utilities"
+    }
+]

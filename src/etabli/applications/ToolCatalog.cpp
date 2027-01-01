@@ -1,36 +1,35 @@
 module etabli.app.applications.tool_catalog;
 
 import std;
-import etabli.app.session_actions;
+import etabli.json;
 import etabli.utils;
 
 namespace etabli {
     ToolCatalog::ToolCatalog() {
         loadPlatformEntries();
-        const auto icons = getResourceDirectory() / "icons";
-        entries.push_back(
-            {DesktopEntryKind::CATEGORY,
-             std::string{UTILITIES_CATEGORY_ID},
-             "etabli_utilities",
-             (icons / "etabli-folder.svg").string(),
-             {},
-             {}});
-        const auto addUtility = [&](std::string_view id, const char *label, const char *icon) {
-            entries.push_back(
-                {DesktopEntryKind::TOOL,
-                 std::string{id},
-                 label,
-                 (icons / icon).string(),
-                 {},
-                 std::string{UTILITIES_CATEGORY_ID}});
-        };
-        addUtility(SCREENSHOT_TOOL_ID, "etabli_screenshot", "etabli-screenshot.svg");
-        const auto lockAppearance = std::ranges::find(
-            sessionActionAppearance,
-            SessionAction::LOCK,
-            &SessionActionAppearance::action);
-        if (lockAppearance != sessionActionAppearance.end()) {
-            addUtility(LOCK_TOOL_ID, lockAppearance->label, lockAppearance->icon);
+        const auto &resources = getResourceDirectory();
+        const auto document = JsonDocument::load(resources / "etabli" / "tool-catalog.json");
+        const auto catalog = document.getRoot();
+        if (!catalog.isArray()) {
+            throw std::runtime_error("tool-catalog.json must contain an array of entries");
+        }
+        for (const auto &item : catalog.getValues()) {
+            const auto kind = item["kind"].getString();
+            const auto id = item["id"].getString();
+            const auto label = item["label"].getString();
+            const auto icon = item["icon"].getString();
+            const auto category = item["category"].getString();
+            if ((kind != "category" && kind != "tool") || id.empty() || label.empty() || icon.empty()) {
+                throw std::runtime_error("Invalid entry in tool-catalog.json");
+            }
+            entries.push_back({
+                .kind = kind == "category" ? DesktopEntryKind::CATEGORY : DesktopEntryKind::TOOL,
+                .id = id,
+                .label = label,
+                .icon = (resources / "icons" / icon).string(),
+                .target = {},
+                .category = category,
+            });
         }
     }
 
