@@ -5,18 +5,16 @@ module;
 #include <etabli-window-actions-client-protocol.h>
 #include <wayland-client.h>
 #endif
-#ifdef ETABLI_XFW
-#include <gdk/gdkwayland.h>
-#include <gtk/gtk.h>
-#include <libxfce4windowing/libxfce4windowing.h>
-#include <wayland-client.h>
-#endif
 
 module etabli.running_applications;
 
 import std;
 import etabli.geometry_2d;
 import etabli.window_handles;
+#ifdef USE_WAYLAND
+import etabli.platform.wayland.toplevels;
+import etabli.window_backend;
+#endif
 
 namespace etabli {
     namespace {
@@ -356,76 +354,89 @@ namespace etabli {
             }
             return std::move(listing.windows);
         }
-#endif
-
-#ifdef ETABLI_XFW
-        template <typename Activate>
-        bool activateWaylandWindow(
-            Activate activate,
-            XfwWindow *window) {
-            if constexpr (std::is_invocable_v<Activate, XfwWindow *, std::nullptr_t, guint64, GError **>) {
-                return activate(window, nullptr, 0, nullptr);
-            } else {
-                return activate(window, 0, nullptr);
-            }
-        }
 
         std::optional<Applications> waylandApplications(std::string_view excludedAppId) {
-            static const auto screen = []() -> std::unique_ptr<XfwScreen, decltype(&g_object_unref)> {
-                if (!gtk_init_check(nullptr, nullptr)) {
-                    return {nullptr, g_object_unref};
-                }
-                auto *display = gdk_display_get_default();
-                if (!GDK_IS_WAYLAND_DISPLAY(display)) {
-                    return {nullptr, g_object_unref};
-                }
-                auto *connection = gdk_wayland_display_get_wl_display(display);
-                bool supportsToplevels{};
-                const wl_registry_listener listener{
-                    [](void *data, wl_registry *, std::uint32_t, const char *interfaceName, std::uint32_t) {
-                        if (std::string_view{interfaceName} == "zwlr_foreign_toplevel_manager_v1") {
-                            *static_cast<bool *>(data) = true;
-                        }
-                    },
-                    [](void *, wl_registry *, std::uint32_t) {}};
-                auto *registry = wl_display_get_registry(connection);
-                if (!registry) {
-                    return {nullptr, g_object_unref};
-                }
-                wl_registry_add_listener(registry, &listener, &supportsToplevels);
-                const auto result = wl_display_roundtrip(connection);
-                wl_registry_destroy(registry);
-                return {result >= 0 && supportsToplevels ? xfw_screen_get_default() : nullptr, g_object_unref};
-            }();
-            if (!screen) {
+            struct Listing {
+                std::unique_ptr<wl_display, decltype(&wl_display_disconnect)> display{nullptr, wl_display_disconnect};
+                std::unique_ptr<wl_registry, decltype(&wl_registry_destroy)> registry{nullptr, wl_registry_destroy};
+                std::unique_ptr<wl_seat, decltype(&wl_seat_destroy)> seat{nullptr, wl_seat_destroy};
+                std::unique_ptr<WaylandToplevels> toplevels;
+                std::exception_ptr error;
+                std::uint32_t seatName{};
+                std::uint32_t managerName{};
+            };
+
+            const auto listing = std::make_shared<Listing>();
+            listing->display.reset(wl_display_connect(nullptr));
+            if (!listing->display) {
                 return std::nullopt;
             }
-            for (int pending = 0; pending < 32 && g_main_context_iteration(nullptr, false); ++pending) {
+            listing->registry.reset(wl_display_get_registry(listing->display.get()));
+            if (!listing->registry) {
+                return std::nullopt;
             }
+
+            static constexpr wl_registry_listener listener{
+                .global =
+                    [](void *data,
+                       wl_registry *registry,
+                       std::uint32_t name,
+                       const char *interfaceName,
+                       std::uint32_t) {
+                        auto &listing = *static_cast<Listing *>(data);
+                        const std::string_view interface{interfaceName};
+                        if (interface == "wl_seat" && !listing.seat) {
+                            listing.seat.reset(
+                                static_cast<wl_seat *>(wl_registry_bind(registry, name, &wl_seat_interface, 1)));
+                            listing.seatName = name;
+                        } else if (interface == "zwlr_foreign_toplevel_manager_v1" && !listing.toplevels) {
+                            try {
+                                listing.toplevels = std::make_unique<WaylandToplevels>(registry, name);
+                                listing.managerName = name;
+                            } catch (...) {
+                                listing.error = std::current_exception();
+                            }
+                        }
+                    },
+                .global_remove =
+                    [](void *data, wl_registry *, std::uint32_t name) {
+                        auto &listing = *static_cast<Listing *>(data);
+                        if (name == listing.seatName) {
+                            listing.seat.reset();
+                        }
+                        if (name == listing.managerName) {
+                            listing.toplevels.reset();
+                        }
+                    },
+            };
+            wl_registry_add_listener(listing->registry.get(), &listener, listing.get());
+            if (wl_display_roundtrip(listing->display.get()) < 0 || !listing->toplevels ||
+                wl_display_roundtrip(listing->display.get()) < 0 || !listing->toplevels ||
+                !listing->toplevels->getRevision() || listing->error) {
+                return std::nullopt;
+            }
+
+            listing->toplevels->checkDispatch();
             Applications applications;
-            for (auto *entry = xfw_screen_get_windows(screen.get()); entry; entry = entry->next) {
-                auto *window = XFW_WINDOW(entry->data);
-                if (xfw_window_is_skip_tasklist(window)) {
+            for (const SessionToplevel &window : listing->toplevels->getWindows()) {
+                const auto &id = window.appId;
+                if (id.empty() || id == excludedAppId) {
                     continue;
                 }
-                if (auto *application = xfw_window_get_application(window)) {
-                    const std::string id = xfw_application_get_class_id(application);
-                    if (!excludedAppId.empty() && id == excludedAppId) {
-                        continue;
-                    }
-                    const auto active = window == xfw_screen_get_active_window(screen.get());
-                    if (active || !applications.contains(id)) {
-                        const std::shared_ptr<XfwWindow> target{
-                            static_cast<XfwWindow *>(g_object_ref(window)),
-                            g_object_unref};
-                        applications.insert_or_assign(
+                if (window.active || !applications.contains(id)) {
+                    applications.insert_or_assign(
+                        id,
+                        RunningApplication{
                             id,
-                            RunningApplication{id, xfw_application_get_name(application), [target](std::uint32_t) {
-                                                   if (activateWaylandWindow(xfw_window_activate, target.get())) {
-                                                       gdk_display_flush(gdk_display_get_default());
-                                                   }
-                                               }});
-                    }
+                            id,
+                            [listing, managerName = listing->managerName, windowId = window.id](std::uint32_t) {
+                                auto *display = listing->display.get();
+                                if (wl_display_roundtrip(display) >= 0 && listing->toplevels &&
+                                    listing->managerName == managerName && !listing->error) {
+                                    listing->toplevels->activate(windowId, listing->seat.get());
+                                    wl_display_flush(display);
+                                }
+                            }});
                 }
             }
             return applications;
@@ -451,7 +462,7 @@ namespace etabli {
         [[maybe_unused]] std::string_view sourceAppId) {
         std::optional<Applications> applications;
         if (source.system == WindowSystem::wayland) {
-#ifdef ETABLI_XFW
+#ifdef USE_WAYLAND
             applications = waylandApplications(sourceAppId);
 #endif
         } else if (source.system == WindowSystem::x11) {
