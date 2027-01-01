@@ -119,6 +119,9 @@ namespace etabli {
         const NativeWindowEvent &event) {
         using Type = NativeWindowEvent::Type;
         if (event.type == Type::keyPressed) {
+            if (event.key.code == KeyCode::escape && window.cancelUiFileDrag()) {
+                return true;
+            }
             bool handled = false;
             signals.fire(KeyEvent::GLOBAL_SHORTCUT, {window.id, event.key, handled});
             if (handled) {
@@ -147,6 +150,9 @@ namespace etabli {
             events.pushFrom(window.id, KeyEvent::KEY_PRESSED, event.key);
             break;
         case Type::keyReleased:
+        case Type::fileDragMotion:
+        case Type::fileDragDrop:
+        case Type::fileDragCancelled:
             break;
         case Type::textInput:
             events.pushFrom(window.id, KeyEvent::TEXT_INPUT, event.text);

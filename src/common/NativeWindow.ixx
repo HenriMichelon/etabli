@@ -170,6 +170,7 @@ export namespace etabli {
         void setUiDefaultFontSdfThreshold(float threshold);
         void setUiDefaultFontSdfEdgeWidth(float width);
         void setUiDefaultStyle(const std::shared_ptr<ui::Style> &style);
+        bool cancelUiFileDrag();
 
     private:
         friend class ui::Window;
@@ -189,12 +190,14 @@ export namespace etabli {
         KeyModifiers inputModifiers{};
         MouseCursor mouseCursor = MouseCursor::arrow;
         std::optional<MouseCursor> mouseCursorOverride;
+        std::optional<MouseCursor> fileDragCursor;
 
         void openBackend(const NativeWindowConfiguration &configuration);
         void configureUi(const NativeWindowConfiguration &configuration);
         void drawUi(vireo::CommandList &commands);
         void resizeUi(const vireo::Extent &extent);
         bool processUiEvent(const NativeWindowEvent &event);
+        void setFileDragCursor(std::optional<MouseCursor> cursor);
         void detachUi();
 
         void updateUiModalWindow();

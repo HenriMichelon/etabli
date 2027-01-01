@@ -149,10 +149,20 @@ export namespace etabli {
                     xcb_key_press_event_t key;
                     std::memcpy(&key, event.get(), sizeof key);
                     lastInputTimestamp = key.time;
-                    const Key input{
+                    Key input{
                         static_cast<KeyCode>(key.detail >= 8 ? key.detail - 8 : 0),
                         modifiers(key.state),
                         keySymbol(key.detail, key.state)};
+                    if ((input.code == KeyCode::leftShift || input.code == KeyCode::rightShift) &&
+                        (mouseCursor == MouseCursor::dragMove || mouseCursor == MouseCursor::dragCopy)) {
+                        const auto query = xcb_query_pointer(connection.get(), key.event);
+                        const std::unique_ptr<xcb_query_pointer_reply_t, decltype(&std::free)> pointer{
+                            xcb_query_pointer_reply(connection.get(), query, nullptr),
+                            std::free};
+                        if (pointer) {
+                            input.modifiers.shift = modifiers(pointer->mask).shift;
+                        }
+                    }
                     if (type == XCB_KEY_PRESS &&
                         (!input.modifiers.ctrl || input.modifiers.alt || (key.state & levelThreeMask)) &&
                         !input.modifiers.super) {
@@ -315,6 +325,9 @@ export namespace etabli {
                 break;
             case MouseCursor::dragMove:
                 glyph = 52;
+                break;
+            case MouseCursor::dragCopy:
+                glyph = 90;
                 break;
             case MouseCursor::dragForbidden:
                 glyph = 0;

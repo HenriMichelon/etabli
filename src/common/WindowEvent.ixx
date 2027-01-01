@@ -30,9 +30,11 @@ export namespace etabli {
         p = 25,
         enter = 28,
         a = 30,
+        leftShift = 42,
         x = 45,
         c = 46,
         v = 47,
+        rightShift = 54,
         f1 = 59,
         f2 = 60,
         f3 = 61,
@@ -79,12 +81,22 @@ export namespace etabli {
         resizeHorizontal,
         resizeVertical,
         dragMove,
+        dragCopy,
         dragForbidden,
         resizeDiagonalNWSE,
         hand,
         text,
         wait
     };
+
+    constexpr MouseCursor fileDragMouseCursor(
+        bool accepted,
+        bool copy) {
+        if (!accepted) {
+            return MouseCursor::dragForbidden;
+        }
+        return copy ? MouseCursor::dragCopy : MouseCursor::dragMove;
+    }
 
     struct Mouse {
         double x = 0;

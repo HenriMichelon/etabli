@@ -666,8 +666,88 @@ namespace etabli {
         if (clipboard.sources.empty()) {
             return;
         }
-        const auto contents = clipboard;
-        const auto directory = history[historyIndex];
+        transferSelection(clipboard, history[historyIndex], true);
+    }
+
+    int32 DirectoryWindow::itemAt(
+        float x,
+        float y) const {
+        return isListView() ? table->getRowAt(x, y) : iconGrid->getItemAt(x, y);
+    }
+
+    std::vector<std::filesystem::path> DirectoryWindow::getFileDragPaths(
+        float x,
+        float y) const {
+        if (!isVolumeAvailable() || isVolumeList()) {
+            return {};
+        }
+        const auto index = itemAt(x, y);
+        if (index < 0 || static_cast<std::size_t>(index) >= entries.size()) {
+            return {};
+        }
+        if (getSelectedIndices().contains(index)) {
+            const auto paths = selectedPaths();
+            return {paths.begin(), paths.end()};
+        }
+        return {entries[index].path};
+    }
+
+    float DirectoryWindow::getFileDragThreshold() const { return theme::DIRECTORY_DRAG_THRESHOLD; }
+
+    bool DirectoryWindow::dropFiles(
+        const std::vector<std::filesystem::path> &sources,
+        float x,
+        float y,
+        bool copy,
+        bool perform) {
+        const auto &view = isListView() ? static_cast<const ui::Widget &>(*table)
+                                        : static_cast<const ui::Widget &>(*iconGrid);
+        if (!isVolumeAvailable() || isVolumeList() || !view.isVisible() || !view.getRect().contains(x, y)) {
+            return false;
+        }
+        auto directory = history[historyIndex];
+        const auto index = itemAt(x, y);
+        if (index >= 0 && static_cast<std::size_t>(index) < entries.size() && entries[index].folder) {
+            directory = entries[index].path;
+        }
+        std::error_code error;
+        if (!std::filesystem::is_directory(directory, error)) {
+            return false;
+        }
+        for (const auto &source : sources) {
+            const auto status = std::filesystem::symlink_status(source, error);
+            if (error || !std::filesystem::exists(status) ||
+                std::filesystem::equivalent(source.parent_path(), directory, error) || error) {
+                return false;
+            }
+            if (!std::filesystem::is_directory(status)) {
+                continue;
+            }
+            auto parent = std::filesystem::canonical(directory, error);
+            while (!error && !parent.empty()) {
+                if (std::filesystem::equivalent(source, parent, error) || error) {
+                    return false;
+                }
+                auto next = parent.parent_path();
+                if (next == parent) {
+                    break;
+                }
+                parent = std::move(next);
+            }
+            if (error) {
+                return false;
+            }
+        }
+        if (perform) {
+            transferSelection({sources, !copy}, directory, false);
+        }
+        return true;
+    }
+
+    void DirectoryWindow::transferSelection(
+        FileClipboard contents,
+        const std::filesystem::path &directory,
+        bool fromClipboard) {
         std::set<std::filesystem::path> conflicts;
         std::string message = _T("etabli_paste_replace_question");
         constexpr std::size_t previewLimit = 5;
@@ -684,7 +764,7 @@ namespace etabli {
             }
         }
         if (conflicts.empty()) {
-            paste(contents, directory, conflicts, false);
+            paste(contents, directory, conflicts, false, fromClipboard);
             return;
         }
         if (conflicts.size() > previewLimit) {
@@ -696,13 +776,18 @@ namespace etabli {
             std::vector<std::string>{_T("etabli_paste_replace"), _T("etabli_paste_skip_conflicts")});
         dialog->setCloseButtonVisible(true);
         dialog->setOnClose(
-            [self = weak_from_this(), dialog = std::weak_ptr{dialog}, contents, directory, conflicts](int32 button) {
+            [self = weak_from_this(), dialog = std::weak_ptr{dialog}, contents, directory, conflicts, fromClipboard](
+                int32 button) {
                 if (const auto confirmation = dialog.lock()) {
                     confirmation->close();
                 }
                 if (const auto owner = self.lock(); owner && owner->isAttached()) {
-                    static_cast<DirectoryWindow &>(*owner)
-                        .paste(contents, directory, conflicts, button == ui::ConfirmDialog::BUTTON_CONFIRM);
+                    static_cast<DirectoryWindow &>(*owner).paste(
+                        contents,
+                        directory,
+                        conflicts,
+                        button == ui::ConfirmDialog::BUTTON_CONFIRM,
+                        fromClipboard);
                 }
             });
         dialog->add(static_cast<const ui::Window &>(*this));
@@ -714,9 +799,10 @@ namespace etabli {
         const FileClipboard &contents,
         const std::filesystem::path &directory,
         const std::set<std::filesystem::path> &conflicts,
-        bool replace) {
-        if (!isVolumeAvailable() || isVolumeList() || history[historyIndex] != directory ||
-            clipboard.sources != contents.sources || clipboard.move != contents.move) {
+        bool replace,
+        bool fromClipboard) {
+        if (fromClipboard && (!isVolumeAvailable() || isVolumeList() || history[historyIndex] != directory ||
+                              clipboard.sources != contents.sources || clipboard.move != contents.move)) {
             return;
         }
         std::string failure;
@@ -727,7 +813,7 @@ namespace etabli {
             }
             try {
                 transferFile(source, directory, contents.move, conflict);
-                if (contents.move) {
+                if (fromClipboard && contents.move) {
                     std::erase(clipboard.sources, source);
                 }
             } catch (const std::exception &error) {

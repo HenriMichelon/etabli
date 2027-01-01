@@ -12,6 +12,8 @@ import etabli.ui.floating_window;
 import etabli.ui.theme_document;
 
 export namespace etabli::theme {
+    inline constexpr float DIRECTORY_DRAG_THRESHOLD = 6.0f;
+
     struct Size {
         float width;
         float height;

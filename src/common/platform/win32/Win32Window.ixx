@@ -247,6 +247,9 @@ export namespace etabli {
             case MouseCursor::dragMove:
                 resource = 32646;
                 break;
+            case MouseCursor::dragCopy:
+                resource = 32515;
+                break;
             case MouseCursor::dragForbidden:
                 resource = 32648;
                 break;
@@ -534,6 +537,9 @@ export namespace etabli {
                         }
                         return 0;
                     }
+                    case WM_CAPTURECHANGED:
+                        self->events.push({Type::fileDragCancelled});
+                        return 0;
                     case WM_MOUSEMOVE:
                         self->events.push(
                             {.type = Type::mouseMoved, .mouse = mouseEvent(window, message, wParam, lParam)});
@@ -555,14 +561,15 @@ export namespace etabli {
                                              message == WM_RBUTTONDOWN || message == WM_XBUTTONDOWN;
                         if (pressed) {
                             SetCapture(window);
-                        } else if (
-                            !(wParam & (MK_LBUTTON | MK_MBUTTON | MK_RBUTTON | MK_XBUTTON1 | MK_XBUTTON2)) &&
-                            GetCapture() == window) {
-                            ReleaseCapture();
                         }
                         self->events.push(
                             {.type = pressed ? Type::mouseButtonPressed : Type::mouseButtonReleased,
                              .mouse = mouseEvent(window, message, wParam, lParam)});
+                        if (!pressed &&
+                            !(wParam & (MK_LBUTTON | MK_MBUTTON | MK_RBUTTON | MK_XBUTTON1 | MK_XBUTTON2)) &&
+                            GetCapture() == window) {
+                            ReleaseCapture();
+                        }
                         return message == WM_XBUTTONDOWN || message == WM_XBUTTONUP ? TRUE : 0;
                     }
                     case WM_DEVICECHANGE:

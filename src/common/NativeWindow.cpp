@@ -309,7 +309,7 @@ namespace etabli {
 
     void NativeWindow::setMouseCursor(MouseCursor cursor) {
         mouseCursor = cursor;
-        if (backend && !mouseCursorOverride) {
+        if (backend && !mouseCursorOverride && !fileDragCursor) {
             backend->setMouseCursor(cursor);
         }
     }
@@ -319,8 +319,18 @@ namespace etabli {
             return;
         }
         mouseCursorOverride = cursor;
-        if (backend) {
+        if (backend && !fileDragCursor) {
             backend->setMouseCursor(mouseCursorOverride.value_or(mouseCursor));
+        }
+    }
+
+    void NativeWindow::setFileDragCursor(std::optional<MouseCursor> cursor) {
+        if (fileDragCursor == cursor) {
+            return;
+        }
+        fileDragCursor = cursor;
+        if (backend) {
+            backend->setMouseCursor(fileDragCursor.value_or(mouseCursorOverride.value_or(mouseCursor)));
         }
     }
 
@@ -342,6 +352,9 @@ namespace etabli {
             break;
         case Type::storageChanged:
             return false;
+        case Type::fileDragMotion:
+        case Type::fileDragDrop:
+        case Type::fileDragCancelled:
         case Type::textInput:
         case Type::closeRequested:
             break;

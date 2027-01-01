@@ -28,7 +28,19 @@ namespace etabli {
         vireo::Extent renderedExtent;
     };
 
+    struct FileDrag {
+        std::weak_ptr<ui::Window> source;
+        std::vector<std::filesystem::path> paths;
+        float x;
+        float y;
+        KeyModifiers pressModifiers;
+        bool started{};
+        bool native{};
+    };
+
     struct NativeWindow::UiState {
+        inline static std::weak_ptr<FileDrag> nativeFileDrag;
+        std::shared_ptr<FileDrag> fileDrag;
         Vector2DRenderer renderer;
         UiPresentation presentation;
         std::shared_ptr<Font> defaultFont;
@@ -465,6 +477,9 @@ namespace etabli {
     }
 
     void NativeWindow::removeUiWindow(const std::shared_ptr<ui::Window> &window) {
+        if (uiState->fileDrag && uiState->fileDrag->source.lock() == window) {
+            cancelUiFileDrag();
+        }
         uiState->removedWindows.insert(window);
     }
 
@@ -476,6 +491,21 @@ namespace etabli {
         return nullptr;
     }
 
+    bool NativeWindow::cancelUiFileDrag() {
+        if (!uiState) {
+            return false;
+        }
+        auto lock = std::lock_guard(uiState->windowsMutex);
+        if (!uiState->fileDrag) {
+            return false;
+        }
+        uiState->fileDrag.reset();
+        setFileDragCursor(std::nullopt);
+        uiState->pointerWindow.reset();
+        uiState->buttons &= ~static_cast<std::uint32_t>(MouseButton::left);
+        return true;
+    }
+
     bool NativeWindow::processUiEvent(const NativeWindowEvent &event) {
         using Type = NativeWindowEvent::Type;
         if (event.type == Type::resized || event.type == Type::closeRequested) {
@@ -485,11 +515,18 @@ namespace etabli {
         auto lock = std::lock_guard(uiState->windowsMutex);
         const auto modal = uiState->modalWindow;
         const auto modalVisible = modal && modal->isVisible();
+        if (event.type == Type::fileDragCancelled) {
+            cancelUiFileDrag();
+            return true;
+        }
         if (event.type == Type::textInput) {
             const auto focused = uiState->focusedWindow;
             return (focused && focused->isVisible() && focused->_eventTextInput(event.text)) || modalVisible;
         }
         if (event.type == Type::keyPressed || event.type == Type::keyReleased) {
+            if (!modalVisible && (fileDragCursor == MouseCursor::dragMove || fileDragCursor == MouseCursor::dragCopy)) {
+                setFileDragCursor(fileDragMouseCursor(true, event.key.modifiers.shift));
+            }
             const auto focused = uiState->focusedWindow;
             if (focused && focused->isVisible()) {
                 return (event.type == Type::keyPressed ? focused->_eventKeyDown(event.key)
@@ -505,6 +542,101 @@ namespace etabli {
         const auto x = static_cast<float>(event.mouse.x) * VECTOR_2D_SCREEN_SIZE / clientSize.width;
         const auto y = (1.0f - static_cast<float>(event.mouse.y) / clientSize.height) *
                        uiState->renderer.getCanvasHeight();
+        const auto hitWindow = [&]() -> std::shared_ptr<ui::Window> {
+            const auto hits = [&](const auto &window) {
+                return window->isVisible() && !window->isClosing() && !uiState->removedWindows.contains(window) &&
+                       window->getRect().contains(x, y);
+            };
+            if (modalVisible) {
+                return hits(modal) ? modal : nullptr;
+            }
+            if (uiState->stackWindows) {
+                const auto windows = uiState->windows | std::views::reverse;
+                const auto hit = std::ranges::find_if(windows, hits);
+                return hit == windows.end() ? nullptr : *hit;
+            }
+            const auto hit = std::ranges::find_if(uiState->windows, hits);
+            return hit == uiState->windows.end() ? nullptr : *hit;
+        };
+        const auto copy = event.mouse.modifiers.shift;
+        const auto drop = [&](const std::shared_ptr<FileDrag> &drag, bool perform) {
+            const auto source = drag ? drag->source.lock() : nullptr;
+            const auto target = hitWindow();
+            if (!source || !source->isAttached() || !source->isVisible() || source->isClosing() || !target ||
+                target == source || modalVisible) {
+                return false;
+            }
+            const auto &rect = target->getRect();
+            return target->dropFiles(drag->paths, x - rect.x, y - rect.y, copy, perform);
+        };
+        if (event.type == Type::fileDragMotion || event.type == Type::fileDragDrop) {
+            const auto perform = event.type == Type::fileDragDrop;
+            const auto drag = UiState::nativeFileDrag.lock();
+            const auto accepted = drop(drag, false);
+            backend->updateFileDrop(accepted, copy, perform);
+            if (accepted && perform) {
+                drop(drag, true);
+            }
+            return true;
+        }
+        const auto left = event.mouse.button == MouseButton::left;
+        if (auto drag = uiState->fileDrag; drag && !drag->native) {
+            const auto source = drag->source.lock();
+            if (!source || !source->isAttached() || !source->isVisible() || source->isClosing() || modalVisible) {
+                cancelUiFileDrag();
+                return true;
+            }
+            if (event.type == Type::mouseMoved) {
+                const auto dx = x - drag->x;
+                const auto dy = y - drag->y;
+                const auto threshold = source->getFileDragThreshold();
+                if (!drag->started && dx * dx + dy * dy >= threshold * threshold) {
+                    drag->started = true;
+                    if (backend->startFileDrag(copy)) {
+                        drag->native = true;
+                        UiState::nativeFileDrag = drag;
+                        uiState->pointerWindow.reset();
+                        uiState->buttons &= ~static_cast<std::uint32_t>(MouseButton::left);
+                        source->clearMouseHover();
+                        return true;
+                    }
+                }
+                if (drag->started) {
+                    setFileDragCursor(fileDragMouseCursor(drop(drag, false), copy));
+                }
+                return true;
+            }
+            if (left && event.type == Type::mouseButtonReleased) {
+                if (drag->started) {
+                    cancelUiFileDrag();
+                    drop(drag, true);
+                    ctx().events.push(ui::UIEvent::OnMouseUp, {.button = event.mouse.button, .x = x, .y = y}, id);
+                    return true;
+                }
+                uiState->fileDrag.reset();
+                if (hitWindow() == source) {
+                    const auto &rect = source->getRect();
+                    const auto releaseModifiers = std::exchange(inputModifiers, drag->pressModifiers);
+                    source->_eventMouseDown(MouseButton::left, drag->x - rect.x, drag->y - rect.y);
+                    inputModifiers = releaseModifiers;
+                }
+            }
+        }
+        const auto &modifiers = event.mouse.modifiers;
+        if (left && event.type == Type::mouseButtonPressed && !uiState->fileDrag && !modalVisible && !modifiers.ctrl &&
+            !modifiers.alt && !modifiers.super) {
+            if (const auto source = hitWindow()) {
+                const auto &rect = source->getRect();
+                auto paths = source->getFileDragPaths(x - rect.x, y - rect.y);
+                if (!paths.empty()) {
+                    uiState->fileDrag = std::make_shared<FileDrag>(FileDrag{source, std::move(paths), x, y, modifiers});
+                    uiState->buttons |= static_cast<std::uint32_t>(MouseButton::left);
+                    uiState->pointerWindow = source;
+                    setUiFocusedWindow(source);
+                    return true;
+                }
+            }
+        }
         const auto button = static_cast<std::uint32_t>(event.mouse.button);
         const auto modifiedDrag = uiState->modifiedDragButton != MouseButton::unknown;
         if (event.type == Type::mouseButtonPressed) {
@@ -543,12 +675,7 @@ namespace etabli {
         };
 
         if (uiState->stackWindows && !modalVisible) {
-            const auto windows = uiState->windows | std::views::reverse;
-            const auto hit = std::ranges::find_if(windows, [&](const auto &window) {
-                return window->isVisible() && !uiState->removedWindows.contains(window) &&
-                       window->getRect().contains(x, y);
-            });
-            const auto hovered = hit == windows.end() ? nullptr : *hit;
+            const auto hovered = hitWindow();
             auto target = uiState->pointerWindow.lock();
             if (!target || !target->isVisible() || uiState->removedWindows.contains(target)) {
                 target = hovered;

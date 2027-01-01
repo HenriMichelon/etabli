@@ -1,5 +1,7 @@
 export module etabli.ui.core:window;
 
+import std;
+
 import :fwd;
 import :native_window;
 import :style;
@@ -527,6 +529,20 @@ export namespace etabli::ui {
         void unsubscribe(unique_id id);
 
         virtual void _eventAttach();
+        virtual std::vector<std::filesystem::path> getFileDragPaths(
+            float,
+            float) const {
+            return {};
+        }
+        virtual float getFileDragThreshold() const { return 0.0f; }
+        virtual bool dropFiles(
+            const std::vector<std::filesystem::path> &,
+            float,
+            float,
+            bool,
+            bool) {
+            return false;
+        }
 
     private:
         std::string name;

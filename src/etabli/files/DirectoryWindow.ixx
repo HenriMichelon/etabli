@@ -96,11 +96,29 @@ export namespace etabli {
         bool isVolumeAvailable() const;
         void refresh();
         void paste();
+        void transferSelection(
+            FileClipboard contents,
+            const std::filesystem::path &directory,
+            bool fromClipboard);
+        int32 itemAt(
+            float x,
+            float y) const;
+        std::vector<std::filesystem::path> getFileDragPaths(
+            float x,
+            float y) const override;
+        float getFileDragThreshold() const override;
+        bool dropFiles(
+            const std::vector<std::filesystem::path> &sources,
+            float x,
+            float y,
+            bool copy,
+            bool perform) override;
         void paste(
             const FileClipboard &contents,
             const std::filesystem::path &directory,
             const std::set<std::filesystem::path> &conflicts,
-            bool replace);
+            bool replace,
+            bool fromClipboard);
         void presentEntries(const std::set<std::filesystem::path> &selected);
         void showEntries(const std::set<std::filesystem::path> &selected);
         void clearView();

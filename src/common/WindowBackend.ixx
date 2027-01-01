@@ -58,7 +58,10 @@ export namespace etabli {
             mouseMoved,
             mouseButtonPressed,
             mouseButtonReleased,
-            mouseScrolled
+            mouseScrolled,
+            fileDragMotion,
+            fileDragDrop,
+            fileDragCancelled
         };
         Type type;
         int width = 0;
@@ -97,6 +100,11 @@ export namespace etabli {
         virtual void requestClipboardText(std::function<void(std::string)> receive) = 0;
         virtual void setClipboardText(const std::string &text) = 0;
         virtual void setMouseCursor(MouseCursor cursor) = 0;
+        virtual bool startFileDrag(bool) { return false; }
+        virtual void updateFileDrop(
+            bool,
+            bool,
+            bool) {}
 
         void setCursorSet(const std::string &name) {
             if (cursorSet != name) {
