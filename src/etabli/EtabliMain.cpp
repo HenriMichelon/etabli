@@ -5,6 +5,7 @@ import etabli.context;
 import etabli.geometry_2d;
 import etabli.graphics_backend;
 import etabli.locale;
+import etabli.log;
 import etabli.native_window;
 import etabli.utils;
 import etabli.window_backend;
@@ -32,7 +33,10 @@ int etabliMain(
 
     etabli::Locale::load("etabli");
     const auto backend = etabli::parseGraphicsBackend(argc, argv, vireo::Backend::VULKAN);
-    const etabli::ContextConfiguration contextConfiguration{.backendConfiguration = {.backend = backend}};
+    const etabli::ContextConfiguration contextConfiguration{
+        .backendConfiguration = {.backend = backend},
+        .loggingConfiguration = {.loggingMode = etabli::LOGGING_MODE_STDOUT | etabli::LOGGING_MODE_FILE},
+    };
     auto theme = std::make_unique<etabli::theme::Theme>(etabli::theme::loadPreferredTheme());
     etabli::NativeWindowConfiguration configuration{
         .mode = session ? etabli::NativeWindowMode::NORMAL : etabli::NativeWindowMode::FULLSCREEN,
