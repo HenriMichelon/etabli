@@ -57,23 +57,33 @@ namespace etabli {
                 }
                 constexpr int MAX_EVENTS_PER_WINDOW{64};
                 std::optional<NativeWindowEvent> mouseMove;
-                std::optional<NativeWindowEvent> otherEvent;
-                for (int count = 0; count < MAX_EVENTS_PER_WINDOW; ++count) {
+                bool keepWindow = true;
+                for (int count = 0; count < MAX_EVENTS_PER_WINDOW && !quitRequested && window.isOpen(); ++count) {
                     const auto event = window.pollEvent();
                     if (!event) {
                         break;
                     }
                     receivedEvent = true;
-                    if (event->type != NativeWindowEvent::Type::mouseMoved) {
-                        otherEvent = event;
+                    if (event->type == NativeWindowEvent::Type::mouseMoved) {
+                        mouseMove = event;
+                        continue;
+                    }
+                    if (mouseMove) {
+                        dispatch(window, *mouseMove);
+                        mouseMove.reset();
+                        if (quitRequested || !window.isOpen()) {
+                            break;
+                        }
+                    }
+                    keepWindow = dispatch(window, *event);
+                    if (!keepWindow) {
                         break;
                     }
-                    mouseMove = event;
                 }
-                if (mouseMove) {
+                if (mouseMove && !quitRequested && window.isOpen()) {
                     dispatch(window, *mouseMove);
                 }
-                if (otherEvent && !dispatch(window, *otherEvent)) {
+                if (!keepWindow) {
                     if (window.handleCloseRequest()) {
                         ++current;
                         continue;

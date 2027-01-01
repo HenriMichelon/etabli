@@ -21,7 +21,9 @@ int etabliMain(
     constexpr auto defaultBackend = vireo::getPlatform() == vireo::Platform::WINDOWS ? vireo::Backend::DIRECTX
                                                                                      : vireo::Backend::VULKAN;
     const auto backend = etabli::parseGraphicsBackend(argc, argv, defaultBackend);
-    const etabli::ContextConfiguration contextConfiguration{.backendConfiguration = {.backend = backend}};
+    const etabli::ContextConfiguration contextConfiguration{
+        .backendConfiguration = {.backend = backend},
+        .loggingConfiguration = {.loggingMode = etabli::LOGGING_MODE_STDOUT | etabli::LOGGING_MODE_CALLBACK}};
 
     auto iconPath = etabli::getResourceDirectory() / "icons" / "edit.png";
 
@@ -39,14 +41,11 @@ int etabliMain(
 
     etabli::Context context{contextConfiguration};
 
-    etabli::Log::init({.loggingMode = etabli::LOGGING_MODE_STDOUT | etabli::LOGGING_MODE_CALLBACK});
-
-    const auto shutdownLog = [](etabli::Context *activeContext) {
+    const auto clearLogCallback = [](etabli::Context *activeContext) {
         activeContext->asyncTasks._waitAll();
         etabli::Log::setLogCallback({});
-        etabli::Log::shutdown();
     };
-    const std::unique_ptr<etabli::Context, decltype(shutdownLog)> logLifetime{&context, shutdownLog};
+    const std::unique_ptr<etabli::Context, decltype(clearLogCallback)> callbackLifetime{&context, clearLogCallback};
     etabli::Log::setLogCallback([&events = context.events](const etabli::LogLevel level, const std::string &line) {
         constexpr auto prefixLength = std::string_view{"00:00:00 INFO  "}.size();
         if (level == etabli::LogLevel::INTERNAL || line.size() <= prefixLength) {

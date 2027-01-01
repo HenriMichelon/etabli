@@ -49,6 +49,7 @@ export namespace etabli {
         int loggingMode{LOGGING_MODE_NONE};
         //! Minimum level for the log messages
         LogLevel logLevelMin{LogLevel::INFO};
+        std::filesystem::path logFilePath{"log.txt"};
     };
 
 #ifndef DISABLE_LOG

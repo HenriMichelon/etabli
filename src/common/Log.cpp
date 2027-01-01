@@ -1,4 +1,5 @@
 module;
+#include <cerrno>
 #include <cstdio>
 #include <ctime>
 module etabli.log;
@@ -15,10 +16,18 @@ namespace etabli {
         }
         loggingStreams = std::make_unique<Log>(loggingConfiguration);
         if (loggingStreams->loggingConfiguration.loggingMode & LOGGING_MODE_FILE) {
-            loggingStreams->logFile = fopen("log.txt", "w");
+#ifdef _WIN32
+            loggingStreams->logFile = _wfopen(loggingConfiguration.logFilePath.c_str(), L"w");
+#else
+            loggingStreams->logFile = fopen(loggingConfiguration.logFilePath.c_str(), "w");
+#endif
             if (loggingStreams->logFile == nullptr) {
+                const std::error_code error{errno, std::generic_category()};
                 loggingStreams.reset();
-                throw std::runtime_error("Error opening log.txt file");
+                throw std::filesystem::filesystem_error(
+                    "Cannot open log file",
+                    loggingConfiguration.logFilePath,
+                    error);
             }
         }
         log("START OF LOG");

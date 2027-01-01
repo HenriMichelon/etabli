@@ -2,6 +2,7 @@ export module etabli.context;
 
 import std;
 import vireo;
+import etabli.log;
 
 export import etabli.async_tasks_pool;
 export import etabli.deferred_actions;
@@ -16,6 +17,7 @@ export namespace etabli {
     struct ContextConfiguration {
         vireo::BackendConfiguration backendConfiguration{};
         std::size_t asyncTasksWorkersCount{std::max(1u, std::thread::hardware_concurrency())};
+        LoggingConfiguration loggingConfiguration{};
     };
 
     class Context;
@@ -46,11 +48,17 @@ export namespace etabli {
             if (active) {
                 throw std::logic_error("An Etabli context is already active");
             }
+            if constexpr (Log::isLoggingEnabled()) {
+                Log::init(configuration.loggingConfiguration);
+            }
             active = this;
         }
 
         ~Context() {
             asyncTasks._waitAll();
+            if constexpr (Log::isLoggingEnabled()) {
+                Log::shutdown();
+            }
             active = nullptr;
         }
 
