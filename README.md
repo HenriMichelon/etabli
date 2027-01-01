@@ -35,7 +35,9 @@ The UI uses GPU-accelerated 2D vector rendering with analytic signed distance fi
 
 `Super` is the Windows key on most keyboards.
 
-Window cycling switches focus immediately. Hold `Alt` and press `Tab` again to continue through the same order, including the desktop. Release `Alt` to keep the selection. Starting a new `Alt+Tab` returns to the previously active window.
+Window cycling switches focus immediately and includes the Etabli integrated windows. 
+
+For convenience under Windows the Windows key alone still open the original Windows start menu.
 
 ## Edit
 

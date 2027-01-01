@@ -13,6 +13,8 @@ import etabli.log;
 import etabli.event_subscriptions;
 import etabli.event_manager;
 import etabli.geometry_2d;
+import etabli.ui.core;
+import etabli.ui.menu;
 import etabli.window_handles;
 
 namespace etabli {
@@ -193,7 +195,12 @@ namespace etabli {
         }
     }
 
-    WindowManager::WindowManager(WindowHandles desktop) : desktop{static_cast<HWND>(desktop.window)} {
+    WindowManager::WindowManager(
+        NativeWindow &desktopWindow,
+        const ui::Window &background)
+        : desktopWindow{desktopWindow},
+          background{background},
+          desktop{static_cast<HWND>(desktopWindow.handles().window)} {
         subscriptions.subscribe(NATIVE_WINDOW_CHANGED, [this](const auto &event) { onWindowChanged(event.payload); });
         subscriptions.subscribe(MANAGE_FOREGROUND_WINDOW, [this](const auto &event) {
             manageForeground(event.payload);
@@ -272,9 +279,10 @@ namespace etabli {
         if (notification.change == NativeWindowChange::DESTROYED) {
             windows.erase(window);
             std::erase(focusOrder, window);
-            if (cycleSelection == window) {
-                cycleSelection = nullptr;
-                cyclePreviewMinimized = false;
+            for (auto &candidate : cycleOrder) {
+                if (candidate.native == window) {
+                    candidate.native = nullptr;
+                }
             }
             return;
         }
@@ -283,10 +291,6 @@ namespace etabli {
             if (entry != windows.end() && !entry->second.fullscreen) {
                 windows.erase(entry);
                 std::erase(focusOrder, window);
-                if (cycleSelection == window) {
-                    cycleSelection = nullptr;
-                    cyclePreviewMinimized = false;
-                }
             }
             return;
         }
@@ -356,68 +360,95 @@ namespace etabli {
 
     void WindowManager::cycleWindows(WindowCycleInput input) {
         if (input == WindowCycleInput::COMMIT) {
-            if (cycleSelection == desktop) {
-                for (const auto window : focusOrder) {
-                    if (isApplicationWindow(reinterpret_cast<std::uintptr_t>(window)) && !IsIconic(window)) {
-                        ShowWindowAsync(window, SW_SHOWMINNOACTIVE);
-                    }
-                }
-            } else if (cycleSelection) {
-                promoteWindow(cycleSelection);
+            if (cycleSelection && cycleSelection->native) {
+                promoteWindow(cycleSelection->native);
             }
             cycleSelection = nullptr;
             cyclePreviewMinimized = false;
+            cycleOrder.clear();
             return;
         }
 
-        auto current = cycleSelection;
-        if (!current) {
+        auto integrated = desktopWindow.getUiCycleWindows(background);
+        std::erase_if(integrated, [](const auto &window) {
+            return std::dynamic_pointer_cast<ui::PopupMenu>(window) != nullptr;
+        });
+        auto *current = cycleSelection;
+        if (cycleOrder.empty()) {
             const auto foreground = GetAncestor(GetForegroundWindow(), GA_ROOTOWNER);
-            current = track(foreground) ? foreground : desktop;
-            promoteWindow(current);
-        }
-        const auto neighbor = [](void *context, void *candidate, bool reverse) -> void * {
-            const auto &manager = *static_cast<WindowManager *>(context);
-            const auto &order = manager.focusOrder;
-            if (order.empty()) {
-                return manager.desktop;
+            if (track(foreground)) {
+                promoteWindow(foreground);
             }
-            const auto entry = std::ranges::find(order, static_cast<HWND>(candidate));
-            if (entry == order.end()) {
-                return reverse ? order.back() : order.front();
+            for (const auto window : focusOrder) {
+                cycleOrder.push_back({.native = window});
+            }
+            for (const auto &window : integrated) {
+                cycleOrder.push_back({.integrated = window});
+            }
+            const auto focused = foreground == desktop ? desktopWindow.getUiFocusedWindow() : nullptr;
+            const auto entry = std::ranges::find_if(cycleOrder, [&](const auto &candidate) {
+                return candidate.native ? candidate.native == foreground
+                                        : focused && candidate.integrated.lock() == focused;
+            });
+            if (entry != cycleOrder.end()) {
+                current = &*entry;
+            }
+        }
+        if (cycleOrder.empty()) {
+            return;
+        }
+
+        struct Cycle {
+            std::vector<CycleWindow> &order;
+            const std::vector<std::shared_ptr<ui::Window>> &integrated;
+        } cycle{cycleOrder, integrated};
+        const auto neighbor = [](void *context, void *candidate, bool reverse) -> void * {
+            auto &order = static_cast<Cycle *>(context)->order;
+            auto *window = static_cast<CycleWindow *>(candidate);
+            if (!window) {
+                return reverse ? &order.back() : &order.front();
             }
             if (reverse) {
-                return entry == order.begin() ? manager.desktop : *(entry - 1);
+                return window == &order.front() ? nullptr : window - 1;
             }
-            return entry + 1 == order.end() ? manager.desktop : *(entry + 1);
+            return window == &order.back() ? nullptr : window + 1;
         };
-        const auto eligible = [](void *, void *candidate) {
-            return isApplicationWindow(reinterpret_cast<std::uintptr_t>(candidate));
+        const auto eligible = [](void *context, void *candidate) {
+            const auto &window = *static_cast<CycleWindow *>(candidate);
+            if (window.native) {
+                return isApplicationWindow(reinterpret_cast<std::uintptr_t>(window.native));
+            }
+            const auto &integrated = static_cast<Cycle *>(context)->integrated;
+            const auto content = window.integrated.lock();
+            return content && std::ranges::find(integrated, content) != integrated.end();
         };
         const auto step = nextWindowInCycle(
-            this,
-            desktop,
+            &cycle,
+            nullptr,
             current,
             cyclePreviewMinimized,
-            true,
             input == WindowCycleInput::PREVIOUS,
             neighbor,
             eligible);
-        const auto next = static_cast<HWND>(step.target);
+        const auto next = static_cast<CycleWindow *>(step.target);
         if (!next) {
+            if (!cycleSelection) {
+                cycleOrder.clear();
+            }
             return;
         }
-        if (step.reminimizeSelection && IsWindow(cycleSelection)) {
-            ShowWindowAsync(cycleSelection, SW_SHOWMINNOACTIVE);
+        if (step.reminimizeSelection && cycleSelection && cycleSelection->native && IsWindow(cycleSelection->native)) {
+            ShowWindowAsync(cycleSelection->native, SW_SHOWMINNOACTIVE);
         }
         cycleSelection = next;
-        cyclePreviewMinimized = next != desktop && IsIconic(next);
-        if (next == desktop) {
+        cyclePreviewMinimized = next->native && IsIconic(next->native);
+        if (next->native) {
+            SetWindowPos(desktop, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+            activateExternalWindow(reinterpret_cast<std::uintptr_t>(next->native));
+        } else if (const auto content = next->integrated.lock()) {
+            desktopWindow.activateUiWindow(content);
             SetForegroundWindow(desktop);
-            return;
         }
-        SetWindowPos(desktop, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-        activateExternalWindow(reinterpret_cast<std::uintptr_t>(next));
     }
 
     void WindowManager::manageForeground(WindowCommand command) {

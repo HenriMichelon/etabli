@@ -13,7 +13,7 @@ import std;
 import etabli.event_manager;
 import etabli.event_subscriptions;
 import etabli.geometry_2d;
-import etabli.window_handles;
+import etabli.ui.core;
 #endif
 
 export namespace etabli {
@@ -35,7 +35,6 @@ export namespace etabli {
         void *boundary,
         void *selected,
         bool previewWasMinimized,
-        bool includeDesktop,
         bool reverse,
         WindowCycleNeighbor neighbor,
         WindowCycleEligible eligible);
@@ -109,7 +108,9 @@ export namespace etabli {
 
     class WindowManager {
     public:
-        WindowManager(WindowHandles desktop);
+        WindowManager(
+            NativeWindow &desktopWindow,
+            const ui::Window &background);
         ~WindowManager();
 
         void updateDesktopWorkArea(int height);
@@ -136,13 +137,21 @@ export namespace etabli {
             std::optional<FullscreenState> fullscreen;
         };
 
+        struct CycleWindow {
+            HWND native{};
+            std::weak_ptr<ui::Window> integrated;
+        };
+
         std::unordered_map<HWND, ManagedWindow> windows;
         std::vector<HWND> focusOrder;
+        NativeWindow &desktopWindow;
+        const ui::Window &background;
         HWND desktop;
         std::optional<WorkAreaReservation> reservation;
         std::chrono::steady_clock::time_point nextWorkAreaUpdate{};
         int lastBarHeight{};
-        HWND cycleSelection{};
+        std::vector<CycleWindow> cycleOrder;
+        CycleWindow *cycleSelection{};
         bool cyclePreviewMinimized{};
         EventSubscriptions subscriptions;
         std::shared_ptr<void> watch;

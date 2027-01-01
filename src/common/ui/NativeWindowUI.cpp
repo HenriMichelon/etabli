@@ -408,6 +408,22 @@ namespace etabli {
         return focused;
     }
 
+    std::vector<std::shared_ptr<ui::Window>> NativeWindow::getUiCycleWindows(const ui::Window &background) const {
+        std::vector<std::shared_ptr<ui::Window>> windows;
+        if (!uiState || !uiState->stackWindows) {
+            return windows;
+        }
+        auto lock = std::lock_guard(uiState->windowsMutex);
+        for (const auto &window : uiState->windows | std::views::reverse) {
+            if (window.get() != &background && window->isVisible() && !window->isClosing() &&
+                !uiState->removedWindows.contains(window) &&
+                (!uiState->modalWindow || uiState->modalWindow == window)) {
+                windows.push_back(window);
+            }
+        }
+        return windows;
+    }
+
     void NativeWindow::activateUiWindow(const std::shared_ptr<ui::Window> &window) {
         if (!uiState || !window) {
             return;

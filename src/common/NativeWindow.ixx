@@ -152,6 +152,7 @@ export namespace etabli {
         void fitUiWindowToCanvas(const std::shared_ptr<ui::Window> &window);
         std::shared_ptr<ui::Window> createUiWindow(const Rect &rect);
         std::shared_ptr<ui::Window> getUiFocusedWindow() const;
+        std::vector<std::shared_ptr<ui::Window>> getUiCycleWindows(const ui::Window &background) const;
         void activateUiWindow(const std::shared_ptr<ui::Window> &window);
         void removeUiWindow(const std::shared_ptr<ui::Window> &window);
         std::shared_ptr<ui::Window> findUiWindow(const std::string &name) const;

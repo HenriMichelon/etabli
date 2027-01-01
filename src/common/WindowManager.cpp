@@ -8,7 +8,6 @@ namespace etabli {
         void *boundary,
         void *selected,
         bool previewWasMinimized,
-        bool includeDesktop,
         bool reverse,
         WindowCycleNeighbor neighbor,
         WindowCycleEligible eligible) {
@@ -19,7 +18,7 @@ namespace etabli {
             if (current == start) {
                 return {};
             }
-            if (current == boundary ? includeDesktop : eligible(context, current)) {
+            if (current != boundary && eligible(context, current)) {
                 return {current, previewWasMinimized && selected != nullptr};
             }
         } while (true);
@@ -76,7 +75,6 @@ extern "C" void *etabli_next_window_in_cycle(
     void *boundary,
     void *selected,
     bool previewWasMinimized,
-    bool includeDesktop,
     bool reverse,
     etabli::WindowCycleNeighbor neighbor,
     etabli::WindowCycleEligible eligible,
@@ -86,7 +84,6 @@ extern "C" void *etabli_next_window_in_cycle(
         boundary,
         selected,
         previewWasMinimized,
-        includeDesktop,
         reverse,
         neighbor,
         eligible);

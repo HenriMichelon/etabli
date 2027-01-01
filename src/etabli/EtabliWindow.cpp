@@ -197,7 +197,7 @@ namespace etabli {
         if (sessionMode == SessionMode::LOGIN) {
 #ifdef _WIN32
             if (window.handles().system == WindowSystem::win32) {
-                windowManager.emplace(window.handles());
+                windowManager.emplace(window, *desktop);
                 updateDesktopWorkArea();
             }
 #endif

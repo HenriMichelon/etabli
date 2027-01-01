@@ -331,7 +331,7 @@ struct Server {
     unsigned menuEnabled;
     bool menuGrab;
     struct InputDevice *cycleKeyboard;
-    bool cyclePreviewMinimized, cycleDesktop;
+    bool cyclePreviewMinimized;
     double titleClickX, titleClickY;
     uint32_t titleClickTime;
     bool titleClickPressed, titleClickDouble;
@@ -3461,25 +3461,10 @@ static void activateView(
     }
 }
 
-static bool desktopPreviewHides(struct View *view) {
-    return view->server->cycleDesktop && managedView(view) && !desktopView(view);
-}
-
 static void updateViewVisibility(struct View *view) {
     if (view->tree) {
-        wlr_scene_node_set_enabled(&view->tree->node, view->mapped && !view->minimized && !desktopPreviewHides(view));
+        wlr_scene_node_set_enabled(&view->tree->node, view->mapped && !view->minimized);
     }
-}
-
-static void setDesktopPreview(
-    struct Server *server,
-    bool active) {
-    if (server->cycleDesktop == active) {
-        return;
-    }
-    server->cycleDesktop = active;
-    struct View *view;
-    wl_list_for_each(view, &server->views, link) { updateViewVisibility(view); }
 }
 
 static void setMinimized(
@@ -3530,9 +3515,7 @@ static void endWindowCycle(struct Server *server) {
     if (server->cycleKeyboard) {
         server->cycleKeyboard = NULL;
         server->cyclePreviewMinimized = false;
-        const bool desktop = server->cycleDesktop;
-        setDesktopPreview(server, false);
-        if (server->focused && !desktop) {
+        if (server->focused) {
             promoteView(server->focused);
         }
     }
@@ -3600,13 +3583,11 @@ static bool managedView(struct View *view) {
 #endif
 }
 
-static void focusNextVisible(
-    struct Server *server,
-    bool cycling) {
+static void focusNext(struct Server *server) {
     struct View *view;
     wl_list_for_each(view, &server->views, link) {
-        if (view->mapped && !view->minimized && managedView(view) && !desktopPreviewHides(view)) {
-            setFocus(server, view, NULL, cycling);
+        if (view->mapped && !view->minimized && managedView(view)) {
+            setFocus(server, view, NULL, false);
             return;
         }
     }
@@ -3614,14 +3595,12 @@ static void focusNextVisible(
     wl_list_for_each(layer, &server->layerSurfaces, link) {
         if (layer->mapped && layer->surface->current.layer == ZWLR_LAYER_SHELL_V1_LAYER_BACKGROUND &&
             layer->surface->current.keyboard_interactive != ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_NONE) {
-            setFocus(server, NULL, layer->surface->surface, cycling);
+            setFocus(server, NULL, layer->surface->surface, false);
             return;
         }
     }
-    setFocus(server, NULL, NULL, cycling);
+    setFocus(server, NULL, NULL, false);
 }
-
-static void focusNext(struct Server *server) { focusNextVisible(server, false); }
 
 static void showDesktop(struct Server *server) {
     if (server->locked || server->grabbed || exclusiveKeyboardLayer(server)) {
@@ -4407,9 +4386,6 @@ static void updateDesktopEntry(struct Server *server) {
                 activateDesktop);
         }
     } else if (owner == 0 && server->desktopEntry) {
-        if (server->cycleDesktop) {
-            endWindowCycle(server);
-        }
         wl_list_remove(&server->desktopActivate.link);
         wlr_foreign_toplevel_handle_v1_destroy(server->desktopEntry);
         server->desktopEntry = NULL;
@@ -4989,7 +4965,6 @@ extern void *etabli_next_window_in_cycle(
     void *boundary,
     void *selected,
     bool previewWasMinimized,
-    bool includeDesktop,
     bool reverse,
     void *(*neighbor)(
         void *,
@@ -5012,10 +4987,10 @@ static void *cycleNeighbor(
 static bool cycleEligible(
     void *context,
     void *window) {
-    struct Server *server = context;
+    (void)context;
     struct wl_list *link = window;
     struct View *view = wl_container_of(link, view, link);
-    return view->mapped && managedView(view) && (!server->desktopEntry || !desktopView(view));
+    return view->mapped && managedView(view);
 }
 
 static bool cycleWindow(
@@ -5030,15 +5005,12 @@ static bool cycleWindow(
     }
     closeWindowMenu(server);
     struct wl_list *head = &server->views;
-    const bool desktop = server->desktopEntry &&
-                         (server->cycleDesktop || !server->focused || desktopView(server->focused));
     bool reminimizeSelection;
     struct wl_list *link = etabli_next_window_in_cycle(
         server,
         head,
-        server->focused && !desktop ? &server->focused->link : NULL,
+        server->focused ? &server->focused->link : NULL,
         server->cyclePreviewMinimized,
-        server->desktopEntry != NULL,
         reverse,
         cycleNeighbor,
         cycleEligible,
@@ -5050,16 +5022,9 @@ static bool cycleWindow(
         setMinimized(server->focused, true);
     }
     server->cycleKeyboard = input;
-    if (link == head) {
-        server->cyclePreviewMinimized = false;
-        setDesktopPreview(server, true);
-        focusNextVisible(server, true);
-    } else {
-        struct View *view = wl_container_of(link, view, link);
-        server->cyclePreviewMinimized = view->minimized;
-        setDesktopPreview(server, false);
-        setFocus(server, view, NULL, true);
-    }
+    struct View *view = wl_container_of(link, view, link);
+    server->cyclePreviewMinimized = view->minimized;
+    setFocus(server, view, NULL, true);
     return true;
 }
 
@@ -5197,9 +5162,6 @@ static void keyboardModifiers(
     struct InputDevice *input = wl_container_of(listener, input, modifiers);
     struct Server *server = input->server;
     if (server->cycleKeyboard == input && !(wlr_keyboard_get_modifiers(input->keyboard) & WLR_MODIFIER_ALT)) {
-        if (server->cycleDesktop) {
-            showDesktop(server);
-        }
         endWindowCycle(server);
     }
     wlr_seat_set_keyboard(server->seat, input->keyboard);
