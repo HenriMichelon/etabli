@@ -1,6 +1,7 @@
 module;
 #include <cerrno>
 #include <fcntl.h>
+#include <gio/gio.h>
 #include <linux/fs.h>
 #include <spawn.h>
 #include <sys/syscall.h>
@@ -53,6 +54,18 @@ namespace etabli {
             return {};
         }
         return {errno, std::generic_category()};
+    }
+
+    std::string fileTypeDisplayName(const std::filesystem::path &path) {
+        const auto filename = path.filename();
+        const std::unique_ptr<char, decltype(&g_free)> type{
+            g_content_type_guess(filename.c_str(), nullptr, 0, nullptr),
+            g_free};
+        if (!type || g_content_type_is_unknown(type.get())) {
+            return {};
+        }
+        const std::unique_ptr<char, decltype(&g_free)> description{g_content_type_get_description(type.get()), g_free};
+        return description ? std::string{description.get()} : std::string{};
     }
 
     void openFile(const std::filesystem::path &path) { runFileCommand({"xdg-open", path.string()}, true); }

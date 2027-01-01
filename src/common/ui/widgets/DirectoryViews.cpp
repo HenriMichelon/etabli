@@ -103,8 +103,13 @@ namespace etabli::ui {
             if (left.folder != right.folder) {
                 return left.folder;
             }
-            if (column == 1 && left.path.extension() != right.path.extension()) {
-                return less(left.path.extension(), right.path.extension());
+            if (column == 1) {
+                if (left.typeLabel != right.typeLabel) {
+                    return less(left.typeLabel, right.typeLabel);
+                }
+                if (!left.typeLabel && left.path.extension() != right.path.extension()) {
+                    return less(left.path.extension(), right.path.extension());
+                }
             }
             if (column == 2 && left.size != right.size) {
                 return less(left.size, right.size);

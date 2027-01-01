@@ -468,7 +468,7 @@ namespace etabli {
         }
         if (isVolumeList()) {
             for (const auto &root : availableVolumeRoots ? *availableVolumeRoots : roots) {
-                directoryEntries.push_back({root, true});
+                directoryEntries.push_back({.path = root, .folder = true, .typeLabel = _T("etabli_volume")});
             }
         } else {
             if (const auto shared = ui::DirectoryViews::loadSort(history[historyIndex]);
@@ -487,6 +487,16 @@ namespace etabli {
                 }
                 std::error_code metadataError;
                 ui::DirectoryEntry entry{item->path(), item->is_directory(metadataError)};
+                if (entry.folder) {
+                    entry.typeLabel = _T("etabli_folder");
+                } else {
+                    auto type = fileTypeDisplayName(entry.path);
+                    if (type.empty()) {
+                        const auto extension = entry.path.extension();
+                        type = extension.empty() ? columns.fileLabel : fileDisplayName(extension);
+                    }
+                    entry.typeLabel = std::move(type);
+                }
                 if (item->is_regular_file(metadataError)) {
                     const auto size = item->file_size(metadataError);
                     if (!metadataError) {
@@ -587,14 +597,12 @@ namespace etabli {
             name->setUserData(entry.path);
             return name;
         }
-        std::string type;
-        if (static_cast<Sort>(column) == Sort::TYPE) {
-            const auto extension = entry.path.extension();
-            type = entry.folder        ? _T(isVolumeList() ? "etabli_volume" : "etabli_folder")
-                   : extension.empty() ? columns.fileLabel
-                                       : fileDisplayName(extension);
-        }
-        return ui::DirectoryViews::createDetailCell(column, std::move(type), entry.size, entry.modified, columns);
+        return ui::DirectoryViews::createDetailCell(
+            column,
+            static_cast<Sort>(column) == Sort::TYPE ? entry.typeLabel.value_or("") : std::string{},
+            entry.size,
+            entry.modified,
+            columns);
     }
 
     std::set<std::filesystem::path> DirectoryWindow::selectedPaths() const {

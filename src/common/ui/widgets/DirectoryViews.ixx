@@ -38,6 +38,7 @@ export namespace etabli::ui {
         std::u8string label;
         std::optional<std::uintmax_t> size;
         std::optional<std::filesystem::file_time_type> modified;
+        std::optional<std::string> typeLabel;
     };
 
     struct DirectorySort {

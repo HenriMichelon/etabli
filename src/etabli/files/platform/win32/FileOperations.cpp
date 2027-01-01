@@ -133,6 +133,28 @@ namespace etabli {
         return {static_cast<int>(error), std::system_category()};
     }
 
+    std::string fileTypeDisplayName(const std::filesystem::path &path) {
+        const auto extension = path.extension();
+        if (extension.empty()) {
+            return {};
+        }
+        const auto initialized = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+        if (FAILED(initialized) && initialized != RPC_E_CHANGED_MODE) {
+            return {};
+        }
+        SHFILEINFOW info{};
+        const auto result = SHGetFileInfoW(
+            extension.c_str(),
+            FILE_ATTRIBUTE_NORMAL,
+            &info,
+            sizeof(info),
+            SHGFI_TYPENAME | SHGFI_USEFILEATTRIBUTES);
+        if (SUCCEEDED(initialized)) {
+            CoUninitialize();
+        }
+        return result ? fileDisplayName(info.szTypeName) : std::string{};
+    }
+
     void openFile(const std::filesystem::path &path) {
         const auto result = ShellExecuteW(nullptr, L"open", path.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
         if (reinterpret_cast<std::intptr_t>(result) <= 32) {
