@@ -4,6 +4,9 @@ module;
 module etabli.app.global_shortcuts;
 
 import std;
+import etabli.window_manager;
+import etabli.context;
+import etabli.event_manager;
 import etabli.ui.key_chord;
 import etabli.window_event;
 import etabli.window_handles;
@@ -16,6 +19,8 @@ namespace etabli {
         Bindings fallback;
         HHOOK hook{};
         DWORD pressed{};
+        bool cycleTabPressed{};
+        bool cycling{};
         bool desktopSession;
         inline static Backend *hookOwner{};
 
@@ -28,6 +33,9 @@ namespace etabli {
             type.lpszClassName = name;
             if (RegisterClassW(&type) || GetLastError() == ERROR_CLASS_ALREADY_EXISTS) {
                 window = CreateWindowExW(0, name, L"", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, instance, this);
+            }
+            if (desktopSession && window) {
+                updateHook();
             }
         }
 
@@ -72,13 +80,19 @@ namespace etabli {
             }
             const auto &event = *reinterpret_cast<const KBDLLHOOKSTRUCT *>(data);
             auto &state = *hookOwner;
+            if (event.flags & LLKHF_INJECTED) {
+                return CallNextHookEx(nullptr, code, message, data);
+            }
+            if (state.desktopSession && state.handleWindowCycle(event)) {
+                return 1;
+            }
             if (event.vkCode == state.pressed) {
                 if (event.flags & LLKHF_UP) {
                     state.pressed = 0;
                 }
                 return 1;
             }
-            if (event.flags & (LLKHF_UP | LLKHF_INJECTED)) {
+            if (event.flags & LLKHF_UP) {
                 return CallNextHookEx(nullptr, code, message, data);
             }
             const auto down = [](int key) { return (GetAsyncKeyState(key) & 0x8000) != 0; };
@@ -94,18 +108,53 @@ namespace etabli {
                     state.pressed = event.vkCode;
                     state.activated.set(slot);
                     if (slot == desktopSlot && isShowDesktopChord(event.vkCode, modifiers)) {
-                        constexpr WORD unassignedKey = 0xe8;
-                        INPUT mask[2]{};
-                        mask[0].type = INPUT_KEYBOARD;
-                        mask[0].ki.wVk = unassignedKey;
-                        mask[1] = mask[0];
-                        mask[1].ki.dwFlags = KEYEVENTF_KEYUP;
-                        SendInput(2, mask, sizeof(INPUT));
+                        maskMenu();
                     }
                     return 1;
                 }
             }
             return CallNextHookEx(nullptr, code, message, data);
+        }
+
+        static void maskMenu() {
+            constexpr WORD unassignedKey = 0xe8;
+            INPUT mask[2]{};
+            mask[0].type = INPUT_KEYBOARD;
+            mask[0].ki.wVk = unassignedKey;
+            mask[1] = mask[0];
+            mask[1].ki.dwFlags = KEYEVENTF_KEYUP;
+            SendInput(2, mask, sizeof(INPUT));
+        }
+
+        bool handleWindowCycle(const KBDLLHOOKSTRUCT &event) {
+            const auto up = (event.flags & LLKHF_UP) != 0;
+            const auto down = [](int key) { return (GetAsyncKeyState(key) & 0x8000) != 0; };
+            if (event.vkCode == VK_TAB && cycleTabPressed) {
+                if (up) {
+                    cycleTabPressed = false;
+                }
+                return true;
+            }
+            try {
+                if (up && cycling && (event.vkCode == VK_LMENU || event.vkCode == VK_RMENU) &&
+                    !down(event.vkCode == VK_LMENU ? VK_RMENU : VK_LMENU)) {
+                    ctx().events.push(CYCLE_WINDOWS, WindowCycleInput::COMMIT);
+                    cycling = false;
+                }
+                if (up || event.vkCode != VK_TAB || !(event.flags & LLKHF_ALTDOWN) || down(VK_CONTROL) ||
+                    down(VK_LWIN) || down(VK_RWIN)) {
+                    return false;
+                }
+                ctx().events.push(CYCLE_WINDOWS, down(VK_SHIFT) ? WindowCycleInput::PREVIOUS : WindowCycleInput::NEXT);
+                if (!cycling) {
+                    maskMenu();
+                }
+                cycling = true;
+                cycleTabPressed = true;
+                return true;
+            } catch (...) {
+                return false;
+            }
         }
 
         static bool isShowDesktopChord(
@@ -115,7 +164,8 @@ namespace etabli {
         }
 
         void updateHook() {
-            const bool needed = std::ranges::any_of(fallback, [](const auto &chord) { return chord.has_value(); });
+            const bool needed = desktopSession ||
+                                std::ranges::any_of(fallback, [](const auto &chord) { return chord.has_value(); });
             if (needed && !hook) {
                 hook = SetWindowsHookExW(WH_KEYBOARD_LL, handleReservedShortcut, GetModuleHandleW(nullptr), 0);
                 if (hook) {

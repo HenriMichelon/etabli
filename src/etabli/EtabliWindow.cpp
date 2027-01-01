@@ -32,8 +32,7 @@ import etabli.app.session_actions;
 import etabli.app.session_windows;
 import etabli.app.global_shortcuts;
 #ifdef _WIN32
-import etabli.app.desktop_work_area;
-import etabli.app.window_manager;
+import etabli.window_manager;
 #endif
 import etabli.screenshot.capture;
 import etabli.screenshot.selection_window;
@@ -198,7 +197,7 @@ namespace etabli {
         if (sessionMode == SessionMode::LOGIN) {
 #ifdef _WIN32
             if (window.handles().system == WindowSystem::win32) {
-                desktopWorkArea.emplace(window.handles());
+                windowManager.emplace(window.handles());
                 updateDesktopWorkArea();
             }
 #endif
@@ -1406,14 +1405,14 @@ namespace etabli {
 
 #ifdef _WIN32
     void EtabliWindow::updateDesktopWorkArea() {
-        if (!desktopWorkArea) {
+        if (!windowManager) {
             return;
         }
         const auto height = window.getClientSize().height;
         const auto canvasHeight = desktop->getHeight();
         if (height > 0 && canvasHeight > 0.0f) {
             const auto barHeight = std::clamp(appearance.getLayout().statusBarHeight / canvasHeight, 0.0f, 1.0f);
-            desktopWorkArea->update(static_cast<int>(std::ceil(height * barHeight)));
+            windowManager->updateDesktopWorkArea(static_cast<int>(std::ceil(height * barHeight)));
         }
     }
 #endif

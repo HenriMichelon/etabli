@@ -14,7 +14,7 @@ import etabli.app.authentication_dialog;
 import etabli.app.applications;
 import etabli.app.desktop_bar;
 #ifdef _WIN32
-import etabli.app.desktop_work_area;
+import etabli.window_manager;
 #endif
 import etabli.app.settings_home_window;
 import etabli.app.session_windows;
@@ -86,7 +86,7 @@ export namespace etabli {
 #endif
         std::shared_ptr<DesktopBar> desktopBar;
 #ifdef _WIN32
-        std::optional<DesktopWorkArea> desktopWorkArea;
+        std::optional<WindowManager> windowManager;
 #endif
         std::vector<StorageDevice> disks;
         std::map<std::string, bool> volumeVisibility;

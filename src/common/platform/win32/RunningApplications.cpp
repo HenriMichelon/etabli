@@ -15,7 +15,7 @@ import std;
 import etabli.context;
 import etabli.event_manager;
 import etabli.geometry_2d;
-import etabli.platform.win32.window_events;
+import etabli.window_manager;
 import etabli.window_handles;
 
 namespace etabli {

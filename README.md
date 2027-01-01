@@ -25,7 +25,7 @@ The UI uses GPU-accelerated 2D vector rendering with analytic signed distance fi
 | --- | --- |
 | Desktop | `Super+Tab` Show desktop, `Print Screen` or `Super+Shift+S` Take screenshot |
 | Integrated windows | `Ctrl+W` Close window |
-| Windows shell and Wayland sessions | `Alt+Tab` Next window, `Alt+Shift+Tab` Previous window, `Alt+F4` Close, `Alt+F9` Minimize, `Alt+F10` Toggle maximize, `Alt+F11` Toggle fullscreen |
+| Windows shell and Wayland sessions | `Alt+Tab` Cycle forwards, `Alt+Shift+Tab` Cycle backwards, `Alt+F4` Close, `Alt+F9` Minimize, `Alt+F10` Toggle maximize, `Alt+F11` Toggle fullscreen |
 | Windows shell session | `Ctrl+Alt+←` / `Ctrl+Alt+→` Snap or restore window |
 | Applications | `Enter` Launch selected app |
 | File browsing | `F5` Refresh, `Ctrl+H` Toggle hidden files, `Alt+←` or `Backspace` Back, `Alt+→` Forward, `Alt+↑` Parent folder |
@@ -34,6 +34,8 @@ The UI uses GPU-accelerated 2D vector rendering with analytic signed distance fi
 | Controls and inputs | `Enter` Activate focused control or confirm a name or location, `Esc` Cancel name entry or clear the name filter |
 
 `Super` is the Windows key on most keyboards.
+
+Window cycling switches focus immediately. Hold `Alt` and press `Tab` again to continue through the same order, including the desktop. Release `Alt` to keep the selection. Starting a new `Alt+Tab` returns to the previously active window.
 
 ## Edit
 

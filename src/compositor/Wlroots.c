@@ -2783,6 +2783,28 @@ static void configureView(
 #endif
 }
 
+extern void etabli_inset_window_bounds(
+    int *x,
+    int *y,
+    int *width,
+    int *height,
+    int left,
+    int top,
+    int right,
+    int bottom);
+extern void etabli_window_mode_transition(
+    bool maximized,
+    bool fullscreen,
+    bool requestMaximized,
+    bool requestFullscreen,
+    bool *saveBounds,
+    bool *fitOutput,
+    bool *restoreBounds);
+extern void etabli_toggle_window_mode(
+    bool *maximized,
+    bool *fullscreen,
+    bool toggleFullscreen);
+
 static void fitView(struct View *view) {
     if (!view->tree) {
         return;
@@ -2801,12 +2823,7 @@ static void fitView(struct View *view) {
     const int top = titleHeight ? titleHeight : borderSize;
     const int barHeight = viewResizeBarHeight(view);
     const int bottom = barHeight ? barHeight : borderSize;
-    if (box.width > 2 * borderSize && box.height > top + bottom) {
-        box.x += borderSize;
-        box.y += top;
-        box.width -= 2 * borderSize;
-        box.height -= top + bottom;
-    }
+    etabli_inset_window_bounds(&box.x, &box.y, &box.width, &box.height, borderSize, top, borderSize, bottom);
     if (box.width > 0 && box.height > 0) {
         if (view->toplevel && view->tree->node.x == box.x && view->tree->node.y == box.y &&
             view->toplevel->scheduled.width == box.width && view->toplevel->scheduled.height == box.height) {
@@ -2824,9 +2841,16 @@ static void setViewState(
     if ((maximized || fullscreen) && viewHasFixedSize(view)) {
         return;
     }
-    bool wasFixed = view->maximized || view->fullscreen;
-    bool fixed = maximized || fullscreen;
-    if (fixed && !wasFixed) {
+    bool saveBounds, fitOutput, restoreBounds;
+    etabli_window_mode_transition(
+        view->maximized,
+        view->fullscreen,
+        maximized,
+        fullscreen,
+        &saveBounds,
+        &fitOutput,
+        &restoreBounds);
+    if (saveBounds) {
         view->restore = viewBox(view);
     }
     if (view->server->menuView == view) {
@@ -2858,15 +2882,24 @@ static void setViewState(
     if (output) {
         setViewOutput(view, output);
     }
-    if (fixed) {
+    if (fitOutput) {
         fitView(view);
-    } else if (wasFixed) {
+    } else if (restoreBounds) {
         configureView(view, &view->restore);
         if (view->positionResource) {
             recoverWindowPosition(view);
         }
     }
     updateDecoration(view);
+}
+
+static void toggleViewMode(
+    struct View *view,
+    bool toggleFullscreen) {
+    bool maximized = view->maximized;
+    bool fullscreen = toggleFullscreen && view->fullscreen;
+    etabli_toggle_window_mode(&maximized, &fullscreen, toggleFullscreen);
+    setViewState(view, maximized, fullscreen, NULL);
 }
 
 static void findSurfacePosition(
@@ -4941,7 +4974,7 @@ static void runWindowMenuAction(
         setViewState(view, !view->fullscreen && !view->maximized, false, NULL);
         break;
     case WINDOW_MENU_FULLSCREEN:
-        setViewState(view, view->maximized, !view->fullscreen, NULL);
+        toggleViewMode(view, true);
         break;
     case WINDOW_MENU_CLOSE:
         closeView(view);
@@ -4949,6 +4982,40 @@ static void runWindowMenuAction(
     default:
         break;
     }
+}
+
+extern void *etabli_next_window_in_cycle(
+    void *context,
+    void *boundary,
+    void *selected,
+    bool previewWasMinimized,
+    bool includeDesktop,
+    bool reverse,
+    void *(*neighbor)(
+        void *,
+        void *,
+        bool),
+    bool (*eligible)(
+        void *,
+        void *),
+    bool *reminimizeSelection);
+
+static void *cycleNeighbor(
+    void *context,
+    void *window,
+    bool reverse) {
+    (void)context;
+    struct wl_list *link = window;
+    return reverse ? link->prev : link->next;
+}
+
+static bool cycleEligible(
+    void *context,
+    void *window) {
+    struct Server *server = context;
+    struct wl_list *link = window;
+    struct View *view = wl_container_of(link, view, link);
+    return view->mapped && managedView(view) && (!server->desktopEntry || !desktopView(view));
 }
 
 static bool cycleWindow(
@@ -4965,38 +5032,34 @@ static bool cycleWindow(
     struct wl_list *head = &server->views;
     const bool desktop = server->desktopEntry &&
                          (server->cycleDesktop || !server->focused || desktopView(server->focused));
-    struct wl_list *start = server->focused && !desktop ? &server->focused->link : head;
-    struct wl_list *link = start;
-    do {
-        link = reverse ? link->prev : link->next;
-        if (link == head) {
-            if (server->desktopEntry && !desktop) {
-                if (server->cyclePreviewMinimized) {
-                    setMinimized(server->focused, true);
-                    server->cyclePreviewMinimized = false;
-                }
-                server->cycleKeyboard = input;
-                setDesktopPreview(server, true);
-                focusNextVisible(server, true);
-                break;
-            }
-            continue;
-        }
+    bool reminimizeSelection;
+    struct wl_list *link = etabli_next_window_in_cycle(
+        server,
+        head,
+        server->focused && !desktop ? &server->focused->link : NULL,
+        server->cyclePreviewMinimized,
+        server->desktopEntry != NULL,
+        reverse,
+        cycleNeighbor,
+        cycleEligible,
+        &reminimizeSelection);
+    if (!link) {
+        return true;
+    }
+    if (reminimizeSelection) {
+        setMinimized(server->focused, true);
+    }
+    server->cycleKeyboard = input;
+    if (link == head) {
+        server->cyclePreviewMinimized = false;
+        setDesktopPreview(server, true);
+        focusNextVisible(server, true);
+    } else {
         struct View *view = wl_container_of(link, view, link);
-        if (view->mapped && managedView(view) && (!server->desktopEntry || !desktopView(view)) &&
-            (view != server->focused || server->cycleDesktop)) {
-            if (view != server->focused && server->cyclePreviewMinimized && server->focused) {
-                setMinimized(server->focused, true);
-            }
-            if (view != server->focused) {
-                server->cyclePreviewMinimized = view->minimized;
-            }
-            server->cycleKeyboard = input;
-            setDesktopPreview(server, false);
-            setFocus(server, view, NULL, true);
-            break;
-        }
-    } while (link != start);
+        server->cyclePreviewMinimized = view->minimized;
+        setDesktopPreview(server, false);
+        setFocus(server, view, NULL, true);
+    }
     return true;
 }
 
@@ -5106,10 +5169,10 @@ static void keyboardKey(
                     minimizeView(view, true);
                     return;
                 case XKB_KEY_F10:
-                    setViewState(view, !view->maximized, false, NULL);
+                    toggleViewMode(view, false);
                     return;
                 case XKB_KEY_F11:
-                    setViewState(view, view->maximized, !view->fullscreen, NULL);
+                    toggleViewMode(view, true);
                     return;
                 default:
                     break;
@@ -6401,7 +6464,7 @@ static bool decorationButton(
                 closeView(view);
                 break;
             case DECORATION_MAXIMIZE:
-                setViewState(view, !view->maximized, false, NULL);
+                toggleViewMode(view, false);
                 break;
             case DECORATION_MINIMIZE:
                 minimizeView(view, true);
@@ -6469,7 +6532,7 @@ static void cursorButton(
             server->titleClickPressed = false;
             if (server->titleClickDouble) {
                 server->titleClickView = NULL;
-                setViewState(view, !view->maximized, false, NULL);
+                toggleViewMode(view, false);
                 cursorMoved(server, event->time_msec);
             }
         }
