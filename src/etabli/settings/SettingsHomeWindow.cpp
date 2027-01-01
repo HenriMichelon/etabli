@@ -1,6 +1,18 @@
+#ifdef _WIN32
+module;
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <shellapi.h>
+#endif
+
 module etabli.app.settings_home_window;
 
 import std;
+#ifdef _WIN32
+import etabli.app.applications.events;
+#endif
 import etabli.app.events;
 import etabli.app.keymap;
 import etabli.app.theme;
@@ -32,6 +44,13 @@ namespace etabli {
                 ctx().events.push(OPEN_ETABLI_SETTINGS, source);
             } else if (index == 3) {
                 ctx().events.push(OPEN_HARDWARE_SETTINGS, source);
+#ifdef _WIN32
+            } else if (index == 4) {
+                const auto result = ShellExecuteW(nullptr, L"open", L"ms-settings:", nullptr, nullptr, SW_SHOWNORMAL);
+                if (reinterpret_cast<INT_PTR>(result) <= 32) {
+                    ctx().events.push(TOOL_LAUNCH_FAILED, {"Windows", {}});
+                }
+#endif
             }
         }
     }
@@ -108,11 +127,24 @@ namespace etabli {
     void SettingsHomeWindow::onNameFilterChanged() { showEntries(ui::IconGrid::NO_ITEM); }
 
     void SettingsHomeWindow::showEntries(int32 selection) {
-        const std::array names{_T("etabli_keymap"), _T("etabli_desktop_settings"), _T("etabli_application_settings"), _T("etabli_hardware_settings")};
+        const std::array names{
+            _T("etabli_keymap"),
+            _T("etabli_desktop_settings"),
+            _T("etabli_application_settings"),
+            _T("etabli_hardware_settings"),
+#ifdef _WIN32
+            _T("Windows"),
+#endif
+        };
         const std::array glyphs{
             appearance.getKeymapIcon(),
             appearance.getDesktopSettingsIcon(),
-            appearance.getSettingsIcon(), appearance.getHardwareSettingsIcon()};
+            appearance.getSettingsIcon(),
+            appearance.getHardwareSettingsIcon(),
+#ifdef _WIN32
+            appearance.getSettingsIcon(),
+#endif
+        };
         const auto directory = getResourceDirectory() / "icons";
         visibleEntries.clear();
         std::vector<ui::IconGridItem> items;
