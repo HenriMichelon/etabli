@@ -143,7 +143,7 @@ export namespace etabli {
         };
 
         std::unordered_map<HWND, ManagedWindow> windows;
-        std::vector<HWND> focusOrder;
+        std::vector<CycleWindow> focusOrder;
         NativeWindow &desktopWindow;
         const ui::Window &background;
         HWND desktop;
@@ -161,7 +161,7 @@ export namespace etabli {
         void onWindowChanged(const NativeWindowNotification &notification);
         void manageForeground(WindowCommand command);
         void cycleWindows(WindowCycleInput input);
-        void promoteWindow(HWND window);
+        void promoteWindow(const CycleWindow &window);
         void enterFullscreen(
             HWND window,
             ManagedWindow &state);

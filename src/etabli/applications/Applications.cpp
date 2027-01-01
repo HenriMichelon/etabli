@@ -530,7 +530,7 @@ namespace etabli {
             category->id,
             [this, weak = std::weak_ptr{category}](const auto &) {
                 if (const auto focused = weak.lock(); focused && focused->hasWindowFocus()) {
-                    activateCategory(focused->getCategoryId());
+                    activateCategory(focused->getCategoryId(), &focused->getNativeWindow());
                 }
             });
         category->subscribe(ui::UIEvent::OnClose, category->id, [this, id](const auto &) { closeCategory(id); });

@@ -47,7 +47,7 @@ export namespace etabli {
                 content->id,
                 [this, weak = std::weak_ptr{content}](const auto &) {
                     if (const auto focused = weak.lock(); focused && focused->hasWindowFocus()) {
-                        activate(focused);
+                        activate(focused, &focused->getNativeWindow());
                     }
                 });
             if (source && source->isAttached() && !source->isClosing() && replace(content, identity, source)) {

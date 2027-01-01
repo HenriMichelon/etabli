@@ -206,6 +206,16 @@ namespace etabli {
             manageForeground(event.payload);
         });
         subscriptions.subscribe(CYCLE_WINDOWS, [this](const auto &event) { cycleWindows(event.payload); });
+        subscriptions.subscribe(UI_WINDOW_FOCUSED, [this](const auto &event) {
+            if (cycleSelection || GetAncestor(GetForegroundWindow(), GA_ROOTOWNER) != desktop) {
+                return;
+            }
+            const auto focused = event.payload.lock();
+            if (focused && focused.get() != &this->background && focused == this->desktopWindow.getUiFocusedWindow() &&
+                !std::dynamic_pointer_cast<ui::PopupMenu>(focused)) {
+                promoteWindow({.integrated = focused});
+            }
+        });
         subscriptions.subscribe(ACTIVATE_EXTERNAL_WINDOW, [this](const auto &event) {
             if (isApplicationWindow(event.payload)) {
                 activateExternalWindow(event.payload);
@@ -266,7 +276,7 @@ namespace etabli {
         }
         auto [entry, inserted] = windows.try_emplace(window, ManagedWindow{.process = process});
         if (inserted) {
-            focusOrder.push_back(window);
+            focusOrder.push_back({.native = window});
         }
         if (!inserted && entry->second.process != process) {
             entry->second = ManagedWindow{.process = process};
@@ -278,7 +288,7 @@ namespace etabli {
         const auto window = reinterpret_cast<HWND>(notification.window);
         if (notification.change == NativeWindowChange::DESTROYED) {
             windows.erase(window);
-            std::erase(focusOrder, window);
+            std::erase_if(focusOrder, [window](const auto &candidate) { return candidate.native == window; });
             for (auto &candidate : cycleOrder) {
                 if (candidate.native == window) {
                     candidate.native = nullptr;
@@ -290,14 +300,14 @@ namespace etabli {
             const auto entry = windows.find(window);
             if (entry != windows.end() && !entry->second.fullscreen) {
                 windows.erase(entry);
-                std::erase(focusOrder, window);
+                std::erase_if(focusOrder, [window](const auto &candidate) { return candidate.native == window; });
             }
             return;
         }
         auto *state = track(window);
         if (state && notification.change == NativeWindowChange::FOREGROUND && !cycleSelection &&
             GetAncestor(GetForegroundWindow(), GA_ROOTOWNER) == window) {
-            promoteWindow(window);
+            promoteWindow({.native = window});
         }
         if (!state || state->fullscreen) {
             return;
@@ -351,17 +361,25 @@ namespace etabli {
         }
     }
 
-    void WindowManager::promoteWindow(HWND window) {
-        const auto entry = std::ranges::find(focusOrder, window);
-        if (entry != focusOrder.end()) {
+    void WindowManager::promoteWindow(const CycleWindow &window) {
+        const auto integrated = window.integrated.lock();
+        if (!window.native && !integrated) {
+            return;
+        }
+        const auto entry = std::ranges::find_if(focusOrder, [&](const auto &candidate) {
+            return window.native ? candidate.native == window.native : candidate.integrated.lock() == integrated;
+        });
+        if (entry == focusOrder.end()) {
+            focusOrder.insert(focusOrder.begin(), window);
+        } else {
             std::rotate(focusOrder.begin(), entry, entry + 1);
         }
     }
 
     void WindowManager::cycleWindows(WindowCycleInput input) {
         if (input == WindowCycleInput::COMMIT) {
-            if (cycleSelection && cycleSelection->native) {
-                promoteWindow(cycleSelection->native);
+            if (cycleSelection) {
+                promoteWindow(*cycleSelection);
             }
             cycleSelection = nullptr;
             cyclePreviewMinimized = false;
@@ -376,16 +394,24 @@ namespace etabli {
         auto *current = cycleSelection;
         if (cycleOrder.empty()) {
             const auto foreground = GetAncestor(GetForegroundWindow(), GA_ROOTOWNER);
-            if (track(foreground)) {
-                promoteWindow(foreground);
-            }
-            for (const auto window : focusOrder) {
-                cycleOrder.push_back({.native = window});
-            }
+            std::erase_if(focusOrder, [](const auto &candidate) {
+                return !candidate.native && candidate.integrated.expired();
+            });
             for (const auto &window : integrated) {
-                cycleOrder.push_back({.integrated = window});
+                const auto known = std::ranges::any_of(focusOrder, [&](const auto &candidate) {
+                    return candidate.integrated.lock() == window;
+                });
+                if (!known) {
+                    focusOrder.push_back({.integrated = window});
+                }
             }
             const auto focused = foreground == desktop ? desktopWindow.getUiFocusedWindow() : nullptr;
+            if (track(foreground)) {
+                promoteWindow({.native = foreground});
+            } else if (focused && std::ranges::find(integrated, focused) != integrated.end()) {
+                promoteWindow({.integrated = focused});
+            }
+            cycleOrder = focusOrder;
             const auto entry = std::ranges::find_if(cycleOrder, [&](const auto &candidate) {
                 return candidate.native ? candidate.native == foreground
                                         : focused && candidate.integrated.lock() == focused;

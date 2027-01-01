@@ -3640,7 +3640,8 @@ static void foreignActivate(
     void *data) {
     struct View *view = wl_container_of(listener, view, foreignActivate);
     struct wlr_foreign_toplevel_handle_v1_activated_event *event = data;
-    if (view->mapped && event->seat == view->server->seat) {
+    if (view->mapped && event->seat == view->server->seat &&
+        (!view->server->cycleKeyboard || view->server->focused != view)) {
         focus(view->server, view, NULL);
     }
 }
@@ -3698,7 +3699,9 @@ static void requestActivation(
     struct View *view;
     wl_list_for_each(view, &server->views, link) {
         if (view->mapped && view->surface == event->surface) {
-            focus(server, view, NULL);
+            if (!server->cycleKeyboard || server->focused != view) {
+                focus(server, view, NULL);
+            }
             return;
         }
     }

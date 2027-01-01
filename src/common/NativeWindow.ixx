@@ -4,6 +4,7 @@ import :fwd;
 
 import std;
 import vireo;
+import etabli.event_manager;
 import etabli.geometry_2d;
 import etabli.renderers.vector_2d;
 import etabli.resources.unique;
@@ -13,6 +14,7 @@ export import etabli.window_handles;
 
 export namespace etabli {
     class NativeWindow;
+    inline constexpr Event<std::weak_ptr<ui::Window>> UI_WINDOW_FOCUSED{};
 
     enum class NativeWindowMode {
         NORMAL,

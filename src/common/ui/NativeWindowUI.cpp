@@ -625,6 +625,9 @@ namespace etabli {
             uiState->focusedWindow = window;
             if (uiState->focusedWindow) {
                 uiState->focusedWindow->_eventGotFocus();
+                if (uiState->stackWindows) {
+                    ctx().events.push(UI_WINDOW_FOCUSED, std::weak_ptr<ui::Window>{uiState->focusedWindow});
+                }
             }
         }
     }
