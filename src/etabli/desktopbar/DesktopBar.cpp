@@ -13,7 +13,9 @@ import etabli.locale;
 import etabli.resources.font;
 import etabli.ui.alignment;
 import etabli.ui.core;
+import etabli.ui.icon_svg;
 import etabli.ui.text;
+import etabli.utils;
 
 namespace etabli {
     DesktopBar::DesktopBar(
@@ -31,6 +33,11 @@ namespace etabli {
     void DesktopBar::onAttach() {
         setLayoutDirection(TextDirection::LTR);
         setPadding(appearance.getLayout().statusBarPadding);
+        const auto iconPath = getResourceDirectory() / "icons" / "etabli.svg";
+        const auto logo = create<ui::IconSVG>(ui::Alignment::LEFTCENTER, iconPath.string(), 0.0f);
+        const auto inset = getPadding() + getVBorder();
+        const auto height = std::max(0.0f, appearance.getLayout().statusBarHeight - 2.0f * inset);
+        logo->setSize(height / getAspectRatio(), height);
         items.clear();
         updateItems();
         create<ui::Text>(ui::Alignment::LEFTCENTER, _T("etabli_title"));
