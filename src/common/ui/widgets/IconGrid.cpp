@@ -123,7 +123,7 @@ namespace etabli::ui {
             icon->setTabStop(false);
             icon->setHandCursorEnabled(handCursorEnabled || item.opensOnClick);
             icon->setFontScale(getFontScale() * zoom);
-            icon->setContent(item.label, item.iconPath, glyphResource);
+            icon->setContent(item.label, item.iconPath, glyphResource, {}, 0.0f, item.iconImage);
             icon->setUserData(item.userData);
             visibleIcons.push_back(icon);
         }

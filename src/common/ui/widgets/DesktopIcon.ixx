@@ -6,6 +6,7 @@ import etabli.event_manager;
 import etabli.geometry_2d;
 import etabli.native_window;
 import etabli.types;
+import etabli.resources.image;
 import etabli.resources.unique;
 import etabli.ui.alignment;
 import etabli.ui.box;
@@ -58,7 +59,8 @@ export namespace etabli::ui {
             const std::string &iconPath,
             const std::string &iconResource = {},
             std::optional<float> labelScale = {},
-            float spacing = 0.0f) {
+            float spacing = 0.0f,
+            std::shared_ptr<const Image> iconImage = {}) {
             const auto group = presentation == Presentation::BUTTON && !label.empty() ? create<Panel>(Alignment::CENTER)
                                                                                       : nullptr;
             auto &content = group ? static_cast<Widget &>(*group) : static_cast<Widget &>(*this);
@@ -66,7 +68,10 @@ export namespace etabli::ui {
             if (presentation == Presentation::ICON_ONLY && label.empty() && iconResource.empty()) {
                 alignment = Alignment::FILL;
             }
-            if (iconPath.ends_with(".png")) {
+            if (iconImage) {
+                this->iconImage = std::move(iconImage);
+                glyph = content.create<IconImage>(iconResource, alignment, *this->iconImage);
+            } else if (iconPath.ends_with(".png")) {
                 glyph = content.create<IconImage>(iconResource, alignment, iconPath);
             } else {
                 glyph = content.create<IconSVG>(iconResource, alignment, iconPath, 0.0f);
@@ -224,6 +229,7 @@ export namespace etabli::ui {
         }
 
     private:
+        std::shared_ptr<const Image> iconImage;
         std::weak_ptr<Widget> glyph;
         std::optional<float> dragThreshold;
         Presentation presentation;

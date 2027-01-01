@@ -8,6 +8,7 @@ module;
 module etabli.app.applications.tool_catalog;
 
 import std;
+import etabli.platform.win32.shell_icon;
 
 namespace etabli {
     namespace {
@@ -112,6 +113,14 @@ namespace etabli {
                 }
 
                 const auto id = parent + "/" + utf8(lowerCase(path.filename().native()));
+                if (folder) {
+                    const auto previousSize = entries.size();
+                    collectPrograms(entries, seen, appIds, path, id);
+                    if (entries.size() == previousSize) {
+                        continue;
+                    }
+                }
+
                 auto label = folder ? path.filename().native() : path.stem().native();
                 IShellItem *rawItem{};
                 if (SUCCEEDED(SHCreateItemFromParsingName(path.c_str(), nullptr, IID_PPV_ARGS(&rawItem)))) {
@@ -132,10 +141,8 @@ namespace etabli {
                          utf8(label),
                          {},
                          path,
-                         parent});
-                }
-                if (folder) {
-                    collectPrograms(entries, seen, appIds, path, id);
+                         parent,
+                         folder ? std::vector<char>{} : getShellIcon(path.native())});
                 }
             }
         }
@@ -162,13 +169,20 @@ namespace etabli {
                 }
                 const auto label = shellName(item.get(), SIGDN_NORMALDISPLAY);
                 if (!label.empty() && appIds.insert(lowerCase(id)).second) {
+                    IShellItemImageFactory *rawFactory{};
+                    std::vector<char> icon;
+                    if (SUCCEEDED(item->QueryInterface(IID_PPV_ARGS(&rawFactory)))) {
+                        const ShellPointer<IShellItemImageFactory> factory{rawFactory};
+                        icon = getShellIcon(*factory);
+                    }
                     entries.push_back(
                         {DesktopEntryKind::TOOL,
                          "apps:" + utf8(lowerCase(id)),
                          utf8(label),
                          {},
                          L"shell:AppsFolder\\" + id,
-                         {}});
+                         {},
+                         std::move(icon)});
                 }
             }
         }

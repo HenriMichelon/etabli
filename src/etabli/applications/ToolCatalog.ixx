@@ -12,6 +12,7 @@ export namespace etabli {
         std::string icon;
         std::filesystem::path target;
         std::string category;
+        std::vector<char> iconPng{};
     };
 
     inline constexpr std::string_view UTILITIES_CATEGORY_ID = "etabli.utilities";

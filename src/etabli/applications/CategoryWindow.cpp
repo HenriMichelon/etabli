@@ -1,6 +1,9 @@
 module etabli.app.applications.category_window;
 
 import std;
+import vireo;
+import etabli.resources.image;
+import etabli.resources.image_manager;
 import etabli.app.keymap;
 import etabli.app.workbench_window;
 import etabli.context;
@@ -207,7 +210,11 @@ namespace etabli {
             const auto path = entry.id == ALL_APPLICATIONS_ENTRY.id ? iconDirectory / entry.icon
                               : entry.icon.empty()                  ? iconDirectory / fallback
                                                                     : std::filesystem::path{entry.icon};
-            items.push_back({_T(entry.label), path.string(), entry});
+            std::shared_ptr<const Image> icon;
+            if (!entry.iconPng.empty()) {
+                icon = ctx().images.create(entry.iconPng, entry.id, vireo::ImageFormat::R8G8B8A8_SRGB);
+            }
+            items.push_back({_T(entry.label), path.string(), entry, false, std::move(icon)});
         }
         iconGrid->setItems(std::move(items), visibleSelection);
     }

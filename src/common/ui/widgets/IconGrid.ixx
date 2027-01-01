@@ -1,6 +1,7 @@
 export module etabli.ui.icon_grid;
 
 import std;
+import etabli.resources.image;
 import etabli.types;
 import etabli.ui.selection;
 import etabli.ui.desktop_icon;
@@ -14,6 +15,7 @@ export namespace etabli::ui {
         std::string iconPath;
         std::any userData;
         bool opensOnClick{};
+        std::shared_ptr<const Image> iconImage{};
     };
 
     struct IconGridStyle {
