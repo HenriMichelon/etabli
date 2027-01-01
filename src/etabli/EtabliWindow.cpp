@@ -1320,6 +1320,14 @@ namespace etabli {
                 appearance);
             sessionWindows.attach(etabliSettings, key, {}, {}, source);
             const auto save = [this, key](const auto &) { windowStates.save(key, getEtabliSettingsWindowState()); };
+            etabliSettings->subscribe(
+                EtabliSettingsWindow::OnClearWindowStates,
+                etabliSettings->id,
+                [this](const auto &) {
+                    if (!windowStates.clear()) {
+                        showErrorDialog(_T("etabli_clear_window_states"), _T("etabli_clear_window_states_failed"));
+                    }
+                });
             etabliSettings->subscribe(ui::FloatingWindow::OnGeometryCommitted, etabliSettings->id, save);
             etabliSettings->subscribe(ui::UIEvent::OnClose, etabliSettings->id, [this, save](const auto &event) {
                 save(event);

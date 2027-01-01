@@ -15,12 +15,15 @@ import etabli.locale;
 import etabli.log;
 import etabli.ui.confirm_dialog;
 import etabli.ui.alignment;
+import etabli.ui.button;
 import etabli.ui.core;
 import etabli.ui.check_box;
 import etabli.ui.check_widget;
 import etabli.ui.drop_down_list;
+import etabli.ui.dialog_box;
 import etabli.ui.event;
 import etabli.ui.floating_window;
+import etabli.ui.modal_dialog;
 import etabli.ui.panel;
 import etabli.ui.text;
 import etabli.ui.theme_document;
@@ -114,6 +117,30 @@ namespace etabli {
                 dialog->add(*this);
                 dialog->show();
             }
+        });
+
+        const auto clear = content.create<ui::Button>(
+            std::format("height={}", appearance.getSettingsFieldHeight()),
+            ui::Alignment::TOP);
+        clear->create<ui::Text>(ui::Alignment::CENTER, _T("etabli_clear_window_states"));
+        subscribe(ui::UIEvent::OnClick, clear->id, [this](const auto &) {
+            const auto dialog = std::make_shared<ui::ConfirmDialog>(
+                _T("etabli_clear_window_states"),
+                _T("etabli_clear_window_states_confirmation"),
+                std::vector<std::string>{_T("etabli_clear_window_states_confirm")});
+            dialog->setOnClose([source = id, weak = std::weak_ptr{dialog}](auto button) {
+                if (const auto confirmation = weak.lock()) {
+                    confirmation->close();
+                }
+                if (button == ui::ConfirmDialog::BUTTON_CONFIRM) {
+                    ctx().events.push(OnClearWindowStates, source);
+                }
+            });
+            dialog->setCloseButtonVisible(true);
+            dialog->add(*this);
+            dialog->getDialog().setCancelButton(ui::DialogBox::NO_BUTTON);
+            dialog->getDialog().setDefaultButton(ui::DialogBox::NO_BUTTON);
+            dialog->show();
         });
     }
 }

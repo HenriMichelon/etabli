@@ -397,6 +397,22 @@ namespace etabli {
                sqlite3_step(query.get()) == SQLITE_DONE;
     }
 
+    bool WindowStateStore::clear() const {
+        if (!database) {
+            return false;
+        }
+        auto *connection = database->connection.get();
+        if (sqlite3_exec(connection, "BEGIN IMMEDIATE", nullptr, nullptr, nullptr) != SQLITE_OK) {
+            return false;
+        }
+        constexpr auto clearStatements = "DELETE FROM window_state; DELETE FROM session_window; COMMIT;";
+        if (sqlite3_exec(connection, clearStatements, nullptr, nullptr, nullptr) != SQLITE_OK) {
+            sqlite3_exec(connection, "ROLLBACK", nullptr, nullptr, nullptr);
+            return false;
+        }
+        return true;
+    }
+
     bool WindowStateStore::saveSession(std::span<const SessionWindow> windows) const {
         if (!database) {
             return false;

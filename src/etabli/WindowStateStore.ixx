@@ -53,6 +53,7 @@ export namespace etabli {
         std::vector<SessionWindow> loadSession() const;
         bool saveSession(std::span<const SessionWindow> windows) const;
         bool clearExternalSession() const;
+        bool clear() const;
 
         static WindowStateKey directoryKey(const std::filesystem::path &path);
 
