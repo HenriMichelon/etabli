@@ -203,6 +203,7 @@
     "etabli_all_applications": "All Applications",
     "etabli_categories": "Categories",
     "etabli_add_favorite": "Add to favorites",
+    "etabli_run_as_administrator": "Run as administrator",
     "etabli_remove_favorite": "Remove from favorites",
     "etabli_favorites_save_failed": "Could not save favorites",
     "etabli_xdg_AudioVideo": "Multimedia",

@@ -26,6 +26,9 @@ export namespace etabli {
     inline constexpr Event<std::string> APPLICATION_FAVORITES_SAVE_FAILED{};
     inline constexpr Event<> APPLICATION_FAVORITES_SAVED{};
     inline constexpr Event<std::string> LAUNCH_TOOL{};
+#ifdef _WIN32
+    inline constexpr Event<std::string> LAUNCH_TOOL_ELEVATED{};
+#endif
     inline constexpr Event<OpenCategoryRequest> OPEN_CATEGORY{};
     inline constexpr Event<LaunchFailure> TOOL_LAUNCH_FAILED{};
     inline constexpr Event<> TOOL_LAUNCHED{};

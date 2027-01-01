@@ -25,7 +25,14 @@ export namespace etabli {
 
         static std::vector<std::filesystem::path> getWatchDirectories();
 
+#ifdef _WIN32
+        static bool canLaunchElevated(const DesktopEntry &entry);
+        std::uint32_t launch(
+            const DesktopEntry &entry,
+            bool elevated = false) const;
+#else
         std::uint32_t launch(const DesktopEntry &entry) const;
+#endif
         std::vector<std::string> getWindowApplicationIds(const DesktopEntry &entry) const;
 
         std::span<const DesktopEntry> getEntries() const { return entries; }

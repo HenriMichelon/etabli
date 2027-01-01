@@ -122,15 +122,34 @@ namespace etabli {
         }
         const auto &entry = tools[selection];
         const bool favorite = std::ranges::contains(favoriteIds, entry.id);
+#ifdef _WIN32
+        const bool canLaunchElevated = ToolCatalog::canLaunchElevated(entry);
+#endif
         const auto origin = getRect();
         getNativeWindow().addUiWindow(
             std::make_shared<ui::PopupMenu>(
                 Rect{origin.x + x, origin.y + y, 0, 0},
+#ifdef _WIN32
+                [favorite, canLaunchElevated](ui::MenuBox &menu) {
+#else
                 [favorite](ui::MenuBox &menu) {
+#endif
                     menu.addItem(_T(favorite ? "etabli_remove_favorite" : "etabli_add_favorite"));
+#ifdef _WIN32
+                    if (canLaunchElevated) {
+                        menu.addItem(_T("etabli_run_as_administrator"));
+                    }
+#endif
                 },
-                [request = ApplicationFavoriteRequest{entry.id, !favorite}](int) {
-                    ctx().events.push(SET_APPLICATION_FAVORITE, request);
+                [request = ApplicationFavoriteRequest{entry.id, !favorite}](int index) {
+                    if (index == 0) {
+                        ctx().events.push(SET_APPLICATION_FAVORITE, request);
+                    }
+#ifdef _WIN32
+                    if (index == 1) {
+                        ctx().events.push(LAUNCH_TOOL_ELEVATED, request.id);
+                    }
+#endif
                 }));
     }
 

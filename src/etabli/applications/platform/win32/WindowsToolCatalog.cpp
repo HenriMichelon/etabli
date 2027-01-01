@@ -95,6 +95,49 @@ namespace etabli {
             return SUCCEEDED(result) && id ? id.get() : L"";
         }
 
+        bool hasRunAsVerb(const std::filesystem::path &target) {
+            const ShellApartment apartment;
+            if (!apartment.isAvailable()) {
+                return false;
+            }
+            IShellItem *rawItem{};
+            if (FAILED(SHCreateItemFromParsingName(target.c_str(), nullptr, IID_PPV_ARGS(&rawItem)))) {
+                return false;
+            }
+            const ShellPointer<IShellItem> item{rawItem};
+            IContextMenu *rawContextMenu{};
+            if (FAILED(item->BindToHandler(nullptr, BHID_SFUIObject, IID_PPV_ARGS(&rawContextMenu)))) {
+                return false;
+            }
+            const ShellPointer<IContextMenu> contextMenu{rawContextMenu};
+            const std::unique_ptr<std::remove_pointer_t<HMENU>, decltype(&DestroyMenu)> menu{
+                CreatePopupMenu(),
+                DestroyMenu};
+            if (!menu) {
+                return false;
+            }
+
+            const auto result = contextMenu->QueryContextMenu(menu.get(), 0, 1, 0x7fff, CMF_EXTENDEDVERBS);
+            if (FAILED(result)) {
+                return false;
+            }
+            for (UINT_PTR offset = 0; offset < HRESULT_CODE(result); ++offset) {
+                wchar_t verb[MAX_PATH]{};
+                if (SUCCEEDED(
+                        contextMenu
+                            ->GetCommandString(offset, GCS_VERBW, nullptr, reinterpret_cast<LPSTR>(verb), MAX_PATH)) &&
+                    std::wstring_view{verb} == L"runas") {
+                    return true;
+                }
+                char ansiVerb[MAX_PATH]{};
+                if (SUCCEEDED(contextMenu->GetCommandString(offset, GCS_VERBA, nullptr, ansiVerb, MAX_PATH)) &&
+                    std::string_view{ansiVerb} == "runas") {
+                    return true;
+                }
+            }
+            return false;
+        }
+
         void collectPrograms(
             std::vector<DesktopEntry> &entries,
             std::set<std::string> &seen,
@@ -238,12 +281,22 @@ namespace etabli {
         });
     }
 
-    std::uint32_t ToolCatalog::launch(const DesktopEntry &entry) const {
+    bool ToolCatalog::canLaunchElevated(const DesktopEntry &entry) {
+        if (entry.id.starts_with("apps:")) {
+            return hasRunAsVerb(entry.target);
+        }
+        const auto extension = lowerCase(entry.target.extension().native());
+        return extension == L".lnk" || extension == L".exe";
+    }
+
+    std::uint32_t ToolCatalog::launch(
+        const DesktopEntry &entry,
+        bool elevated) const {
         const ShellApartment apartment;
         if (!apartment.isAvailable()) {
             throw shellError("CoInitializeEx", static_cast<std::uint32_t>(apartment.result));
         }
-        if (entry.id.starts_with("apps:")) {
+        if (!elevated && entry.id.starts_with("apps:")) {
             IApplicationActivationManager *rawManager{};
             const auto createResult = CoCreateInstance(
                 CLSID_ApplicationActivationManager,
@@ -272,6 +325,7 @@ namespace etabli {
         SHELLEXECUTEINFOW request{};
         request.cbSize = sizeof(request);
         request.fMask = SEE_MASK_FLAG_NO_UI | SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC;
+        request.lpVerb = elevated ? L"runas" : nullptr;
         request.lpFile = entry.target.c_str();
         request.nShow = SW_SHOWNORMAL;
 

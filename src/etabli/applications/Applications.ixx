@@ -83,7 +83,9 @@ export namespace etabli {
         std::chrono::steady_clock::time_point externalRestoreDeadline{};
         EventSubscriptions subscriptions;
 
-        std::optional<PendingLaunch> launchExternal(const DesktopEntry &entry);
+        std::optional<PendingLaunch> launchExternal(
+            const DesktopEntry &entry,
+            bool elevated = false);
         bool finishExternalLaunch(PendingLaunch &pending);
         void reportLaunchFailure(
             const std::string &id,
@@ -99,7 +101,9 @@ export namespace etabli {
         void refreshCatalog();
         void loadApplicationFavorites();
         void setApplicationFavorite(const ApplicationFavoriteRequest &request);
-        void launch(const std::string &id);
+        void launch(
+            const std::string &id,
+            bool elevated = false);
         void showWaitCursor();
         void clearWaitCursor();
         std::shared_ptr<ui::Window> openCategory(

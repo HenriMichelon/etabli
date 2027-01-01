@@ -52,6 +52,9 @@ namespace etabli {
                 request.replaceSource);
         });
         subscriptions.subscribe(LAUNCH_TOOL, [this](const auto &event) { launch(event.payload); });
+#ifdef _WIN32
+        subscriptions.subscribe(LAUNCH_TOOL_ELEVATED, [this](const auto &event) { launch(event.payload, true); });
+#endif
         subscriptions.subscribe(SHOW_WAIT_CURSOR, [this](const auto &) { showWaitCursor(); });
         subscriptions.subscribe(MainLoop::PROCESS, [this](const auto &) {
             refreshCatalog();
@@ -178,7 +181,9 @@ namespace etabli {
         ctx().events.push(APPLICATION_FAVORITES_SAVED);
     }
 
-    void Applications::launch(const std::string &id) {
+    void Applications::launch(
+        const std::string &id,
+        bool elevated) {
         const auto *entry = catalog.find(DesktopEntryKind::TOOL, id);
         if (!entry) {
             clearWaitCursor();
@@ -194,7 +199,7 @@ namespace etabli {
             ctx().events.push(REQUEST_SESSION_ACTION, SessionAction::LOCK);
             return;
         }
-        auto pending = launchExternal(*entry);
+        auto pending = launchExternal(*entry, elevated);
         if (!pending) {
             clearWaitCursor();
             return;
@@ -203,17 +208,30 @@ namespace etabli {
         showWaitCursor();
     }
 
-    std::optional<Applications::PendingLaunch> Applications::launchExternal(const DesktopEntry &entry) {
+    std::optional<Applications::PendingLaunch> Applications::launchExternal(
+        const DesktopEntry &entry,
+        [[maybe_unused]] bool elevated) {
         try {
             PendingLaunch pending{entry.id, entry.label, {}};
+#ifdef _WIN32
+            std::packaged_task<ExternalLaunch()> task {
+                [catalog = this->catalog, entry, elevated] {
+#else
             std::packaged_task<ExternalLaunch()> task{[catalog = this->catalog, entry] {
-                ExternalLaunch result;
-                result.applicationIds = catalog.getWindowApplicationIds(entry);
-                if (const auto processId = catalog.launch(entry)) {
-                    result.processIds.insert(processId);
+#endif
+                    ExternalLaunch result;
+                    result.applicationIds = catalog.getWindowApplicationIds(entry);
+#ifdef _WIN32
+                    const auto processId = catalog.launch(entry, elevated);
+#else
+                const auto processId = catalog.launch(entry);
+#endif
+                    if (processId) {
+                        result.processIds.insert(processId);
+                    }
+                    return result;
                 }
-                return result;
-            }};
+            };
             pending.result = task.get_future();
             std::thread{std::move(task)}.detach();
             return pending;
