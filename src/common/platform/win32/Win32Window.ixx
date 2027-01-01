@@ -305,10 +305,12 @@ export namespace etabli {
 
         static KeyModifiers modifiers() {
             const auto down = [](int key) { return GetKeyState(key) < 0; };
+            const auto ctrl = down(VK_CONTROL);
+            const auto altGr = ctrl && down(VK_RMENU);
             return {
-                down(VK_CONTROL),
+                ctrl && !altGr,
                 down(VK_SHIFT),
-                down(VK_MENU),
+                altGr ? down(VK_LMENU) : down(VK_MENU),
                 down(VK_LWIN) || down(VK_RWIN),
                 (GetKeyState(VK_CAPITAL) & 1) != 0,
                 (GetKeyState(VK_NUMLOCK) & 1) != 0};
