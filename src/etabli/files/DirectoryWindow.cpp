@@ -54,6 +54,9 @@ namespace etabli {
     namespace {
         bool isHidden(const std::filesystem::path &path) {
 #ifdef _WIN32
+            if (path.filename().native().starts_with(L'.')) {
+                return true;
+            }
             const auto attributes = GetFileAttributesW(path.c_str());
             return attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_HIDDEN) != 0;
 #else

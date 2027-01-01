@@ -42,14 +42,15 @@ namespace etabli {
                 ctx().events.push(OPEN_DESKTOP_SETTINGS, source);
             } else if (index == 2) {
                 ctx().events.push(OPEN_ETABLI_SETTINGS, source);
-            } else if (index == 3) {
-                ctx().events.push(OPEN_HARDWARE_SETTINGS, source);
 #ifdef _WIN32
-            } else if (index == 4) {
+            } else if (index == 3) {
                 const auto result = ShellExecuteW(nullptr, L"open", L"ms-settings:", nullptr, nullptr, SW_SHOWNORMAL);
                 if (reinterpret_cast<INT_PTR>(result) <= 32) {
                     ctx().events.push(TOOL_LAUNCH_FAILED, {"Windows", {}});
                 }
+#else
+            } else if (index == 3) {
+                ctx().events.push(OPEN_HARDWARE_SETTINGS, source);
 #endif
             }
         }
@@ -131,25 +132,32 @@ namespace etabli {
             _T("etabli_keymap"),
             _T("etabli_desktop_settings"),
             _T("etabli_application_settings"),
-            _T("etabli_hardware_settings"),
 #ifdef _WIN32
             _T("Windows"),
+#else
+            _T("etabli_hardware_settings"),
 #endif
         };
         const std::array glyphs{
             appearance.getKeymapIcon(),
             appearance.getDesktopSettingsIcon(),
             appearance.getSettingsIcon(),
-            appearance.getHardwareSettingsIcon(),
 #ifdef _WIN32
             appearance.getSettingsIcon(),
+#else
+            appearance.getHardwareSettingsIcon(),
 #endif
         };
         const auto directory = getResourceDirectory() / "icons";
         visibleEntries.clear();
         std::vector<ui::IconGridItem> items;
         for (int32 index = 0; index < static_cast<int32>(names.size()); ++index) {
-            if ((index != 3 || hardwareAvailable) && matchesNameFilter(names[index])) {
+#ifndef _WIN32
+            if (index == 3 && !hardwareAvailable) {
+                continue;
+            }
+#endif
+            if (matchesNameFilter(names[index])) {
                 visibleEntries.push_back(index);
                 items.push_back({names[index], (directory / glyphs[index]).string(), index});
             }

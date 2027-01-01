@@ -10,11 +10,92 @@ module etabli.app.storage_devices;
 import std;
 
 namespace etabli {
+    namespace {
+        void addOneDriveVolumes(std::vector<StorageDevice> &devices) {
+            HKEY accountsKey{};
+            if (RegOpenKeyExW(
+                    HKEY_CURRENT_USER,
+                    L"Software\\Microsoft\\OneDrive\\Accounts",
+                    0,
+                    KEY_READ,
+                    &accountsKey) != ERROR_SUCCESS) {
+                return;
+            }
+            const std::unique_ptr<std::remove_pointer_t<HKEY>, decltype(&RegCloseKey)> accounts{
+                accountsKey,
+                RegCloseKey};
+            constexpr DWORD stringTypes = RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ;
+            for (DWORD index = 0;; ++index) {
+                std::array<wchar_t, 256> account{};
+                DWORD accountLength = static_cast<DWORD>(account.size());
+                if (RegEnumKeyExW(
+                        accounts.get(),
+                        index,
+                        account.data(),
+                        &accountLength,
+                        nullptr,
+                        nullptr,
+                        nullptr,
+                        nullptr) != ERROR_SUCCESS) {
+                    break;
+                }
+                DWORD bytes{};
+                if (RegGetValueW(
+                        accounts.get(),
+                        account.data(),
+                        L"UserFolder",
+                        stringTypes,
+                        nullptr,
+                        nullptr,
+                        &bytes) != ERROR_SUCCESS ||
+                    bytes == 0) {
+                    continue;
+                }
+                std::vector<wchar_t> folder((bytes + sizeof(wchar_t) - 1) / sizeof(wchar_t));
+                if (RegGetValueW(
+                        accounts.get(),
+                        account.data(),
+                        L"UserFolder",
+                        stringTypes,
+                        nullptr,
+                        folder.data(),
+                        &bytes) != ERROR_SUCCESS) {
+                    continue;
+                }
+                auto path = std::filesystem::path{folder.data()}.lexically_normal();
+                if (path.has_relative_path() && !path.has_filename()) {
+                    path = path.parent_path();
+                }
+                std::error_code error;
+                if (!path.is_absolute() || !std::filesystem::is_directory(path, error)) {
+                    continue;
+                }
+                if (std::ranges::any_of(devices, [&path](const auto &device) {
+                        return std::ranges::any_of(device.mountPoints, [&path](const auto &mountPoint) {
+                            return CompareStringOrdinal(mountPoint.c_str(), -1, path.c_str(), -1, TRUE) == CSTR_EQUAL;
+                        });
+                    })) {
+                    continue;
+                }
+                const auto id = path.u8string();
+                const auto name = path.filename().u8string();
+                devices.push_back(
+                    {"onedrive:" + std::string{id.begin(), id.end()},
+                     name.empty() ? "OneDrive" : std::string{name.begin(), name.end()},
+                     {path},
+                     true,
+                     {},
+                     {path}});
+            }
+        }
+    }
+
     std::vector<StorageDevice> getStorageDevices() {
         std::vector<StorageDevice> result;
         std::array<wchar_t, MAX_PATH> volume{};
         const auto search = FindFirstVolumeW(volume.data(), static_cast<DWORD>(volume.size()));
         if (search == INVALID_HANDLE_VALUE) {
+            addOneDriveVolumes(result);
             return result;
         }
         do {
@@ -53,6 +134,7 @@ namespace etabli {
                  std::move(mountPoints)});
         } while (FindNextVolumeW(search, volume.data(), static_cast<DWORD>(volume.size())));
         FindVolumeClose(search);
+        addOneDriveVolumes(result);
         std::ranges::sort(result, {}, &StorageDevice::id);
         return result;
     }

@@ -62,7 +62,7 @@ The UI uses GPU-accelerated 2D vector rendering with analytic signed distance fi
 | Terminal | `Ctrl+Shift+C` / `Ctrl+Shift+V` Copy / paste, `Ctrl+Page Up` / `Ctrl+Page Down` Switch terminal tabs, `Shift+Page Up` / `Shift+Page Down` Scroll, `Ctrl+Enter` Restart a stopped session |
 | Logs | `Ctrl+C` Copy selection |
 
-## Building and running
+## Building, running and installing
 
 ### Prerequisites
 
@@ -75,6 +75,7 @@ CMake downloads additional dependencies during configuration.
 
 ### Linux with LLVM 22
 
+#### Build
 On Debian-based distributions that provide wlroots 0.18 install these packages to build Établi with its Wayland compositor :
 
 ```bash
@@ -100,7 +101,9 @@ cmake -S . -B build-debug -G Ninja -DCMAKE_BUILD_TYPE=Debug -DCMAKE_C_COMPILER=c
 cmake --build build-debug --parallel 8 --target etabli-nested
 ```
 
-To install Établi as a desktop session, build and install the release configuration.
+#### Install
+
+To install Établi as a desktop session, build and install the release configuration :
 
 ```bash
 cmake -S . -B build-release -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang-22 -DCMAKE_CXX_COMPILER=clang++-22
@@ -110,6 +113,8 @@ sudo cmake --install build-release --config Release
 
 ### Windows with MSVC
 
+#### Build
+
 Run these commands from the **x64 Native Tools Command Prompt for VS 2022**.
 
 ```bat
@@ -118,4 +123,29 @@ cd etabli
 cmake -S . -B build-debug -G "Visual Studio 17 2022" -A x64
 cmake --build build-debug --config Debug --parallel 4
 .\build-debug\Debug\bin\etabli.exe
+```
+
+#### Install
+
+Install Établi as your Windows sign-in shell :
+
+Open PowerShell in the repository root under the Windows account that will use Établi. 
+Run the following to launch the setup script with administrator privileges. 
+Approve the UAC prompt using the same account, since the script configures the Windows account that runs it.
+
+```powershell
+cmake -S . -B build-release -G "Visual Studio 17 2022" -A x64
+cmake --build build-release --config Release --parallel 4
+$script = (Resolve-Path '.\src\etabli\scripts\Set-EtabliShell.ps1').Path
+$etabli = (Resolve-Path '.\build-release\Release\bin\etabli.exe').Path
+Start-Process powershell.exe -Verb RunAs -Wait -ArgumentList "-NoProfile -File `"$script`" -Shell Etabli -EtabliPath `"$etabli`""
+```
+
+Sign out and sign back in to start the Établi desktop session.
+
+To restore Explorer :
+
+```powershell
+$script = (Resolve-Path '.\src\etabli\scripts\Set-EtabliShell.ps1').Path
+Start-Process powershell.exe -Verb RunAs -Wait -ArgumentList "-NoProfile -File `"$script`" -Shell Explorer"
 ```
