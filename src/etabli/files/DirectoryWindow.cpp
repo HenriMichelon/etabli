@@ -25,6 +25,7 @@ import etabli.event_manager;
 import etabli.event_subscriptions;
 import etabli.geometry_2d;
 import etabli.locale;
+import etabli.log;
 import etabli.main_loop;
 import etabli.native_window;
 import etabli.resources.unique;
@@ -32,7 +33,9 @@ import etabli.signal_manager;
 import etabli.ui.alignment;
 import etabli.ui.box;
 import etabli.ui.button;
+import etabli.ui.confirm_dialog;
 import etabli.ui.core;
+import etabli.ui.dialog_box;
 import etabli.ui.event;
 import etabli.ui.floating_window;
 import etabli.ui.icon_grid;
@@ -659,6 +662,95 @@ namespace etabli {
         dialog->show();
     }
 
+    void DirectoryWindow::paste() {
+        if (clipboard.sources.empty()) {
+            return;
+        }
+        const auto contents = clipboard;
+        const auto directory = history[historyIndex];
+        std::set<std::filesystem::path> conflicts;
+        std::string message = _T("etabli_paste_replace_question");
+        constexpr std::size_t previewLimit = 5;
+        for (const auto &source : contents.sources) {
+            std::error_code error;
+            const auto target = directory / source.filename();
+            if (std::filesystem::exists(std::filesystem::symlink_status(target, error)) &&
+                conflicts.insert(source).second && conflicts.size() <= previewLimit) {
+                auto name = fileDisplayName(source.filename());
+                std::replace(name.begin(), name.end(), '\n', ' ');
+                std::replace(name.begin(), name.end(), '\r', ' ');
+                message += '\n';
+                message += name;
+            }
+        }
+        if (conflicts.empty()) {
+            paste(contents, directory, conflicts, false);
+            return;
+        }
+        if (conflicts.size() > previewLimit) {
+            message += "\n...";
+        }
+        const auto dialog = std::make_shared<ui::ConfirmDialog>(
+            _T("etabli_paste"),
+            message,
+            std::vector<std::string>{_T("etabli_paste_replace"), _T("etabli_paste_skip_conflicts")});
+        dialog->setCloseButtonVisible(true);
+        dialog->setOnClose(
+            [self = weak_from_this(), dialog = std::weak_ptr{dialog}, contents, directory, conflicts](int32 button) {
+                if (const auto confirmation = dialog.lock()) {
+                    confirmation->close();
+                }
+                if (const auto owner = self.lock(); owner && owner->isAttached()) {
+                    static_cast<DirectoryWindow &>(*owner)
+                        .paste(contents, directory, conflicts, button == ui::ConfirmDialog::BUTTON_CONFIRM);
+                }
+            });
+        dialog->add(static_cast<const ui::Window &>(*this));
+        dialog->getDialog().setDefaultButton(1);
+        dialog->show();
+    }
+
+    void DirectoryWindow::paste(
+        const FileClipboard &contents,
+        const std::filesystem::path &directory,
+        const std::set<std::filesystem::path> &conflicts,
+        bool replace) {
+        if (!isVolumeAvailable() || isVolumeList() || history[historyIndex] != directory ||
+            clipboard.sources != contents.sources || clipboard.move != contents.move) {
+            return;
+        }
+        std::string failure;
+        for (const auto &source : contents.sources) {
+            const auto conflict = conflicts.contains(source);
+            if (conflict && !replace) {
+                continue;
+            }
+            try {
+                transferFile(source, directory, contents.move, conflict);
+                if (contents.move) {
+                    std::erase(clipboard.sources, source);
+                }
+            } catch (const std::exception &error) {
+                Log::warning(_T("etabli_transfer_failed"), ": ", error.what());
+                failure = error.what();
+            }
+        }
+        refresh();
+        if (!failure.empty()) {
+            const auto dialog = std::make_shared<ui::ConfirmDialog>(
+                _T("etabli_transfer_failed"),
+                failure,
+                std::vector<std::string>{_T("etabli_logout_close")});
+            dialog->setOnClose([weak = std::weak_ptr{dialog}](auto) {
+                if (const auto error = weak.lock()) {
+                    error->close();
+                }
+            });
+            dialog->add(static_cast<const ui::Window &>(*this));
+            dialog->show();
+        }
+    }
+
     void DirectoryWindow::runAction(Action action) {
         if (!isVolumeAvailable()) {
             return;
@@ -712,14 +804,7 @@ namespace etabli {
             break;
         }
         case Action::PASTE:
-            if (!clipboard.sources.empty()) {
-                std::erase_if(clipboard.sources, [&](const auto &source) {
-                    const auto succeeded = attempt(
-                        [&] { transferFile(source, history[historyIndex], clipboard.move); });
-                    return succeeded && clipboard.move;
-                });
-                refresh();
-            }
+            paste();
             break;
         case Action::TRASH:
             for (const auto &path : paths) {

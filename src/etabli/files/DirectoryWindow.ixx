@@ -95,6 +95,12 @@ export namespace etabli {
             Activation activation = Activation::OPEN);
         bool isVolumeAvailable() const;
         void refresh();
+        void paste();
+        void paste(
+            const FileClipboard &contents,
+            const std::filesystem::path &directory,
+            const std::set<std::filesystem::path> &conflicts,
+            bool replace);
         void presentEntries(const std::set<std::filesystem::path> &selected);
         void showEntries(const std::set<std::filesystem::path> &selected);
         void clearView();

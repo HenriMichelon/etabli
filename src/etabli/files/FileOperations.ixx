@@ -60,5 +60,6 @@ export namespace etabli {
     void transferFile(
         const std::filesystem::path &source,
         const std::filesystem::path &directory,
-        bool move);
+        bool move,
+        bool replace);
 }

@@ -73,9 +73,31 @@ namespace etabli {
     void transferFile(
         const std::filesystem::path &source,
         const std::filesystem::path &directory,
-        bool move) {
+        bool move,
+        bool replace) {
         const auto target = directory / source.filename();
-        requireAvailable(target);
+        const auto targetStatus = std::filesystem::symlink_status(target);
+        replace = replace && std::filesystem::exists(targetStatus);
+        if (!replace) {
+            requireAvailable(target);
+        } else {
+            const auto sourceParent = std::filesystem::canonical(source.parent_path());
+            if (std::filesystem::equivalent(sourceParent, directory)) {
+                throw std::runtime_error{_T("etabli_name_exists")};
+            }
+            if (std::filesystem::is_directory(targetStatus)) {
+                for (auto parent = sourceParent; !parent.empty();) {
+                    if (std::filesystem::equivalent(parent, target)) {
+                        throw std::runtime_error{_T("etabli_recursive_copy")};
+                    }
+                    auto next = parent.parent_path();
+                    if (next == parent) {
+                        break;
+                    }
+                    parent = std::move(next);
+                }
+            }
+        }
         if (std::filesystem::is_directory(std::filesystem::symlink_status(source))) {
             for (auto parent = std::filesystem::canonical(directory);;) {
                 if (std::filesystem::equivalent(source, parent)) {
@@ -88,7 +110,7 @@ namespace etabli {
                 parent = std::move(next);
             }
         }
-        if (move) {
+        if (move && !replace) {
             const auto error = renameWithoutReplacement(source, target);
             if (!error) {
                 return;
@@ -99,20 +121,44 @@ namespace etabli {
         }
 
         const auto temporary = createTransferDirectory(directory);
-        const auto pending = temporary / source.filename();
+        const auto pending = temporary / "pending";
+        const auto backup = temporary / "backup";
         std::error_code ignored;
+        bool backedUp = false;
+        bool movedSource = false;
         try {
-            std::filesystem::copy(
-                source,
-                pending,
-                std::filesystem::copy_options::recursive | std::filesystem::copy_options::copy_symlinks);
+            if (move && replace) {
+                const auto error = renameWithoutReplacement(source, pending);
+                movedSource = !error;
+                if (error && error != std::errc::cross_device_link) {
+                    throw std::filesystem::filesystem_error{_T("etabli_transfer_failed"), source, pending, error};
+                }
+            }
+            if (!movedSource) {
+                std::filesystem::copy(
+                    source,
+                    pending,
+                    std::filesystem::copy_options::recursive | std::filesystem::copy_options::copy_symlinks);
+            }
+            if (replace) {
+                publish(target, backup);
+                backedUp = true;
+            }
             publish(pending, target);
         } catch (...) {
+            const auto restoreSource = movedSource ? renameWithoutReplacement(pending, source) : std::error_code{};
+            const auto restoreTarget = backedUp ? renameWithoutReplacement(backup, target) : std::error_code{};
+            if (restoreSource || restoreTarget) {
+                throw std::filesystem::filesystem_error{
+                    _T("etabli_transfer_failed"),
+                    temporary,
+                    restoreSource ? restoreSource : restoreTarget};
+            }
             std::filesystem::remove_all(temporary, ignored);
             throw;
         }
-        std::filesystem::remove(temporary, ignored);
-        if (move) {
+        std::filesystem::remove_all(temporary, ignored);
+        if (move && !movedSource) {
             std::filesystem::remove_all(source);
         }
     }
