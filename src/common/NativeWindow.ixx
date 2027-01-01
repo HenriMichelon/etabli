@@ -51,6 +51,7 @@ export namespace etabli {
         bool trackPosition = false;
         std::optional<WindowPosition> initialPosition;
         std::optional<WindowHandles> externalSurface;
+        bool handleAltF4AsKey = false;
     };
 
     class NativeWindow : public UniqueResource {

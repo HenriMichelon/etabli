@@ -5128,6 +5128,10 @@ static void keyboardKey(
                 struct View *view = server->focused;
                 switch (symbol) {
                 case XKB_KEY_F4:
+                    if (!(modifiers & (WLR_MODIFIER_CTRL | WLR_MODIFIER_SHIFT | WLR_MODIFIER_LOGO)) && view->toplevel &&
+                        view->toplevel->app_id && strcmp(view->toplevel->app_id, "etabli") == 0) {
+                        break;
+                    }
                     closeView(view);
                     return;
                 case XKB_KEY_F9:

@@ -343,6 +343,15 @@ namespace etabli {
             }
 
             const auto focused = source->getUiFocusedWindow();
+            if ((source == &window || barInput) && input.key.code == KeyCode::f4 && input.key.modifiers.alt &&
+                !input.key.modifiers.ctrl && !input.key.modifiers.super && !input.key.modifiers.shift &&
+                (!focused || focused == desktop || barInput) && window.getUiCycleWindows(*desktop).empty()) {
+                if (!logoutDialog) {
+                    ctx().events.push(OPEN_LOGOUT, desktopBar->getScreenRect());
+                }
+                input.handled = true;
+                return;
+            }
             if (!focused) {
                 return;
             }

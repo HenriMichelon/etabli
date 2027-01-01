@@ -112,7 +112,7 @@ namespace etabli {
              ShortcutCommand::CLOSE_WINDOW,
              "close_window",
              "etabli_close_window",
-             KeyChord{U'W', {.ctrl = true}}},
+             KeyChord{KeyCode::f4, {.alt = true}}},
             {ShortcutContext::CONTROLS,
              ShortcutCommand::ACTIVATE_CONTROL,
              "activate_control",

@@ -156,6 +156,7 @@ int etabliMain(
         .stackUiWindows = true,
         .role = session ? etabli::NativeWindowRole::DESKTOP : etabli::NativeWindowRole::TOPLEVEL,
         .paceWaylandFrames = paceWaylandFrames,
+        .handleAltF4AsKey = true,
     };
     etabli::Context context{contextConfiguration};
 #ifdef _WIN32

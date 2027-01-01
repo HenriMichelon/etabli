@@ -24,10 +24,12 @@ export namespace etabli {
             WindowSize iconSize = {},
             std::span<const std::uint32_t> iconPixels = {},
             bool fullscreen = false,
-            bool desktop = false)
+            bool desktop = false,
+            bool handleAltF4AsKey = false)
             : width(width),
               height(height),
-              desktop(desktop) {
+              desktop(desktop),
+              handleAltF4AsKey(handleAltF4AsKey) {
             const auto titleWide = wideTitle(title);
             const auto borderless = fullscreen || desktop;
             const DWORD style = borderless ? WS_POPUP : WS_OVERLAPPEDWINDOW;
@@ -269,6 +271,7 @@ export namespace etabli {
         int width;
         int height;
         bool desktop;
+        bool handleAltF4AsKey;
 
         using Type = NativeWindowEvent::Type;
 
@@ -505,7 +508,11 @@ export namespace etabli {
                         const auto symbol = MapVirtualKeyW(static_cast<UINT>(wParam), MAPVK_VK_TO_CHAR) & 0x7fffffffu;
                         const auto keyModifiers = modifiers();
                         self->events.push({.type = type, .key = {keyCode(wParam, lParam), keyModifiers, symbol}});
-                        break; // Preserve system shortcuts such as Alt+F4.
+                        if (message == WM_SYSKEYDOWN && wParam == VK_F4 && self->handleAltF4AsKey && keyModifiers.alt &&
+                            !keyModifiers.ctrl && !keyModifiers.shift && !keyModifiers.super) {
+                            return 0;
+                        }
+                        break;
                     }
                     case WM_SETCURSOR:
                         if (LOWORD(lParam) == HTCLIENT) {

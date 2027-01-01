@@ -24,7 +24,7 @@ The UI uses GPU-accelerated 2D vector rendering with analytic signed distance fi
 | Context | Shortcuts |
 | --- | --- |
 | Desktop | `Super+Tab` Show desktop, `Print Screen` or `Super+Shift+S` Take screenshot |
-| Integrated windows | `Ctrl+W` Close window |
+| Integrated windows | `Alt+F4` Close the active window or open the logout dialog on an empty desktop |
 | Windows shell and Wayland sessions | `Alt+Tab` Cycle forwards, `Alt+Shift+Tab` Cycle backwards, `Alt+F4` Close, `Alt+F9` Minimize, `Alt+F10` Toggle maximize, `Alt+F11` Toggle fullscreen |
 | Windows shell session | `Ctrl+Alt+←` / `Ctrl+Alt+→` Snap or restore window |
 | Applications | `Enter` Launch selected app |

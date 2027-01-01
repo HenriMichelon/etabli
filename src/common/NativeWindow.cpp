@@ -160,8 +160,16 @@ namespace etabli {
 #ifdef _WIN32
         if (system == WindowSystem::automatic || system == WindowSystem::win32) {
             const auto icon = loadWindowIcon(configuration.iconPath);
-            backend = std::make_unique<
-                Win32Window>(title, width, height, maximized, icon.size, icon.pixels, fullscreen, desktop);
+            backend = std::make_unique<Win32Window>(
+                title,
+                width,
+                height,
+                maximized,
+                icon.size,
+                icon.pixels,
+                fullscreen,
+                desktop,
+                configuration.handleAltF4AsKey);
             return;
         }
 #else
