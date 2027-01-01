@@ -1,3 +1,12 @@
+#ifdef _WIN32
+module;
+
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
+
 module etabli.locale;
 
 import std;
@@ -24,7 +33,18 @@ namespace etabli {
 
     namespace {
         std::string detectLocale() {
-#ifdef __linux__
+#ifdef _WIN32
+            ULONG languageCount{};
+            ULONG bufferSize{};
+            if (GetUserPreferredUILanguages(MUI_LANGUAGE_NAME, &languageCount, nullptr, &bufferSize) && bufferSize > 1) {
+                std::wstring languages(bufferSize, L'\0');
+                if (GetUserPreferredUILanguages(MUI_LANGUAGE_NAME, &languageCount, languages.data(), &bufferSize) &&
+                    languageCount > 0) {
+                    const std::wstring_view language{languages.c_str()};
+                    return std::string(language.begin(), language.end());
+                }
+            }
+#elif defined(__linux__)
             if (const auto *language = std::getenv("LANG"); language && *language) {
                 return language;
             }

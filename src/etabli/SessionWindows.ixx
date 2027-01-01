@@ -10,6 +10,7 @@ import etabli.renderers.vector_2d;
 import etabli.resources.unique;
 import etabli.types;
 import etabli.ui.core;
+import etabli.ui.event;
 import etabli.ui.floating_window;
 import etabli.window_backend;
 import etabli.window_event;
@@ -40,6 +41,14 @@ export namespace etabli {
             std::optional<WindowSize> parentClientSize = std::nullopt,
             std::optional<WindowState> locationGeometry = std::nullopt,
             const std::shared_ptr<ui::FloatingWindow> &source = {}) {
+            content->subscribe(
+                ui::UIEvent::OnGotFocus,
+                content->id,
+                [this, weak = std::weak_ptr{content}](const auto &) {
+                    if (const auto focused = weak.lock(); focused && focused->hasWindowFocus()) {
+                        activate(focused);
+                    }
+                });
             if (source && source->isAttached() && !source->isClosing() && replace(content, identity, source)) {
                 return;
             }

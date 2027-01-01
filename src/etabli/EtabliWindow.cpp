@@ -1597,14 +1597,6 @@ namespace etabli {
             WindowStateKey{"location", id},
             restoredState || locationGeometry ? std::nullopt : request.parentClientSize,
             locationGeometry);
-        directory->subscribe(
-            ui::UIEvent::OnGotFocus,
-            directory->id,
-            [this, weak = std::weak_ptr{directory}](const auto &) {
-                if (const auto focused = weak.lock(); focused && focused->hasWindowFocus()) {
-                    sessionWindows.activate(focused);
-                }
-            });
         directory->subscribe(ui::UIEvent::OnClose, directory->id, [this, id](const auto &) {
             const auto found = directories.find(id);
             if (found != directories.end()) {
