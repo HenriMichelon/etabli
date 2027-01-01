@@ -7350,7 +7350,7 @@ static void listScreenshotWindows(
     if (!server->locked && uid == getuid()) {
         struct View *view;
         wl_list_for_each(view, &server->views, link) {
-            if (view->tree && view->mapped && !view->minimized && managedView(view) && !desktopPreviewHides(view)) {
+            if (view->tree && view->mapped && !view->minimized && managedView(view)) {
                 const struct wlr_box box = viewBox(view);
                 if (box.width > 0 && box.height > 0) {
                     const int border = viewBorderSize(view);

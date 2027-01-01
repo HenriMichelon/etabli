@@ -1,10 +1,11 @@
-#ifdef _WIN32
 module;
+
+#ifdef _WIN32
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
-#include <windows.h>
 #include <shellapi.h>
+#include <windows.h>
 #endif
 
 module etabli.app.settings_home_window;
