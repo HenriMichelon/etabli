@@ -35,7 +35,13 @@ export namespace etabli::edit {
               matchCase{matchCase},
               wholeWord{wholeWord} {
             if (regex) {
-                auto flags = std::regex::ECMAScript | std::regex::multiline;
+                auto flags = []<typename Regex> {
+                    if constexpr (requires { Regex::multiline; }) {
+                        return Regex::ECMAScript | Regex::multiline;
+                    } else {
+                        return Regex::ECMAScript;
+                    }
+                }.operator()<std::regex>();
                 if (!matchCase) {
                     flags |= std::regex::icase;
                 }
