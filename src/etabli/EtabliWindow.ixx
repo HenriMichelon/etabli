@@ -15,7 +15,7 @@ import etabli.app.applications;
 import etabli.app.desktop_bar;
 import etabli.app.settings_home_window;
 import etabli.app.session_windows;
-import etabli.app.screenshot_shortcuts;
+import etabli.app.global_shortcuts;
 import etabli.screenshot.capture;
 import etabli.screenshot.selection_window;
 import etabli.screenshot.window;
@@ -96,7 +96,7 @@ export namespace etabli {
         std::map<std::string, std::string, std::less<>> directoryVolumes;
         std::shared_ptr<SettingsHomeWindow> settings;
         std::shared_ptr<TrashWindow> trash;
-        ScreenshotShortcuts screenshotShortcuts;
+        GlobalShortcuts globalShortcuts;
         std::shared_ptr<ScreenshotWindow> screenshot;
         std::shared_ptr<ScreenshotSelectionWindow> screenshotSelection;
         std::optional<ScreenshotOptions> pendingScreenshot;
@@ -152,7 +152,7 @@ export namespace etabli {
             ScreenshotRegion desktop,
             std::optional<std::vector<ScreenshotRegion>> targets);
         void closeScreenshotSelection();
-        void updateScreenshotShortcuts();
+        void updateGlobalShortcuts();
         void openTrash(std::optional<WindowState> restoredState = {});
         void openSettings(std::optional<WindowState> restoredState = {});
         void openKeymap(

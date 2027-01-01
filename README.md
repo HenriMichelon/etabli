@@ -23,7 +23,7 @@ The UI's 2D vector rendering is implemented with Vulkan or DirectX 12 through [V
 
 ![edit](docs/images/edit-1.png)
 
-- **Code editing and navigation** with syntax highlighting, a project file tree, and search across files, text, and symbols.
+- **Code editing and navigation** with syntax highlighting, a project file tree, and search across files, text, and symbols using LSP.
 - **Project detection** for CMake, Go, Flutter, and Docker Compose.
 - **Integrated builds and debugging** for CMake, Flutter and Go projects, with GDB or LLDB for CMake and Delve for Go and Flutter.
 - **Git integration** for reviewing changes and managing them from the IDE.

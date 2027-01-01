@@ -68,6 +68,11 @@
     <event name="lock_requested"/>
   </interface>
   <interface name="etabli_screenshot_v1" version="1">
+    <enum name="shortcut_slot">
+      <entry name="screenshot_primary" value="0"/>
+      <entry name="screenshot_secondary" value="1"/>
+      <entry name="desktop" value="2"/>
+    </enum>
     <request name="destroy" type="destructor"/>
     <request name="set_shortcut">
       <arg name="slot" type="uint"/>

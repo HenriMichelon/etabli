@@ -36,6 +36,7 @@ export namespace etabli {
         CANCEL_NAME,
         CONFIRM_LOCATION,
         SCREENSHOT,
+        SHOW_DESKTOP,
         TOGGLE_HIDDEN_FILES
     };
     enum class ShortcutUpdate { SAVED, CONFLICT, SAVE_FAILED };

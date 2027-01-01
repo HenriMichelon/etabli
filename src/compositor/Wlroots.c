@@ -300,7 +300,7 @@ struct Server {
     struct wl_resource *screenshotShortcuts;
     struct {
         uint32_t code, symbol, modifiers;
-    } screenshotBindings[2];
+    } screenshotBindings[3];
     struct wlr_scene_tree *layers[4], *windows, *fullscreen;
     struct wlr_scene_tree *desktopScene, *dragIcon, *lockScene;
     struct wlr_scene_rect *lockBackground;
@@ -5039,11 +5039,18 @@ static bool screenshotShortcut(
     if (character >= 'a' && character <= 'z') {
         character -= 'a' - 'A';
     }
-    for (size_t i = 0; i < 2; ++i) {
+    for (size_t i = 0; i < sizeof(server->screenshotBindings) / sizeof(server->screenshotBindings[0]); ++i) {
         if (server->screenshotBindings[i].modifiers == mask &&
             ((code && server->screenshotBindings[i].code == code) ||
              (character && server->screenshotBindings[i].symbol == character))) {
-            etabli_screenshot_v1_send_shortcut(server->screenshotShortcuts);
+            if (i == ETABLI_SCREENSHOT_V1_SHORTCUT_SLOT_DESKTOP) {
+                if (!server->desktopEntry || server->grabbed || exclusiveKeyboardLayer(server)) {
+                    return false;
+                }
+                showDesktop(server);
+            } else {
+                etabli_screenshot_v1_send_shortcut(server->screenshotShortcuts);
+            }
             return true;
         }
     }
@@ -7289,7 +7296,8 @@ static void setScreenshotShortcut(
     uint32_t symbol,
     uint32_t modifiers) {
     struct Server *server = wl_resource_get_user_data(resource);
-    if (slot >= 2 || !screenshotClient(server, client)) {
+    if (slot >= sizeof(server->screenshotBindings) / sizeof(server->screenshotBindings[0]) ||
+        !screenshotClient(server, client)) {
         return;
     }
     if (server->screenshotShortcuts != resource) {

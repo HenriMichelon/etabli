@@ -1,7 +1,7 @@
 module;
 #include <xcb/xcb.h>
 
-module etabli.app.screenshot_shortcuts;
+module etabli.app.global_shortcuts;
 
 import std;
 import etabli.ui.key_chord;
@@ -14,6 +14,8 @@ namespace etabli {
         struct X11Shortcuts {
             std::unique_ptr<xcb_connection_t, decltype(&xcb_disconnect)> connection{nullptr, xcb_disconnect};
             xcb_window_t root{};
+            std::array<std::pair<xcb_keycode_t, std::uint16_t>, GlobalShortcuts::desktopSlot + 1> grabs{};
+            xcb_timestamp_t activationTime{};
 
             X11Shortcuts() {
                 int screen{};
@@ -61,15 +63,14 @@ namespace etabli {
                 return 0;
             }
 
-            void update(
-                const std::array<
-                    std::optional<KeyChord>,
-                    2> &bindings) {
+            void update(const GlobalShortcuts::Bindings &bindings) {
                 if (!root) {
                     return;
                 }
                 xcb_ungrab_key(connection.get(), XCB_GRAB_ANY, root, XCB_MOD_MASK_ANY);
-                for (const auto &chord : bindings) {
+                grabs = {};
+                for (std::size_t slot = 0; slot < bindings.size(); ++slot) {
+                    const auto &chord = bindings[slot];
                     if (!chord) {
                         continue;
                     }
@@ -80,6 +81,7 @@ namespace etabli {
                     const auto &mods = chord->modifiers;
                     const auto mask = (mods.shift ? XCB_MOD_MASK_SHIFT : 0) | (mods.ctrl ? XCB_MOD_MASK_CONTROL : 0) |
                                       (mods.alt ? XCB_MOD_MASK_1 : 0) | (mods.super ? XCB_MOD_MASK_4 : 0);
+                    grabs[slot] = {key, mask};
                     for (const auto locks :
                          {0, int{XCB_MOD_MASK_LOCK}, int{XCB_MOD_MASK_2}, XCB_MOD_MASK_LOCK | XCB_MOD_MASK_2}) {
                         const auto cookie = xcb_grab_key_checked(
@@ -96,13 +98,24 @@ namespace etabli {
                 xcb_flush(connection.get());
             }
 
-            bool pollEvents() {
+            GlobalShortcuts::Activations pollEvents() {
+                GlobalShortcuts::Activations activated;
                 if (!connection) {
-                    return false;
+                    return activated;
                 }
-                bool activated = false;
                 while (auto *event = xcb_poll_for_event(connection.get())) {
-                    activated |= (event->response_type & 0x7f) == XCB_KEY_PRESS;
+                    if ((event->response_type & 0x7f) == XCB_KEY_PRESS) {
+                        const auto &key = *reinterpret_cast<xcb_key_press_event_t *>(event);
+                        const auto modifiers = key.state & (XCB_MOD_MASK_SHIFT | XCB_MOD_MASK_CONTROL | XCB_MOD_MASK_1 |
+                                                            XCB_MOD_MASK_4);
+                        for (std::size_t slot = 0; slot < grabs.size(); ++slot) {
+                            const auto [code, mask] = grabs[slot];
+                            if (key.detail == code && modifiers == mask) {
+                                activated.set(slot);
+                                activationTime = key.time;
+                            }
+                        }
+                    }
                     std::free(event);
                 }
                 return activated;
@@ -110,26 +123,24 @@ namespace etabli {
         };
     }
 
-    struct ScreenshotShortcuts::Backend {
-        std::array<std::string, 2> encoded;
+    struct GlobalShortcuts::Backend {
+        std::array<std::string, desktopSlot + 1> encoded;
         X11Shortcuts x11;
     };
 
-    ScreenshotShortcuts::ScreenshotShortcuts(WindowSystem system) {
+    GlobalShortcuts::GlobalShortcuts(WindowSystem system) {
         if (system == WindowSystem::x11) {
             backend = std::make_unique<Backend>();
         }
     }
-    ScreenshotShortcuts::~ScreenshotShortcuts() = default;
+    GlobalShortcuts::~GlobalShortcuts() = default;
 
-    bool ScreenshotShortcuts::poll(
-        const std::array<
-            std::optional<KeyChord>,
-            2> &bindings) {
+    GlobalShortcuts::Activations GlobalShortcuts::poll(const Bindings &bindings) {
         if (!backend) {
-            return false;
+            return {};
         }
-        const std::array encoded{encodeChord(bindings[0]), encodeChord(bindings[1])};
+        decltype(backend->encoded) encoded;
+        std::ranges::transform(bindings, encoded.begin(), [](const auto &chord) { return encodeChord(chord); });
         if (encoded != backend->encoded) {
             backend->encoded = encoded;
             backend->x11.update(bindings);
@@ -137,4 +148,32 @@ namespace etabli {
         return backend->x11.pollEvents();
     }
 
+    void GlobalShortcuts::showDesktop(WindowHandles target) {
+        if (!backend || !backend->x11.root || !target.x11Window) {
+            return;
+        }
+        auto &x11 = backend->x11;
+        constexpr std::string_view name = "_NET_ACTIVE_WINDOW";
+        const auto cookie = xcb_intern_atom(x11.connection.get(), false, name.size(), name.data());
+        const std::unique_ptr<xcb_intern_atom_reply_t, decltype(&std::free)> atom{
+            xcb_intern_atom_reply(x11.connection.get(), cookie, nullptr),
+            std::free};
+        if (!atom) {
+            return;
+        }
+        xcb_client_message_event_t event{};
+        event.response_type = XCB_CLIENT_MESSAGE;
+        event.format = 32;
+        event.window = target.x11Window;
+        event.type = atom->atom;
+        event.data.data32[0] = 2;
+        event.data.data32[1] = x11.activationTime;
+        xcb_send_event(
+            x11.connection.get(),
+            false,
+            x11.root,
+            XCB_EVENT_MASK_SUBSTRUCTURE_REDIRECT | XCB_EVENT_MASK_SUBSTRUCTURE_NOTIFY,
+            reinterpret_cast<const char *>(&event));
+        xcb_flush(x11.connection.get());
+    }
 }

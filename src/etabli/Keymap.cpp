@@ -9,6 +9,11 @@ namespace etabli {
     namespace {
         constexpr ShortcutEntry defaults[]{
             {ShortcutContext::DESKTOP,
+             ShortcutCommand::SHOW_DESKTOP,
+             "show_desktop",
+             "etabli_show_desktop",
+             KeyChord{KeyCode::tab, {.super = true}}},
+            {ShortcutContext::DESKTOP,
              ShortcutCommand::SCREENSHOT,
              "screenshot_print",
              "etabli_screenshot_print",

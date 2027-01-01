@@ -590,7 +590,7 @@ export namespace etabli {
             nullptr, etabli_window_actions_v1_destroy};
         std::unique_ptr<etabli_screenshot_v1, decltype(&etabli_screenshot_v1_destroy)> screenshotProtocol{
             nullptr, etabli_screenshot_v1_destroy};
-        std::array<std::array<unsigned, 3>, 2> screenshotBindings{};
+        std::array<std::array<unsigned, 3>, 3> screenshotBindings{};
         std::string screenshotWindows;
         bool screenshotActivated{};
         bool screenshotWindowsListed{};

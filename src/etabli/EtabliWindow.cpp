@@ -30,7 +30,7 @@ import etabli.app.desktop_settings_window;
 import etabli.app.logout_dialog;
 import etabli.app.session_actions;
 import etabli.app.session_windows;
-import etabli.app.screenshot_shortcuts;
+import etabli.app.global_shortcuts;
 import etabli.screenshot.capture;
 import etabli.screenshot.selection_window;
 import etabli.screenshot.window;
@@ -144,7 +144,7 @@ namespace etabli {
               appearance,
               [this] { return getWorkspace(); },
               [this](const auto &saved) { return getInitialWindowRect(saved); }},
-          screenshotShortcuts{window.handles().system} {
+          globalShortcuts{window.handles().system} {
         const auto configureAppearance = [this](NativeWindow &target) {
             target.setUiDefaultStyle(this->appearance.createStyle());
             target.setUiDefaultFontScale(this->appearance.getFontScale());
@@ -418,7 +418,7 @@ namespace etabli {
             }
 #endif
             updateLogoutDialog();
-            updateScreenshotShortcuts();
+            updateGlobalShortcuts();
             updateScreenshotCapture();
         });
         subscriptions.subscribe(MainLoop::BEFORE_WINDOW_CLOSE, [this](const auto &event) {
@@ -1026,11 +1026,16 @@ namespace etabli {
         openScreenshot({}, std::move(path), result == ScreenshotResult::FAILED);
     }
 
-    void EtabliWindow::updateScreenshotShortcuts() {
-        std::array<std::optional<KeyChord>, 2> bindings;
+    void EtabliWindow::updateGlobalShortcuts() {
+        GlobalShortcuts::Bindings bindings;
         std::size_t slot{};
         for (const auto &entry : Keymap::instance().getEntries()) {
-            if (entry.command == ShortcutCommand::SCREENSHOT && slot < bindings.size()) {
+            if (entry.command == ShortcutCommand::SHOW_DESKTOP && entry.binding) {
+                if (const auto chord = std::get_if<KeyChord>(&*entry.binding)) {
+                    bindings[GlobalShortcuts::desktopSlot] = *chord;
+                }
+            }
+            if (entry.command == ShortcutCommand::SCREENSHOT && slot < GlobalShortcuts::desktopSlot) {
                 if (entry.binding) {
                     if (const auto chord = std::get_if<KeyChord>(&*entry.binding)) {
                         bindings[slot] = *chord;
@@ -1058,10 +1063,18 @@ namespace etabli {
                 window.setScreenshotShortcut(index, code, symbol, mask);
             }
         }
-        if (screenshotShortcuts.poll(bindings) || window.takeScreenshotShortcut()) {
-            if (!(keymapSettings && keymapSettings->isCapturing())) {
-                openScreenshot();
-            }
+        auto activated = globalShortcuts.poll(bindings);
+        const bool desktopActivated = activated.test(GlobalShortcuts::desktopSlot);
+        activated.reset(GlobalShortcuts::desktopSlot);
+        const bool waylandScreenshot = window.takeScreenshotShortcut();
+        if (keymapSettings && keymapSettings->isCapturing()) {
+            return;
+        }
+        if (desktopActivated) {
+            globalShortcuts.showDesktop(window.handles());
+        }
+        if (activated.any() || waylandScreenshot) {
+            openScreenshot();
         }
     }
 

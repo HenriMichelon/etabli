@@ -1,7 +1,7 @@
 module;
 #include <windows.h>
 
-module etabli.app.screenshot_shortcuts;
+module etabli.app.global_shortcuts;
 
 import std;
 import etabli.ui.key_chord;
@@ -9,17 +9,17 @@ import etabli.window_event;
 import etabli.window_handles;
 
 namespace etabli {
-    struct ScreenshotShortcuts::Backend {
+    struct GlobalShortcuts::Backend {
         HWND window{};
-        bool activated{};
-        std::array<std::string, 2> encoded;
-        std::array<std::optional<KeyChord>, 2> fallback;
+        Activations activated;
+        std::array<std::string, desktopSlot + 1> encoded;
+        Bindings fallback;
         HHOOK hook{};
         DWORD pressed{};
         inline static Backend *hookOwner{};
 
         Backend() {
-            constexpr auto name = L"EtabliScreenshotShortcuts";
+            constexpr auto name = L"EtabliGlobalShortcuts";
             const auto instance = GetModuleHandleW(nullptr);
             WNDCLASSW type{};
             type.lpfnWndProc = handleMessage;
@@ -36,8 +36,9 @@ namespace etabli {
                 hookOwner = nullptr;
             }
             if (window) {
-                UnregisterHotKey(window, 1);
-                UnregisterHotKey(window, 2);
+                for (std::size_t slot = 0; slot < fallback.size(); ++slot) {
+                    UnregisterHotKey(window, static_cast<int>(slot + 1));
+                }
                 DestroyWindow(window);
             }
         }
@@ -53,7 +54,9 @@ namespace etabli {
             }
             if (message == WM_HOTKEY) {
                 auto *self = reinterpret_cast<Backend *>(GetWindowLongPtrW(window, GWLP_USERDATA));
-                self->activated = true;
+                if (self && wParam > 0 && wParam <= self->activated.size()) {
+                    self->activated.set(wParam - 1);
+                }
                 return 0;
             }
             return DefWindowProcW(window, message, wParam, lParam);
@@ -83,11 +86,12 @@ namespace etabli {
                 .shift = down(VK_SHIFT),
                 .alt = down(VK_MENU),
                 .super = down(VK_LWIN) || down(VK_RWIN)};
-            for (const auto &chord : state.fallback) {
+            for (std::size_t slot = 0; slot < state.fallback.size(); ++slot) {
+                const auto &chord = state.fallback[slot];
                 if (chord && virtualKey(*chord) == event.vkCode &&
                     modifierMask(chord->modifiers) == modifierMask(modifiers)) {
                     state.pressed = event.vkCode;
-                    state.activated = true;
+                    state.activated.set(slot);
                     return 1;
                 }
             }
@@ -128,17 +132,15 @@ namespace etabli {
         }
     };
 
-    ScreenshotShortcuts::ScreenshotShortcuts(WindowSystem) : backend{std::make_unique<Backend>()} {}
-    ScreenshotShortcuts::~ScreenshotShortcuts() = default;
+    GlobalShortcuts::GlobalShortcuts(WindowSystem) : backend{std::make_unique<Backend>()} {}
+    GlobalShortcuts::~GlobalShortcuts() = default;
 
-    bool ScreenshotShortcuts::poll(
-        const std::array<
-            std::optional<KeyChord>,
-            2> &bindings) {
+    GlobalShortcuts::Activations GlobalShortcuts::poll(const Bindings &bindings) {
         if (!backend->window) {
-            return false;
+            return {};
         }
-        const std::array encoded{encodeChord(bindings[0]), encodeChord(bindings[1])};
+        decltype(backend->encoded) encoded;
+        std::ranges::transform(bindings, encoded.begin(), [](const auto &chord) { return encodeChord(chord); });
         if (encoded != backend->encoded) {
             backend->encoded = encoded;
             backend->fallback = {};
@@ -147,6 +149,10 @@ namespace etabli {
                 if (const auto &chord = bindings[slot]) {
                     const auto key = Backend::virtualKey(*chord);
                     const auto &modifiers = chord->modifiers;
+                    if (slot == desktopSlot && key == VK_TAB && modifiers.super && !modifiers.ctrl &&
+                        !modifiers.shift && !modifiers.alt) {
+                        continue;
+                    }
                     if (key && !RegisterHotKey(
                                    backend->window,
                                    static_cast<int>(slot + 1),
@@ -159,6 +165,16 @@ namespace etabli {
             }
             backend->updateHook();
         }
-        return std::exchange(backend->activated, false);
+        return std::exchange(backend->activated, {});
+    }
+
+    void GlobalShortcuts::showDesktop(WindowHandles target) {
+        const auto window = static_cast<HWND>(target.window);
+        if (window) {
+            if (IsIconic(window)) {
+                ShowWindow(window, SW_RESTORE);
+            }
+            SetForegroundWindow(window);
+        }
     }
 }
