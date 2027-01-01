@@ -17,7 +17,7 @@ The UI's 2D vector rendering is implemented with Vulkan or DirectX 12 through [V
 - **Desktop bar** with access to applications, the clock, and session controls.
 - **File management** for browsing folders, organizing files, and restoring items from the trash.
 - **Desktop customization** with themes and settings for the desktop and its bar.
-- **Optional Wayland session** on Linux with the Établi compositor.
+- **Wayland desktop session** on Linux with the Établi compositor.
 
 ## Edit
 
@@ -43,34 +43,33 @@ CMake downloads additional dependencies during configuration.
 
 ### Linux with LLVM 22
 
-On Debian-based distributions, install the packages for the default build with X11 and Wayland enabled.
+On Debian-based distributions that provide wlroots 0.18 install these packages to build Établi with its Wayland compositor :
 
 ```bash
 sudo apt update
-sudo apt install git cmake ninja-build pkg-config binutils libc6-dev \
-  libpng-dev libjpeg-dev libgtk-3-dev libglib2.0-dev \
-  libx11-dev libxcb1-dev libxcb-render0-dev libxkbcommon-dev \
-  libwayland-dev libwayland-bin wayland-protocols libpolkit-agent-1-dev \ 
-sudo apt install clang-22 clang-tools-22 libc++-22-dev libc++abi-22-dev
+sudo apt install git cmake ninja-build pkg-config binutils \
+    clang-22 clang-tools-22 libc++-22-dev libc++abi-22-dev \
+    libc6-dev libpng-dev libjpeg-dev libglib2.0-dev \
+    libx11-dev libxcb1-dev libxkbcommon-dev \
+    libwayland-dev libwayland-bin wayland-protocols libpolkit-agent-1-dev \
+    libwlroots-0.18-dev libinput-dev libudev-dev libpixman-1-dev \
+    libpango1.0-dev librsvg2-dev libjson-c-dev libdrm-dev
 ```
 
-Install the Vulkan SDK as described above and source its `setup-env.sh` before running CMake. The build uses the SDK's `slangc` to compile shaders.
+The build still uses X11 and XCB libraries for screen capture and window tracking. 
+If your wlroots package was built with XWayland support, also install `libxcb-icccm4-dev` and `libxcb-ewmh-dev`.
 
-For the optional Wayland compositor, install the following packages on distributions that provide [wlroots 0.18](https://packages.debian.org/trixie/libwlroots-0.18-dev).
-
-```bash
-sudo apt install libwlroots-0.18-dev libpango1.0-dev librsvg2-dev libjson-c-dev libdrm-dev libxcb-icccm4-dev 
-``` 
+Run the development build in a nested Établi compositor from an existing Wayland session :
 
 ```bash
 git clone --recurse-submodules https://codeberg.org/HenriMichelon/etabli.git
 cd etabli
 cmake -S . -B build-debug -G Ninja -DCMAKE_BUILD_TYPE=Debug -DCMAKE_C_COMPILER=clang-22 -DCMAKE_CXX_COMPILER=clang++-22
-cmake --build build-debug --parallel 8
-./build-debug/bin/etabli
+cmake --build build-debug --parallel 8 --target etabli-nested
 ```
 
-If you want to install Etabli with his compositor and use it as your desktop environment :
+To install Établi as a desktop session, build and install the release configuration.
+
 ```bash
 cmake -S . -B build-release -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang-22 -DCMAKE_CXX_COMPILER=clang++-22
 cmake --build build-release --parallel 8
@@ -78,8 +77,6 @@ sudo cmake --install build-release --config Release
 ```
 
 ### Windows with MSVC
-
-Install Vulkan SDK 1.4 or later using the download link in [Prerequisites](#prerequisites) before configuring CMake.
 
 Run these commands from the **x64 Native Tools Command Prompt for VS 2022**.
 

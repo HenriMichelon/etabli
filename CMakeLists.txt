@@ -48,6 +48,10 @@ endif ()
 
 #######################################################
 set(USE_SDL3 OFF)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    option(USE_WAYLAND "Enable native Wayland presentation" ON)
+    option(USE_X11 "Enable native X11 presentation via XCB" OFF)
+endif()
 add_subdirectory(${VIREO_RHI_PROJECT_DIR} external_lib_build)
 set(SRC_DIR "${CMAKE_CURRENT_SOURCE_DIR}/src/common")
 set(SHADERS_SRC_DIR "${SRC_DIR}/shaders")
