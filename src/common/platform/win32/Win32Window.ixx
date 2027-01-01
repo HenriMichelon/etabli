@@ -23,30 +23,27 @@ export namespace etabli {
             bool maximized = false,
             WindowSize iconSize = {},
             std::span<const std::uint32_t> iconPixels = {},
-            bool fullscreen = false)
+            bool fullscreen = false,
+            bool desktop = false)
             : width(width),
-              height(height) {
+              height(height),
+              desktop(desktop) {
             const auto titleWide = wideTitle(title);
-            const DWORD style = fullscreen ? WS_POPUP : WS_OVERLAPPEDWINDOW;
+            const auto borderless = fullscreen || desktop;
+            const DWORD style = borderless ? WS_POPUP : WS_OVERLAPPEDWINDOW;
             RECT bounds{0, 0, width, height};
-            if (fullscreen) {
-                const auto monitor = MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY);
-                MONITORINFO info{};
-                info.cbSize = sizeof(info);
-                if (!GetMonitorInfoW(monitor, &info)) {
-                    throw std::runtime_error("Cannot get Win32 fullscreen monitor bounds");
-                }
-                bounds = info.rcMonitor;
+            if (borderless) {
+                bounds = primaryMonitorBounds();
             } else if (!AdjustWindowRectEx(&bounds, style, FALSE, 0)) {
                 throw std::runtime_error("Cannot calculate Win32 window bounds");
             }
             window = CreateWindowExW(
-                0,
+                desktop ? WS_EX_APPWINDOW : 0,
                 MAKEINTRESOURCEW(windowClass()),
                 titleWide.c_str(),
                 style,
-                fullscreen ? bounds.left : CW_USEDEFAULT,
-                fullscreen ? bounds.top : CW_USEDEFAULT,
+                borderless ? bounds.left : CW_USEDEFAULT,
+                borderless ? bounds.top : CW_USEDEFAULT,
                 bounds.right - bounds.left,
                 bounds.bottom - bounds.top,
                 nullptr,
@@ -63,7 +60,18 @@ export namespace etabli {
                     SendMessageW(window, WM_SETICON, ICON_SMALL, reinterpret_cast<LPARAM>(icon));
                 }
             }
-            ShowWindow(window, maximized && !fullscreen ? SW_SHOWMAXIMIZED : SW_SHOWNORMAL);
+            if (desktop) {
+                SetWindowPos(
+                    window,
+                    HWND_BOTTOM,
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+            } else {
+                ShowWindow(window, maximized && !fullscreen ? SW_SHOWMAXIMIZED : SW_SHOWNORMAL);
+            }
         }
 
         ~Win32Window() override {
@@ -260,8 +268,19 @@ export namespace etabli {
         std::exception_ptr callbackError;
         int width;
         int height;
+        bool desktop;
 
         using Type = NativeWindowEvent::Type;
+
+        static RECT primaryMonitorBounds() {
+            const auto monitor = MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY);
+            MONITORINFO info{};
+            info.cbSize = sizeof(info);
+            if (!GetMonitorInfoW(monitor, &info)) {
+                throw std::runtime_error("Cannot get Win32 fullscreen monitor bounds");
+            }
+            return info.rcMonitor;
+        }
 
         static HICON createIcon(
             WindowSize size,
@@ -484,7 +503,15 @@ export namespace etabli {
                         const auto type = message == WM_KEYDOWN || message == WM_SYSKEYDOWN ? Type::keyPressed
                                                                                             : Type::keyReleased;
                         const auto symbol = MapVirtualKeyW(static_cast<UINT>(wParam), MAPVK_VK_TO_CHAR) & 0x7fffffffu;
-                        self->events.push({.type = type, .key = {keyCode(wParam, lParam), modifiers(), symbol}});
+                        const auto keyModifiers = modifiers();
+                        const bool desktopLogout = self->desktop && wParam == VK_TAB && keyModifiers.alt &&
+                                                   !keyModifiers.ctrl && !keyModifiers.shift && !keyModifiers.super;
+                        if (!desktopLogout || type != Type::keyPressed || (lParam & (1L << 30)) == 0) {
+                            self->events.push({.type = type, .key = {keyCode(wParam, lParam), keyModifiers, symbol}});
+                        }
+                        if (desktopLogout) {
+                            return 0;
+                        }
                         break; // Preserve system shortcuts such as Alt+F4.
                     }
                     case WM_SETCURSOR:
@@ -544,6 +571,19 @@ export namespace etabli {
                     case WM_CLOSE:
                         self->events.push({NativeWindowEvent::Type::closeRequested});
                         return 0;
+                    case WM_DISPLAYCHANGE:
+                        if (self->desktop) {
+                            const auto bounds = primaryMonitorBounds();
+                            SetWindowPos(
+                                window,
+                                nullptr,
+                                bounds.left,
+                                bounds.top,
+                                bounds.right - bounds.left,
+                                bounds.bottom - bounds.top,
+                                SWP_NOACTIVATE | SWP_NOZORDER);
+                        }
+                        break;
                     case WM_SIZE: {
                         RECT client{};
                         if (GetClientRect(window, &client) &&

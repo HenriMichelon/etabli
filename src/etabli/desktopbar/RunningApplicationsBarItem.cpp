@@ -60,6 +60,14 @@ namespace etabli {
                 }
             });
         }
+#ifdef _WIN32
+        if (auto watch = watchRunningApplicationForeground(getNativeWindow().handles())) {
+            subscribe(RUNNING_APPLICATION_FOREGROUND_CHANGED, [this, watch = std::move(watch)](const auto &) {
+                lastUpdate = std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now());
+                updateApplications();
+            });
+        }
+#endif
         subscribe(MainLoop::PROCESS, [this](const auto &) {
             const auto &native = getNativeWindow();
             if (native.supportsLayerPopup()) {
@@ -113,10 +121,17 @@ namespace etabli {
             changed = applications != current;
             applications = std::move(current);
             if (applications) {
-                const auto count = applications->size();
-                label = std::vformat(
-                    _T(count == 1 ? "etabli_running_application" : "etabli_running_applications"),
-                    std::make_format_args(count));
+                const auto active = std::ranges::find(*applications, true, &RunningApplication::active);
+                if (active != applications->end()) {
+                    label = limitApplicationLabel(active->name);
+                } else if (std::ranges::any_of(*applications, &RunningApplication::isShell)) {
+                    label = _T("etabli_title");
+                } else {
+                    const auto count = applications->size();
+                    label = std::vformat(
+                        _T(count == 1 ? "etabli_running_application" : "etabli_running_applications"),
+                        std::make_format_args(count));
+                }
             } else {
                 label = _T("etabli_running_applications_unavailable");
             }
@@ -191,7 +206,10 @@ namespace etabli {
             }
             labels.reserve(applications->size());
             for (const auto &application : *applications) {
-                labels.push_back(limitApplicationLabel(application.name));
+                auto label = limitApplicationLabel(application.name);
+                labels.push_back(
+                    application.active ? std::vformat(_T("etabli_session_active_window"), std::make_format_args(label))
+                                       : std::move(label));
             }
         }
         return labels;

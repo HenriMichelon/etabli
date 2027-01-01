@@ -140,8 +140,10 @@ namespace etabli {
         const auto &title = configuration.title;
         const auto [width, height] = configuration.size;
         const auto system = configuration.system;
-        if (configuration.role != NativeWindowRole::TOPLEVEL && system != WindowSystem::wayland) {
-            throw std::invalid_argument("Desktop surfaces require Wayland");
+        const auto desktop = configuration.role == NativeWindowRole::DESKTOP;
+        if (configuration.role != NativeWindowRole::TOPLEVEL && system != WindowSystem::wayland &&
+            !(desktop && system == WindowSystem::win32)) {
+            throw std::invalid_argument("Unsupported window role for this window system");
         }
         if (const auto &surface = configuration.externalSurface) {
 #ifdef USE_WAYLAND
@@ -158,14 +160,8 @@ namespace etabli {
 #ifdef _WIN32
         if (system == WindowSystem::automatic || system == WindowSystem::win32) {
             const auto icon = loadWindowIcon(configuration.iconPath);
-            backend = std::make_unique<Win32Window>(
-                title,
-                width,
-                height,
-                maximized,
-                icon.size,
-                icon.pixels,
-                fullscreen);
+            backend = std::make_unique<
+                Win32Window>(title, width, height, maximized, icon.size, icon.pixels, fullscreen, desktop);
             return;
         }
 #else

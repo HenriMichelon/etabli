@@ -16,9 +16,10 @@ namespace etabli {
         Bindings fallback;
         HHOOK hook{};
         DWORD pressed{};
+        bool desktopSession;
         inline static Backend *hookOwner{};
 
-        Backend() {
+        Backend(bool desktopSession) : desktopSession(desktopSession) {
             constexpr auto name = L"EtabliGlobalShortcuts";
             const auto instance = GetModuleHandleW(nullptr);
             WNDCLASSW type{};
@@ -132,7 +133,10 @@ namespace etabli {
         }
     };
 
-    GlobalShortcuts::GlobalShortcuts(WindowSystem) : backend{std::make_unique<Backend>()} {}
+    GlobalShortcuts::GlobalShortcuts(
+        WindowSystem,
+        bool desktopSession)
+        : backend{std::make_unique<Backend>(desktopSession)} {}
     GlobalShortcuts::~GlobalShortcuts() = default;
 
     GlobalShortcuts::Activations GlobalShortcuts::poll(const Bindings &bindings) {
@@ -151,6 +155,9 @@ namespace etabli {
                     const auto &modifiers = chord->modifiers;
                     if (slot == desktopSlot && key == VK_TAB && modifiers.super && !modifiers.ctrl &&
                         !modifiers.shift && !modifiers.alt) {
+                        if (backend->desktopSession) {
+                            backend->fallback[slot] = chord;
+                        }
                         continue;
                     }
                     if (key && !RegisterHotKey(

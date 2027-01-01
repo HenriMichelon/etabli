@@ -14,6 +14,7 @@ import etabli.ui.event;
 import etabli.ui.floating_window;
 import etabli.window_backend;
 import etabli.window_event;
+import etabli.window_handles;
 
 export namespace etabli {
     struct SessionWindowHost {
@@ -52,7 +53,7 @@ export namespace etabli {
             if (source && source->isAttached() && !source->isClosing() && replace(content, identity, source)) {
                 return;
             }
-            if (configuration.role != NativeWindowRole::DESKTOP) {
+            if (configuration.role != NativeWindowRole::DESKTOP || desktop.handles().system != WindowSystem::wayland) {
                 desktop.addUiWindow(content);
                 return;
             }

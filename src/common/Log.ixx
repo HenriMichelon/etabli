@@ -50,6 +50,7 @@ export namespace etabli {
         //! Minimum level for the log messages
         LogLevel logLevelMin{LogLevel::INFO};
         std::filesystem::path logFilePath{"log.txt"};
+        bool allowFileOpenFailure = false;
     };
 
 #ifndef DISABLE_LOG

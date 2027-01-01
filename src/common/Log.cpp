@@ -22,12 +22,15 @@ namespace etabli {
             loggingStreams->logFile = fopen(loggingConfiguration.logFilePath.c_str(), "w");
 #endif
             if (loggingStreams->logFile == nullptr) {
-                const std::error_code error{errno, std::generic_category()};
-                loggingStreams.reset();
-                throw std::filesystem::filesystem_error(
-                    "Cannot open log file",
-                    loggingConfiguration.logFilePath,
-                    error);
+                if (!loggingConfiguration.allowFileOpenFailure) {
+                    const std::error_code error{errno, std::generic_category()};
+                    loggingStreams.reset();
+                    throw std::filesystem::filesystem_error(
+                        "Cannot open log file",
+                        loggingConfiguration.logFilePath,
+                        error);
+                }
+                loggingStreams->loggingConfiguration.loggingMode &= ~LOGGING_MODE_FILE;
             }
         }
         log("START OF LOG");

@@ -7,7 +7,9 @@ import etabli.window_handles;
 export namespace etabli {
     class GlobalShortcuts {
     public:
-        GlobalShortcuts(WindowSystem system);
+        GlobalShortcuts(
+            WindowSystem system,
+            bool desktopSession);
         ~GlobalShortcuts();
 
         static constexpr std::size_t desktopSlot = 2;

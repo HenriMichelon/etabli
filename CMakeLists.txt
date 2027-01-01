@@ -40,6 +40,11 @@ endforeach()
 
 #######################################################
 if(WIN32)
+    if(CMAKE_INSTALL_PREFIX_INITIALIZED_TO_DEFAULT AND NOT "$ENV{LOCALAPPDATA}" STREQUAL "")
+        file(TO_CMAKE_PATH "$ENV{LOCALAPPDATA}/Etabli" ETABLI_DEFAULT_INSTALL_PREFIX)
+        set(CMAKE_INSTALL_PREFIX "${ETABLI_DEFAULT_INSTALL_PREFIX}" CACHE PATH "Install path prefix" FORCE)
+    endif()
+
     set(DIRECTX_BACKEND ON)
     if(CMAKE_GENERATOR MATCHES "^Visual Studio")
         list(APPEND CMAKE_VS_GLOBALS "EnableStdModules=false")
@@ -52,7 +57,11 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     option(USE_WAYLAND "Enable native Wayland presentation" ON)
     option(USE_X11 "Enable native X11 presentation via XCB" OFF)
 endif()
-add_subdirectory(${VIREO_RHI_PROJECT_DIR} external_lib_build)
+set(ETABLI_BUNDLED_LIBRARY_OPTIONS)
+if(WIN32)
+    set(ETABLI_BUNDLED_LIBRARY_OPTIONS EXCLUDE_FROM_ALL)
+endif()
+add_subdirectory("${VIREO_RHI_PROJECT_DIR}" external_lib_build ${ETABLI_BUNDLED_LIBRARY_OPTIONS})
 set(SRC_DIR "${CMAKE_CURRENT_SOURCE_DIR}/src/common")
 set(SHADERS_SRC_DIR "${SRC_DIR}/shaders")
 set(SHADERS_BUILD_DIR "${CMAKE_CURRENT_BINARY_DIR}/shaders")
@@ -473,7 +482,10 @@ install(DIRECTORY "${ETABLI_LOCALE_DIR}" "${SHADERS_BUILD_DIR}" "${ETABLI_THEME_
 if(WIN32)
     target_link_libraries(etabli PRIVATE shell32 ole32 uuid propsys advapi32 powrprof wtsapi32)
     target_link_libraries(edit PRIVATE shell32 ws2_32)
-    install(FILES $<TARGET_RUNTIME_DLLS:edit> DESTINATION bin CONFIGURATIONS Release)
+    install(FILES $<TARGET_RUNTIME_DLLS:edit> $<TARGET_RUNTIME_DLLS:etabli>
+            DESTINATION bin CONFIGURATIONS Release)
+    install(FILES "${ETABLI_SRC_DIR}/scripts/Set-EtabliShell.ps1"
+            DESTINATION scripts CONFIGURATIONS Release)
     install(CODE [=[
         if(CMAKE_INSTALL_CONFIG_NAME MATCHES "^[Rr]elease$" AND "$ENV{DESTDIR}" STREQUAL "")
             set(ENV{ETABLI_INSTALL_BIN} "${CMAKE_INSTALL_PREFIX}/bin")
@@ -486,13 +498,10 @@ if(WIN32)
                     $shell = New-Object -ComObject WScript.Shell
                     New-Item -ItemType Directory -Force -Path $folder | Out-Null
                     $binPath = [IO.Path]::GetFullPath($env:ETABLI_INSTALL_BIN)
-                    foreach ($application in @(@{Name='Etabli'; Executable='etabli.exe'}, @{Name='Edit'; Executable='edit.exe'})) {
-                        $target = Join-Path $binPath $application.Executable
-                        $shortcut = $shell.CreateShortcut((Join-Path $folder ($application.Name + '.lnk')))
-                        $shortcut.TargetPath = $target
-                        $shortcut.WorkingDirectory = $binPath
-                        $shortcut.Save()
-                    }
+                    $shortcut = $shell.CreateShortcut((Join-Path $folder 'Edit.lnk'))
+                    $shortcut.TargetPath = Join-Path $binPath 'edit.exe'
+                    $shortcut.WorkingDirectory = $binPath
+                    $shortcut.Save()
                 ]==]
                 COMMAND_ERROR_IS_FATAL ANY)
             unset(ENV{ETABLI_INSTALL_BIN})

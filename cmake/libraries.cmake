@@ -6,14 +6,16 @@ include(FetchContent)
 FetchContent_Declare(nlohmann_json
         GIT_REPOSITORY https://github.com/nlohmann/json.git
         GIT_TAG v3.11.3
-        GIT_SHALLOW TRUE)
+        GIT_SHALLOW TRUE
+        ${ETABLI_BUNDLED_LIBRARY_OPTIONS})
 set(JSON_BuildTests OFF CACHE BOOL "" FORCE)
 set(JSON_Install OFF CACHE BOOL "" FORCE)
 
 FetchContent_Declare(harfbuzz
         GIT_REPOSITORY https://github.com/harfbuzz/harfbuzz.git
         GIT_TAG 14.2.1
-        GIT_SHALLOW TRUE)
+        GIT_SHALLOW TRUE
+        ${ETABLI_BUNDLED_LIBRARY_OPTIONS})
 set(HB_HAVE_FREETYPE OFF CACHE BOOL "" FORCE)
 set(HB_HAVE_CORETEXT OFF CACHE BOOL "" FORCE)
 set(HB_BUILD_TESTS OFF CACHE BOOL "" FORCE)
@@ -26,7 +28,8 @@ set(HB_BUILD_GPU OFF CACHE BOOL "" FORCE)
 FetchContent_Declare(icu
         URL https://github.com/unicode-org/icu/releases/download/release-78.3/icu4c-78.3-sources.tgz
         URL_HASH SHA256=3a2e7a47604ba702f345878308e6fefeca612ee895cf4a5f222e7955fabfe0c0
-        DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
+        DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+        ${ETABLI_BUNDLED_LIBRARY_OPTIONS})
 
 message(STATUS "Preparing nlohmann/json with FetchContent")
 FetchContent_MakeAvailable(nlohmann_json)
@@ -44,6 +47,7 @@ FetchContent_Declare(mbedtls
     URL https://github.com/Mbed-TLS/mbedtls/releases/download/mbedtls-3.6.5/mbedtls-3.6.5.tar.bz2
     URL_HASH SHA256=4a11f1777bb95bf4ad96721cac945a26e04bf19f57d905f241fe77ebeddf46d8
     DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+    ${ETABLI_BUNDLED_LIBRARY_OPTIONS}
 )
 block()
     set(CMAKE_POLICY_DEFAULT_CMP0077 NEW)
@@ -58,6 +62,7 @@ endblock()
 FetchContent_Declare(curl
     URL https://curl.se/download/curl-8.17.0.tar.xz
     DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+    ${ETABLI_BUNDLED_LIBRARY_OPTIONS}
 )
 block()
     FetchContent_GetProperties(mbedtls)
@@ -97,6 +102,7 @@ endblock()
 FetchContent_Declare(miniz
     URL https://github.com/richgel999/miniz/archive/refs/tags/3.0.2.tar.gz
     DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+    ${ETABLI_BUNDLED_LIBRARY_OPTIONS}
 )
 block()
     set(CMAKE_POLICY_DEFAULT_CMP0077 NEW)
@@ -126,7 +132,8 @@ function(add_etabli_sqlite application_target)
     FetchContent_Declare(etabli_sqlite
             URL https://sqlite.org/2026/sqlite-amalgamation-3550000.zip
             URL_HASH SHA3_256=d1ae05ff834bde94ce8d795034d3727ea12fae09711b96703539ba580b824214
-            DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
+            DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+            ${ETABLI_BUNDLED_LIBRARY_OPTIONS})
     FetchContent_MakeAvailable(etabli_sqlite)
     add_library(etabli_sqlite STATIC "${etabli_sqlite_SOURCE_DIR}/sqlite3.c")
     target_include_directories(etabli_sqlite SYSTEM PUBLIC "${etabli_sqlite_SOURCE_DIR}")
@@ -158,6 +165,7 @@ function(check_libpng)
             URL https://github.com/madler/zlib/archive/refs/tags/v1.3.1.tar.gz
             URL_HASH SHA256=17e88863f3600672ab49182f217281b6fc4d3c762bde361935e436a95214d05c
             DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+            ${ETABLI_BUNDLED_LIBRARY_OPTIONS}
         )
         FetchContent_MakeAvailable(etabli_zlib)
         add_library(ZLIB::ZLIB ALIAS zlibstatic)
@@ -175,6 +183,7 @@ function(check_libpng)
         URL https://github.com/pnggroup/libpng/archive/refs/tags/v1.6.44.tar.gz
         URL_HASH SHA256=0ef5b633d0c65f780c4fced27ff832998e71478c13b45dfb6e94f23a82f64f7c
         DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+        ${ETABLI_BUNDLED_LIBRARY_OPTIONS}
     )
     FetchContent_MakeAvailable(libpng)
     add_library(PNG::PNG ALIAS png_static)

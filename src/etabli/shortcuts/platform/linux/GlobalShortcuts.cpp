@@ -128,7 +128,9 @@ namespace etabli {
         X11Shortcuts x11;
     };
 
-    GlobalShortcuts::GlobalShortcuts(WindowSystem system) {
+    GlobalShortcuts::GlobalShortcuts(
+        WindowSystem system,
+        bool) {
         if (system == WindowSystem::x11) {
             backend = std::make_unique<Backend>();
         }

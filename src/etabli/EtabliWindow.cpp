@@ -144,7 +144,9 @@ namespace etabli {
               appearance,
               [this] { return getWorkspace(); },
               [this](const auto &saved) { return getInitialWindowRect(saved); }},
-          globalShortcuts{window.handles().system} {
+          globalShortcuts{
+              window.handles().system,
+              mode == SessionMode::LOGIN} {
         const auto configureAppearance = [this](NativeWindow &target) {
             target.setUiDefaultStyle(this->appearance.createStyle());
             target.setUiDefaultFontScale(this->appearance.getFontScale());
@@ -170,7 +172,7 @@ namespace etabli {
             barConfiguration.sessionActions.set(static_cast<std::size_t>(SessionAction::LOGOUT));
         }
         auto barRoot = desktop;
-        if (configuration.role == NativeWindowRole::DESKTOP) {
+        if (configuration.role == NativeWindowRole::DESKTOP && window.handles().system == WindowSystem::wayland) {
             auto barWindowConfiguration = configuration;
             barWindowConfiguration.role = NativeWindowRole::TOP_BAR;
             const auto barHeight = appearance.getLayout().statusBarHeight;
@@ -314,6 +316,14 @@ namespace etabli {
                            : input.windowId == window.id ? &window
                                                          : sessionWindows.find(input.windowId);
             if (!source || input.handled) {
+                return;
+            }
+            if (source == &window && sessionMode == SessionMode::LOGIN &&
+                window.handles().system == WindowSystem::win32 && input.key.code == KeyCode::tab &&
+                input.key.modifiers.alt && !input.key.modifiers.ctrl && !input.key.modifiers.shift &&
+                !input.key.modifiers.super) {
+                ctx().events.push(OPEN_LOGOUT, Rect{});
+                input.handled = true;
                 return;
             }
             if (!barInput &&
@@ -547,7 +557,8 @@ namespace etabli {
     }
 
     void EtabliWindow::requestSessionAction(SessionAction action) {
-        if (sessionMode != SessionMode::APPLICATION && action == SessionAction::LOGOUT) {
+        if (sessionMode != SessionMode::APPLICATION && window.handles().system != WindowSystem::win32 &&
+            action == SessionAction::LOGOUT) {
             ctx().events.push(QUIT);
             return;
         }
