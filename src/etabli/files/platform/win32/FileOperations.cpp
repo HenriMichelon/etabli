@@ -4,6 +4,7 @@ module;
 #endif
 #include <shellapi.h>
 #include <shlobj.h>
+#include <shobjidl.h>
 #include <windows.h>
 
 module etabli.app.file_operations;
@@ -160,6 +161,56 @@ namespace etabli {
         if (reinterpret_cast<std::intptr_t>(result) <= 32) {
             throw std::runtime_error{_T("etabli_launch_failed")};
         }
+    }
+
+    std::vector<FileApplication> listFileApplications(const std::filesystem::path &path) {
+        const auto extension = path.extension();
+        if (extension.empty()) {
+            return {};
+        }
+        constexpr auto message = "etabli_launch_failed";
+        const std::shared_ptr<const char> apartment{initializeShell(message)};
+        IEnumAssocHandlers *rawHandlers{};
+        const auto enumeration = SHAssocEnumHandlers(extension.c_str(), ASSOC_FILTER_NONE, &rawHandlers);
+        if (enumeration == HRESULT_FROM_WIN32(ERROR_NO_ASSOCIATION)) {
+            return {};
+        }
+        checkShellResult(enumeration, message);
+        const std::unique_ptr<IEnumAssocHandlers, decltype(release)> handlers{rawHandlers, release};
+        if (!handlers) {
+            return {};
+        }
+
+        std::vector<FileApplication> applications;
+        IAssocHandler *rawHandler{};
+        ULONG fetched{};
+        HRESULT result{};
+        while ((result = handlers->Next(1, &rawHandler, &fetched)) == S_OK) {
+            const std::shared_ptr<IAssocHandler> handler{rawHandler, [apartment](IAssocHandler *value) {
+                                                             release(value);
+                                                             static_cast<void>(apartment);
+                                                         }};
+            PWSTR rawLabel{};
+            const auto labelResult = handler->GetUIName(&rawLabel);
+            const std::unique_ptr<wchar_t, decltype(freeMemory)> label{rawLabel, freeMemory};
+            if (FAILED(labelResult) || !label || !*label.get()) {
+                continue;
+            }
+            applications.push_back(
+                {fileDisplayName(label.get()), [handler, path] {
+                     IShellItem *rawItem{};
+                     checkShellResult(
+                         SHCreateItemFromParsingName(path.c_str(), nullptr, IID_PPV_ARGS(&rawItem)),
+                         message);
+                     const std::unique_ptr<IShellItem, decltype(release)> item{rawItem, release};
+                     IDataObject *rawData{};
+                     checkShellResult(item->BindToHandler(nullptr, BHID_DataObject, IID_PPV_ARGS(&rawData)), message);
+                     const std::unique_ptr<IDataObject, decltype(release)> data{rawData, release};
+                     checkShellResult(handler->Invoke(data.get()), message);
+                 }});
+        }
+        checkShellResult(result, message);
+        return applications;
     }
 
     std::vector<TrashEntry> listTrash(bool showHiddenFiles) {

@@ -248,6 +248,7 @@
     "etabli_decimal_separator": ",",
     "etabli_open_in_current_window": "Ouvrir le dossier dans la fenêtre courante",
     "etabli_open": "Ouvrir",
+    "etabli_open_with": "Ouvrir avec…",
     "etabli_new_folder": "Nouveau dossier",
     "etabli_rename": "Renommer",
     "etabli_copy": "Copier",

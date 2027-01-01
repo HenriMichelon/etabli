@@ -18,6 +18,12 @@ export namespace etabli {
         std::function<void(TrashAction)> apply;
     };
 
+    struct FileApplication {
+        std::string label;
+        std::function<void()> open;
+    };
+
+    std::vector<FileApplication> listFileApplications(const std::filesystem::path &path);
     std::string fileDisplayName(const std::filesystem::path &path);
     std::string fileTypeDisplayName(const std::filesystem::path &path);
     void openFile(const std::filesystem::path &path);

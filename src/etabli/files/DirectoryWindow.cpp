@@ -15,6 +15,7 @@ import etabli.app.keymap;
 import etabli.app.workbench_window;
 import etabli.ui.icon;
 import etabli.app.events;
+import etabli.app.applications.events;
 import etabli.app.file_operations;
 import etabli.app.theme;
 import etabli.app.window_state_store;
@@ -737,6 +738,25 @@ namespace etabli {
         float y) {
         std::vector<std::pair<Action, std::string>> actions;
         const auto count = getSelectedIndices().size();
+        bool showOpenWith{};
+        std::vector<FileApplication> applications;
+        if (count == 1 && !isVolumeList()) {
+            const auto paths = selectedPaths();
+            if (!paths.empty()) {
+                const auto &path = *paths.begin();
+                std::error_code statusError;
+                showOpenWith = std::filesystem::is_regular_file(path, statusError);
+                if (showOpenWith) {
+                    try {
+                        applications = listFileApplications(path);
+                        std::ranges::stable_sort(applications, {}, &FileApplication::label);
+                    } catch (const std::exception &error) {
+                        ctx().events.push(TOOL_LAUNCH_FAILED, {fileDisplayName(path.filename()), error.what()});
+                        return;
+                    }
+                }
+            }
+        }
         if (count == 1) {
             actions.emplace_back(Action::OPEN, _T("etabli_open"));
         }
@@ -761,14 +781,47 @@ namespace etabli {
         getNativeWindow().addUiWindow(
             std::make_shared<ui::PopupMenu>(
                 Rect{origin.x + x, origin.y + y, 0, 0},
-                [actions](ui::MenuBox &menu) {
+                [actions, showOpenWith, applications = std::move(applications)](ui::MenuBox &menu) {
                     for (const auto &[action, label] : actions) {
                         menu.addItem(label);
+                        if (!showOpenWith || action != Action::OPEN) {
+                            continue;
+                        }
+                        if (applications.empty()) {
+                            const auto index = menu.addItem(_T("etabli_open_with"));
+                            menu.getItem(index)->setEnabled(false);
+                            continue;
+                        }
+
+                        const auto submenu = menu.getParent()->create<ui::MenuBox>(ui::Alignment::NONE);
+                        for (const auto &application : applications) {
+                            submenu->addItem(application.label);
+                        }
+                        menu.addSubmenu(_T("etabli_open_with"), submenu);
+
+                        auto &popup = menu.getWindow();
+                        popup.subscribe(
+                            ui::UIEvent::OnSelectItem,
+                            submenu->id,
+                            [&popup, applications](const EventMessage<ui::UIEventItem> &event) {
+                                const auto application = applications.at(event.payload.index);
+                                popup.close();
+                                try {
+                                    ctx().events.push(SHOW_WAIT_CURSOR);
+                                    application.open();
+                                } catch (const std::exception &error) {
+                                    ctx().events.push(TOOL_LAUNCH_FAILED, {application.label, error.what()});
+                                }
+                            });
                     }
                 },
-                [self = weak_from_this(), actions](int index) {
+                [self = weak_from_this(), actions, showOpenWith](int index) {
+                    if (showOpenWith && index == 1) {
+                        return;
+                    }
                     if (const auto window = self.lock()) {
-                        static_cast<DirectoryWindow &>(*window).runAction(actions.at(index).first);
+                        const auto actionIndex = showOpenWith && index > 1 ? index - 1 : index;
+                        static_cast<DirectoryWindow &>(*window).runAction(actions.at(actionIndex).first);
                     }
                 }));
     }

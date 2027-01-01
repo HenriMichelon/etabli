@@ -70,6 +70,52 @@ namespace etabli {
 
     void openFile(const std::filesystem::path &path) { runFileCommand({"xdg-open", path.string()}, true); }
 
+    std::vector<FileApplication> listFileApplications(const std::filesystem::path &path) {
+        const std::shared_ptr<GFile> file{g_file_new_for_path(path.c_str()), g_object_unref};
+        GError *queryError{};
+        const std::unique_ptr<GFileInfo, decltype(&g_object_unref)> info{
+            g_file_query_info(
+                file.get(),
+                G_FILE_ATTRIBUTE_STANDARD_CONTENT_TYPE,
+                G_FILE_QUERY_INFO_NONE,
+                nullptr,
+                &queryError),
+            g_object_unref};
+        if (!info) {
+            const std::unique_ptr<GError, decltype(&g_error_free)> error{queryError, g_error_free};
+            throw std::runtime_error{error ? error->message : _T("etabli_launch_failed")};
+        }
+        const auto *type = g_file_info_get_content_type(info.get());
+        if (!type) {
+            return {};
+        }
+        const auto freeApplications = [](GList *list) { g_list_free_full(list, g_object_unref); };
+        const std::unique_ptr<GList, decltype(freeApplications)> apps{
+            g_app_info_get_all_for_type(type),
+            freeApplications};
+        std::vector<FileApplication> applications;
+        for (auto *item = apps.get(); item; item = item->next) {
+            auto *app = G_APP_INFO(item->data);
+            const auto *label = g_app_info_get_display_name(app);
+            if (!label || !*label || !g_app_info_should_show(app) ||
+                (!g_app_info_supports_files(app) && !g_app_info_supports_uris(app))) {
+                continue;
+            }
+            const std::shared_ptr<GAppInfo> application{G_APP_INFO(g_object_ref(app)), g_object_unref};
+            applications.push_back(
+                {label, [application, file] {
+                     GList files{};
+                     files.data = file.get();
+                     GError *launchError{};
+                     if (!g_app_info_launch(application.get(), &files, nullptr, &launchError)) {
+                         const std::unique_ptr<GError, decltype(&g_error_free)> error{launchError, g_error_free};
+                         throw std::runtime_error{error ? error->message : _T("etabli_launch_failed")};
+                     }
+                 }});
+        }
+        return applications;
+    }
+
     std::vector<TrashEntry> listTrash(bool showHiddenFiles) {
         std::vector<std::string>
             arguments{"gio", "list", "--print-uris", "--long", "--attributes=trash::deletion-date"};
