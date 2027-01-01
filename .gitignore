@@ -23,3 +23,4 @@
 /shaders/
 /todo.txt
 /log.txt
+/src/common/platform/win32/WindowEvents.cpp

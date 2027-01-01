@@ -37,6 +37,13 @@ export namespace etabli {
         CONFIRM_LOCATION,
         SCREENSHOT,
         SHOW_DESKTOP,
+#ifdef _WIN32
+        SNAP_WINDOW_LEFT,
+        SNAP_WINDOW_RIGHT,
+        MAXIMIZE_WINDOW,
+        MINIMIZE_WINDOW,
+        FULLSCREEN_WINDOW,
+#endif
         TOGGLE_HIDDEN_FILES
     };
     enum class ShortcutUpdate { SAVED, CONFLICT, SAVE_FAILED };

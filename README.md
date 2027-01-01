@@ -24,9 +24,9 @@ The UI uses GPU-accelerated 2D vector rendering with analytic signed distance fi
 | Context | Shortcuts |
 | --- | --- |
 | Desktop | `Super+Tab` Show desktop, `Print Screen` or `Super+Shift+S` Take screenshot |
-| Windows | `Ctrl+W` Close window |
-| Windows shell session | `Win+Tab` Show desktop, `Alt+Tab` Open the logout dialog when Établi is active |
-| Wayland session (Linux) | `Alt+Tab` Next window, `Alt+Shift+Tab` Previous window, `Alt+F4` Close, `Alt+F9` Minimize, `Alt+F10` Toggle maximize, `Alt+F11` Toggle fullscreen |
+| Integrated windows | `Ctrl+W` Close window |
+| Windows shell and Wayland sessions | `Alt+Tab` Next window, `Alt+Shift+Tab` Previous window, `Alt+F4` Close, `Alt+F9` Minimize, `Alt+F10` Toggle maximize, `Alt+F11` Toggle fullscreen |
+| Windows shell session | `Ctrl+Alt+←` / `Ctrl+Alt+→` Snap or restore window |
 | Applications | `Enter` Launch selected app |
 | File browsing | `F5` Refresh, `Ctrl+H` Toggle hidden files, `Alt+←` or `Backspace` Back, `Alt+→` Forward, `Alt+↑` Parent folder |
 | View navigation | `Tab` / `Shift+Tab` or arrow keys Move between items |

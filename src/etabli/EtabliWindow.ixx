@@ -13,6 +13,9 @@ import etabli.app.authentication_dialog;
 #endif
 import etabli.app.applications;
 import etabli.app.desktop_bar;
+#ifdef _WIN32
+import etabli.app.desktop_work_area;
+#endif
 import etabli.app.settings_home_window;
 import etabli.app.session_windows;
 import etabli.app.global_shortcuts;
@@ -82,6 +85,9 @@ export namespace etabli {
         std::unique_ptr<FileChooserPortal> fileChooserPortal;
 #endif
         std::shared_ptr<DesktopBar> desktopBar;
+#ifdef _WIN32
+        std::optional<DesktopWorkArea> desktopWorkArea;
+#endif
         std::vector<StorageDevice> disks;
         std::map<std::string, bool> volumeVisibility;
         std::shared_ptr<ui::Panel> desktopIcons;
@@ -191,6 +197,9 @@ export namespace etabli {
             std::optional<WindowState> restoredState = {},
             const SettingsWindowSource &source = {});
         void pollDisplaySettings();
+#ifdef _WIN32
+        void updateDesktopWorkArea();
+#endif
         WindowState getDisplaySettingsWindowState() const;
         WindowState getInputSettingsWindowState() const;
         void openSessionActionsSettings(std::optional<WindowState> restoredState = {});

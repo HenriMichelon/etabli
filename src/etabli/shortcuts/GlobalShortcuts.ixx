@@ -13,7 +13,12 @@ export namespace etabli {
         ~GlobalShortcuts();
 
         static constexpr std::size_t desktopSlot = 2;
+#ifdef _WIN32
+        static constexpr std::size_t firstWindowSlot = desktopSlot + 1;
+        using Bindings = std::array<std::optional<KeyChord>, firstWindowSlot + 5>;
+#else
         using Bindings = std::array<std::optional<KeyChord>, desktopSlot + 1>;
+#endif
         using Activations = std::bitset<Bindings{}.size()>;
 
         Activations poll(const Bindings &bindings);

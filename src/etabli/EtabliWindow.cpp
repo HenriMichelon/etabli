@@ -31,6 +31,10 @@ import etabli.app.logout_dialog;
 import etabli.app.session_actions;
 import etabli.app.session_windows;
 import etabli.app.global_shortcuts;
+#ifdef _WIN32
+import etabli.app.desktop_work_area;
+import etabli.app.window_manager;
+#endif
 import etabli.screenshot.capture;
 import etabli.screenshot.selection_window;
 import etabli.screenshot.window;
@@ -192,6 +196,12 @@ namespace etabli {
             barConfiguration,
             sessionMode == SessionMode::NESTED);
         if (sessionMode == SessionMode::LOGIN) {
+#ifdef _WIN32
+            if (window.handles().system == WindowSystem::win32) {
+                desktopWorkArea.emplace(window.handles());
+                updateDesktopWorkArea();
+            }
+#endif
             SessionActionSelection available;
             available.set(static_cast<std::size_t>(SessionAction::LOGOUT));
             desktopBar->setAvailableSessionActions(available);
@@ -318,14 +328,6 @@ namespace etabli {
             if (!source || input.handled) {
                 return;
             }
-            if (source == &window && sessionMode == SessionMode::LOGIN &&
-                window.handles().system == WindowSystem::win32 && input.key.code == KeyCode::tab &&
-                input.key.modifiers.alt && !input.key.modifiers.ctrl && !input.key.modifiers.shift &&
-                !input.key.modifiers.super) {
-                ctx().events.push(OPEN_LOGOUT, Rect{});
-                input.handled = true;
-                return;
-            }
             if (!barInput &&
                 (capturedKeys.contains(input.key.code) || (keymapSettings && keymapSettings->capture(input.key)))) {
                 capturedKeys.insert(input.key.code);
@@ -401,6 +403,9 @@ namespace etabli {
             subscriptions.subscribe(MainLoop::PROCESS, [this](const auto &) { pollDisplaySettings(); });
         }
         subscriptions.subscribe(MainLoop::PROCESS, [this](const auto &) {
+#ifdef _WIN32
+            updateDesktopWorkArea();
+#endif
 #ifdef ETABLI_SESSION_LOCK
             if (sessionMode == SessionMode::LOGIN) {
                 const auto now = std::chrono::steady_clock::now();
@@ -1039,8 +1044,32 @@ namespace etabli {
 
     void EtabliWindow::updateGlobalShortcuts() {
         GlobalShortcuts::Bindings bindings;
+#ifdef _WIN32
+        constexpr std::pair<ShortcutCommand, WindowCommand> windowCommands[]{
+            {ShortcutCommand::SNAP_WINDOW_LEFT, WindowCommand::SNAP_LEFT},
+            {ShortcutCommand::SNAP_WINDOW_RIGHT, WindowCommand::SNAP_RIGHT},
+            {ShortcutCommand::MAXIMIZE_WINDOW, WindowCommand::MAXIMIZE},
+            {ShortcutCommand::MINIMIZE_WINDOW, WindowCommand::MINIMIZE},
+            {ShortcutCommand::FULLSCREEN_WINDOW, WindowCommand::FULLSCREEN},
+        };
+        static_assert(
+            GlobalShortcuts::firstWindowSlot + std::size(windowCommands) == GlobalShortcuts::Bindings{}.size());
+        const auto manageWindows = sessionMode == SessionMode::LOGIN && window.handles().system == WindowSystem::win32;
+#endif
         std::size_t slot{};
         for (const auto &entry : Keymap::instance().getEntries()) {
+#ifdef _WIN32
+            if (manageWindows && entry.binding) {
+                const auto command = std::ranges::find_if(windowCommands, [&entry](const auto &candidate) {
+                    return candidate.first == entry.command;
+                });
+                if (command != std::end(windowCommands)) {
+                    if (const auto chord = std::get_if<KeyChord>(&*entry.binding)) {
+                        bindings[GlobalShortcuts::firstWindowSlot + (command - std::begin(windowCommands))] = *chord;
+                    }
+                }
+            }
+#endif
             if (entry.command == ShortcutCommand::SHOW_DESKTOP && entry.binding) {
                 if (const auto chord = std::get_if<KeyChord>(&*entry.binding)) {
                     bindings[GlobalShortcuts::desktopSlot] = *chord;
@@ -1059,7 +1088,7 @@ namespace etabli {
             bindings = {};
         }
         if (window.handles().system == WindowSystem::wayland) {
-            for (std::size_t index = 0; index < bindings.size(); ++index) {
+            for (std::size_t index = 0; index <= GlobalShortcuts::desktopSlot; ++index) {
                 unsigned code{};
                 char32_t symbol{};
                 unsigned mask{};
@@ -1084,6 +1113,17 @@ namespace etabli {
         if (desktopActivated) {
             globalShortcuts.showDesktop(window.handles());
         }
+#ifdef _WIN32
+        for (std::size_t index = 0; index < std::size(windowCommands); ++index) {
+            const auto shortcut = GlobalShortcuts::firstWindowSlot + index;
+            if (activated.test(shortcut)) {
+                if (manageWindows) {
+                    ctx().events.push(MANAGE_FOREGROUND_WINDOW, windowCommands[index].second);
+                }
+                activated.reset(shortcut);
+            }
+        }
+#endif
         if (activated.any() || waylandScreenshot) {
             openScreenshot();
         }
@@ -1363,6 +1403,20 @@ namespace etabli {
         }
         sessionWindows.activate(inputSettings);
     }
+
+#ifdef _WIN32
+    void EtabliWindow::updateDesktopWorkArea() {
+        if (!desktopWorkArea) {
+            return;
+        }
+        const auto height = window.getClientSize().height;
+        const auto canvasHeight = desktop->getHeight();
+        if (height > 0 && canvasHeight > 0.0f) {
+            const auto barHeight = std::clamp(appearance.getLayout().statusBarHeight / canvasHeight, 0.0f, 1.0f);
+            desktopWorkArea->update(static_cast<int>(std::ceil(height * barHeight)));
+        }
+    }
+#endif
 
     void EtabliWindow::pollDisplaySettings() {
         const auto now = std::chrono::steady_clock::now();

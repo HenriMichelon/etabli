@@ -72,13 +72,15 @@ include(cmake/shaders.cmake)
 file(GLOB_RECURSE ETABLI_SOURCES CONFIGURE_DEPENDS "${SRC_DIR}/*.cpp")
 list(FILTER ETABLI_SOURCES EXCLUDE REGEX "/platform/[^/]+/Main[.]cpp$")
 list(FILTER ETABLI_SOURCES EXCLUDE REGEX "/platform/[^/]+/(DirectoryWatcher|ProcessRunner|RunningApplications|ToolLauncher)[.]cpp$")
+list(FILTER ETABLI_SOURCES EXCLUDE REGEX "/platform/win32/WindowEvents[.]cpp$")
 list(FILTER ETABLI_SOURCES EXCLUDE REGEX "/ui/")
 if(WIN32)
     list(APPEND ETABLI_SOURCES
             "${SRC_DIR}/platform/win32/DirectoryWatcher.cpp"
             "${SRC_DIR}/platform/win32/ProcessRunner.cpp"
             "${SRC_DIR}/platform/win32/RunningApplications.cpp"
-            "${SRC_DIR}/platform/win32/ToolLauncher.cpp")
+            "${SRC_DIR}/platform/win32/ToolLauncher.cpp"
+            "${SRC_DIR}/platform/win32/WindowEvents.cpp")
 else()
     list(APPEND ETABLI_SOURCES
             "${SRC_DIR}/platform/linux/DirectoryWatcher.cpp"
@@ -90,7 +92,9 @@ file(GLOB_RECURSE ETABLI_MODULES CONFIGURE_DEPENDS "${SRC_DIR}/*.ixx")
 list(FILTER ETABLI_MODULES EXCLUDE REGEX "/platform/")
 list(FILTER ETABLI_MODULES EXCLUDE REGEX "/ui/")
 if(WIN32)
-    list(APPEND ETABLI_MODULES "${SRC_DIR}/platform/win32/ShellIcon.ixx")
+    list(APPEND ETABLI_MODULES
+            "${SRC_DIR}/platform/win32/ShellIcon.ixx"
+            "${SRC_DIR}/platform/win32/WindowEvents.ixx")
 endif()
 file(GLOB_RECURSE ETABLI_SHADERS CONFIGURE_DEPENDS "${SHADERS_SRC_DIR}/*.slang")
 add_shaders(etabli_shaders "${SHADERS_BUILD_DIR}" "${SHADERS_SRC_DIR}" ${ETABLI_SHADERS})
@@ -208,6 +212,7 @@ function(etabli_add_application target source_dir resource_file)
         list(FILTER modules EXCLUDE REGEX "/platform/linux/")
     else()
         list(FILTER sources EXCLUDE REGEX "/(files/)?platform/win32/")
+        list(FILTER modules EXCLUDE REGEX "/platform/win32/")
     endif()
     if(WIN32)
         set_source_files_properties("${source_dir}/${resource_file}" PROPERTIES

@@ -12,7 +12,7 @@ namespace etabli {
     struct GlobalShortcuts::Backend {
         HWND window{};
         Activations activated;
-        std::array<std::string, desktopSlot + 1> encoded;
+        std::array<std::string, Bindings{}.size()> encoded;
         Bindings fallback;
         HHOOK hook{};
         DWORD pressed{};
@@ -93,10 +93,25 @@ namespace etabli {
                     modifierMask(chord->modifiers) == modifierMask(modifiers)) {
                     state.pressed = event.vkCode;
                     state.activated.set(slot);
+                    if (slot == desktopSlot && isShowDesktopChord(event.vkCode, modifiers)) {
+                        constexpr WORD unassignedKey = 0xe8;
+                        INPUT mask[2]{};
+                        mask[0].type = INPUT_KEYBOARD;
+                        mask[0].ki.wVk = unassignedKey;
+                        mask[1] = mask[0];
+                        mask[1].ki.dwFlags = KEYEVENTF_KEYUP;
+                        SendInput(2, mask, sizeof(INPUT));
+                    }
                     return 1;
                 }
             }
             return CallNextHookEx(nullptr, code, message, data);
+        }
+
+        static bool isShowDesktopChord(
+            UINT key,
+            const KeyModifiers &modifiers) {
+            return key == VK_TAB && modifiers.super && !modifiers.ctrl && !modifiers.shift && !modifiers.alt;
         }
 
         void updateHook() {
@@ -116,8 +131,19 @@ namespace etabli {
 
         static UINT virtualKey(const KeyChord &chord) {
             if (const auto code = std::get_if<KeyCode>(&chord.key)) {
-                if (*code == KeyCode::printScreen) {
+                switch (*code) {
+                case KeyCode::printScreen:
                     return VK_SNAPSHOT;
+                case KeyCode::left:
+                    return VK_LEFT;
+                case KeyCode::right:
+                    return VK_RIGHT;
+                case KeyCode::up:
+                    return VK_UP;
+                case KeyCode::down:
+                    return VK_DOWN;
+                default:
+                    break;
                 }
                 for (UINT key = 1; key < 255; ++key) {
                     const auto scan = MapVirtualKeyW(key, MAPVK_VK_TO_VSC_EX);
@@ -153,8 +179,7 @@ namespace etabli {
                 if (const auto &chord = bindings[slot]) {
                     const auto key = Backend::virtualKey(*chord);
                     const auto &modifiers = chord->modifiers;
-                    if (slot == desktopSlot && key == VK_TAB && modifiers.super && !modifiers.ctrl &&
-                        !modifiers.shift && !modifiers.alt) {
+                    if (slot == desktopSlot && Backend::isShowDesktopChord(key, modifiers)) {
                         if (backend->desktopSession) {
                             backend->fallback[slot] = chord;
                         }

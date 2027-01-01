@@ -16,6 +16,7 @@ import etabli.log;
 import etabli.native_window;
 #ifdef _WIN32
 import etabli.app.applications.events;
+import etabli.app.window_manager;
 import etabli.event_manager;
 import etabli.preferences_store;
 #endif
@@ -170,6 +171,12 @@ int etabliMain(
 
         std::unique_ptr<etabli::theme::Theme> nextTheme;
         {
+#ifdef _WIN32
+            std::optional<etabli::WindowManager> windowManager;
+            if (sessionMode == etabli::SessionMode::LOGIN) {
+                windowManager.emplace();
+            }
+#endif
             etabli::Etabli application{configuration, *theme, sessionMode};
 #ifdef _WIN32
             if (const auto error = std::exchange(shellRuntimeError, {})) {

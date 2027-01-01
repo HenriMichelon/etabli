@@ -1,7 +1,7 @@
 module;
 #include <windows.h>
+#include <wtypes.h>
 
-#include <dwmapi.h>
 #include <initguid.h>
 #include <propkey.h>
 #include <propsys.h>
@@ -15,6 +15,7 @@ import std;
 import etabli.context;
 import etabli.event_manager;
 import etabli.geometry_2d;
+import etabli.platform.win32.window_events;
 import etabli.window_handles;
 
 namespace etabli {
@@ -125,12 +126,7 @@ namespace etabli {
             try {
                 const auto styles = GetWindowLongPtrW(window, GWL_EXSTYLE);
                 const auto forced = (styles & WS_EX_APPWINDOW) != 0;
-                if (window == state.excluded || !IsWindowVisible(window) || window == GetShellWindow() ||
-                    (!forced && ((styles & WS_EX_TOOLWINDOW) != 0 || GetWindow(window, GW_OWNER)))) {
-                    return TRUE;
-                }
-                DWORD cloaked{};
-                if (SUCCEEDED(DwmGetWindowAttribute(window, DWMWA_CLOAKED, &cloaked, sizeof(cloaked))) && cloaked) {
+                if (window == state.excluded || !isApplicationWindow(reinterpret_cast<std::uintptr_t>(window))) {
                     return TRUE;
                 }
 
@@ -340,12 +336,13 @@ namespace etabli {
             applications.push_back(
                 {utf8(id),
                  utf8(target.name),
-                 [window = target.window](std::uint32_t) {
-                     if (IsIconic(window)) {
-                         ShowWindowAsync(window, SW_RESTORE);
+                 [window = target.window, managed = shellWindow && target.window != sourceWindow](std::uint32_t) {
+                     const auto id = reinterpret_cast<std::uintptr_t>(window);
+                     if (managed) {
+                         ctx().events.push(ACTIVATE_EXTERNAL_WINDOW, id);
+                     } else {
+                         activateExternalWindow(id);
                      }
-                     const auto popup = GetLastActivePopup(window);
-                     SetForegroundWindow(popup && IsWindowVisible(popup) ? popup : window);
                  },
                  target.window == state.foreground,
                  shellWindow && target.window == sourceWindow});

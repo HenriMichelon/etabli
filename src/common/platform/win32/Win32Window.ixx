@@ -504,14 +504,7 @@ export namespace etabli {
                                                                                             : Type::keyReleased;
                         const auto symbol = MapVirtualKeyW(static_cast<UINT>(wParam), MAPVK_VK_TO_CHAR) & 0x7fffffffu;
                         const auto keyModifiers = modifiers();
-                        const bool desktopLogout = self->desktop && wParam == VK_TAB && keyModifiers.alt &&
-                                                   !keyModifiers.ctrl && !keyModifiers.shift && !keyModifiers.super;
-                        if (!desktopLogout || type != Type::keyPressed || (lParam & (1L << 30)) == 0) {
-                            self->events.push({.type = type, .key = {keyCode(wParam, lParam), keyModifiers, symbol}});
-                        }
-                        if (desktopLogout) {
-                            return 0;
-                        }
+                        self->events.push({.type = type, .key = {keyCode(wParam, lParam), keyModifiers, symbol}});
                         break; // Preserve system shortcuts such as Alt+F4.
                     }
                     case WM_SETCURSOR:
