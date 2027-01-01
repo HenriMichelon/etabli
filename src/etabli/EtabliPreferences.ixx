@@ -18,6 +18,13 @@ export namespace etabli {
             const std::map<
                 std::string,
                 std::string> &shortcuts) const;
+        std::map<
+            std::string,
+            bool>
+        getVolumeVisibility() const;
+        void setVolumeVisibility(
+            const std::string &id,
+            bool visible) const;
         PreferencesStore getFileChooserStore() const;
 
     private:

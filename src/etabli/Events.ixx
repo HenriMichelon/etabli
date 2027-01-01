@@ -37,6 +37,8 @@ export namespace etabli {
     inline constexpr Event<> LANGUAGE_CHANGE_FAILED{};
     inline constexpr Event<> OPEN_DATE_TIME_SETTINGS{};
     inline constexpr Event<SettingsWindowSource> OPEN_DESKTOP_BAR_SETTINGS{};
+    inline constexpr Event<SettingsWindowSource> OPEN_VOLUMES_SETTINGS{};
+    inline constexpr Event<std::pair<std::string, bool>> VOLUME_VISIBILITY_CHANGED{};
     inline constexpr Event<SettingsWindowSource> OPEN_DISPLAY_SETTINGS{};
     inline constexpr Event<SettingsWindowSource> OPEN_INPUT_SETTINGS{};
     inline constexpr Event<SettingsWindowSource> OPEN_HARDWARE_SETTINGS{};

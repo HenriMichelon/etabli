@@ -21,7 +21,7 @@ export namespace etabli::ui {
     class DesktopIcon final : public Box {
     public:
         inline static const Event<> ACTIVATED;
-        inline static const Event<> SECONDARY_ACTIVATED;
+        inline static const Event<Point2D> SECONDARY_ACTIVATED;
         inline static const Event<> POSITION_COMMITTED;
 
         enum class Presentation { DESKTOP, BUTTON, ICON_ONLY };
@@ -189,7 +189,7 @@ export namespace etabli::ui {
                 if (!pressed || !isEnabled() || !isVisible() || !getRect().contains(x, y)) {
                     return false;
                 }
-                ctx().events.push(SECONDARY_ACTIVATED, id);
+                ctx().events.push(SECONDARY_ACTIVATED, {x, y}, id);
                 return true;
             }
             if (button != MouseButton::left || !isPushed()) {

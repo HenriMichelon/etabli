@@ -30,16 +30,45 @@ namespace etabli {
         bool displaySettingsAvailable,
         const theme::Theme &appearance,
         bool managedIdleAvailable)
-        : DesktopSettingsHomeWindow{workspace, rect, listView, zoom, showHiddenFiles, displaySettingsAvailable,
-                                    appearance, managedIdleAvailable, false} {}
+        : DesktopSettingsHomeWindow{
+              workspace,
+              rect,
+              listView,
+              zoom,
+              showHiddenFiles,
+              displaySettingsAvailable,
+              appearance,
+              managedIdleAvailable,
+              false} {}
 
     DesktopSettingsHomeWindow::DesktopSettingsHomeWindow(
-        Rect workspace, Rect rect, bool listView, float zoom, bool showHiddenFiles, const theme::Theme &appearance)
-        : DesktopSettingsHomeWindow{workspace, rect, listView, zoom, showHiddenFiles, false, appearance, true, true} {}
+        Rect workspace,
+        Rect rect,
+        bool listView,
+        float zoom,
+        bool showHiddenFiles,
+        const theme::Theme &appearance)
+        : DesktopSettingsHomeWindow{
+              workspace,
+              rect,
+              listView,
+              zoom,
+              showHiddenFiles,
+              false,
+              appearance,
+              true,
+              true} {}
 
     DesktopSettingsHomeWindow::DesktopSettingsHomeWindow(
-        Rect workspace, Rect rect, bool listView, float zoom, bool showHiddenFiles, bool displaySettingsAvailable,
-        const theme::Theme &appearance, bool managedIdleAvailable, bool hardware)
+        Rect workspace,
+        Rect rect,
+        bool listView,
+        float zoom,
+        bool showHiddenFiles,
+        bool displaySettingsAvailable,
+        const theme::Theme &appearance,
+        bool managedIdleAvailable,
+        bool hardware)
         : WorkbenchWindow{
               ui::FloatingWindowConfiguration{
                   .title = _T(hardware ? "etabli_hardware_settings" : "etabli_desktop_settings"),
@@ -110,6 +139,7 @@ namespace etabli {
                 _T("etabli_desktop_bar_settings"),
                 appearance.getDesktopBarSettingsIcon(),
                 &OPEN_DESKTOP_BAR_SETTINGS},
+            Entry{_T("etabli_volumes_settings"), "etabli-disk.svg", &OPEN_VOLUMES_SETTINGS},
             Entry{_T("etabli_display_settings"), appearance.getDisplaySettingsIcon(), &OPEN_DISPLAY_SETTINGS},
             Entry{
                 _T("etabli_lock_screen_settings"),
@@ -122,6 +152,7 @@ namespace etabli {
         for (const auto &entry : candidates) {
             const bool available = hardware ? (entry.open == &OPEN_POWER_SETTINGS || entry.open == &OPEN_INPUT_SETTINGS)
                                             : entry.open == &OPEN_DESKTOP_BAR_SETTINGS ||
+                                                  entry.open == &OPEN_VOLUMES_SETTINGS ||
                                                   (entry.open == &OPEN_DISPLAY_SETTINGS && displaySettingsAvailable) ||
                                                   (entry.open == &OPEN_LOCK_SCREEN_SETTINGS && managedIdleAvailable);
             if (available && matchesNameFilter(entry.label)) {

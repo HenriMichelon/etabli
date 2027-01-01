@@ -10,6 +10,7 @@ namespace etabli {
     DesktopWindow::DesktopWindow(const Rect &rect) : ui::Window{rect} {}
 
     void DesktopWindow::addNavigationIcon(const std::shared_ptr<ui::DesktopIcon> &icon) {
+        std::erase_if(navigationIcons, [](const auto &candidate) { return candidate.expired(); });
         navigationIcons.push_back(icon);
     }
 

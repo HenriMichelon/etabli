@@ -51,6 +51,7 @@ export namespace etabli {
         enum class Type {
             closeRequested,
             resized,
+            storageChanged,
             keyPressed,
             keyReleased,
             textInput,

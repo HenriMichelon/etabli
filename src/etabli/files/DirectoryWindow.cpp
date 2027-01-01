@@ -216,7 +216,7 @@ namespace etabli {
 
     void DirectoryWindow::watchDirectory() {
         watcher.reset();
-        if (!isVolumeList()) {
+        if (!isVolumeList() && isVolumeAvailable()) {
             try {
                 watcher = std::make_unique<DirectoryWatcher>(
                     history[historyIndex],
@@ -436,12 +436,38 @@ namespace etabli {
         }
     }
 
+    void DirectoryWindow::setAvailableVolumeRoots(std::vector<std::filesystem::path> paths) {
+        if (availableVolumeRoots && *availableVolumeRoots == paths) {
+            return;
+        }
+        const auto wasAvailable = isVolumeAvailable();
+        availableVolumeRoots = std::move(paths);
+        if (isVolumeList() || wasAvailable != isVolumeAvailable()) {
+            watchDirectory();
+            refresh();
+        }
+    }
+
+    bool DirectoryWindow::isVolumeAvailable() const {
+        return !availableVolumeRoots ||
+               (!availableVolumeRoots->empty() &&
+                (isVolumeList() || std::ranges::any_of(*availableVolumeRoots, [&](const auto &root) {
+                     const auto relative = history[historyIndex].lexically_relative(root);
+                     return !relative.empty() && *relative.begin() != "..";
+                 })));
+    }
+
     void DirectoryWindow::refresh() {
         const auto selected = selectedPaths();
         directoryEntries.clear();
         std::error_code error;
+        if (!isVolumeAvailable()) {
+            presentEntries({});
+            showStatus(_T("etabli_volume_unavailable"));
+            return;
+        }
         if (isVolumeList()) {
-            for (const auto &root : roots) {
+            for (const auto &root : availableVolumeRoots ? *availableVolumeRoots : roots) {
                 directoryEntries.push_back({root, true});
             }
         } else {
@@ -614,6 +640,9 @@ namespace etabli {
     }
 
     void DirectoryWindow::runAction(Action action) {
+        if (!isVolumeAvailable()) {
+            return;
+        }
         const auto paths = selectedPaths();
         if (action == Action::OPEN) {
             if (paths.size() == 1) {

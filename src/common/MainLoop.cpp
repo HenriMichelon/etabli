@@ -127,6 +127,9 @@ namespace etabli {
         case Type::closeRequested:
             events.pushFrom(window.id, WindowEvent::CLOSE_REQUESTED);
             return false;
+        case Type::storageChanged:
+            events.pushFrom(window.id, WindowEvent::STORAGE_CHANGED);
+            break;
         case Type::resized:
             events.pushFrom(window.id, WindowEvent::RESIZED, {event.width, event.height});
             break;

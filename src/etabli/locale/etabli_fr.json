@@ -1,4 +1,9 @@
 {
+    "etabli_volumes_settings": "Volumes et disques",
+    "etabli_system_filesystem": "Système de fichiers",
+    "etabli_hide_volume": "Masquer du bureau",
+    "etabli_volume_unavailable": "Le volume est indisponible.",
+    "etabli_open_volume_failed": "Impossible d’ouvrir le volume",
     "etabli_authentication": "Authentification requise",
     "etabli_authentication_choose_account": "Choisir un compte",
     "etabli_authentication_retry": "Réessayer",

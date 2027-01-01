@@ -40,6 +40,7 @@ export namespace etabli {
 
         static WindowStateKey nativeGeometryKey(const WindowStateKey &key);
         void saveState();
+        void setAvailableVolumeRoots(std::vector<std::filesystem::path> paths);
         const std::array<
             float,
             4> &
@@ -67,6 +68,7 @@ export namespace etabli {
         std::optional<std::filesystem::path> initialDirectory;
         std::optional<WindowState> initialState;
         std::vector<std::filesystem::path> roots;
+        std::optional<std::vector<std::filesystem::path>> availableVolumeRoots;
         std::vector<std::filesystem::path> history;
         std::size_t historyIndex{};
         Rect lastSavedWindowRect;
@@ -91,6 +93,7 @@ export namespace etabli {
         void activate(
             const std::filesystem::path &path,
             Activation activation = Activation::OPEN);
+        bool isVolumeAvailable() const;
         void refresh();
         void presentEntries(const std::set<std::filesystem::path> &selected);
         void showEntries(const std::set<std::filesystem::path> &selected);

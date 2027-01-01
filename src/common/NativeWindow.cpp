@@ -336,6 +336,8 @@ namespace etabli {
         case Type::mouseScrolled:
             inputModifiers = event.mouse.modifiers;
             break;
+        case Type::storageChanged:
+            return false;
         case Type::textInput:
         case Type::closeRequested:
             break;

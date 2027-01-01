@@ -75,5 +75,32 @@ namespace etabli {
         });
     }
 
+    std::map<
+        std::string,
+        bool>
+    EtabliPreferences::getVolumeVisibility() const {
+        const auto document = store.load();
+        const auto values = document.getRoot()["volumeVisibility"];
+        std::map<std::string, bool> visibility;
+        if (values.isObject()) {
+            for (const auto &id : values.getKeys()) {
+                visibility.emplace(id, values[id].getBoolean());
+            }
+        }
+        return visibility;
+    }
+
+    void EtabliPreferences::setVolumeVisibility(
+        const std::string &id,
+        bool visible) const {
+        store.update([&](const JsonValue &root) {
+            auto values = root["volumeVisibility"];
+            if (!values.isObject()) {
+                values = root.setObject("volumeVisibility");
+            }
+            values.set(id, visible);
+        });
+    }
+
     PreferencesStore EtabliPreferences::getFileChooserStore() const { return store; }
 }

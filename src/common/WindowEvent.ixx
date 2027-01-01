@@ -99,6 +99,7 @@ export namespace etabli {
     struct WindowEvent {
         inline static const Event<> CLOSE_REQUESTED;
         inline static const Event<WindowSize> RESIZED;
+        inline static const Event<> STORAGE_CHANGED;
     };
 
     struct KeyEvent {

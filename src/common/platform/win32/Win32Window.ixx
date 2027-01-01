@@ -536,6 +536,9 @@ export namespace etabli {
                              .mouse = mouseEvent(window, message, wParam, lParam)});
                         return message == WM_XBUTTONDOWN || message == WM_XBUTTONUP ? TRUE : 0;
                     }
+                    case WM_DEVICECHANGE:
+                        self->events.push({Type::storageChanged});
+                        break;
                     case WM_CLOSE:
                         self->events.push({NativeWindowEvent::Type::closeRequested});
                         return 0;

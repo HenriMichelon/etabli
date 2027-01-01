@@ -47,6 +47,9 @@ import etabli.app.directory_window;
 import etabli.app.trash_window;
 import etabli.app.file_operations;
 import etabli.app.storage_devices;
+import etabli.app.preferences;
+import etabli.app.volumes_settings_window;
+import etabli.ui.menu;
 import etabli.app.window_state_store;
 import etabli.main_loop;
 import etabli.platform.wayland.display_settings;
@@ -193,6 +196,7 @@ namespace etabli {
         }
 
         disks = getStorageDevices();
+        volumeVisibility = EtabliPreferences{}.getVolumeVisibility();
         homeDirectory = getHomeDirectory();
         createDesktopIcons();
         window.activateUiWindow(desktop);
@@ -239,6 +243,40 @@ namespace etabli {
         subscriptions.subscribe(OPEN_LOCK_SCREEN_SETTINGS, [this](const auto &event) {
             openIdleSettings(lockScreenSettings, {"lock_screen_settings", ""}, {}, event.payload);
         });
+        subscriptions.subscribe(OPEN_VOLUMES_SETTINGS, [this](const auto &event) {
+            openVolumesSettings({}, event.payload);
+        });
+        subscriptions.subscribe(VOLUME_VISIBILITY_CHANGED, [this](const auto &event) {
+            const auto &[id, visible] = event.payload;
+            const auto disk = std::ranges::find(disks, id, &StorageDevice::id);
+            if (disk == disks.end()) {
+                return;
+            }
+            const auto preference = volumeVisibility.find(id);
+            const auto previous = preference == volumeVisibility.end() ? disk->visibleByDefault : preference->second;
+            if (visible == previous) {
+                return;
+            }
+            try {
+                EtabliPreferences{}.setVolumeVisibility(id, visible);
+            } catch (const std::exception &error) {
+                if (volumesSettings) {
+                    volumesSettings->setVolumeVisible(id, previous);
+                }
+                showErrorDialog(_T("etabli_volumes_settings"), error.what());
+                return;
+            }
+            volumeVisibility.insert_or_assign(id, visible);
+            if (volumesSettings) {
+                volumesSettings->setVolumeVisible(id, visible);
+            }
+            createDesktopIcons();
+        });
+#ifdef _WIN32
+        subscriptions.subscribe(WindowEvent::STORAGE_CHANGED, window.id, [this](const auto &) {
+            refreshStorageDevices();
+        });
+#endif
         subscriptions.subscribe(OPEN_DESKTOP_BAR_SETTINGS, [this](const auto &event) {
             openDesktopBarSettings({}, event.payload);
         });
@@ -352,6 +390,11 @@ namespace etabli {
 #ifdef __linux__
             if (fileChooserPortal) {
                 fileChooserPortal->process();
+            }
+            const auto storageNow = std::chrono::steady_clock::now();
+            if (processStorageDeviceEvents() || storageNow >= nextVolumePoll) {
+                nextVolumePoll = storageNow + std::chrono::seconds{2};
+                refreshStorageDevices();
             }
 #endif
             updateLogoutDialog();
@@ -571,7 +614,11 @@ namespace etabli {
     void EtabliWindow::createDesktopIcons() {
         const auto &layout = appearance.getLayout();
         desktop->getWidget().setFocusChildrenOnBackgroundClick(false);
-        const auto surface = desktop->create<ui::Panel>(ui::Alignment::FILL);
+        if (desktopIcons) {
+            desktop->remove(std::exchange(desktopIcons, {}));
+        }
+        desktopIcons = desktop->create<ui::Panel>(ui::Alignment::FILL);
+        const auto &surface = desktopIcons;
         surface->setFocusChildrenOnBackgroundClick(false);
         surface->setDrawBackground(false);
         const auto iconDirectory = getResourceDirectory() / "icons";
@@ -631,11 +678,64 @@ namespace etabli {
         };
 
         for (const auto &disk : disks) {
-            const auto title = std::format("{} {}", _T("etabli_disk"), disk.name);
-            const auto key = "disk/" + disk.name;
-            addIcon(key, title, "etabli-disk.svg", [request = DirectoryRequest{key, title, disk.volumes}] {
-                ctx().events.push(OPEN_DIRECTORY, request);
+            const auto preference = volumeVisibility.find(disk.id);
+            if (!(preference == volumeVisibility.end() ? disk.visibleByDefault : preference->second)) {
+                continue;
+            }
+            const auto key = "disk/" + disk.id;
+            const auto icon = addIcon(key, disk.name, "etabli-disk.svg", [this, id = disk.id, key] {
+                const auto current = std::ranges::find(disks, id, &StorageDevice::id);
+                if (current == disks.end()) {
+                    return;
+                }
+                if (!current->volumes.empty()) {
+                    ctx().events.push(OPEN_DIRECTORY, DirectoryRequest{key, current->name, current->volumes});
+                    return;
+                }
+#ifdef __linux__
+                if (!volumesMounting.insert(id).second) {
+                    return;
+                }
+                openStorageDevice(
+                    *current,
+                    [this, lifetime = std::weak_ptr{volumeMountLifetime}, id, key, title = current->name](
+                        auto path,
+                        auto error) {
+                        if (lifetime.expired()) {
+                            return;
+                        }
+                        volumesMounting.erase(id);
+                        if (!path.empty()) {
+                            refreshStorageDevices();
+                            ctx().events.push(OPEN_DIRECTORY, DirectoryRequest{key, title, {std::move(path)}});
+                        } else {
+                            showErrorDialog(
+                                _T("etabli_open_volume_failed"),
+                                error.empty() ? _T("etabli_volume_unavailable") : error);
+                        }
+                    });
+#else
+                showErrorDialog(_T("etabli_open_volume_failed"), _T("etabli_volume_unavailable"));
+#endif
             });
+            icon->setSecondaryActivationEnabled(true);
+            icon->subscribe(
+                ui::DesktopIcon::SECONDARY_ACTIVATED,
+                icon->id,
+                [this, weak = std::weak_ptr{icon}, id = disk.id](const auto &event) {
+                    if (!weak.expired()) {
+                        const auto &position = event.payload;
+                        window.addUiWindow(
+                            std::make_shared<ui::PopupMenu>(
+                                Rect{position.x, position.y, 0, 0},
+                                [](ui::MenuBox &menu) { menu.addItem(_T("etabli_hide_volume")); },
+                                [id](int index) {
+                                    if (index == 0) {
+                                        ctx().events.push(VOLUME_VISIBILITY_CHANGED, {id, false});
+                                    }
+                                }));
+                    }
+                });
         }
         const auto homeTitle = _T("etabli_home");
         const auto home = addIcon(
@@ -653,6 +753,53 @@ namespace etabli {
             ctx().events.push(OPEN_SETTINGS);
         });
         addIcon("trash", _T("etabli_trash_window"), "etabli-trash.svg", [] { ctx().events.push(OPEN_TRASH); });
+    }
+
+    void EtabliWindow::refreshStorageDevices() {
+        auto updated = getStorageDevices();
+        if (updated == disks) {
+            return;
+        }
+        disks = std::move(updated);
+        createDesktopIcons();
+        if (volumesSettings) {
+            volumesSettings->setVolumes(disks, volumeVisibility);
+        }
+        for (const auto &[id, volumeId] : directoryVolumes) {
+            const auto disk = std::ranges::find(disks, volumeId, &StorageDevice::id);
+            directories.at(id)->setAvailableVolumeRoots(
+                disk == disks.end() ? std::vector<std::filesystem::path>{} : disk->volumes);
+        }
+    }
+
+    WindowState EtabliWindow::getVolumesSettingsState() const {
+        return {.rect = volumesSettings->getRect(), .scrollPosition = volumesSettings->getScrollPosition()};
+    }
+
+    void EtabliWindow::openVolumesSettings(
+        std::optional<WindowState> restoredState,
+        const SettingsWindowSource &source) {
+        if (!volumesSettings) {
+            const WindowStateKey key{"volumes_settings", ""};
+            const auto saved = restoredState ? restoredState : windowStates.load(key);
+            volumesSettings = std::make_shared<VolumesSettingsWindow>(
+                getWorkspace(),
+                getInitialWindowRect(saved),
+                appearance);
+            sessionWindows.attach(volumesSettings, key, {}, {}, source);
+            volumesSettings->setVolumes(disks, volumeVisibility);
+            if (saved) {
+                volumesSettings->setScrollPosition(saved->scrollPosition);
+            }
+            const auto save = [this, key](const auto &) { windowStates.save(key, getVolumesSettingsState()); };
+            volumesSettings->subscribe(ui::FloatingWindow::OnGeometryCommitted, volumesSettings->id, save);
+            volumesSettings->subscribe(ui::UIEvent::OnClose, volumesSettings->id, [this, save](const auto &event) {
+                save(event);
+                const auto closing = std::exchange(volumesSettings, {});
+                closing->close();
+            });
+        }
+        sessionWindows.activate(volumesSettings);
     }
 
     EtabliWindow::~EtabliWindow() {
@@ -1323,6 +1470,7 @@ namespace etabli {
                                  static_cast<std::size_t>(etabliSettings != nullptr) +
                                  static_cast<std::size_t>(dateTimeSettings != nullptr) +
                                  static_cast<std::size_t>(desktopBarSettings != nullptr) +
+                                 static_cast<std::size_t>(volumesSettings != nullptr) +
                                  static_cast<std::size_t>(displaySettings != nullptr) +
                                  static_cast<std::size_t>(hardwareSettingsHome != nullptr) +
                                  static_cast<std::size_t>(powerSettings != nullptr) +
@@ -1391,6 +1539,24 @@ namespace etabli {
             columnState.value_or(WindowState{}).directoryColumnWidths,
             request.initialDirectory,
             initialState);
+        if (const auto origin = directoryOrigin(request.id); origin.starts_with("disk/")) {
+            directoryVolumes.emplace(id, origin.substr(5));
+        } else if (request.roots.size() == 1) {
+            const StorageDevice *matched{};
+            std::size_t longestMount{};
+            for (const auto &disk : disks) {
+                for (const auto &mount : disk.volumes) {
+                    const auto relative = request.roots.front().lexically_relative(mount);
+                    if (!relative.empty() && *relative.begin() != ".." && mount.native().size() > longestMount) {
+                        matched = &disk;
+                        longestMount = mount.native().size();
+                    }
+                }
+            }
+            if (matched) {
+                directoryVolumes.emplace(id, matched->id);
+            }
+        }
         directories.emplace(id, directory);
         directory->setDefaultKeyboardCloseEnabled(false);
         sessionWindows.attach(
@@ -1411,6 +1577,7 @@ namespace etabli {
             if (found != directories.end()) {
                 const auto closing = found->second;
                 closing->saveState();
+                directoryVolumes.erase(id);
                 directories.erase(found);
                 closing->close();
             }
@@ -1478,6 +1645,11 @@ namespace etabli {
                 if (entry.focused) {
                     focused = displaySettings;
                 }
+            } else if (entry.identity.kind == "volumes_settings") {
+                openVolumesSettings(entry.state);
+                if (entry.focused) {
+                    focused = volumesSettings;
+                }
             } else if (entry.identity.kind == "desktop_bar_settings") {
                 openDesktopBarSettings(entry.state);
                 if (entry.focused) {
@@ -1521,10 +1693,9 @@ namespace etabli {
                         {id, fileDisplayName(name.empty() ? root : name), {root}, std::move(directory)},
                         entry.state);
                 } else if (origin.starts_with("disk/")) {
-                    const auto disk = std::ranges::find(disks, origin.substr(5), &StorageDevice::name);
-                    if (disk != disks.end()) {
-                        const auto title = std::format("{} {}", _T("etabli_disk"), disk->name);
-                        openDirectory({id, title, disk->volumes, std::move(directory)}, entry.state);
+                    const auto disk = std::ranges::find(disks, origin.substr(5), &StorageDevice::id);
+                    if (disk != disks.end() && !disk->volumes.empty()) {
+                        openDirectory({id, disk->name, disk->volumes, std::move(directory)}, entry.state);
                     }
                 }
                 if (entry.focused) {
@@ -1616,6 +1787,11 @@ namespace etabli {
             const auto state = getInputSettingsWindowState();
             windowStates.save({"input_settings", ""}, state);
             session.push_back({{"input_settings", ""}, {}, state, inputSettings == focused});
+        }
+        if (volumesSettings) {
+            const auto state = getVolumesSettingsState();
+            windowStates.save({"volumes_settings", ""}, state);
+            session.push_back({{"volumes_settings", ""}, {}, state, volumesSettings == focused});
         }
         if (desktopBarSettings) {
             const auto state = getDesktopBarSettingsWindowState();

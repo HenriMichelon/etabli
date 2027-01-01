@@ -38,6 +38,8 @@ import etabli.app.file_operations;
 import etabli.app.trash_window;
 import etabli.app.events;
 import etabli.app.storage_devices;
+import etabli.app.volumes_settings_window;
+import etabli.ui.panel;
 import etabli.app.window_state_store;
 import etabli.event_subscriptions;
 import etabli.geometry_2d;
@@ -81,9 +83,17 @@ export namespace etabli {
 #endif
         std::shared_ptr<DesktopBar> desktopBar;
         std::vector<StorageDevice> disks;
+        std::map<std::string, bool> volumeVisibility;
+        std::shared_ptr<ui::Panel> desktopIcons;
+#ifdef __linux__
+        std::chrono::steady_clock::time_point nextVolumePoll{};
+        std::set<std::string> volumesMounting;
+        std::shared_ptr<bool> volumeMountLifetime{std::make_shared<bool>()};
+#endif
         std::filesystem::path homeDirectory;
         FileClipboard clipboard;
         std::map<std::string, std::shared_ptr<DirectoryWindow>, std::less<>> directories;
+        std::map<std::string, std::string, std::less<>> directoryVolumes;
         std::shared_ptr<SettingsHomeWindow> settings;
         std::shared_ptr<TrashWindow> trash;
         ScreenshotShortcuts screenshotShortcuts;
@@ -100,6 +110,7 @@ export namespace etabli {
         std::shared_ptr<EtabliSettingsWindow> etabliSettings;
         std::shared_ptr<DesktopSettingsWindow> dateTimeSettings;
         std::shared_ptr<DesktopBarSettingsWindow> desktopBarSettings;
+        std::shared_ptr<VolumesSettingsWindow> volumesSettings;
         std::shared_ptr<DisplaySettingsWindow> displaySettings;
         std::shared_ptr<InputSettingsWindow> inputSettings;
         std::shared_ptr<HardwareSettingsHomeWindow> hardwareSettingsHome;
@@ -193,6 +204,11 @@ export namespace etabli {
         WindowState getSettingsWindowState() const;
         WindowState getKeymapWindowState() const;
         void createDesktopIcons();
+        void refreshStorageDevices();
+        void openVolumesSettings(
+            std::optional<WindowState> restoredState = {},
+            const SettingsWindowSource &source = {});
+        WindowState getVolumesSettingsState() const;
         Rect getWorkspace() const;
         Rect getInitialWindowRect(const std::optional<WindowState> &saved) const;
         void openDirectory(
