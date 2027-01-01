@@ -19,6 +19,21 @@ The UI's 2D vector rendering is implemented with Vulkan or DirectX 12 through [V
 - **Desktop customization** with themes and settings for the desktop and its bar.
 - **Wayland desktop session** on Linux with the Établi compositor.
 
+### Default keyboard shortcuts
+
+| Context | Shortcuts |
+| --- | --- |
+| Desktop | `Super+Tab` Show desktop, `Print Screen` or `Super+Shift+S` Take screenshot |
+| Windows | `Ctrl+W` Close window |
+| Wayland session (Linux) | `Alt+Tab` Next window, `Alt+Shift+Tab` Previous window, `Alt+F4` Close, `Alt+F9` Minimize, `Alt+F10` Toggle maximize, `Alt+F11` Toggle fullscreen |
+| Applications | `Enter` Launch selected app |
+| File browsing | `F5` Refresh, `Ctrl+H` Toggle hidden files, `Alt+←` or `Backspace` Back, `Alt+→` Forward, `Alt+↑` Parent folder |
+| View navigation | `Tab` / `Shift+Tab` or arrow keys Move between items |
+| File actions | `Enter` Open, `Super+Click` Open in current window, `Ctrl+C` Copy, `Ctrl+X` Cut, `Ctrl+V` Paste, `Insert` New folder, `F2` Rename, `Delete` Move to trash |
+| Controls and inputs | `Enter` Activate focused control or confirm a name or location, `Esc` Cancel name entry or clear the name filter |
+
+Key bindings listed in Établi settings can be customized there. `Super` is the Windows key on most keyboards.
+
 ## Edit
 
 ![edit](docs/images/edit-1.png)
@@ -29,6 +44,22 @@ The UI's 2D vector rendering is implemented with Vulkan or DirectX 12 through [V
 - **Git integration** for reviewing changes and managing them from the IDE.
 - **Integrated terminal** for running shell commands alongside the editor.
 - **HTTP client** for sending requests and reviewing responses.
+
+### Default keyboard shortcuts
+
+| Context | Shortcuts |
+| --- | --- |
+| Workspace | `Ctrl+S` Save file, `Ctrl+W` Close editor tab, `Ctrl+Page Up` / `Ctrl+Page Down` Switch tabs, `Shift+Esc` Toggle bottom panel, `Ctrl+Q` Quit |
+| Editing | `Ctrl+A` Select all, `Ctrl+C` / `Ctrl+X` / `Ctrl+V` Copy / cut / paste, `Ctrl+Z` Undo, `Ctrl+Y` or `Ctrl+Shift+Z` Redo |
+| Lines | `Ctrl+D` / `Ctrl+Shift+D` Duplicate down / up, `Alt+↑` / `Alt+↓` Move up / down, `Ctrl+Enter` Insert line above, `Ctrl+/` or `Ctrl+Shift+/` Toggle comment, `Tab` / `Shift+Tab` Indent / outdent |
+| Cursor and selection | Arrows, `Home` / `End`, `Page Up` / `Page Down` Move cursor, add `Shift` to select, `Ctrl+←` / `Ctrl+→` Move by word, `Ctrl+Home` / `Ctrl+End` Jump to file start / end, `Ctrl+↑` / `Ctrl+↓` Scroll |
+| Text input | `Enter` or `Shift+Enter` Insert newline, `Backspace` / `Delete` Delete before / after cursor, add `Ctrl` to delete by word |
+| Find and replace | `Ctrl+F` Find in file, `Ctrl+H` Replace in file, `Enter` / `Shift+Enter` Next / previous match, `Enter` in the replacement field Replace, `Esc` Close search |
+| Project search | `Ctrl+P` Search symbols, `Ctrl+Shift+P` Search files, `Ctrl+Alt+P` Search text, `Tab` Cycle search tabs, `↑` / `↓` or `Page Up` / `Page Down` Browse results, `Enter` Open result, `Esc` Close search |
+| Code tools | `Ctrl+Space` Complete, `Ctrl+Shift+Space` Show signature, `F12` Go to definition, `Shift+F12` Find references, `F2` Rename symbol, `Alt+Shift+F` Format, `Ctrl+Shift+O` Document symbols, `Ctrl+T` Workspace symbols, `Esc` Dismiss suggestions |
+| Project and debugger | `F5` Run, `F6` Debug, `F7` Build, `F9` Toggle breakpoint at cursor |
+| Terminal | `Ctrl+Shift+C` / `Ctrl+Shift+V` Copy / paste, `Ctrl+Page Up` / `Ctrl+Page Down` Switch terminal tabs, `Shift+Page Up` / `Shift+Page Down` Scroll, `Ctrl+Enter` Restart a stopped session |
+| Logs | `Ctrl+C` Copy selection |
 
 ## Building and running
 
