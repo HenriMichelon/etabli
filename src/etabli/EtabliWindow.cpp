@@ -159,6 +159,12 @@ namespace etabli {
             target.setUiDefaultFontSdfEdgeWidth(this->appearance.getFontSdfEdgeWidth());
         };
         configureAppearance(window);
+        if (configuration.role != NativeWindowRole::DESKTOP || window.handles().system != WindowSystem::wayland) {
+            window.setUiModifiedDragHandler([](ui::Window &target, MouseButton button, float x, float y) {
+                auto *floating = dynamic_cast<ui::FloatingWindow *>(&target);
+                return floating && floating->beginAltDrag(button, x, y);
+            });
+        }
         desktop = window.addUiWindow(std::make_shared<DesktopWindow>(RECT_FULLSCREEN));
 #ifdef __linux__
         if (sessionMode == SessionMode::LOGIN) {

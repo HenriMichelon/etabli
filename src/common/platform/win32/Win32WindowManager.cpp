@@ -21,6 +21,24 @@ namespace etabli {
     namespace {
         constexpr Event<NativeWindowNotification> NATIVE_WINDOW_CHANGED{};
 
+        struct MouseDrag {
+            HWND window{};
+            DWORD thread{};
+            DWORD process{};
+            UINT releaseMessage{};
+            POINT origin{};
+            RECT initial{};
+            bool leftEdge{};
+            bool topEdge{};
+        };
+
+        MouseDrag mouseDrag;
+
+        LRESULT CALLBACK handleMouse(
+            int code,
+            WPARAM message,
+            LPARAM data);
+
         void CALLBACK notify(
             HWINEVENTHOOK,
             DWORD event,
@@ -111,6 +129,15 @@ namespace etabli {
             Hook registration{hook, [](void *handle) { UnhookWinEvent(static_cast<HWINEVENTHOOK>(handle)); }};
             hooks->push_back(std::move(registration));
         }
+        const auto mouseHook = SetWindowsHookExW(WH_MOUSE_LL, handleMouse, GetModuleHandleW(nullptr), 0);
+        if (!mouseHook) {
+            throw std::system_error(static_cast<int>(GetLastError()), std::system_category(), "SetWindowsHookExW");
+        }
+        Hook mouseRegistration{mouseHook, [](void *handle) {
+                                   UnhookWindowsHookEx(static_cast<HHOOK>(handle));
+                                   mouseDrag = {};
+                               }};
+        hooks->push_back(std::move(mouseRegistration));
         return hooks;
     }
 
@@ -180,6 +207,97 @@ namespace etabli {
                        rect.right - rect.left,
                        rect.bottom - rect.top,
                        SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER | flags) != FALSE;
+        }
+
+        bool beginMouseDrag(
+            UINT message,
+            POINT pointer) {
+            const auto window = GetAncestor(WindowFromPoint(pointer), GA_ROOT);
+            DWORD process{};
+            const auto thread = GetWindowThreadProcessId(window, &process);
+            if (!thread || process == GetCurrentProcessId() ||
+                !isApplicationWindow(reinterpret_cast<std::uintptr_t>(window)) || IsZoomed(window)) {
+                return false;
+            }
+
+            const bool resizing = message == WM_RBUTTONDOWN;
+            const auto style = GetWindowLongPtrW(window, GWL_STYLE);
+            const auto rect = bounds(window);
+            if (!rect || (resizing && !(style & WS_THICKFRAME))) {
+                return false;
+            }
+
+            mouseDrag = {
+                window,
+                thread,
+                process,
+                resizing ? UINT{WM_RBUTTONUP} : UINT{WM_LBUTTONUP},
+                pointer,
+                *rect,
+                pointer.x < rect->left + (rect->right - rect->left) / 2,
+                pointer.y < rect->top + (rect->bottom - rect->top) / 2};
+            return true;
+        }
+
+        void updateMouseDrag(POINT pointer) {
+            DWORD process{};
+            const auto thread = GetWindowThreadProcessId(mouseDrag.window, &process);
+            if (thread != mouseDrag.thread || process != mouseDrag.process || IsIconic(mouseDrag.window) ||
+                IsZoomed(mouseDrag.window)) {
+                mouseDrag.window = nullptr;
+                return;
+            }
+
+            const auto dx = pointer.x - mouseDrag.origin.x;
+            const auto dy = pointer.y - mouseDrag.origin.y;
+            auto rect = mouseDrag.initial;
+            if (mouseDrag.releaseMessage == WM_LBUTTONUP) {
+                OffsetRect(&rect, dx, dy);
+                place(mouseDrag.window, rect, SWP_ASYNCWINDOWPOS | SWP_NOSIZE);
+                return;
+            }
+
+            const auto minWidth = std::min(rect.right - rect.left, static_cast<LONG>(GetSystemMetrics(SM_CXMINTRACK)));
+            const auto minHeight = std::min(rect.bottom - rect.top, static_cast<LONG>(GetSystemMetrics(SM_CYMINTRACK)));
+            if (mouseDrag.leftEdge) {
+                rect.left = std::min(rect.left + dx, rect.right - minWidth);
+            } else {
+                rect.right = std::max(rect.right + dx, rect.left + minWidth);
+            }
+            if (mouseDrag.topEdge) {
+                rect.top = std::min(rect.top + dy, rect.bottom - minHeight);
+            } else {
+                rect.bottom = std::max(rect.bottom + dy, rect.top + minHeight);
+            }
+            place(mouseDrag.window, rect);
+        }
+
+        LRESULT CALLBACK handleMouse(
+            int code,
+            WPARAM message,
+            LPARAM data) {
+            if (code != HC_ACTION) {
+                return CallNextHookEx(nullptr, code, message, data);
+            }
+
+            const auto &event = *reinterpret_cast<const MSLLHOOKSTRUCT *>(data);
+            if (mouseDrag.releaseMessage) {
+                if (message == mouseDrag.releaseMessage) {
+                    if (mouseDrag.window) {
+                        updateMouseDrag(event.pt);
+                    }
+                    mouseDrag = {};
+                    return 1;
+                }
+                if (message == WM_MOUSEMOVE && mouseDrag.window) {
+                    updateMouseDrag(event.pt);
+                }
+            } else if (
+                (message == WM_LBUTTONDOWN || message == WM_RBUTTONDOWN) && (GetAsyncKeyState(VK_MENU) & 0x8000) &&
+                beginMouseDrag(static_cast<UINT>(message), event.pt)) {
+                return 1;
+            }
+            return CallNextHookEx(nullptr, code, message, data);
         }
 
         WindowBounds toBounds(const RECT &rect) {

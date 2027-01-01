@@ -58,6 +58,7 @@ export namespace etabli::ui {
         Rect initialRect;
         Point2D pointer;
         uint32 edges;
+        MouseButton button;
     };
 
     struct FloatingWindowTitleActions {
@@ -96,6 +97,10 @@ export namespace etabli::ui {
         const std::string &getTitle() const { return configuration.title; }
         void setTitle(std::string title);
         void useNativeFrame() { nativeFrame = true; }
+        bool beginAltDrag(
+            MouseButton button,
+            float x,
+            float y);
 
         Panel &getContent() const;
         Panel &getSideRail() const;
@@ -155,6 +160,11 @@ export namespace etabli::ui {
         bool hasFocus{false};
         bool defaultKeyboardCloseEnabled{true};
 
+        void beginDrag(
+            MouseButton button,
+            float x,
+            float y,
+            uint32 edges);
         void finishDrag();
         void updateTitleColor();
         void setResizeCursor(MouseCursor cursor);

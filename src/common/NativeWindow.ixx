@@ -161,6 +161,12 @@ export namespace etabli {
         std::shared_ptr<ui::Window> findUiWindow(const std::string &name) const;
         float getUiDefaultFontScale() const;
         void setUiDefaultFontScale(float scale);
+        void setUiModifiedDragHandler(
+            std::function<bool(
+                ui::Window &,
+                MouseButton,
+                float,
+                float)> handler);
         void setUiDefaultFontSdfThreshold(float threshold);
         void setUiDefaultFontSdfEdgeWidth(float width);
         void setUiDefaultStyle(const std::shared_ptr<ui::Style> &style);

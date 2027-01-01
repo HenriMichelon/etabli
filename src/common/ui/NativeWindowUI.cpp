@@ -42,6 +42,8 @@ namespace etabli {
         std::shared_ptr<ui::Window> modalWindow;
         std::weak_ptr<ui::Window> pointerWindow;
         std::weak_ptr<ui::Window> canvasWindow;
+        std::function<bool(ui::Window &, MouseButton, float, float)> modifiedDragHandler;
+        MouseButton modifiedDragButton{MouseButton::unknown};
         const float canvasUnitsPerPixel;
         bool stackWindows = false;
         float defaultFontScale = 0.7f;
@@ -255,6 +257,16 @@ namespace etabli {
 
     std::shared_ptr<ui::Window> NativeWindow::createUiWindow(const Rect &rect) {
         return addUiWindow(std::make_shared<ui::Window>(rect));
+    }
+
+    void NativeWindow::setUiModifiedDragHandler(
+        std::function<bool(
+            ui::Window &,
+            MouseButton,
+            float,
+            float)> handler) {
+        auto lock = std::lock_guard(uiState->windowsMutex);
+        uiState->modifiedDragHandler = std::move(handler);
     }
 
     void NativeWindow::setUiDefaultFontScale(float scale) {
@@ -494,18 +506,41 @@ namespace etabli {
         const auto y = (1.0f - static_cast<float>(event.mouse.y) / clientSize.height) *
                        uiState->renderer.getCanvasHeight();
         const auto button = static_cast<std::uint32_t>(event.mouse.button);
+        const auto modifiedDrag = uiState->modifiedDragButton != MouseButton::unknown;
         if (event.type == Type::mouseButtonPressed) {
             uiState->buttons |= button;
         } else if (event.type == Type::mouseButtonReleased) {
             uiState->buttons &= ~button;
-            if (event.mouse.button == MouseButton::left) {
+            const auto endsModifiedDrag = modifiedDrag && event.mouse.button == uiState->modifiedDragButton;
+            if (event.mouse.button == MouseButton::left || endsModifiedDrag) {
                 ctx().events.push(ui::UIEvent::OnMouseUp, {.button = event.mouse.button, .x = x, .y = y}, id);
+            }
+            if (endsModifiedDrag) {
+                uiState->modifiedDragButton = MouseButton::unknown;
+                return true;
             }
         }
 
         if (event.type == Type::mouseMoved) {
             ctx().events.push(ui::UIEvent::OnMouseMove, {.buttonsState = uiState->buttons, .x = x, .y = y}, id);
+            if (modifiedDrag) {
+                return true;
+            }
         }
+
+        const auto beginModifiedDrag = [&](const std::shared_ptr<ui::Window> &target) {
+            if (modifiedDrag || !event.mouse.modifiers.alt || !uiState->modifiedDragHandler ||
+                (event.mouse.button != MouseButton::left && event.mouse.button != MouseButton::right)) {
+                return false;
+            }
+            const auto &rect = target->getRect();
+            if (!uiState->modifiedDragHandler(*target, event.mouse.button, x - rect.x, y - rect.y)) {
+                return false;
+            }
+            uiState->modifiedDragButton = event.mouse.button;
+            setUiFocusedWindow(target);
+            return true;
+        };
 
         if (uiState->stackWindows && !modalVisible) {
             const auto windows = uiState->windows | std::views::reverse;
@@ -547,6 +582,9 @@ namespace etabli {
                 target->_eventMouseMove(uiState->buttons, localX, localY);
                 break;
             case Type::mouseButtonPressed:
+                if (!uiState->pointerWindow.lock() && beginModifiedDrag(target)) {
+                    return true;
+                }
                 if (event.mouse.button == MouseButton::left) {
                     uiState->pointerWindow = target;
                     setUiFocusedWindow(target);
@@ -588,6 +626,9 @@ namespace etabli {
                 break;
             case Type::mouseButtonPressed:
                 if (inside) {
+                    if (window == modal && beginModifiedDrag(window)) {
+                        return true;
+                    }
                     consumed = window->_eventMouseDown(event.mouse.button, localX, localY);
                 } else {
                     window->clearFocusedWidget();

@@ -332,7 +332,7 @@ namespace etabli::ui {
             }
         });
         subscribe(UIEvent::OnMouseUp, windowId, [this](const auto &event) {
-            if (drag) {
+            if (drag && drag->button == event.payload.button) {
                 updateDrag(event.payload.x, event.payload.y);
                 finishDrag();
                 const auto &rect = getRect();
@@ -388,7 +388,7 @@ namespace etabli::ui {
         MouseButton button,
         float x,
         float y) {
-        if (button != MouseButton::left) {
+        if (button != MouseButton::left || drag) {
             return false;
         }
         if (nativeFrame) {
@@ -398,10 +398,38 @@ namespace etabli::ui {
         if (edges == RESIZEABLE_NONE && !titleBar->getRect().contains(x, y)) {
             return false;
         }
-        const auto rect = getRect();
-        drag = FloatingWindowDrag{rect, {rect.x + x, rect.y + y}, edges};
+        beginDrag(button, x, y, edges);
         setResizeCursor(getResizeCursor(x, y));
         return true;
+    }
+
+    bool FloatingWindow::beginAltDrag(
+        MouseButton button,
+        float x,
+        float y) {
+        if (nativeFrame || drag) {
+            return false;
+        }
+        if (button == MouseButton::left) {
+            beginDrag(button, x, y, RESIZEABLE_NONE);
+            return true;
+        }
+        if (button != MouseButton::right || !isResizable()) {
+            return false;
+        }
+        const auto horizontalEdge = x < getWidth() / 2 ? RESIZEABLE_LEFT : RESIZEABLE_RIGHT;
+        const auto verticalEdge = y < getHeight() / 2 ? RESIZEABLE_BOTTOM : RESIZEABLE_TOP;
+        beginDrag(button, x, y, horizontalEdge | verticalEdge);
+        return true;
+    }
+
+    void FloatingWindow::beginDrag(
+        MouseButton button,
+        float x,
+        float y,
+        uint32 edges) {
+        const auto rect = getRect();
+        drag = FloatingWindowDrag{rect, {rect.x + x, rect.y + y}, edges, button};
     }
 
     void FloatingWindow::updateTitleColor() {
