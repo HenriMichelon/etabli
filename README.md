@@ -7,7 +7,7 @@ It also includes Edit, an IDE built with the same framework.
 This project is built on a custom C++ 23 framework derived from [Lysa Engine](https://codeberg.org/LysaEngine/lysa_engine) and an UI toolkit derived from [Lysa UI](https://codeberg.org/LysaEngine/lysa_ui)
 which roots dating backs to the original 1996 [UI add-on of the nmo-sdk project](https://github.com/HenriMichelon/nmo-sdk).
 
-The UI's 2D vector rendering is implemented with Vulkan or DirectX 12 through [Vireo RHI](https://codeberg.org/LysaEngine/vireo_rhi).
+The UI uses GPU-accelerated 2D vector rendering with analytic signed distance fields (SDFs) for geometric primitives and a multi-channel signed distance field (MSDF) atlas for text. It runs on Vulkan or DirectX 12 through [Vireo RHI](https://codeberg.org/LysaEngine/vireo_rhi).
 
 ## Établi
 

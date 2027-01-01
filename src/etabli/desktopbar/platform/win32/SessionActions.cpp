@@ -1,7 +1,7 @@
 module;
 
-#include <powrprof.h>
 #include <windows.h>
+#include <powrprof.h>
 #include <wtsapi32.h>
 
 module etabli.app.session_actions;
