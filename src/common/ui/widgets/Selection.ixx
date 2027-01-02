@@ -20,9 +20,15 @@ export module etabli.ui.selection;
 
 import std;
 import etabli.context;
+import etabli.geometry_2d;
+import etabli.renderers.vector_2d;
 import etabli.types;
 import etabli.window_event;
+import etabli.ui.alignment;
+import etabli.ui.core;
 import etabli.ui.panel;
+import etabli.ui.style_resource;
+import etabli.ui.uiresource;
 
 export namespace etabli::ui {
 
@@ -82,7 +88,58 @@ export namespace etabli::ui {
      */
     class Selection : public Panel {
     public:
-        Selection() : Panel{SELECTION} {}
+        Selection(bool outline = false) : Panel{SELECTION} { customDraw = outline; }
+
+        void draw(
+            UIResource &resource,
+            Vector2DRenderer &renderer,
+            bool stage) const override {
+            if (stage) {
+                const auto &style = static_cast<const StyleResource &>(resource);
+                renderer.setPenColor(style.color);
+                renderer.drawRoundedRect(getRect(), 0.0f, renderer.getPixelSize().y);
+            }
+        }
     };
 
+    struct AreaSelection {
+        Point2D start;
+        std::set<int32> initial;
+        std::shared_ptr<Selection> overlay;
+
+        void begin(
+            Widget &view,
+            const std::string &resource,
+            Point2D origin,
+            const std::set<int32> &indices,
+            bool additive) {
+            start = origin;
+            initial = additive ? indices : std::set<int32>{};
+            overlay = std::make_shared<Selection>(true);
+            overlay->setVisible(false);
+            view.add(overlay, Alignment::NONE, resource, true);
+            view.setPushed(true);
+        }
+
+        Rect update(
+            Point2D pointer,
+            const Rect &bounds) const {
+            pointer.x = std::clamp(pointer.x, bounds.x, bounds.x + bounds.width);
+            pointer.y = std::clamp(pointer.y, bounds.y, bounds.y + bounds.height);
+            const Rect area{
+                std::min(start.x, pointer.x),
+                std::min(start.y, pointer.y),
+                std::abs(start.x - pointer.x),
+                std::abs(start.y - pointer.y)};
+            overlay->setRect(area);
+            overlay->setVisible(area.width > 0.0f && area.height > 0.0f);
+            return area;
+        }
+
+        void end(Widget &view) {
+            view.setPushed(false);
+            view.remove(std::exchange(overlay, nullptr));
+            initial.clear();
+        }
+    };
 }

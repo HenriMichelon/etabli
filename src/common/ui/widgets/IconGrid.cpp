@@ -153,6 +153,7 @@ namespace etabli::ui {
     }
 
     void IconGrid::renderItems() {
+        endAreaSelection();
         clearTooltips();
         removeAll();
         visibleIcons.clear();
@@ -301,7 +302,10 @@ namespace etabli::ui {
         if (!isEnabled() || !isVisible() || !getRect().contains(x, y)) {
             return NO_ITEM;
         }
-        const auto hit = std::ranges::find_if(visibleIcons, [x, y](const auto &icon) {
+        const auto hit = std::ranges::find_if(visibleIcons, [this, x, y](const auto &icon) {
+            if (contentHitTesting) {
+                return icon->matchesContent([x, y](const Rect &bounds) { return bounds.contains(x, y); });
+            }
             return icon->getRect().contains(x, y);
         });
         return hit == visibleIcons.end() ? NO_ITEM
@@ -326,6 +330,17 @@ namespace etabli::ui {
         const auto icon = index == NO_ITEM ? nullptr : visibleIcons[index - firstRow * columns];
         setFocus();
         const auto modifiers = getNativeWindow().getInputModifiers();
+        if (button == MouseButton::left) {
+            endAreaSelection();
+        }
+        if (button == MouseButton::left && index == NO_ITEM && multiSelectionEnabled &&
+            !areaSelectionResource.empty()) {
+            areaSelection.begin(*this, areaSelectionResource, {x, y}, selectionState.indices, modifiers.ctrl);
+            mouseMoveOnFocus = true;
+            clicked = NO_ITEM;
+            updateAreaSelection(x, y);
+            return true;
+        }
         const auto modifiesSelection = multiSelectionEnabled && (modifiers.ctrl || modifiers.shift);
         if (button == MouseButton::left) {
             select(clearSelectionOnClick && !modifiesSelection ? NO_ITEM : index, modifiers);
@@ -361,10 +376,60 @@ namespace etabli::ui {
         return true;
     }
 
+    void IconGrid::updateAreaSelection(
+        float x,
+        float y) {
+        const auto area = areaSelection.update({x, y}, getRect());
+        auto indices = areaSelection.initial;
+        if (area.width > 0.0f && area.height > 0.0f) {
+            auto index = firstRow * columns;
+            for (const auto &icon : visibleIcons) {
+                const auto intersects = [&area](const Rect &bounds) { return area.intersects(bounds); };
+                if (contentHitTesting ? icon->matchesContent(intersects) : intersects(icon->getRect())) {
+                    indices.insert(index);
+                }
+                ++index;
+            }
+        }
+        if (indices != selectionState.indices) {
+            selectionState.replace(std::move(indices), getItemCount());
+            selected = selectionState.anchor;
+            updateSelection();
+        }
+    }
+
+    void IconGrid::endAreaSelection() {
+        if (areaSelection.overlay) {
+            mouseMoveOnFocus = false;
+            areaSelection.end(*this);
+        }
+    }
+
+    void IconGrid::onLostFocus() { endAreaSelection(); }
+
+    bool IconGrid::eventMouseMove(
+        uint32 buttonsState,
+        float x,
+        float y) {
+        if (areaSelection.overlay) {
+            if (buttonsState & static_cast<uint32>(MouseButton::left)) {
+                updateAreaSelection(x, y);
+                return true;
+            }
+            endAreaSelection();
+        }
+        return Panel::eventMouseMove(buttonsState, x, y);
+    }
+
     bool IconGrid::eventMouseUp(
         MouseButton button,
         float x,
         float y) {
+        if (button == MouseButton::left && areaSelection.overlay) {
+            updateAreaSelection(x, y);
+            endAreaSelection();
+            return true;
+        }
         if (!isEnabled() || !isVisible() || !getRect().contains(x, y)) {
             return false;
         }

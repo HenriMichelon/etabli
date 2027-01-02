@@ -65,6 +65,8 @@ export namespace etabli::ui {
         void setZoom(float factor);
         void setReferencePixelWidth(float width);
         void setHandCursorEnabled(bool enabled);
+        void setContentHitTesting(bool enabled) { contentHitTesting = enabled; }
+        void setAreaSelectionResource(std::string resource) { areaSelectionResource = std::move(resource); }
         void setMultiSelectionEnabled(bool enabled) { multiSelectionEnabled = enabled; }
         void setClearSelectionOnClick(bool enabled) {
             clearSelectionOnClick = enabled;
@@ -81,11 +83,16 @@ export namespace etabli::ui {
 
         void onAttach() override;
         void onDetach() override;
+        void onLostFocus() override;
         void onResize() override;
         void eventAspectRatioChanged() override;
         bool onKeyDown(KeyCode key) override;
 
     protected:
+        bool eventMouseMove(
+            uint32 buttonsState,
+            float x,
+            float y) override;
         bool eventMouseDown(
             MouseButton button,
             float x,
@@ -113,11 +120,19 @@ export namespace etabli::ui {
         int32 visibleRows{1};
         int32 firstRow{};
         ItemSelection selectionState;
+        AreaSelection areaSelection;
+        std::string areaSelectionResource;
         bool multiSelectionEnabled{};
+        bool contentHitTesting{};
         bool clearSelectionOnClick{};
         int32 selected{NO_ITEM};
         int32 clicked{NO_ITEM};
         std::chrono::steady_clock::time_point lastClick{};
+
+        void updateAreaSelection(
+            float x,
+            float y);
+        void endAreaSelection();
 
         void updateLayout();
         void renderItems();

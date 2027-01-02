@@ -100,10 +100,12 @@ export namespace etabli::ui {
                 glyph = content.create<IconSVG>(iconResource, alignment, iconPath, 0.0f);
             }
             if (label.empty()) {
+                caption.reset();
                 return;
             }
 
             const auto text = content.create<Text>(group ? Alignment::BOTTOMCENTER : Alignment::TOPCENTER, label);
+            caption = text;
             if (labelScale) {
                 text->setFontScale(*labelScale);
                 const auto availableWidth = getRequestedWidth() - 2 * (getHBorder() + getPadding());
@@ -119,6 +121,18 @@ export namespace etabli::ui {
                         icon->getRequestedHeight() + spacing + text->getRequestedHeight());
                 }
             }
+        }
+
+        bool matchesContent(auto matches) const {
+            for (const auto *part : {&glyph, &caption}) {
+                if (const auto widget = part->lock(); widget && widget->isVisible()) {
+                    const auto &bounds = widget->getRect();
+                    if (bounds.width > 0.0f && bounds.height > 0.0f && matches(bounds)) {
+                        return true;
+                    }
+                }
+            }
+            return false;
         }
 
         void setGlyphImage(
@@ -277,6 +291,7 @@ export namespace etabli::ui {
     private:
         std::shared_ptr<const Image> iconImage;
         std::weak_ptr<Widget> glyph;
+        std::weak_ptr<Widget> caption;
         std::optional<float> dragThreshold;
         Presentation presentation;
         std::optional<Point2D> press;

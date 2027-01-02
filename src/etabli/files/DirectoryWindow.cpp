@@ -170,6 +170,10 @@ namespace etabli {
         status = content.create<ui::Text>(ui::Alignment::BOTTOM);
         status->setVisible(false);
         createViews(true);
+        const auto areaSelectionResource = appearance.getDirectoryAreaSelectionResource();
+        table->setAreaSelectionResource(areaSelectionResource);
+        iconGrid->setAreaSelectionResource(areaSelectionResource);
+        iconGrid->setContentHitTesting(true);
         useItemClickPreference();
         table->setHandCursorEnabled(true);
         iconGrid->setHandCursorEnabled(true);

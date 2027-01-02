@@ -337,6 +337,7 @@ export namespace etabli::ui {
             int32 count,
             CellFactory factory,
             int32 selection = NO_ROW);
+        void setAreaSelectionResource(std::string resource) { areaSelectionResource = std::move(resource); }
         void setMultiSelectionEnabled(bool enabled) { multiSelectionEnabled = enabled; }
         void setClearSelectionOnClick(bool enabled) {
             clearSelectionOnClick = enabled;
@@ -358,6 +359,7 @@ export namespace etabli::ui {
         void onHide() override;
 
         void onDetach() override;
+        void onLostFocus() override;
 
     protected:
         bool eventMouseDown(
@@ -404,11 +406,18 @@ export namespace etabli::ui {
         int32 visibleRowCount{};
         int32 firstRow{};
         ItemSelection selectionState;
+        AreaSelection areaSelection;
+        std::string areaSelectionResource;
         bool multiSelectionEnabled{};
         bool clearSelectionOnClick{};
         int32 selectedRow{NO_ROW};
         int32 clickedRow{NO_ROW};
         std::chrono::steady_clock::time_point lastClick{};
+
+        void updateAreaSelection(
+            float x,
+            float y);
+        void endAreaSelection();
 
         float getColumnAreaWidth() const;
         void applyColumnWidths(const std::vector<float> &widths);

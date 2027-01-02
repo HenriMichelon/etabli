@@ -326,6 +326,11 @@ namespace etabli::theme {
 
     std::string Theme::getDirectorySelectionResource() const { return withColor("style=FLAT", iconSelection); }
 
+    std::string Theme::getDirectoryAreaSelectionResource() const {
+        const auto color = iconSelection.value_or(statusBarBackground.value_or(Color{}));
+        return withColor("style=FLAT", color.withAlpha(1.0f));
+    }
+
     ui::IconGridStyle Theme::createWorkbenchIconGridStyle() const {
         return {
             .itemWidth = layout.desktopIconSize.width,

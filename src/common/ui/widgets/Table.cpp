@@ -623,6 +623,7 @@ namespace etabli::ui {
     }
 
     void Table::renderRows() {
+        endAreaSelection();
         const auto count = std::max(0, std::min(visibleRowCount, modelRowCount - firstRow));
         while (getRowCount() > count) {
             removeRow(getRowCount() - 1);
@@ -733,6 +734,16 @@ namespace etabli::ui {
         const auto row = getRowAt(x, y);
         setFocus();
         const auto modifiers = getNativeWindow().getInputModifiers();
+        if (button == MouseButton::left) {
+            endAreaSelection();
+        }
+        if (button == MouseButton::left && row == NO_ROW && multiSelectionEnabled && !areaSelectionResource.empty()) {
+            areaSelection.begin(*this, areaSelectionResource, {x, y}, selectionState.indices, modifiers.ctrl);
+            mouseMoveOnFocus = true;
+            clickedRow = NO_ROW;
+            updateAreaSelection(x, y);
+            return true;
+        }
         const auto modifiesSelection = multiSelectionEnabled && (modifiers.ctrl || modifiers.shift);
         if (button == MouseButton::left) {
             selectRow(clearSelectionOnClick && !modifiesSelection ? NO_ROW : row, modifiers);
@@ -868,6 +879,13 @@ namespace etabli::ui {
         const uint32 buttonsState,
         const float x,
         const float y) {
+        if (areaSelection.overlay) {
+            if (buttonsState & static_cast<uint32>(MouseButton::left)) {
+                updateAreaSelection(x, y);
+                return true;
+            }
+            endAreaSelection();
+        }
         if (resizedColumn != NO_COLUMN) {
             const auto delta = getEffectiveLayoutDirection() == TextDirection::RTL ? resizeStartX - x
                                                                                    : x - resizeStartX;
@@ -894,10 +912,43 @@ namespace etabli::ui {
         return Widget::eventMouseMove(buttonsState, x, y);
     }
 
+    void Table::updateAreaSelection(
+        float x,
+        float y) {
+        const auto area = areaSelection.update({x, y}, grid->getRect());
+        auto indices = areaSelection.initial;
+        if (area.width > 0.0f && area.height > 0.0f) {
+            for (const auto &cell : grid->getCells()) {
+                if (area.intersects(cell->getRect())) {
+                    indices.insert(firstRow + static_cast<int32>(cell->getRow()));
+                }
+            }
+        }
+        if (indices != selectionState.indices) {
+            selectionState.replace(std::move(indices), modelRowCount);
+            selectedRow = selectionState.anchor;
+            updateRowSelection();
+        }
+    }
+
+    void Table::endAreaSelection() {
+        if (areaSelection.overlay) {
+            mouseMoveOnFocus = false;
+            areaSelection.end(*this);
+        }
+    }
+
+    void Table::onLostFocus() { endAreaSelection(); }
+
     bool Table::eventMouseUp(
         const MouseButton button,
         const float x,
         const float y) {
+        if (button == MouseButton::left && areaSelection.overlay) {
+            updateAreaSelection(x, y);
+            endAreaSelection();
+            return true;
+        }
         if (button == MouseButton::wheel && rowScroll && isEnabled() && isVisible() && grid->getRect().contains(x, y)) {
             rowScroll->scrollByWheel(-1);
             return true;

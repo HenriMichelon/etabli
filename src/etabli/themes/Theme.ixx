@@ -221,6 +221,7 @@ export namespace etabli::theme {
         std::string getDirectoryButtonResource() const;
         std::string getDirectoryInputResource() const;
         std::string getDirectorySelectionResource() const;
+        std::string getDirectoryAreaSelectionResource() const;
         ui::IconGridStyle createWorkbenchIconGridStyle() const;
         ui::DirectoryViewsStyle createDirectoryViewsStyle() const;
         ui::DirectoryColumnStyle createDirectoryColumnStyle() const;
