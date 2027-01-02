@@ -3,6 +3,10 @@ module etabli.app.desktop_window;
 import std;
 import etabli.web_link;
 import etabli.app.desktop_shortcut;
+import etabli.app.launcher_file;
+import etabli.locale;
+import etabli.native_window;
+import etabli.ui.menu;
 import etabli.geometry_2d;
 import etabli.context;
 import etabli.event_manager;
@@ -67,6 +71,32 @@ namespace etabli {
         if (perform) {
             ctx().events.push(CREATE_DESKTOP_SHORTCUTS, {{*shortcut}, Point2D{x, getRect().height - y}});
         }
+        return true;
+    }
+
+    bool DesktopWindow::onMouseUp(
+        MouseButton button,
+        float x,
+        float y) {
+        if (button != MouseButton::right || !acceptsShortcutDrop(x, y)) {
+            return false;
+        }
+        const auto hitIcon = std::ranges::any_of(navigationIcons, [x, y](const auto &candidate) {
+            const auto icon = candidate.lock();
+            return icon && icon->isVisible() && icon->getRect().contains(x, y);
+        });
+        if (hitIcon) {
+            return false;
+        }
+        getNativeWindow().addUiWindow(
+            std::make_shared<ui::PopupMenu>(
+                Rect{x, y, 0, 0},
+                [](ui::MenuBox &menu) { menu.addItem(_T("etabli_launcher_add_shortcut")); },
+                [position = Point2D{x, getRect().height - y}](int index) {
+                    if (index == 0) {
+                        ctx().events.push(OPEN_LAUNCHER_EDITOR, {false, {}, {}, position});
+                    }
+                }));
         return true;
     }
 

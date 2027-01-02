@@ -5,6 +5,15 @@ import etabli.app.file_chooser_portal;
 #endif
 
 import std;
+import etabli.resources.image;
+#ifdef _WIN32
+import vireo;
+import etabli.platform.win32.shell_icon;
+import etabli.resources.image_manager;
+#endif
+import etabli.app.applications.tool_catalog;
+import etabli.app.launcher_editor;
+import etabli.app.launcher_file;
 import etabli.web_link;
 import etabli.app.desktop_shortcut;
 #ifdef ETABLI_SESSION_LOCK
@@ -249,6 +258,7 @@ namespace etabli {
         subscriptions.subscribe(LANGUAGE_CHANGE_FAILED, [this](const auto &) {
             showErrorDialog(_T("etabli_language_settings"), _T("etabli_language_change_error"));
         });
+        subscriptions.subscribe(OPEN_LAUNCHER_EDITOR, [this](const auto &event) { openLauncherEditor(event.payload); });
         subscriptions.subscribe(CREATE_DESKTOP_SHORTCUTS, [this](const auto &event) {
             createDesktopShortcuts(event.payload);
         });
@@ -477,26 +487,31 @@ namespace etabli {
     int EtabliWindow::run(
         MainLoop &mainLoop,
         const std::function<bool()> &isInterrupted) {
-        if (!barWindow) {
-            return mainLoop.run(window, isInterrupted);
-        }
-
 #ifdef ETABLI_POLKIT_AGENT
-        if (sessionMode == SessionMode::LOGIN) {
+        if (barWindow && sessionMode == SessionMode::LOGIN) {
             authenticationAgent = std::make_unique<AuthenticationAgent>();
         }
 #endif
-        barWindow->setCloseRequestHandler([&mainLoop] { mainLoop.requestQuit(); });
+        if (barWindow) {
+            barWindow->setCloseRequestHandler([&mainLoop] { mainLoop.requestQuit(); });
+        }
         return mainLoop.run(
             [&] {
 #ifdef ETABLI_POLKIT_AGENT
                 pollAuthentication();
 #endif
-                std::vector windows{&window, barWindow.get()};
-                if (auto *popup = barWindow->getLayerPopup()) {
-                    windows.push_back(popup);
+                std::vector windows{&window};
+                if (barWindow) {
+                    windows.push_back(barWindow.get());
+                    if (auto *popup = barWindow->getLayerPopup()) {
+                        windows.push_back(popup);
+                    }
                 }
                 sessionWindows.appendWindows(windows);
+                std::erase_if(launcherChooserWindows, [](const auto &chooser) { return !chooser->isOpen(); });
+                for (const auto &chooser : launcherChooserWindows) {
+                    windows.push_back(chooser.get());
+                }
 #ifdef __linux__
                 if (fileChooserPortal) {
                     fileChooserPortal->appendWindows(windows);
@@ -504,7 +519,9 @@ namespace etabli {
 #endif
                 return windows;
             },
-            [&] { return !window.isOpen() || !barWindow->isOpen() || (isInterrupted && isInterrupted()); });
+            [&] {
+                return !window.isOpen() || (barWindow && !barWindow->isOpen()) || (isInterrupted && isInterrupted());
+            });
     }
 
 #ifdef ETABLI_POLKIT_AGENT
@@ -675,7 +692,8 @@ namespace etabli {
 
     void EtabliWindow::showErrorDialog(
         const std::string &title,
-        const std::string &message) {
+        const std::string &message,
+        const ui::Window *parent) {
         Log::warning(title, " ", message);
         const auto dialog = std::make_shared<ui::ConfirmDialog>(
             title,
@@ -686,7 +704,7 @@ namespace etabli {
                 confirmation->close();
             }
         });
-        dialog->add(*desktop);
+        dialog->add(parent ? *parent : *desktop);
         dialog->show();
     }
 
@@ -711,7 +729,7 @@ namespace etabli {
         }
         const auto batch = shortcutWatcher->takeChanges();
         if (batch && (batch->rescan || std::ranges::any_of(batch->changes, [](const auto &change) {
-                          return !change.directory && std::string_view{change.path}.ends_with(".desktop");
+                          return !change.directory && isLauncherFile(std::filesystem::u8path(change.path));
                       }))) {
             createDesktopIcons();
         }
@@ -746,6 +764,170 @@ namespace etabli {
         }
         startDesktopShortcutWatcher();
         createDesktopIcons();
+    }
+
+    std::shared_ptr<LauncherEditor> EtabliWindow::openLauncherEditor(
+        const LauncherRequest &initialRequest,
+        std::optional<WindowState> restoredState) {
+        auto request = initialRequest;
+        const auto identity = std::pair{request.application, request.source};
+        if (const auto found = launcherEditors.find(identity); found != launcherEditors.end()) {
+            sessionWindows.activate(found->second.second);
+            return found->second.second;
+        }
+        const WindowStateKey key{
+            request.application ? "application_launcher_editor" : "desktop_launcher_editor",
+            fileDisplayName(request.source)};
+        std::shared_ptr<LauncherEditor> editor;
+        try {
+            auto fields = request.source.empty()
+                              ? LauncherFields{request.application ? LauncherKind::APPLICATION : LauncherKind::LINK}
+                              : readLauncher(request.source);
+            if (restoredState && !restoredState->selection.empty()) {
+                std::istringstream input{restoredState->selection};
+                bool positioned{};
+                Point2D position{};
+                input >> std::quoted(request.id) >> positioned >> position.x >> position.y;
+                if (positioned) {
+                    request.position = position;
+                }
+                auto draft = fields;
+                if (input >> std::quoted(draft.name) >> std::quoted(draft.comment) >> std::quoted(draft.target) >>
+                    std::quoted(draft.arguments) >> std::quoted(draft.directory) >> std::quoted(draft.icon) >>
+                    draft.startupNotification >> draft.terminal >> draft.iconIndex) {
+                    fields = std::move(draft);
+                }
+            }
+            const auto state = restoredState ? restoredState : windowStates.load(key);
+            editor = std::make_shared<LauncherEditor>(
+                getWorkspace(),
+                state ? state->rect : appearance.getLauncherEditorInitialRect(),
+                appearance,
+                std::move(fields),
+                [this, request](const auto &values) { return saveLauncher(request, values); },
+                [this](auto chooser) { launcherChooserWindows.push_back(std::move(chooser)); });
+            sessionWindows.attach(editor, key);
+        } catch (const std::exception &error) {
+            if (editor) {
+                editor->close();
+            }
+            showErrorDialog(_T("etabli_launcher_read_failed"), error.what());
+            return {};
+        }
+        launcherEditors.emplace(identity, std::pair{request, editor});
+        const auto save = [this, weak = std::weak_ptr{editor}, key](const auto &) {
+            if (const auto current = weak.lock()) {
+                windowStates.save(key, {.rect = current->getRect()});
+            }
+        };
+        editor->subscribe(ui::FloatingWindow::OnGeometryCommitted, editor->id, save);
+        editor->subscribe(ui::UIEvent::OnClose, editor->id, [this, identity, save](const auto &event) {
+            save(event);
+            if (const auto found = launcherEditors.find(identity); found != launcherEditors.end()) {
+                const auto closing = found->second.second;
+                launcherEditors.erase(found);
+                closing->close();
+            }
+        });
+        sessionWindows.activate(editor);
+        return editor;
+    }
+
+    bool EtabliWindow::saveLauncher(
+        const LauncherRequest &request,
+        LauncherFields fields) {
+        const auto editor = launcherEditors.find({request.application, request.source});
+        const auto *parent = editor == launcherEditors.end() ? nullptr : editor->second.second.get();
+        const auto empty = [](std::string_view text) {
+            return text.find_first_not_of(" \t\r\n") == std::string_view::npos;
+        };
+        if (empty(fields.name) || (empty(fields.target) && fields.kind != LauncherKind::WINDOWS_LINK)) {
+            showErrorDialog(_T("etabli_launcher_save_failed"), _T("etabli_launcher_required"), parent);
+            return false;
+        }
+        try {
+            if (fields.kind == LauncherKind::LINK && std::filesystem::u8path(fields.target).is_absolute()) {
+                fields.target = makePathShortcut(std::filesystem::u8path(fields.target)).url;
+            }
+            if (fields.kind == LauncherKind::LINK && !fields.target.starts_with("file://") &&
+                !fields.target.starts_with("etabli:") && !fields.target.starts_with("mailto:") &&
+                !isWebUrl(fields.target)) {
+                showErrorDialog(_T("etabli_launcher_save_failed"), _T("etabli_launcher_invalid_target"), parent);
+                return false;
+            }
+            std::filesystem::path file;
+#ifdef _WIN32
+            if (fields.kind == LauncherKind::WINDOWS_LINK || fields.kind == LauncherKind::INTERNET_SHORTCUT) {
+                file = writeWindowsShortcut(request.source, fields);
+            } else
+#endif
+            {
+                auto destination = request.source;
+                auto directory = shortcutDirectory;
+                if (request.application) {
+                    directory = ToolCatalog::getUserLauncherDirectory();
+                    if (!destination.empty() && destination.parent_path() != directory) {
+                        auto name = std::filesystem::u8path(request.id).filename();
+                        if (name.extension() != ".desktop") {
+                            name = destination.filename();
+                        }
+                        destination = directory / name;
+                    }
+                }
+                const auto source = !destination.empty() && destination != request.source &&
+                                            std::filesystem::exists(destination)
+                                        ? destination
+                                        : request.source;
+                file = writeDesktopLauncher(source, destination, directory, fields);
+            }
+            if (request.application) {
+                ctx().events.push(APPLICATION_LAUNCHERS_CHANGED);
+            } else {
+                auto position = request.position;
+                if (!request.source.empty() && request.source != file) {
+                    position = windowStates.loadDesktopIconPosition(
+                        "shortcut/" + fileDisplayName(request.source.filename()));
+                }
+                if (position &&
+                    !windowStates.saveDesktopIconPosition("shortcut/" + fileDisplayName(file.filename()), *position)) {
+                    showErrorDialog(
+                        _T("etabli_launcher_save_failed"),
+                        _T("etabli_desktop_shortcut_position_failed"),
+                        parent);
+                }
+                startDesktopShortcutWatcher();
+                createDesktopIcons();
+            }
+            return true;
+        } catch (const std::exception &error) {
+            showErrorDialog(_T("etabli_launcher_save_failed"), error.what(), parent);
+            return false;
+        }
+    }
+
+    void EtabliWindow::openLauncherFile(
+        const std::filesystem::path &file,
+        const LauncherFields &fields) {
+        if (fields.kind == LauncherKind::LINK) {
+            openDesktopShortcut({fields.name, fields.target, fields.icon});
+            return;
+        }
+        try {
+            ctx().events.push(SHOW_WAIT_CURSOR);
+            if (fields.kind == LauncherKind::APPLICATION) {
+                ToolCatalog{}.launch(
+                    {.kind = DesktopEntryKind::TOOL,
+                     .id = {},
+                     .label = fields.name,
+                     .icon = fields.icon,
+                     .target = file,
+                     .category = {}});
+            } else {
+                openFile(file);
+            }
+        } catch (const std::exception &error) {
+            showErrorDialog(_T("etabli_desktop_shortcut_open_failed"), error.what());
+        }
     }
 
     void EtabliWindow::openDesktopShortcut(const DesktopShortcut &shortcut) {
@@ -807,7 +989,8 @@ namespace etabli {
         const auto addIcon = [&](const std::string &key,
                                  const std::string &title,
                                  const std::filesystem::path &glyph,
-                                 auto action) {
+                                 auto action,
+                                 std::shared_ptr<const Image> image = {}) {
             const auto &size = layout.desktopIconSize;
             if (nextPosition.x > layout.desktopPadding &&
                 nextPosition.x + size.width + layout.desktopPadding > surface->getWidth()) {
@@ -865,27 +1048,39 @@ namespace etabli {
                 });
             }
             icon->setPadding(layout.iconPadding);
-            icon->setContent(title, fileDisplayName(iconDirectory / glyph), appearance.getGlyphResource());
+            icon->setContent(
+                title,
+                fileDisplayName(iconDirectory / glyph),
+                appearance.getGlyphResource(),
+                {},
+                0.0f,
+                std::move(image));
             icon->subscribe(ui::DesktopIcon::ACTIVATED, icon->id, [action](const auto &) { action(); });
             return icon;
         };
 
+        using IconMenuAction = std::pair<std::string, std::function<void()>>;
         const auto connectIconMenu =
-            [this](const std::shared_ptr<ui::DesktopIcon> &icon, std::string label, auto action) {
+            [this](const std::shared_ptr<ui::DesktopIcon> &icon, std::vector<IconMenuAction> actions) {
                 icon->setSecondaryActivationEnabled(true);
+                auto entries = std::make_shared<const std::vector<IconMenuAction>>(std::move(actions));
                 icon->subscribe(
                     ui::DesktopIcon::SECONDARY_ACTIVATED,
                     icon->id,
-                    [this, weak = std::weak_ptr{icon}, label = std::move(label), action](const auto &event) {
+                    [this, weak = std::weak_ptr{icon}, entries](const auto &event) {
                         if (!weak.expired()) {
                             const auto &position = event.payload;
                             window.addUiWindow(
                                 std::make_shared<ui::PopupMenu>(
                                     Rect{position.x, position.y, 0, 0},
-                                    [label](ui::MenuBox &menu) { menu.addItem(label); },
-                                    [action](int index) {
-                                        if (index == 0) {
-                                            action();
+                                    [entries](ui::MenuBox &menu) {
+                                        for (const auto &entry : *entries) {
+                                            menu.addItem(entry.first);
+                                        }
+                                    },
+                                    [entries](int index) {
+                                        if (index >= 0 && static_cast<std::size_t>(index) < entries->size()) {
+                                            (*entries)[index].second();
                                         }
                                     }));
                         }
@@ -933,9 +1128,9 @@ namespace etabli {
                 showErrorDialog(_T("etabli_open_volume_failed"), _T("etabli_volume_unavailable"));
 #endif
             });
-            connectIconMenu(icon, _T("etabli_hide_volume"), [id = disk.id] {
-                ctx().events.push(VOLUME_VISIBILITY_CHANGED, {id, false});
-            });
+            connectIconMenu(icon, {{_T("etabli_hide_volume"), [id = disk.id] {
+                                        ctx().events.push(VOLUME_VISIBILITY_CHANGED, {id, false});
+                                    }}});
         }
         const auto homeTitle = _T("etabli_home");
         const auto home = addIcon(
@@ -961,28 +1156,65 @@ namespace etabli {
         for (std::filesystem::directory_iterator entry{shortcutDirectory, error}, end; !error && entry != end;
              entry.increment(error)) {
             std::error_code status;
-            if (entry->path().extension() == ".desktop" && entry->is_regular_file(status)) {
+            if (isLauncherFile(entry->path()) && entry->is_regular_file(status)) {
                 files.push_back(entry->path());
             }
         }
         std::ranges::sort(files);
         for (const auto &file : files) {
-            if (const auto shortcut = loadDesktopShortcut(file)) {
-                auto glyph = shortcut->icon.empty()
-                                 ? std::filesystem::path{"etabli-file.svg"}
-                                 : std::filesystem::path{std::u8string{shortcut->icon.begin(), shortcut->icon.end()}};
-                const auto extension = glyph.extension();
-                std::error_code iconError;
-                if ((extension != ".svg" && extension != ".png") ||
-                    !std::filesystem::is_regular_file(iconDirectory / glyph, iconError)) {
-                    glyph = "etabli-file.svg";
+            std::optional<LauncherFields> launcher;
+            try {
+                launcher = readLauncher(file);
+            } catch (const std::exception &error) {
+                Log::warning("Desktop launcher: ", error.what());
+                continue;
+            }
+            if (launcher->name.empty()) {
+                launcher->name = fileDisplayName(file.stem());
+            }
+            const auto internetShortcut = launcher->kind == LauncherKind::INTERNET_SHORTCUT;
+            const auto urlShortcut = internetShortcut ||
+                                     (launcher->kind == LauncherKind::LINK &&
+                                      (isWebUrl(launcher->target) || launcher->target.starts_with("mailto:")));
+            const auto defaultGlyph = urlShortcut ? DEFAULT_WEB_SHORTCUT_ICON : "etabli-file.svg";
+            const auto useDefaultIcon = launcher->icon.empty() ||
+                                        (urlShortcut && launcher->icon == "etabli-applications.svg");
+            auto glyph = useDefaultIcon ? std::filesystem::path{defaultGlyph} : std::filesystem::u8path(launcher->icon);
+            const auto extension = glyph.extension();
+            std::error_code iconError;
+            const auto hasCustomGlyph = !useDefaultIcon && (extension == ".svg" || extension == ".png") &&
+                                        std::filesystem::is_regular_file(iconDirectory / glyph, iconError);
+            if (!hasCustomGlyph) {
+                glyph = defaultGlyph;
+            }
+            std::shared_ptr<const Image> image;
+#ifdef _WIN32
+            if (launcher->kind == LauncherKind::WINDOWS_LINK ||
+                (internetShortcut && !useDefaultIcon && !hasCustomGlyph)) {
+                const auto bytes = getShellIcon(file.native());
+                if (!bytes.empty()) {
+                    const auto stamp = std::filesystem::last_write_time(file, iconError);
+                    if (!iconError) {
+                        image = ctx().images.create(
+                            bytes,
+                            fileDisplayName(file) + "/" + std::to_string(stamp.time_since_epoch().count()),
+                            vireo::ImageFormat::R8G8B8A8_SRGB);
+                    }
                 }
-                const auto icon = addIcon(
-                    "shortcut/" + fileDisplayName(file.filename()),
-                    shortcut->label,
-                    glyph,
-                    [this, shortcut = *shortcut] { openDesktopShortcut(shortcut); });
-                connectIconMenu(icon, _T("etabli_remove_from_desktop"), [this, file] {
+            }
+#endif
+            const auto icon = addIcon(
+                "shortcut/" + fileDisplayName(file.filename()),
+                launcher->name,
+                glyph,
+                [this, file, fields = *launcher] { openLauncherFile(file, fields); },
+                std::move(image));
+            std::vector<IconMenuAction> actions;
+            actions.emplace_back(_T("etabli_launcher_edit_shortcut"), [file] {
+                ctx().events.push(OPEN_LAUNCHER_EDITOR, {false, file});
+            });
+            if (launcher->managed) {
+                actions.emplace_back(_T("etabli_remove_from_desktop"), [this, file] {
                     std::error_code removeError;
                     std::filesystem::remove(file, removeError);
                     if (removeError) {
@@ -994,6 +1226,7 @@ namespace etabli {
                     createDesktopIcons();
                 });
             }
+            connectIconMenu(icon, std::move(actions));
         }
     }
 
@@ -1939,6 +2172,15 @@ namespace etabli {
                 if (saveExternalSession) {
                     applications.restoreExternalSession(entry);
                 }
+            } else if (
+                entry.identity.kind == "application_launcher_editor" ||
+                entry.identity.kind == "desktop_launcher_editor") {
+                const auto editor = openLauncherEditor(
+                    {entry.identity.kind == "application_launcher_editor", std::filesystem::path{entry.directory}},
+                    entry.state);
+                if (entry.focused && editor) {
+                    focused = editor;
+                }
             } else if (entry.identity.kind == "screenshot") {
                 openScreenshot(entry.state);
                 if (entry.focused) {
@@ -2088,6 +2330,24 @@ namespace etabli {
         applications.appendSession(session, focused);
         if (saveExternalSession) {
             applications.appendExternalSession(session);
+        }
+        for (const auto &[identity, pending] : launcherEditors) {
+            const auto &[request, editor] = pending;
+            const auto &[application, path] = identity;
+            const auto kind = application ? "application_launcher_editor" : "desktop_launcher_editor";
+            const auto fields = editor->getFields();
+            const auto position = request.position.value_or(Point2D{});
+            std::ostringstream draft;
+            draft << std::quoted(request.id) << ' ' << request.position.has_value() << ' ' << position.x << ' '
+                  << position.y << ' ' << std::quoted(fields.name) << ' ' << std::quoted(fields.comment) << ' '
+                  << std::quoted(fields.target) << ' ' << std::quoted(fields.arguments) << ' '
+                  << std::quoted(fields.directory) << ' ' << std::quoted(fields.icon) << ' '
+                  << fields.startupNotification << ' ' << fields.terminal << ' ' << fields.iconIndex;
+            session.push_back(
+                {{kind, fileDisplayName(path)},
+                 path.generic_u8string(),
+                 {.rect = editor->getRect(), .selection = std::move(draft).str()},
+                 editor == focused});
         }
         if (screenshot) {
             const auto state = getScreenshotState();

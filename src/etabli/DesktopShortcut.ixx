@@ -20,6 +20,7 @@ export namespace etabli {
     };
 
     inline constexpr Event<DesktopShortcutRequest> CREATE_DESKTOP_SHORTCUTS{};
+    inline constexpr char DEFAULT_WEB_SHORTCUT_ICON[] = "etabli-url.svg";
 
     DesktopShortcut makeWebShortcut(const WebLink &link);
     DesktopShortcut makePathShortcut(const std::filesystem::path &path);
@@ -37,5 +38,4 @@ export namespace etabli {
     std::filesystem::path saveDesktopShortcut(
         const std::filesystem::path &directory,
         const DesktopShortcut &shortcut);
-    std::optional<DesktopShortcut> loadDesktopShortcut(const std::filesystem::path &file);
 }

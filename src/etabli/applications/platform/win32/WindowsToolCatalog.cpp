@@ -1,13 +1,14 @@
 module;
-#include <windows.h>
+#include <propkey.h>
 #include <shellapi.h>
 #include <shlobj.h>
 #include <shobjidl.h>
-#include <propkey.h>
+#include <windows.h>
 
 module etabli.app.applications.tool_catalog;
 
 import std;
+import etabli.app.launcher_file;
 import etabli.platform.win32.shell_icon;
 
 namespace etabli {
@@ -240,6 +241,16 @@ namespace etabli {
         }
     }
 
+    std::filesystem::path ToolCatalog::getUserLauncherDirectory() {
+        PWSTR value{};
+        const auto result = SHGetKnownFolderPath(FOLDERID_LocalAppData, KF_FLAG_DONT_VERIFY, nullptr, &value);
+        const std::unique_ptr<wchar_t, decltype(&CoTaskMemFree)> directory{value, CoTaskMemFree};
+        if (FAILED(result) || !directory) {
+            return {};
+        }
+        return std::filesystem::path{directory.get()} / "Etabli" / "applications";
+    }
+
     std::vector<std::filesystem::path> ToolCatalog::getWatchDirectories() {
         std::vector<std::filesystem::path> directories;
         for (const auto *location : {&FOLDERID_Programs, &FOLDERID_CommonPrograms}) {
@@ -249,6 +260,9 @@ namespace etabli {
             if (SUCCEEDED(result) && directory) {
                 directories.emplace_back(directory.get());
             }
+        }
+        if (auto personal = getUserLauncherDirectory(); !personal.empty()) {
+            directories.push_back(std::move(personal));
         }
         return directories;
     }
@@ -260,8 +274,32 @@ namespace etabli {
         }
         std::set<std::string> seen;
         std::set<std::wstring> appIds;
+        const auto personal = getUserLauncherDirectory();
         for (const auto &directory : getWatchDirectories()) {
-            collectPrograms(entries, seen, appIds, directory, {});
+            if (directory != personal) {
+                collectPrograms(entries, seen, appIds, directory, {});
+            }
+        }
+        std::error_code error;
+        for (std::filesystem::directory_iterator item{personal, error}, end; !error && item != end;
+             item.increment(error)) {
+            if (lowerCase(item->path().extension().native()) != L".desktop") {
+                continue;
+            }
+            try {
+                const auto fields = readLauncher(item->path());
+                if (fields.kind == LauncherKind::APPLICATION && !fields.name.empty() && !fields.target.empty()) {
+                    entries.push_back(
+                        {DesktopEntryKind::TOOL,
+                         "desktop:" + utf8(item->path().filename().wstring()),
+                         fields.name,
+                         fields.icon,
+                         item->path(),
+                         {}});
+                }
+            } catch (const std::runtime_error &) {
+                continue;
+            }
         }
         collectPackagedApplications(entries, appIds);
         std::ranges::sort(entries, [](const auto &left, const auto &right) {
@@ -295,6 +333,33 @@ namespace etabli {
         const ShellApartment apartment;
         if (!apartment.isAvailable()) {
             throw shellError("CoInitializeEx", static_cast<std::uint32_t>(apartment.result));
+        }
+        if (lowerCase(entry.target.extension().native()) == L".desktop") {
+            const auto fields = readLauncher(entry.target);
+            if (fields.kind != LauncherKind::APPLICATION || fields.target.empty()) {
+                throw std::runtime_error{entry.target.string()};
+            }
+            auto command = std::filesystem::u8path(fields.target).wstring();
+            const auto directory = std::filesystem::u8path(fields.directory);
+            STARTUPINFOW startup{};
+            startup.cb = sizeof(startup);
+            PROCESS_INFORMATION process{};
+            if (!CreateProcessW(
+                    nullptr,
+                    command.data(),
+                    nullptr,
+                    nullptr,
+                    FALSE,
+                    0,
+                    nullptr,
+                    directory.empty() ? nullptr : directory.c_str(),
+                    &startup,
+                    &process)) {
+                throw shellError("CreateProcessW", GetLastError());
+            }
+            CloseHandle(process.hThread);
+            CloseHandle(process.hProcess);
+            return process.dwProcessId;
         }
         if (!elevated && entry.id.starts_with("apps:")) {
             IApplicationActivationManager *rawManager{};

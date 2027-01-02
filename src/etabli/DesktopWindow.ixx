@@ -38,6 +38,10 @@ export namespace etabli {
             float y,
             bool perform) override;
         std::optional<MouseCursor> getAcceptedDropCursor() const override { return MouseCursor::dragShortcut; }
+        bool onMouseUp(
+            MouseButton button,
+            float x,
+            float y) override;
         void onPointerClick(
             float x,
             float y) override;

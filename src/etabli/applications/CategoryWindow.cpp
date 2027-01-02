@@ -2,6 +2,7 @@ module etabli.app.applications.category_window;
 
 import std;
 import etabli.app.desktop_shortcut;
+import etabli.app.launcher_file;
 import vireo;
 import etabli.resources.image;
 import etabli.resources.image_manager;
@@ -131,43 +132,54 @@ namespace etabli {
     void CategoryWindow::showEntryMenu(
         float x,
         float y) {
-        const auto shortcut = getDesktopShortcut(getSelectedIndex());
-        if (!shortcut) {
-            return;
-        }
-        const auto &entry = tools[selectedTool()];
-        const bool tool = entry.kind == DesktopEntryKind::TOOL;
-        const bool favorite = tool && std::ranges::contains(favoriteIds, entry.id);
-        const bool canLaunchElevated =
+        using Action = std::pair<std::string, std::function<void()>>;
+        std::vector<Action> actions;
+        const auto row = getItemAt(x, y);
+        if (const auto shortcut = getDesktopShortcut(row)) {
+            const auto &entry = tools[visibleTools[row]];
+            actions.emplace_back(_T("etabli_show_on_desktop"), [shortcut = *shortcut] {
+                ctx().events.push(CREATE_DESKTOP_SHORTCUTS, {{shortcut}});
+            });
+            if (entry.kind == DesktopEntryKind::TOOL) {
+                const bool favorite = std::ranges::contains(favoriteIds, entry.id);
+                actions.emplace_back(
+                    _T(favorite ? "etabli_remove_favorite" : "etabli_add_favorite"),
+                    [request = ApplicationFavoriteRequest{entry.id, !favorite}] {
+                        ctx().events.push(SET_APPLICATION_FAVORITE, request);
+                    });
+                if (entry.target.extension() == ".desktop") {
+                    actions.emplace_back(
+                        _T("etabli_launcher_edit"),
+                        [request = LauncherRequest{true, entry.target, entry.id}] {
+                            ctx().events.push(OPEN_LAUNCHER_EDITOR, request);
+                        });
+                }
 #ifdef _WIN32
-            tool && ToolCatalog::canLaunchElevated(entry);
-#else
-            false;
+                if (ToolCatalog::canLaunchElevated(entry)) {
+                    actions.emplace_back(_T("etabli_run_as_administrator"), [id = entry.id] {
+                        ctx().events.push(LAUNCH_TOOL_ELEVATED, id);
+                    });
+                }
 #endif
+            }
+        }
+        actions.emplace_back(_T("etabli_launcher_add_application"), [] {
+            ctx().events.push(OPEN_LAUNCHER_EDITOR, {true});
+        });
+        auto entries = std::make_shared<const std::vector<Action>>(std::move(actions));
         const auto origin = getRect();
         getNativeWindow().addUiWindow(
             std::make_shared<ui::PopupMenu>(
                 Rect{origin.x + x, origin.y + y, 0, 0},
-                [tool, favorite, canLaunchElevated](ui::MenuBox &menu) {
-                    menu.addItem(_T("etabli_show_on_desktop"));
-                    if (tool) {
-                        menu.addItem(_T(favorite ? "etabli_remove_favorite" : "etabli_add_favorite"));
-                    }
-                    if (canLaunchElevated) {
-                        menu.addItem(_T("etabli_run_as_administrator"));
+                [entries](ui::MenuBox &menu) {
+                    for (const auto &[label, action] : *entries) {
+                        menu.addItem(label);
                     }
                 },
-                [shortcut = *shortcut, request = ApplicationFavoriteRequest{entry.id, !favorite}](int index) {
-                    if (index == 0) {
-                        ctx().events.push(CREATE_DESKTOP_SHORTCUTS, {{shortcut}});
-                    } else if (index == 1) {
-                        ctx().events.push(SET_APPLICATION_FAVORITE, request);
+                [entries](int index) {
+                    if (index >= 0 && static_cast<std::size_t>(index) < entries->size()) {
+                        (*entries)[index].second();
                     }
-#ifdef _WIN32
-                    else if (index == 2) {
-                        ctx().events.push(LAUNCH_TOOL_ELEVATED, request.id);
-                    }
-#endif
                 }));
     }
 

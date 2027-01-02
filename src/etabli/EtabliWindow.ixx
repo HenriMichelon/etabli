@@ -1,6 +1,8 @@
 export module etabli.app.window;
 
 import std;
+import etabli.app.launcher_editor;
+import etabli.app.launcher_file;
 import etabli.app.desktop_shortcut;
 #ifdef __linux__
 import etabli.app.file_chooser_portal;
@@ -100,6 +102,9 @@ export namespace etabli {
         std::shared_ptr<bool> volumeMountLifetime{std::make_shared<bool>()};
 #endif
         std::filesystem::path homeDirectory;
+        std::map<std::pair<bool, std::filesystem::path>, std::pair<LauncherRequest, std::shared_ptr<LauncherEditor>>>
+            launcherEditors;
+        std::vector<std::shared_ptr<NativeWindow>> launcherChooserWindows;
         std::filesystem::path shortcutDirectory;
         std::unique_ptr<DirectoryWatcher> shortcutWatcher;
         FileClipboard clipboard;
@@ -156,7 +161,8 @@ export namespace etabli {
         void updateLogoutDialog();
         void showErrorDialog(
             const std::string &title,
-            const std::string &message);
+            const std::string &message,
+            const ui::Window *parent = nullptr);
         void openScreenshot(
             std::optional<WindowState> restoredState = {},
             std::filesystem::path image = {},
@@ -215,6 +221,15 @@ export namespace etabli {
         void openSessionActionsSettings(std::optional<WindowState> restoredState = {});
         WindowState getSessionActionsSettingsWindowState() const;
         void openDateTimeSettings(std::optional<WindowState> restoredState = {});
+        std::shared_ptr<LauncherEditor> openLauncherEditor(
+            const LauncherRequest &request,
+            std::optional<WindowState> restoredState = {});
+        bool saveLauncher(
+            const LauncherRequest &request,
+            LauncherFields fields);
+        void openLauncherFile(
+            const std::filesystem::path &file,
+            const LauncherFields &fields);
         void openDefaultApplications(
             std::optional<WindowState> restoredState,
             const SettingsWindowSource &source = {});

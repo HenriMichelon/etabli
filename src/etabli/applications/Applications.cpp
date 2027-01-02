@@ -1,6 +1,7 @@
 module etabli.app.applications;
 
 import std;
+import etabli.app.launcher_file;
 import etabli.app.applications.category_window;
 import etabli.app.applications.events;
 import etabli.app.applications.tool_catalog;
@@ -40,6 +41,10 @@ namespace etabli {
           getInitialWindowRect{std::move(getInitialWindowRect)} {
         updateCatalogWatchers();
         loadApplicationFavorites();
+        subscriptions.subscribe(APPLICATION_LAUNCHERS_CHANGED, [this](const auto &) {
+            updateCatalogWatchers();
+            catalogReloadRequested = true;
+        });
         subscriptions.subscribe(SET_APPLICATION_FAVORITE, [this](const auto &event) {
             setApplicationFavorite(event.payload);
         });

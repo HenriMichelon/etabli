@@ -104,6 +104,17 @@ export namespace etabli::theme {
         float getInputSettingsMinimumHeight() const { return getIdleSettingsMinimumHeight(7); }
         const char *getDisplaySettingsIcon() const { return "etabli-display-settings.svg"; }
         const char *getKeymapIcon() const { return "etabli-keyboard.svg"; }
+        float getLauncherEditorLabelWidth() const { return 7 * getSettingsFieldHeight(); }
+        float getLauncherEditorButtonWidth() const { return 4.5f * getSettingsFieldHeight(); }
+        float getLauncherEditorMinimumHeight() const {
+            return layout.categoryTitleHeight + 8 * getSettingsFieldHeight();
+        }
+        Rect getLauncherEditorInitialRect() const {
+            auto rect = getDefaultApplicationInitialRect();
+            rect.width = 24 * getSettingsFieldHeight();
+            rect.height = getLauncherEditorMinimumHeight() + 2 * getFormWindowPadding();
+            return rect;
+        }
         float getSettingsFieldHeight() const { return layout.categoryTitleHeight; }
 
         float getDisplayLayoutHeight() const { return 4 * getSettingsFieldHeight(); }

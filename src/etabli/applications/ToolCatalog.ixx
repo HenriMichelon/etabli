@@ -24,6 +24,7 @@ export namespace etabli {
         ToolCatalog(bool includePlatformEntries = false);
 
         static std::vector<std::filesystem::path> getWatchDirectories();
+        static std::filesystem::path getUserLauncherDirectory();
 
 #ifdef _WIN32
         static bool canLaunchElevated(const DesktopEntry &entry);

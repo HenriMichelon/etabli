@@ -59,6 +59,7 @@ export namespace etabli::ui {
         std::optional<FileChooserViewOptions> directoryViews;
         std::optional<PreferencesStore> viewPreferences;
         std::function<bool()> openOnDoubleClick;
+        std::function<void(std::shared_ptr<NativeWindow>)> registerDetachedWindow;
     };
 
     /**

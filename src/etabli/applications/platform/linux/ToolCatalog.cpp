@@ -33,6 +33,10 @@ namespace etabli {
         };
     }
 
+    std::filesystem::path ToolCatalog::getUserLauncherDirectory() {
+        return std::filesystem::path{g_get_user_data_dir()} / "applications";
+    }
+
     std::vector<std::filesystem::path> ToolCatalog::getWatchDirectories() {
         std::vector<std::filesystem::path> directories;
         const auto appendDataDirectories = [&directories](const std::filesystem::path &root) {
@@ -61,6 +65,32 @@ namespace etabli {
                         g_object_unref};
                     entry.icon = resources.icons.resolve(icon.get());
                 }
+            }
+            const auto directory = getUserLauncherDirectory();
+            std::vector<DesktopEntry> personal;
+            std::error_code error;
+            for (std::filesystem::directory_iterator item{directory, error}, end; !error && item != end;
+                 item.increment(error)) {
+                if (item->path().extension() != ".desktop") {
+                    continue;
+                }
+                const auto id = item->path().filename().string();
+                if (std::ranges::any_of(entries, [&id](const auto &entry) {
+                        return entry.kind == DesktopEntryKind::TOOL && entry.id == id;
+                    })) {
+                    continue;
+                }
+                const std::unique_ptr<GDesktopAppInfo, decltype(&g_object_unref)> app{
+                    g_desktop_app_info_new_from_filename(item->path().c_str()),
+                    g_object_unref};
+                if (app && g_desktop_app_info_get_boolean(app.get(), "X-Etabli-Launcher") &&
+                    g_app_info_should_show(G_APP_INFO(app.get()))) {
+                    resources.appendApplication(personal, app.get(), id.c_str(), "/etabli/personal");
+                }
+            }
+            if (!personal.empty()) {
+                entries.push_back({DesktopEntryKind::CATEGORY, "/etabli/personal", "etabli_launcher_personal"});
+                entries.append_range(std::move(personal));
             }
             return;
         }
