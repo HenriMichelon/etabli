@@ -29,6 +29,7 @@ import etabli.app.hardware_settings_home_window;
 import etabli.app.power_settings_window;
 import etabli.app.lock_screen_settings_window;
 import etabli.app.etabli_settings_window;
+import etabli.app.default_applications_window;
 import etabli.app.desktop_settings_window;
 import etabli.app.logout_dialog;
 import etabli.app.session_actions;
@@ -272,6 +273,9 @@ namespace etabli {
             }
         });
         subscriptions.subscribe(OPEN_TRASH, [this](const auto &) { openTrash(); });
+        subscriptions.subscribe(OPEN_DEFAULT_APPLICATIONS_SETTINGS, [this](const auto &event) {
+            openDefaultApplications({}, event.payload);
+        });
         subscriptions.subscribe(OPEN_SETTINGS, [this](const auto &) { openSettings(); });
         subscriptions.subscribe(OPEN_KEYMAP, [this](const auto &event) { openKeymap({}, event.payload); });
         subscriptions.subscribe(OPEN_SCREENSHOT, [this](const auto &) { openScreenshot(); });
@@ -766,7 +770,7 @@ namespace etabli {
                     openFile(path);
                     return;
                 }
-            } else if (isWebUrl(url)) {
+            } else if (isWebUrl(url) || url.starts_with("mailto:")) {
                 openWebUrl(url);
                 return;
             } else if (url.starts_with(app)) {
@@ -1493,6 +1497,37 @@ namespace etabli {
             source);
     }
 
+    void EtabliWindow::openDefaultApplications(
+        std::optional<WindowState> restoredState,
+        const SettingsWindowSource &source) {
+        if (!defaultApplications) {
+            const auto &key = DefaultApplicationsWindow::STATE_KEY;
+            const auto saved = restoredState ? restoredState : windowStates.load(key);
+            defaultApplications = std::make_shared<DefaultApplicationsWindow>(getWorkspace(), appearance, saved);
+            try {
+                sessionWindows.attach(defaultApplications, key, {}, {}, source);
+            } catch (const std::exception &error) {
+                defaultApplications->close();
+                defaultApplications.reset();
+                showErrorDialog(_T("etabli_default_applications"), error.what());
+                return;
+            }
+            const auto save = [this](const auto &) {
+                windowStates.save(DefaultApplicationsWindow::STATE_KEY, defaultApplications->getState());
+            };
+            defaultApplications->subscribe(ui::FloatingWindow::OnGeometryCommitted, defaultApplications->id, save);
+            defaultApplications->subscribe(
+                ui::UIEvent::OnClose,
+                defaultApplications->id,
+                [this, save](const auto &event) {
+                    save(event);
+                    const auto closing = std::exchange(defaultApplications, {});
+                    closing->close();
+                });
+        }
+        sessionWindows.activate(defaultApplications);
+    }
+
     void EtabliWindow::openEtabliSettings(
         std::optional<WindowState> restoredState,
         const SettingsWindowSource &source) {
@@ -1792,6 +1827,17 @@ namespace etabli {
     void EtabliWindow::openDirectory(
         const DirectoryRequest &request,
         std::optional<WindowState> restoredState) {
+        if (!restoredState && request.roots.size() == 1) {
+            try {
+                const auto &path = request.initialDirectory ? *request.initialDirectory : request.roots.front();
+                if (launchPreferredApplication(DIRECTORY_APPLICATION, fileDisplayName(path))) {
+                    return;
+                }
+            } catch (const std::exception &error) {
+                showErrorDialog(_T("etabli_default_applications_files"), error.what());
+                return;
+            }
+        }
         const WindowStateKey locationKey{"location", std::string{directoryOrigin(request.id)}};
         const auto stateKey = request.roots.size() == 1 ? WindowStateStore::directoryKey(request.roots.front())
                                                         : locationKey;
@@ -1910,6 +1956,11 @@ namespace etabli {
                 openKeymap(entry.state);
                 if (entry.focused) {
                     focused = keymapSettings;
+                }
+            } else if (entry.identity.kind == DefaultApplicationsWindow::STATE_KEY.kind) {
+                openDefaultApplications(entry.state);
+                if (entry.focused) {
+                    focused = defaultApplications;
                 }
             } else if (entry.identity.kind == "etabli_settings") {
                 openEtabliSettings(entry.state);
@@ -2050,6 +2101,12 @@ namespace etabli {
             const auto state = getKeymapWindowState();
             windowStates.save({"keymap", ""}, state);
             session.push_back({{"keymap", ""}, {}, state, keymapSettings == focused});
+        }
+        if (defaultApplications) {
+            const auto &key = DefaultApplicationsWindow::STATE_KEY;
+            const auto state = defaultApplications->getState();
+            windowStates.save(key, state);
+            session.push_back({key, {}, state, defaultApplications == focused});
         }
         if (etabliSettings) {
             const auto state = getEtabliSettingsWindowState();

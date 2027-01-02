@@ -2,6 +2,7 @@ module etabli.app.file_operations;
 
 import std;
 import etabli.locale;
+import etabli.app.preferences;
 
 namespace etabli {
     namespace {
@@ -45,6 +46,13 @@ namespace etabli {
             }
             throw std::runtime_error{_T("etabli_transfer_failed")};
         }
+    }
+
+    bool launchPreferredApplication(
+        const std::string &type,
+        const std::string &target) {
+        const auto id = EtabliPreferences{}.getDefaultApplication(type);
+        return !id.empty() && launchFileApplication(type, id, target);
     }
 
     std::string fileDisplayName(const std::filesystem::path &path) {

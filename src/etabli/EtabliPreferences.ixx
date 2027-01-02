@@ -27,6 +27,14 @@ export namespace etabli {
             bool visible) const;
         bool getOpenOnDoubleClick() const;
         void setOpenOnDoubleClick(bool enabled) const;
+        std::map<
+            std::string,
+            std::string>
+        getDefaultApplications() const;
+        std::string getDefaultApplication(const std::string &type) const;
+        void setDefaultApplication(
+            const std::string &type,
+            const std::string &application) const;
         PreferencesStore getFileChooserStore() const;
 
     private:

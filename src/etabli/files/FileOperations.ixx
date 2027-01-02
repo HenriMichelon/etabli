@@ -44,6 +44,29 @@ export namespace etabli {
         std::function<std::string(const std::string &)> setCustomCommand;
     };
 
+    struct InstalledFileApplication {
+        std::string id;
+        std::string label;
+    };
+
+    inline constexpr auto WEB_APPLICATION = "x-scheme-handler/https";
+    inline constexpr auto MAIL_APPLICATION = "x-scheme-handler/mailto";
+    inline constexpr auto DIRECTORY_APPLICATION = "inode/directory";
+    inline constexpr auto TERMINAL_APPLICATION = "etabli/terminal";
+
+    std::vector<std::string> registeredFileTypes();
+    std::vector<InstalledFileApplication> installedFileApplications(const std::string &type);
+    std::string systemFileApplication(const std::string &type);
+    std::string fileAssociationType(const std::filesystem::path &path);
+    bool launchPreferredApplication(
+        const std::string &type,
+        const std::string &target);
+    bool launchFileApplication(
+        const std::string &type,
+        const std::string &id,
+        const std::string &target);
+    void openTerminal();
+
     FileAssociations readFileAssociations(const std::filesystem::path &path);
     std::vector<FileApplication> listFileApplications(const std::filesystem::path &path);
     std::string fileDisplayName(const std::filesystem::path &path);

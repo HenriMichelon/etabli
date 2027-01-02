@@ -30,6 +30,7 @@ namespace etabli {
                 "keymap",
                 "desktop",
                 "application",
+                "default-applications",
 #ifdef _WIN32
                 "windows"
 #else
@@ -118,7 +119,7 @@ namespace etabli {
 
     std::array<
         DesktopShortcut,
-        4>
+        5>
     SettingsHomeWindow::getShortcuts() const {
         return {
             makeInternalShortcut(_T("etabli_keymap"), "settings", "keymap", appearance.getKeymapIcon()),
@@ -131,6 +132,11 @@ namespace etabli {
                 _T("etabli_application_settings"),
                 "settings",
                 "application",
+                appearance.getSettingsIcon()),
+            makeInternalShortcut(
+                _T("etabli_default_applications"),
+                "settings",
+                "default-applications",
                 appearance.getSettingsIcon()),
 #ifdef _WIN32
             makeInternalShortcut("Windows", "settings", "windows", appearance.getSettingsIcon()),
@@ -158,7 +164,7 @@ namespace etabli {
         std::vector<ui::IconGridItem> items;
         for (int32 index = 0; index < static_cast<int32>(shortcuts.size()); ++index) {
 #ifndef _WIN32
-            if (index == 3 && !hardwareAvailable) {
+            if (index == 4 && !hardwareAvailable) {
                 continue;
             }
 #endif

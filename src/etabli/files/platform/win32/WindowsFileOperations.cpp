@@ -180,17 +180,210 @@ namespace etabli {
         return result ? fileDisplayName(info.szTypeName) : std::string{};
     }
 
-    void openFile(const std::filesystem::path &path) { openShellTarget(path.c_str()); }
+    namespace {
+        std::wstring registryString(
+            HKEY hive,
+            const wchar_t *key,
+            const wchar_t *value) {
+            DWORD bytes{};
+            if (RegGetValueW(hive, key, value, RRF_RT_REG_SZ, nullptr, nullptr, &bytes) != ERROR_SUCCESS ||
+                bytes < sizeof(wchar_t)) {
+                return {};
+            }
+            std::wstring text(bytes / sizeof(wchar_t), L'\0');
+            if (RegGetValueW(hive, key, value, RRF_RT_REG_SZ, nullptr, text.data(), &bytes) != ERROR_SUCCESS) {
+                return {};
+            }
+            text.resize(std::char_traits<wchar_t>::length(text.c_str()));
+            return text;
+        }
 
-    void openWebUrl(std::string_view url) {
-        const auto sourceSize = static_cast<int>(url.size());
-        const auto wideSize = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, url.data(), sourceSize, nullptr, 0);
-        std::wstring target(static_cast<std::size_t>(wideSize), L'\0');
-        if (wideSize == 0 ||
-            !MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, url.data(), sourceSize, target.data(), wideSize)) {
+        std::vector<InstalledFileApplication> protocolApplications(const std::wstring &protocol) {
+            auto result = std::vector<InstalledFileApplication>{};
+            for (const auto hive : {HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE}) {
+                constexpr auto registered = L"Software\\RegisteredApplications";
+                HKEY rawKey{};
+                if (RegOpenKeyExW(hive, registered, 0, KEY_QUERY_VALUE, &rawKey) != ERROR_SUCCESS) {
+                    continue;
+                }
+                const std::unique_ptr<std::remove_pointer_t<HKEY>, decltype(&RegCloseKey)> key{rawKey, RegCloseKey};
+                for (DWORD index = 0;; ++index) {
+                    std::wstring name(16384, L'\0');
+                    auto length = static_cast<DWORD>(name.size());
+                    const auto status = RegEnumValueW(
+                        key.get(),
+                        index,
+                        name.data(),
+                        &length,
+                        nullptr,
+                        nullptr,
+                        nullptr,
+                        nullptr);
+                    if (status == ERROR_MORE_DATA) {
+                        continue;
+                    }
+                    if (status != ERROR_SUCCESS) {
+                        break;
+                    }
+                    name.resize(length);
+                    const auto capabilities = registryString(hive, registered, name.c_str());
+                    if (capabilities.empty()) {
+                        continue;
+                    }
+                    const auto urls = capabilities + L"\\URLAssociations";
+                    const auto progId = registryString(hive, urls.c_str(), protocol.c_str());
+                    if (progId.empty()) {
+                        continue;
+                    }
+                    auto id = fileDisplayName(progId);
+                    if (!std::ranges::contains(result, id, &InstalledFileApplication::id)) {
+                        result.push_back({std::move(id), fileDisplayName(name)});
+                    }
+                }
+            }
+            return result;
+        }
+
+        std::wstring associationKey(const std::string &type) {
+            if (type.starts_with("x-scheme-handler/")) {
+                return std::filesystem::u8path(type.substr(std::string_view{"x-scheme-handler/"}.size())).wstring();
+            }
+            return std::filesystem::u8path(type).wstring();
+        }
+    }
+
+    std::vector<std::string> registeredFileTypes() {
+        std::vector<std::string> types;
+        for (DWORD index = 0;; ++index) {
+            wchar_t key[256];
+            DWORD length = static_cast<DWORD>(std::size(key));
+            const auto
+                result = RegEnumKeyExW(HKEY_CLASSES_ROOT, index, key, &length, nullptr, nullptr, nullptr, nullptr);
+            if (result == ERROR_NO_MORE_ITEMS) {
+                break;
+            }
+            if (result == ERROR_SUCCESS && length > 1 && key[0] == L'.') {
+                types.push_back(fileDisplayName(key));
+            } else if (result != ERROR_SUCCESS && result != ERROR_MORE_DATA) {
+                break;
+            }
+        }
+        std::ranges::sort(types);
+        return types;
+    }
+
+    std::string systemFileApplication(const std::string &type) {
+        const auto apartment = initializeShell("etabli_default_application_failed");
+        IQueryAssociations *rawQuery{};
+        if (FAILED(AssocCreate(CLSID_QueryAssociations, IID_PPV_ARGS(&rawQuery)))) {
+            return {};
+        }
+        const std::unique_ptr<IQueryAssociations, decltype(release)> query{rawQuery, release};
+        const auto key = associationKey(type);
+        if (FAILED(query->Init(ASSOCF_NONE, key.c_str(), nullptr, nullptr))) {
+            return {};
+        }
+        return fileDisplayName(associationString(*query, ASSOCSTR_FRIENDLYAPPNAME));
+    }
+
+    std::vector<InstalledFileApplication> installedFileApplications(const std::string &type) {
+        if (type == DIRECTORY_APPLICATION) {
+            return {{"explorer.exe", "Windows Explorer"}};
+        }
+        if (type == TERMINAL_APPLICATION) {
+            std::vector<InstalledFileApplication> terminals;
+            for (const auto *name : {L"wt.exe", L"cmd.exe", L"powershell.exe"}) {
+                if (SearchPathW(nullptr, name, nullptr, 0, nullptr, nullptr)) {
+                    const auto label = fileDisplayName(name);
+                    terminals.push_back({label, label});
+                }
+            }
+            return terminals;
+        }
+        const auto key = associationKey(type);
+        if (type == WEB_APPLICATION || type == MAIL_APPLICATION) {
+            return protocolApplications(key);
+        }
+        const auto apartment = initializeShell("etabli_default_application_failed");
+        IEnumAssocHandlers *rawHandlers{};
+        if (FAILED(SHAssocEnumHandlers(key.c_str(), ASSOC_FILTER_NONE, &rawHandlers)) || !rawHandlers) {
+            return {};
+        }
+        const std::unique_ptr<IEnumAssocHandlers, decltype(release)> handlers{rawHandlers, release};
+        std::vector<InstalledFileApplication> applications;
+        IAssocHandler *rawHandler{};
+        ULONG fetched{};
+        while (handlers->Next(1, &rawHandler, &fetched) == S_OK) {
+            const std::unique_ptr<IAssocHandler, decltype(release)> handler{rawHandler, release};
+            PWSTR rawId{};
+            PWSTR rawLabel{};
+            handler->GetName(&rawId);
+            handler->GetUIName(&rawLabel);
+            const std::unique_ptr<wchar_t, decltype(freeMemory)> id{rawId, freeMemory};
+            const std::unique_ptr<wchar_t, decltype(freeMemory)> label{rawLabel, freeMemory};
+            if (id && *id && label && *label) {
+                applications.push_back({fileDisplayName(id.get()), fileDisplayName(label.get())});
+            }
+        }
+        return applications;
+    }
+
+    std::string fileAssociationType(const std::filesystem::path &path) {
+        auto extension = path.extension().wstring();
+        if (!extension.empty()) {
+            CharLowerBuffW(extension.data(), static_cast<DWORD>(extension.size()));
+        }
+        return fileDisplayName(extension);
+    }
+
+    bool launchFileApplication(
+        const std::string &type,
+        const std::string &id,
+        const std::string &target) {
+        const auto applications = installedFileApplications(type);
+        if (!std::ranges::contains(applications, id, &InstalledFileApplication::id)) {
+            return false;
+        }
+        const auto application = std::filesystem::u8path(id).wstring();
+        const auto argument = std::filesystem::u8path(target).wstring();
+        const auto parameters = L""
+                                " + argument + L"
+                                "";
+        SHELLEXECUTEINFOW execution{};
+        execution.cbSize = sizeof(execution);
+        execution.lpVerb = L"open";
+        execution.nShow = SW_SHOWNORMAL;
+        if (argument.empty() || std::filesystem::path{application}.extension() == L".exe") {
+            execution.lpFile = application.c_str();
+            execution.lpParameters = argument.empty() ? nullptr : parameters.c_str();
+        } else {
+            execution.fMask = SEE_MASK_CLASSNAME;
+            execution.lpClass = application.c_str();
+            execution.lpFile = argument.c_str();
+        }
+        if (!ShellExecuteExW(&execution)) {
             throw std::runtime_error{_T("etabli_launch_failed")};
         }
-        openShellTarget(target.c_str());
+        return true;
+    }
+
+    void openFile(const std::filesystem::path &path) {
+        if (!launchPreferredApplication(fileAssociationType(path), fileDisplayName(path))) {
+            openShellTarget(path.c_str());
+        }
+    }
+
+    void openWebUrl(std::string_view url) {
+        const auto type = url.starts_with("mailto:") ? MAIL_APPLICATION : WEB_APPLICATION;
+        if (!launchPreferredApplication(type, std::string{url})) {
+            openShellTarget(std::filesystem::u8path(url).c_str());
+        }
+    }
+
+    void openTerminal() {
+        if (!launchPreferredApplication(TERMINAL_APPLICATION, {})) {
+            openShellTarget(L"cmd.exe");
+        }
     }
 
     std::vector<FileApplication> listFileApplications(const std::filesystem::path &path) {

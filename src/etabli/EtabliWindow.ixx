@@ -18,6 +18,7 @@ import etabli.app.desktop_bar;
 import etabli.window_manager;
 #endif
 import etabli.app.settings_home_window;
+import etabli.app.default_applications_window;
 import etabli.app.session_windows;
 import etabli.app.global_shortcuts;
 import etabli.screenshot.capture;
@@ -118,6 +119,7 @@ export namespace etabli {
         std::shared_ptr<KeymapWindow> keymapSettings;
         std::shared_ptr<DesktopSettingsHomeWindow> desktopSettingsHome;
         std::shared_ptr<EtabliSettingsWindow> etabliSettings;
+        std::shared_ptr<DefaultApplicationsWindow> defaultApplications;
         std::shared_ptr<DesktopSettingsWindow> dateTimeSettings;
         std::shared_ptr<DesktopBarSettingsWindow> desktopBarSettings;
         std::shared_ptr<VolumesSettingsWindow> volumesSettings;
@@ -213,6 +215,9 @@ export namespace etabli {
         void openSessionActionsSettings(std::optional<WindowState> restoredState = {});
         WindowState getSessionActionsSettingsWindowState() const;
         void openDateTimeSettings(std::optional<WindowState> restoredState = {});
+        void openDefaultApplications(
+            std::optional<WindowState> restoredState,
+            const SettingsWindowSource &source = {});
         void openEtabliSettings(
             std::optional<WindowState> restoredState = {},
             const SettingsWindowSource &source = {});

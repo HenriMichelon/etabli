@@ -133,6 +133,13 @@ export namespace etabli::theme {
             rect.height = 17 * getSettingsFieldHeight();
             return rect;
         }
+        std::array<
+            float,
+            3>
+        getDefaultApplicationsColumnWidths() const {
+            const auto unit = getSettingsFieldHeight();
+            return {9 * unit, 4 * unit, 7 * unit};
+        }
         float getFormWindowPadding() const { return 0.6f * getSettingsFieldHeight(); }
 
         Size getAuthenticationDialogSize() const {

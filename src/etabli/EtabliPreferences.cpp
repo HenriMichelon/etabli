@@ -111,5 +111,40 @@ namespace etabli {
         store.update([&](const JsonValue &root) { root.set("openOnDoubleClick", enabled); });
     }
 
+    std::map<
+        std::string,
+        std::string>
+    EtabliPreferences::getDefaultApplications() const {
+        const auto document = store.load();
+        const auto values = document.getRoot()["defaultApplications"];
+        std::map<std::string, std::string> applications;
+        if (values.isObject()) {
+            for (const auto &key : values.getKeys()) {
+                auto id = values.getString(key, "");
+                if (!id.empty()) {
+                    applications.emplace(key, std::move(id));
+                }
+            }
+        }
+        return applications;
+    }
+
+    std::string EtabliPreferences::getDefaultApplication(const std::string &type) const {
+        const auto document = store.load();
+        return document.getRoot()["defaultApplications"].getString(type, "");
+    }
+
+    void EtabliPreferences::setDefaultApplication(
+        const std::string &type,
+        const std::string &application) const {
+        store.update([&](const JsonValue &root) {
+            auto values = root["defaultApplications"];
+            if (!values.isObject()) {
+                values = root.setObject("defaultApplications");
+            }
+            values.set(type, application);
+        });
+    }
+
     PreferencesStore EtabliPreferences::getFileChooserStore() const { return store; }
 }

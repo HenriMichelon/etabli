@@ -483,7 +483,7 @@ install(DIRECTORY "${ETABLI_LOCALE_DIR}" "${SHADERS_BUILD_DIR}" "${ETABLI_THEME_
         DESTINATION . CONFIGURATIONS Release)
 
 if(WIN32)
-    target_link_libraries(etabli PRIVATE shell32 ole32 uuid propsys advapi32 powrprof wtsapi32)
+    target_link_libraries(etabli PRIVATE shell32 ole32 uuid propsys advapi32 powrprof wtsapi32 shlwapi)
     target_link_libraries(edit PRIVATE shell32 ws2_32)
     install(FILES $<TARGET_RUNTIME_DLLS:edit> $<TARGET_RUNTIME_DLLS:etabli>
             DESTINATION bin CONFIGURATIONS Release)

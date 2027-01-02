@@ -1,6 +1,7 @@
 module;
 #include <cerrno>
 #include <fcntl.h>
+#include <gio/gdesktopappinfo.h>
 #include <gio/gio.h>
 #include <linux/fs.h>
 #include <spawn.h>
@@ -177,9 +178,141 @@ namespace etabli {
         return description ? std::string{description.get()} : std::string{};
     }
 
-    void openFile(const std::filesystem::path &path) { runFileCommand({"xdg-open", path.string()}, true); }
+    std::vector<std::string> registeredFileTypes() {
+        const std::unique_ptr<GList, void (*)(GList *)> types{g_content_types_get_registered(), [](GList *list) {
+                                                                  g_list_free_full(list, g_free);
+                                                              }};
+        std::vector<std::string> result;
+        for (auto *item = types.get(); item; item = item->next) {
+            result.emplace_back(static_cast<const char *>(item->data));
+        }
+        std::ranges::sort(result);
+        return result;
+    }
 
-    void openWebUrl(std::string_view url) { runFileCommand({"xdg-open", std::string{url}}, true); }
+    std::vector<InstalledFileApplication> installedFileApplications(const std::string &type) {
+        if (type == WEB_APPLICATION) {
+            std::vector<InstalledFileApplication> browsers;
+            const auto addBrowser = [&browsers](std::initializer_list<const char *> ids) {
+                for (const auto *id : ids) {
+                    const std::unique_ptr<GDesktopAppInfo, decltype(&g_object_unref)> desktop{
+                        g_desktop_app_info_new(id),
+                        g_object_unref};
+                    if (!desktop || g_desktop_app_info_get_is_hidden(desktop.get())) {
+                        continue;
+                    }
+                    auto *application = G_APP_INFO(desktop.get());
+                    const auto *executable = g_app_info_get_executable(application);
+                    const std::unique_ptr<char, decltype(&g_free)> installed{
+                        executable ? g_find_program_in_path(executable) : nullptr,
+                        g_free};
+                    if (installed) {
+                        browsers.push_back({id, g_app_info_get_display_name(application)});
+                        return;
+                    }
+                }
+            };
+            addBrowser({"google-chrome.desktop", "com.google.Chrome.desktop"});
+            addBrowser(
+                {"firefox.desktop", "firefox-esr.desktop", "org.mozilla.firefox.desktop", "firefox_firefox.desktop"});
+            return browsers;
+        }
+        const bool role = type == MAIL_APPLICATION || type == DIRECTORY_APPLICATION;
+        const ApplicationList applications{
+            role ? g_app_info_get_all_for_type(type.c_str()) : g_app_info_get_all(),
+            freeApplications};
+        std::vector<InstalledFileApplication> result;
+        for (auto *item = applications.get(); item; item = item->next) {
+            auto *application = G_APP_INFO(item->data);
+            const auto *id = g_app_info_get_id(application);
+            const auto *label = g_app_info_get_display_name(application);
+            if (!id || !label || !*label || !g_app_info_should_show(application)) {
+                continue;
+            }
+            if (type == TERMINAL_APPLICATION) {
+                if (!G_IS_DESKTOP_APP_INFO(application)) {
+                    continue;
+                }
+                const auto *categories = g_desktop_app_info_get_categories(G_DESKTOP_APP_INFO(application));
+                if (!categories || !std::string_view{categories}.contains("TerminalEmulator;")) {
+                    continue;
+                }
+            }
+            if (type != TERMINAL_APPLICATION && !role && !visibleApplicationLabel(application)) {
+                continue;
+            }
+            result.push_back({id, label});
+        }
+        return result;
+    }
+
+    std::string systemFileApplication(const std::string &type) {
+        const std::unique_ptr<GAppInfo, decltype(&g_object_unref)> application{
+            g_app_info_get_default_for_type(type.c_str(), false),
+            g_object_unref};
+        const auto *label = application ? g_app_info_get_display_name(application.get()) : nullptr;
+        return label ? label : "";
+    }
+
+    std::string fileAssociationType(const std::filesystem::path &path) {
+        const std::unique_ptr<GFile, decltype(&g_object_unref)> file{g_file_new_for_path(path.c_str()), g_object_unref};
+        return queryContentType(file.get());
+    }
+
+    bool launchFileApplication(
+        const std::string &type,
+        const std::string &id,
+        const std::string &target) {
+        if (type == WEB_APPLICATION &&
+            !std::ranges::contains(installedFileApplications(type), id, &InstalledFileApplication::id)) {
+            return false;
+        }
+        const std::unique_ptr<GDesktopAppInfo, decltype(&g_object_unref)> desktop{
+            g_desktop_app_info_new(id.c_str()),
+            g_object_unref};
+        if (!desktop) {
+            return false;
+        }
+        auto *application = G_APP_INFO(desktop.get());
+        GError *launchError{};
+        gboolean launched{};
+        if (type == WEB_APPLICATION || type == MAIL_APPLICATION) {
+            GList uri{const_cast<char *>(target.c_str()), nullptr, nullptr};
+            launched = g_app_info_launch_uris(application, &uri, nullptr, &launchError);
+        } else if (type == TERMINAL_APPLICATION) {
+            launched = g_app_info_launch(application, nullptr, nullptr, &launchError);
+        } else {
+            const std::unique_ptr<GFile, decltype(&g_object_unref)> file{
+                g_file_new_for_path(target.c_str()),
+                g_object_unref};
+            GList files{file.get(), nullptr, nullptr};
+            launched = g_app_info_launch(application, &files, nullptr, &launchError);
+        }
+        const std::unique_ptr<GError, decltype(&g_error_free)> error{launchError, g_error_free};
+        if (!launched) {
+            throw std::runtime_error{error ? error->message : _T("etabli_launch_failed")};
+        }
+        return true;
+    }
+
+    void openFile(const std::filesystem::path &path) {
+        if (!launchPreferredApplication(fileAssociationType(path), path.string())) {
+            runFileCommand({"xdg-open", path.string()}, true);
+        }
+    }
+
+    void openWebUrl(std::string_view url) {
+        const auto type = url.starts_with("mailto:") ? MAIL_APPLICATION : WEB_APPLICATION;
+        if (!launchPreferredApplication(type, std::string{url})) {
+            runFileCommand({"xdg-open", std::string{url}}, true);
+        }
+    }
+
+    void openTerminal() {
+        if (!launchPreferredApplication(TERMINAL_APPLICATION, {})) {
+            runFileCommand({"xdg-terminal-exec"}, true);
+        }
+    }
 
     std::vector<FileApplication> listFileApplications(const std::filesystem::path &path) {
         const std::shared_ptr<GFile> file{g_file_new_for_path(path.c_str()), g_object_unref};
@@ -211,8 +344,7 @@ namespace etabli {
     }
 
     FileAssociations readFileAssociations(const std::filesystem::path &path) {
-        const std::unique_ptr<GFile, decltype(&g_object_unref)> file{g_file_new_for_path(path.c_str()), g_object_unref};
-        const auto type = queryContentType(file.get());
+        const auto type = fileAssociationType(path);
         if (type.empty()) {
             return {};
         }

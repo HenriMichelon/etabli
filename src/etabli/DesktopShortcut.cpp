@@ -105,6 +105,7 @@ namespace etabli {
             {"keymap", &OPEN_KEYMAP},
             {"desktop", &OPEN_DESKTOP_SETTINGS},
             {"application", &OPEN_ETABLI_SETTINGS},
+            {"default-applications", &OPEN_DEFAULT_APPLICATIONS_SETTINGS},
             {"hardware", &OPEN_HARDWARE_SETTINGS},
             {"desktop-bar", &OPEN_DESKTOP_BAR_SETTINGS},
             {"volumes", &OPEN_VOLUMES_SETTINGS},
@@ -319,7 +320,8 @@ namespace etabli {
             }
         }
         if (link && owned && !shortcut.label.empty() &&
-            (shortcut.url.starts_with("file://") || shortcut.url.starts_with("etabli:") || isWebUrl(shortcut.url))) {
+            (shortcut.url.starts_with("file://") || shortcut.url.starts_with("etabli:") || isWebUrl(shortcut.url) ||
+             shortcut.url.starts_with("mailto:"))) {
             return shortcut;
         }
         return std::nullopt;

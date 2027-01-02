@@ -29,7 +29,7 @@ export namespace etabli {
         std::optional<DesktopShortcut> getDesktopShortcut(int32 row) const override;
         std::array<
             DesktopShortcut,
-            4>
+            5>
         getShortcuts() const;
         bool onShortcutKey(const Key &key) override;
         void toggleView() override;
