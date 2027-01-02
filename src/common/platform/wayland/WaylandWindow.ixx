@@ -19,6 +19,7 @@ module;
 export module etabli.platform.wayland;
 
 import std;
+import etabli.web_link;
 import etabli.geometry_2d;
 import etabli.log;
 import etabli.platform.wayland.popup;
@@ -416,21 +417,10 @@ export namespace etabli {
             if (!selection.offer || !selection.mime) {
                 return;
             }
-            auto &transfer = clipboardReads.emplace_back(std::move(receive));
-            int pipeFds[2];
-            if (pipe2(pipeFds, O_CLOEXEC) != 0) {
-                clipboardReads.pop_back();
-                return;
-            }
-            transfer.fd = pipeFds[0];
-            if (fcntl(transfer.fd, F_SETFL, O_NONBLOCK) < 0) {
-                close(pipeFds[1]);
-                clipboardReads.pop_back();
-                return;
-            }
-            wl_data_offer_receive(selection.offer.get(), selection.mime, pipeFds[1]);
-            close(pipeFds[1]);
+            receiveOfferText(selection.offer.get(), selection.mime, std::move(receive));
         }
+
+        void setWebLinkDropHandler(WebLinkDropHandler handler) override { webLinkDropHandler = std::move(handler); }
 
         void setClipboardText(const std::string &text) override {
             if (!dataDevice || !clipboardSerial) {
@@ -518,7 +508,7 @@ export namespace etabli {
             bool copy,
             bool dropped,
             std::optional<MouseCursor> cursor) override {
-            if (!dragOffer.offer) {
+            if (!dragOffer.offer || !dragOffer.fileDrag) {
                 return;
             }
             if (dropped) {
@@ -639,6 +629,8 @@ export namespace etabli {
         struct ClipboardOffer {
             std::unique_ptr<wl_data_offer, decltype(&wl_data_offer_destroy)> offer{nullptr, wl_data_offer_destroy};
             const char *mime = nullptr;
+            const char *linkMime = nullptr;
+            uint32_t action = WL_DATA_DEVICE_MANAGER_DND_ACTION_NONE;
             bool fileDrag{};
         };
 
@@ -646,6 +638,7 @@ export namespace etabli {
             std::function<void(std::string)> receive;
             std::string text;
             int fd = -1;
+            std::size_t limit = std::string::npos;
 
             ~ClipboardRead() {
                 if (fd >= 0) {
@@ -708,6 +701,7 @@ export namespace etabli {
         ClipboardOffer pendingOffer;
         ClipboardOffer selection;
         std::list<ClipboardRead> clipboardReads;
+        WebLinkDropHandler webLinkDropHandler;
         inline static WaylandWindow *fileDragOwner{};
         inline static WaylandWindow *fileDragTarget{};
         inline static std::string fileDragMime;
@@ -721,6 +715,8 @@ export namespace etabli {
         uint32_t dragOfferAction{};
         bool dragOfferAccepted{};
         bool dragOfferDropped{};
+        static constexpr char MOZILLA_LINK_MIME[] = "text/x-moz-url";
+        static constexpr char URI_LIST_MIME[] = "text/uri-list";
         static constexpr char CLIPBOARD_MIME[] = "text/plain;charset=utf-8";
         std::unique_ptr<wl_data_device_manager, decltype(&wl_data_device_manager_destroy)> dataDeviceManager{
             nullptr, wl_data_device_manager_destroy};
@@ -986,6 +982,67 @@ export namespace etabli {
             wl_display_flush(display.get());
         }
 
+        void receiveOfferText(
+            wl_data_offer *offer,
+            const char *mime,
+            std::function<void(std::string)> receive,
+            std::size_t limit = std::string::npos) {
+            auto &transfer = clipboardReads.emplace_back(std::move(receive));
+            transfer.limit = limit;
+            int pipeFds[2];
+            if (pipe2(pipeFds, O_CLOEXEC) != 0) {
+                clipboardReads.pop_back();
+                return;
+            }
+            transfer.fd = pipeFds[0];
+            if (fcntl(transfer.fd, F_SETFL, O_NONBLOCK) < 0) {
+                close(pipeFds[1]);
+                clipboardReads.pop_back();
+                return;
+            }
+            wl_data_offer_receive(offer, mime, pipeFds[1]);
+            close(pipeFds[1]);
+        }
+
+        void updateWebLinkOffer() {
+            const auto accepted = webLinkDropHandler(nullptr, dragPosition.x, dragPosition.y);
+            const auto version = wl_data_offer_get_version(dragOffer.offer.get());
+            if (version >= WL_DATA_OFFER_SET_ACTIONS_SINCE_VERSION) {
+                const auto action = accepted ? WL_DATA_DEVICE_MANAGER_DND_ACTION_COPY
+                                             : WL_DATA_DEVICE_MANAGER_DND_ACTION_NONE;
+                if (dragOfferAction != action) {
+                    wl_data_offer_set_actions(dragOffer.offer.get(), action, action);
+                    dragOfferAction = action;
+                }
+            }
+            if (dragOfferAccepted != accepted) {
+                dragOfferAccepted = accepted;
+                wl_data_offer_accept(dragOffer.offer.get(), dragEnterSerial, accepted ? dragOffer.linkMime : nullptr);
+            }
+        }
+
+        void receiveWebLinkDrop() {
+            const auto version = wl_data_offer_get_version(dragOffer.offer.get());
+            auto offer = std::exchange(dragOffer, ClipboardOffer{});
+            const bool canFinish = version >= WL_DATA_OFFER_FINISH_SINCE_VERSION;
+            if (!dragOfferAccepted || (canFinish && offer.action != WL_DATA_DEVICE_MANAGER_DND_ACTION_COPY)) {
+                return;
+            }
+            const auto mime = offer.linkMime;
+            const auto position = dragPosition;
+            const std::shared_ptr<wl_data_offer> data{std::move(offer.offer)};
+            receiveOfferText(
+                data.get(),
+                mime,
+                [this, data, mime, position, canFinish](std::string text) {
+                    const auto link = mime == MOZILLA_LINK_MIME ? parseMozillaWebLink(text) : parseWebLink(text);
+                    if (link && webLinkDropHandler(&*link, position.x, position.y) && canFinish) {
+                        wl_data_offer_finish(data.get());
+                    }
+                },
+                1024 * 1024);
+        }
+
         void queueFileDragMotion() {
             if (dragOffer.offer && !dragOfferDropped) {
                 dragPosition.modifiers.shift = fileDragCopy;
@@ -998,7 +1055,19 @@ export namespace etabli {
             wl_fixed_t y) {
             dragPosition.x = wl_fixed_to_double(x);
             dragPosition.y = wl_fixed_to_double(y);
-            queueFileDragMotion();
+            if (dragOffer.offer && !dragOffer.fileDrag) {
+                updateWebLinkOffer();
+            } else {
+                queueFileDragMotion();
+            }
+        }
+
+        void handleDragCallback(const auto &callback) noexcept {
+            try {
+                callback();
+            } catch (...) {
+                callbackError = std::current_exception();
+            }
         }
 
         void bindDataDevice() {
@@ -1019,6 +1088,10 @@ export namespace etabli {
                                     const std::string_view type{mime};
                                     if (fileDragOwner && type == fileDragMime) {
                                         pending.fileDrag = true;
+                                    } else if (type == MOZILLA_LINK_MIME) {
+                                        pending.linkMime = MOZILLA_LINK_MIME;
+                                    } else if (type == URI_LIST_MIME && !pending.linkMime) {
+                                        pending.linkMime = URI_LIST_MIME;
                                     } else if (type == CLIPBOARD_MIME) {
                                         pending.mime = CLIPBOARD_MIME;
                                     } else if (type == "UTF8_STRING" && pending.mime != CLIPBOARD_MIME) {
@@ -1028,7 +1101,15 @@ export namespace etabli {
                                     }
                                 },
                             .source_actions = [](void *, wl_data_offer *, uint32_t) {},
-                            .action = [](void *, wl_data_offer *, uint32_t) {}};
+                            .action =
+                                [](void *context, wl_data_offer *offer, uint32_t action) {
+                                    auto &self = *static_cast<WaylandWindow *>(context);
+                                    if (self.pendingOffer.offer.get() == offer) {
+                                        self.pendingOffer.action = action;
+                                    } else if (self.dragOffer.offer.get() == offer) {
+                                        self.dragOffer.action = action;
+                                    }
+                                }};
                         self.pendingOffer = ClipboardOffer{};
                         self.pendingOffer.offer.reset(offer);
                         wl_data_offer_add_listener(offer, &mimeListener, context);
@@ -1046,7 +1127,8 @@ export namespace etabli {
                             return;
                         }
                         auto pending = std::exchange(self.pendingOffer, ClipboardOffer{});
-                        if (!pending.fileDrag || surface != self.surface.get()) {
+                        if (surface != self.surface.get() ||
+                            (!pending.fileDrag && (!pending.linkMime || !self.webLinkDropHandler))) {
                             return;
                         }
                         self.dragOffer = std::move(pending);
@@ -1054,8 +1136,10 @@ export namespace etabli {
                         self.dragOfferAction = WL_DATA_DEVICE_MANAGER_DND_ACTION_NONE;
                         self.dragOfferAccepted = false;
                         self.dragOfferDropped = false;
-                        fileDragTarget = &self;
-                        self.moveFileDrag(x, y);
+                        if (self.dragOffer.fileDrag) {
+                            fileDragTarget = &self;
+                        }
+                        self.handleDragCallback([&self, x, y] { self.moveFileDrag(x, y); });
                     },
                 .leave =
                     [](void *context, wl_data_device *) {
@@ -1072,12 +1156,15 @@ export namespace etabli {
                     },
                 .motion =
                     [](void *context, wl_data_device *, uint32_t, wl_fixed_t x, wl_fixed_t y) {
-                        static_cast<WaylandWindow *>(context)->moveFileDrag(x, y);
+                        auto &self = *static_cast<WaylandWindow *>(context);
+                        self.handleDragCallback([&self, x, y] { self.moveFileDrag(x, y); });
                     },
                 .drop =
                     [](void *context, wl_data_device *) {
                         auto &self = *static_cast<WaylandWindow *>(context);
-                        if (self.dragOffer.offer) {
+                        if (self.dragOffer.offer && !self.dragOffer.fileDrag) {
+                            self.handleDragCallback([&self] { self.receiveWebLinkDrop(); });
+                        } else if (self.dragOffer.offer) {
                             self.dragOfferDropped = true;
                             self.dragPosition.modifiers.shift = fileDragCopy;
                             self.queueInput({.type = Type::fileDragDrop, .mouse = self.dragPosition});
@@ -1530,7 +1617,11 @@ export namespace etabli {
             char buffer[65536];
             const auto size = read(transfer.fd, buffer, sizeof(buffer));
             if (size > 0) {
-                transfer.text.append(buffer, static_cast<std::size_t>(size));
+                const auto length = static_cast<std::size_t>(size);
+                if (length > transfer.limit - transfer.text.size()) {
+                    return true;
+                }
+                transfer.text.append(buffer, length);
                 return false;
             }
             if (size == 0) {

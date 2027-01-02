@@ -179,6 +179,8 @@ namespace etabli {
 
     void openFile(const std::filesystem::path &path) { runFileCommand({"xdg-open", path.string()}, true); }
 
+    void openWebUrl(std::string_view url) { runFileCommand({"xdg-open", std::string{url}}, true); }
+
     std::vector<FileApplication> listFileApplications(const std::filesystem::path &path) {
         const std::shared_ptr<GFile> file{g_file_new_for_path(path.c_str()), g_object_unref};
         const auto type = queryContentType(file.get());

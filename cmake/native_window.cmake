@@ -1,5 +1,7 @@
 if(WIN32)
-    set(native_window_backend "${SRC_DIR}/platform/win32/Win32Window.ixx")
+    set(native_window_backend
+        "${SRC_DIR}/platform/win32/Win32Window.ixx"
+        "${SRC_DIR}/platform/win32/Win32LinkDropTarget.ixx")
     target_link_libraries(etabli_core PRIVATE user32)
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     if(USE_X11 OR USE_WAYLAND)

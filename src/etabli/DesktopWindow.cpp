@@ -1,6 +1,7 @@
 module etabli.app.desktop_window;
 
 import std;
+import etabli.web_link;
 import etabli.app.desktop_shortcut;
 import etabli.geometry_2d;
 import etabli.context;
@@ -17,13 +18,35 @@ namespace etabli {
         navigationIcons.push_back(icon);
     }
 
+    bool DesktopWindow::acceptsShortcutDrop(
+        float x,
+        float y) const {
+        return shortcutDropArea && shortcutDropArea().contains(x, y);
+    }
+
+    bool DesktopWindow::dropWebLink(
+        const WebLink *link,
+        float x,
+        float y) {
+        if (!acceptsShortcutDrop(x, y)) {
+            return false;
+        }
+        if (link) {
+            if (!isWebUrl(link->url)) {
+                return false;
+            }
+            ctx().events.push(CREATE_DESKTOP_SHORTCUTS, {{makeWebShortcut(*link)}, Point2D{x, getRect().height - y}});
+        }
+        return true;
+    }
+
     bool DesktopWindow::dropFiles(
         const std::vector<std::filesystem::path> &paths,
         float x,
         float y,
         bool,
         bool perform) {
-        if (paths.empty() || !shortcutDropArea || !shortcutDropArea().contains(x, y)) {
+        if (paths.empty() || !acceptsShortcutDrop(x, y)) {
             return false;
         }
         if (perform) {
@@ -38,7 +61,7 @@ namespace etabli {
         float y,
         bool perform) {
         const auto shortcut = std::any_cast<DesktopShortcut>(&payload);
-        if (!shortcut || !shortcutDropArea || !shortcutDropArea().contains(x, y)) {
+        if (!shortcut || !acceptsShortcutDrop(x, y)) {
             return false;
         }
         if (perform) {

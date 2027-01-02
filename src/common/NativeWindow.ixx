@@ -174,6 +174,7 @@ export namespace etabli {
         void setUiDefaultFontSdfThreshold(float threshold);
         void setUiDefaultFontSdfEdgeWidth(float width);
         void setUiDefaultStyle(const std::shared_ptr<ui::Style> &style);
+        void enableUiWebLinkDrops();
         bool cancelUiFileDrag();
 
     private:

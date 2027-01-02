@@ -5,6 +5,7 @@ import etabli.app.file_chooser_portal;
 #endif
 
 import std;
+import etabli.web_link;
 import etabli.app.desktop_shortcut;
 #ifdef ETABLI_SESSION_LOCK
 import etabli.lock;
@@ -221,6 +222,11 @@ namespace etabli {
         shortcutDirectory = desktopShortcutDirectory(homeDirectory);
         if (!shortcutDirectory.empty()) {
             static_cast<DesktopWindow &>(*desktop).setShortcutDropArea([this] { return getWorkspace(); });
+            try {
+                window.enableUiWebLinkDrops();
+            } catch (const std::exception &error) {
+                showErrorDialog(_T("etabli_web_link_drop_unavailable"), error.what());
+            }
         }
         startDesktopShortcutWatcher();
         createDesktopIcons();
@@ -760,6 +766,9 @@ namespace etabli {
                     openFile(path);
                     return;
                 }
+            } else if (isWebUrl(url)) {
+                openWebUrl(url);
+                return;
             } else if (url.starts_with(app)) {
                 ctx().events.push(LAUNCH_TOOL, decodeShortcutUrl(url.substr(app.size())));
                 return;

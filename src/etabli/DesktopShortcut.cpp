@@ -12,6 +12,7 @@ module;
 module etabli.app.desktop_shortcut;
 
 import std;
+import etabli.web_link;
 import etabli.app.file_operations;
 import etabli.app.events;
 import etabli.context;
@@ -136,6 +137,10 @@ namespace etabli {
             result += text[i];
         }
         return result;
+    }
+
+    DesktopShortcut makeWebShortcut(const WebLink &link) {
+        return {link.title.empty() ? link.url : link.title, link.url, "etabli-applications.svg"};
     }
 
     DesktopShortcut makePathShortcut(const std::filesystem::path &path) {
@@ -314,7 +319,7 @@ namespace etabli {
             }
         }
         if (link && owned && !shortcut.label.empty() &&
-            (shortcut.url.starts_with("file://") || shortcut.url.starts_with("etabli:"))) {
+            (shortcut.url.starts_with("file://") || shortcut.url.starts_with("etabli:") || isWebUrl(shortcut.url))) {
             return shortcut;
         }
         return std::nullopt;

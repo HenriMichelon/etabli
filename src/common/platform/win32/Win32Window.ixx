@@ -2,12 +2,15 @@ module;
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
+#include <ole2.h>
 #include <windows.h>
 #include <windowsx.h>
 
 export module etabli.platform.win32;
 
 import std;
+import etabli.web_link;
+import etabli.platform.win32.link_drop_target;
 import etabli.resources.cursor_images;
 import etabli.window_backend;
 import etabli.window_event;
@@ -77,6 +80,10 @@ export namespace etabli {
         }
 
         ~Win32Window() override {
+            if (webLinkDropRegistered) {
+                RevokeDragDrop(window);
+                OleUninitialize();
+            }
             if (window) {
                 DestroyWindow(window);
             }
@@ -119,6 +126,24 @@ export namespace etabli {
                 TranslateMessage(&message);
                 DispatchMessageW(&message);
             }
+        }
+
+        void setWebLinkDropHandler(WebLinkDropHandler handler) override {
+            if (webLinkDropRegistered) {
+                return;
+            }
+            const auto release = [](Win32LinkDropTarget *target) { target->Release(); };
+            const std::unique_ptr<Win32LinkDropTarget, decltype(release)> target{
+                new Win32LinkDropTarget{window, std::move(handler)},
+                release};
+            if (FAILED(OleInitialize(nullptr))) {
+                throw std::runtime_error{"Cannot initialize Win32 drag and drop"};
+            }
+            if (FAILED(RegisterDragDrop(window, target.get()))) {
+                OleUninitialize();
+                throw std::runtime_error{"Cannot register the Win32 drop target"};
+            }
+            webLinkDropRegistered = true;
         }
 
         WindowHandles handles() const override { return {WindowSystem::win32, GetModuleHandleW(nullptr), window}; }
@@ -270,6 +295,7 @@ export namespace etabli {
         HWND window = nullptr;
         HICON icon = nullptr;
         std::map<std::tuple<std::string, MouseCursor, int>, HCURSOR> cursors;
+        bool webLinkDropRegistered{};
         wchar_t highSurrogate = 0;
         std::exception_ptr callbackError;
         int width;

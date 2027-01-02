@@ -49,6 +49,7 @@ export namespace etabli {
     std::string fileDisplayName(const std::filesystem::path &path);
     std::string fileTypeDisplayName(const std::filesystem::path &path);
     void openFile(const std::filesystem::path &path);
+    void openWebUrl(std::string_view url);
     std::vector<TrashEntry> listTrash(bool showHiddenFiles);
     void trashFile(const std::filesystem::path &path);
     void createFolder(

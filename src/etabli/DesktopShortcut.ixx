@@ -1,6 +1,7 @@
 export module etabli.app.desktop_shortcut;
 
 import std;
+import etabli.web_link;
 import etabli.app.events;
 import etabli.event_manager;
 import etabli.geometry_2d;
@@ -20,6 +21,7 @@ export namespace etabli {
 
     inline constexpr Event<DesktopShortcutRequest> CREATE_DESKTOP_SHORTCUTS{};
 
+    DesktopShortcut makeWebShortcut(const WebLink &link);
     DesktopShortcut makePathShortcut(const std::filesystem::path &path);
     DesktopShortcut makeInternalShortcut(
         std::string label,

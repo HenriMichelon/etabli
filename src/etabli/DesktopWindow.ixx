@@ -1,6 +1,7 @@
 export module etabli.app.desktop_window;
 
 import std;
+import etabli.web_link;
 import etabli.geometry_2d;
 import etabli.ui.core;
 import etabli.ui.desktop_icon;
@@ -18,6 +19,13 @@ export namespace etabli {
         std::vector<std::weak_ptr<ui::DesktopIcon>> navigationIcons;
         std::function<Rect()> shortcutDropArea;
 
+        bool acceptsShortcutDrop(
+            float x,
+            float y) const;
+        bool dropWebLink(
+            const WebLink *link,
+            float x,
+            float y) override;
         bool dropFiles(
             const std::vector<std::filesystem::path> &paths,
             float x,

@@ -2,11 +2,11 @@ module;
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
-#include <windows.h>
 #include <shellapi.h>
 #include <shlobj.h>
-#include <shobjidl.h>
 #include <shlwapi.h>
+#include <shobjidl.h>
+#include <windows.h>
 
 module etabli.app.file_operations;
 
@@ -17,6 +17,13 @@ import etabli.platform.win32.shell_icon;
 namespace etabli {
     namespace {
         constexpr auto release = [](auto *object) { object->Release(); };
+        void openShellTarget(const wchar_t *target) {
+            const auto result = ShellExecuteW(nullptr, L"open", target, nullptr, nullptr, SW_SHOWNORMAL);
+            if (reinterpret_cast<std::intptr_t>(result) <= 32) {
+                throw std::runtime_error{_T("etabli_launch_failed")};
+            }
+        }
+
         constexpr auto freeMemory = [](void *memory) { CoTaskMemFree(memory); };
 
         std::wstring associationString(
@@ -173,11 +180,17 @@ namespace etabli {
         return result ? fileDisplayName(info.szTypeName) : std::string{};
     }
 
-    void openFile(const std::filesystem::path &path) {
-        const auto result = ShellExecuteW(nullptr, L"open", path.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
-        if (reinterpret_cast<std::intptr_t>(result) <= 32) {
+    void openFile(const std::filesystem::path &path) { openShellTarget(path.c_str()); }
+
+    void openWebUrl(std::string_view url) {
+        const auto sourceSize = static_cast<int>(url.size());
+        const auto wideSize = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, url.data(), sourceSize, nullptr, 0);
+        std::wstring target(static_cast<std::size_t>(wideSize), L'\0');
+        if (wideSize == 0 ||
+            !MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, url.data(), sourceSize, target.data(), wideSize)) {
             throw std::runtime_error{_T("etabli_launch_failed")};
         }
+        openShellTarget(target.c_str());
     }
 
     std::vector<FileApplication> listFileApplications(const std::filesystem::path &path) {

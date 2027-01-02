@@ -1,4 +1,5 @@
 {
+    "etabli_web_link_drop_unavailable": "Dropping links from the browser is unavailable",
     "etabli_desktop_shortcut_position_failed": "Could not save the shortcut position.",
     "etabli_show_on_desktop": "Show on Desktop",
     "etabli_desktop_shortcut_save_failed": "Could not create the shortcut",

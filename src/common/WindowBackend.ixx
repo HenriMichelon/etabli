@@ -1,6 +1,7 @@
 export module etabli.window_backend;
 
 import std;
+import etabli.web_link;
 export import etabli.window_event;
 import etabli.window_handles;
 
@@ -100,6 +101,7 @@ export namespace etabli {
         virtual void requestClipboardText(std::function<void(std::string)> receive) = 0;
         virtual void setClipboardText(const std::string &text) = 0;
         virtual void setMouseCursor(MouseCursor cursor) = 0;
+        virtual void setWebLinkDropHandler(WebLinkDropHandler) {}
         virtual bool startFileDrag(bool) { return false; }
         virtual void updateFileDrop(
             bool,

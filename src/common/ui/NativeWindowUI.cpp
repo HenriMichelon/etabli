@@ -3,6 +3,7 @@ module etabli.ui.core;
 import :style;
 
 import std;
+import etabli.web_link;
 import vireo;
 import etabli.context;
 import etabli.event_manager;
@@ -62,6 +63,25 @@ namespace etabli {
         bool stackWindows = false;
         float defaultFontScale = 0.7f;
         std::uint32_t buttons = 0;
+
+        std::shared_ptr<ui::Window> hitWindow(
+            float x,
+            float y) const {
+            const auto hits = [&](const auto &window) {
+                return window->isVisible() && !window->isClosing() && !removedWindows.contains(window) &&
+                       window->getRect().contains(x, y);
+            };
+            if (modalWindow && modalWindow->isVisible()) {
+                return hits(modalWindow) ? modalWindow : nullptr;
+            }
+            if (stackWindows) {
+                const auto topmostFirst = windows | std::views::reverse;
+                const auto hit = std::ranges::find_if(topmostFirst, hits);
+                return hit == topmostFirst.end() ? nullptr : *hit;
+            }
+            const auto hit = std::ranges::find_if(windows, hits);
+            return hit == windows.end() ? nullptr : *hit;
+        }
 
         UiState(
             const vireo::Vireo &device,
@@ -516,6 +536,26 @@ namespace etabli {
         return true;
     }
 
+    void NativeWindow::enableUiWebLinkDrops() {
+        backend->setWebLinkDropHandler([this](const WebLink *link, double mouseX, double mouseY) {
+            if (!uiState || clientSize.width <= 0 || clientSize.height <= 0) {
+                return false;
+            }
+            auto lock = std::lock_guard(uiState->windowsMutex);
+            if (uiState->modalWindow && uiState->modalWindow->isVisible()) {
+                return false;
+            }
+            const auto x = static_cast<float>(mouseX) * uiState->renderer.getCanvasWidth() / clientSize.width;
+            const auto y = (1.0f - static_cast<float>(mouseY) / clientSize.height) *
+                           uiState->renderer.getCanvasHeight();
+            if (const auto target = uiState->hitWindow(x, y)) {
+                const auto &rect = target->getRect();
+                return target->dropWebLink(link, x - rect.x, y - rect.y);
+            }
+            return false;
+        });
+    }
+
     bool NativeWindow::processUiEvent(const NativeWindowEvent &event) {
         using Type = NativeWindowEvent::Type;
         if (event.type == Type::resized || event.type == Type::closeRequested) {
@@ -552,22 +592,7 @@ namespace etabli {
         const auto x = static_cast<float>(event.mouse.x) * uiState->renderer.getCanvasWidth() / clientSize.width;
         const auto y = (1.0f - static_cast<float>(event.mouse.y) / clientSize.height) *
                        uiState->renderer.getCanvasHeight();
-        const auto hitWindow = [&]() -> std::shared_ptr<ui::Window> {
-            const auto hits = [&](const auto &window) {
-                return window->isVisible() && !window->isClosing() && !uiState->removedWindows.contains(window) &&
-                       window->getRect().contains(x, y);
-            };
-            if (modalVisible) {
-                return hits(modal) ? modal : nullptr;
-            }
-            if (uiState->stackWindows) {
-                const auto windows = uiState->windows | std::views::reverse;
-                const auto hit = std::ranges::find_if(windows, hits);
-                return hit == windows.end() ? nullptr : *hit;
-            }
-            const auto hit = std::ranges::find_if(uiState->windows, hits);
-            return hit == uiState->windows.end() ? nullptr : *hit;
-        };
+        const auto hitWindow = [&] { return uiState->hitWindow(x, y); };
         const auto copy = event.mouse.modifiers.shift;
         const auto drop = [&](const std::shared_ptr<FileDrag> &drag,
                               bool perform) -> std::pair<bool, std::optional<MouseCursor>> {

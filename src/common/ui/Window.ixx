@@ -1,6 +1,7 @@
 export module etabli.ui.core:window;
 
 import std;
+import etabli.web_link;
 
 import :fwd;
 import :native_window;
@@ -533,6 +534,12 @@ export namespace etabli::ui {
             float,
             float) const {
             return {};
+        }
+        virtual bool dropWebLink(
+            const WebLink *,
+            float,
+            float) {
+            return false;
         }
         virtual std::any getDragPayload(
             float,
