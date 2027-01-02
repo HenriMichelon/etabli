@@ -16,8 +16,6 @@ import etabli.ui.alignment;
 import etabli.ui.core;
 import etabli.ui.event;
 import etabli.ui.menu;
-import etabli.ui.panel;
-import etabli.ui.popup;
 import etabli.ui.text;
 import etabli.window_backend;
 import etabli.window_event;
@@ -175,14 +173,7 @@ namespace etabli {
             auto &menu = *popup->getMenu();
             menu.removeAllItems();
             populateApplications(menu);
-            if (session) {
-                getNativeWindow().resizeLayerPopup(getPopupSize());
-                return;
-            }
-            auto &panel = static_cast<ui::Popup &>(*menu.getParent());
-            panel.hangFromAnchor(
-                menu.getContentWidth() + panel.getPadding() * 2,
-                menu.getContentHeight() + panel.getPadding() * 2);
+            popup->resizeToContent();
         }
     }
 
@@ -221,29 +212,12 @@ namespace etabli {
         }
     }
 
-    WindowSize RunningApplicationsBarItem::getPopupSize() const {
-        const auto font = getFont();
-        float width = 0.0f;
-        float height = 0.0f;
-        const auto padding = ui::Menu::DEFAULT_ITEM_PADDING * 2.0f;
-        for (const auto &label : getLabels()) {
-            const auto size = font->getSize(label, getFontScale());
-            width = std::max(width, size.x + padding * 2.0f);
-            height += size.y + padding + 1.0f;
-        }
-        const auto inset = appearance.getLayout().statusBarPadding * 2.0f;
-        return {
-            static_cast<int>(std::clamp(std::ceil(width + inset), 1.0f, 65535.0f)),
-            static_cast<int>(std::clamp(std::ceil(height + inset), 1.0f, 65535.0f)),
-        };
-    }
-
     void RunningApplicationsBarItem::openApplications() {
         if (const auto popup = applicationsPopup.lock(); popup && popup->isAttached()) {
             return;
         }
         updateApplications();
-        const auto &window = getWindow();
+        auto &window = getWindow();
         const auto &button = getRect();
         const auto &origin = window.getRect();
         const Rect anchor{origin.x + button.x, origin.y + button.y, button.width, button.height};
@@ -277,15 +251,7 @@ namespace etabli {
                     }
                 }
             });
-        popup->inheritStyle(window);
         applicationsPopup = popup;
-        auto &native = window.getNativeWindow();
-        if (!native.supportsLayerPopup()) {
-            native.addUiWindow(popup);
-            return;
-        }
-
-        popup->useNativeSurface();
-        native.showLayerPopup(popup, anchor, getPopupSize());
+        popup->showIn(window);
     }
 }

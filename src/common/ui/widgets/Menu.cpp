@@ -4,8 +4,12 @@ import etabli.utils;
 import std;
 import etabli.geometry_2d;
 import etabli.event_manager;
+import etabli.native_window;
+import etabli.renderers.vector_2d;
 import etabli.types;
 import etabli.ui.alignment;
+import etabli.ui.core;
+import etabli.ui.popup;
 import etabli.ui.event;
 import etabli.window_event;
 
@@ -309,26 +313,62 @@ namespace etabli::ui {
         setModal(true);
     }
 
+    void PopupMenu::showIn(Window &parent) {
+        inheritStyle(parent);
+        auto &native = parent.getNativeWindow();
+        if (!native.supportsLayerPopup()) {
+            native.addUiWindow(shared_from_this());
+            return;
+        }
+
+        auto &host = parent.getWidget();
+        const auto measurementMenu = createMenu(host, Alignment::NONE);
+        const auto size = getNativeSize(*measurementMenu);
+        host.remove(measurementMenu);
+
+        popupParent = &native;
+        native.showLayerPopup(shared_from_this(), anchor, size, parent.getRenderer().getPixelSize());
+    }
+
+    std::shared_ptr<MenuBox> PopupMenu::createMenu(
+        Widget &host,
+        const Alignment alignment) {
+        auto result = host.create<MenuBox>(resource, alignment);
+        if (buildMenu) {
+            buildMenu(*result);
+        }
+        return result;
+    }
+
+    WindowSize PopupMenu::getNativeSize(const MenuBox &menu) {
+        const auto pixelSize = menu.getRenderer().getPixelSize();
+        return {
+            static_cast<int>(std::clamp(std::ceil(menu.getContentWidth() / pixelSize.x), 1.0f, 65535.0f)),
+            static_cast<int>(std::clamp(std::ceil(menu.getContentHeight() / pixelSize.y), 1.0f, 65535.0f)),
+        };
+    }
+
+    void PopupMenu::resizeToContent() {
+        if (popupParent) {
+            popupParent->resizeLayerPopup(getNativeSize(*menu));
+        } else {
+            const auto inset = popup->getPadding() * 2;
+            popup->hangFromAnchor(menu->getContentWidth() + inset, menu->getContentHeight() + inset);
+        }
+    }
+
     void PopupMenu::onAttach() {
         getWidget().setDrawBackground(false);
-        std::shared_ptr<Popup> popup;
-        if (nativeSurface) {
-            menu = create<MenuBox>(resource, Alignment::FILL);
+        if (popupParent) {
+            menu = createMenu(getWidget(), Alignment::FILL);
         } else {
             popup = getWidget().addPopup(std::make_shared<Popup>(anchor.x, anchor.y));
             popup->setConsumeMouseEvent(true);
-            menu = popup->create<MenuBox>(resource, Alignment::FILL);
-        }
-        if (buildMenu) {
-            buildMenu(*menu);
-        }
-        if (popup) {
-            popup->hangFromAnchor(
-                menu->getContentWidth() + popup->getPadding() * 2,
-                menu->getContentHeight() + popup->getPadding() * 2);
+            menu = createMenu(*popup, Alignment::FILL);
+            resizeToContent();
         }
         subscribe(UIEvent::OnSelectItem, menu->id, [this](const EventMessage<UIEventItem> &event) {
-            if (!nativeSurface || menu->getItem(event.payload.index) == event.payload.item) {
+            if (!popupParent || menu->getItem(event.payload.index) == event.payload.item) {
                 select(event.payload.index);
             }
         });
@@ -356,7 +396,7 @@ namespace etabli::ui {
             close();
             return true;
         }
-        if (!nativeSurface || menu->getCount() == 0) {
+        if (!popupParent || menu->getCount() == 0) {
             return false;
         }
         const auto selected = menu->getHighlighted();

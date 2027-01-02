@@ -4,6 +4,7 @@ import std;
 import etabli.context;
 import etabli.window_event;
 import etabli.geometry_2d;
+import etabli.native_window;
 import etabli.types;
 import etabli.ui.alignment;
 import etabli.ui.event;
@@ -224,7 +225,8 @@ export namespace etabli::ui {
             const std::string &resource = "");
 
         const auto &getMenu() const { return menu; }
-        void useNativeSurface() { nativeSurface = true; }
+        void showIn(Window &parent);
+        void resizeToContent();
 
         void onAttach() override;
 
@@ -241,7 +243,13 @@ export namespace etabli::ui {
         SelectCallback onSelect;
         std::string resource;
         std::shared_ptr<MenuBox> menu;
-        bool nativeSurface{};
+        std::shared_ptr<Popup> popup;
+        NativeWindow *popupParent{};
+
+        std::shared_ptr<MenuBox> createMenu(
+            Widget &host,
+            Alignment alignment);
+        static WindowSize getNativeSize(const MenuBox &menu);
 
         void select(int32 index);
     };

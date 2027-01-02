@@ -11,9 +11,7 @@ import etabli.app.theme;
 import etabli.context;
 import etabli.event_manager;
 import etabli.geometry_2d;
-import etabli.native_window;
 import etabli.locale;
-import etabli.resources.font;
 import etabli.ui.alignment;
 import etabli.ui.core;
 import etabli.ui.icon_svg;
@@ -93,7 +91,7 @@ namespace etabli {
         const auto *settings = getDesktopBarItemSettingsEvent(item);
         const auto removeLabel = _T("etabli_desktop_bar_remove");
         const auto configureLabel = _T("etabli_logout_configure");
-        const auto &window = getWindow();
+        auto &window = getWindow();
         const auto &origin = window.getRect();
         const Rect anchor{origin.x + x, origin.y + y, 0, 0};
         const auto popup = std::make_shared<ui::PopupMenu>(
@@ -114,22 +112,7 @@ namespace etabli {
                     ctx().events.push(*settings);
                 }
             });
-        popup->inheritStyle(window);
-        auto &native = window.getNativeWindow();
-        if (!native.supportsLayerPopup()) {
-            native.addUiWindow(popup);
-            return;
-        }
-
-        const auto font = getFont();
-        const auto removeSize = font->getSize(removeLabel, getFontScale());
-        const auto configureSize = font->getSize(configureLabel, getFontScale());
-        const auto padding = ui::Menu::DEFAULT_ITEM_PADDING * 2.0f;
-        const auto inset = appearance.getLayout().statusBarPadding * 2.0f;
-        const auto width = std::max(removeSize.x, configureSize.x) + 2.0f * padding + inset;
-        const auto height = removeSize.y + configureSize.y + 2.0f * (padding + 1.0f) + inset;
-        popup->useNativeSurface();
-        native.showLayerPopup(popup, anchor, {static_cast<int>(std::ceil(width)), static_cast<int>(std::ceil(height))});
+        popup->showIn(window);
     }
 
     void DesktopBar::updateItems() {

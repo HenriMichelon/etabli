@@ -7,7 +7,6 @@ import etabli.ui.button;
 import etabli.ui.menu;
 import etabli.ui.text;
 import etabli.window_backend;
-import etabli.window_event;
 
 export namespace etabli {
     class RunningApplicationsBarItem : public ui::Button {
@@ -29,7 +28,6 @@ export namespace etabli {
 
         void updateApplications();
         std::vector<std::string> getLabels() const;
-        WindowSize getPopupSize() const;
         void populateApplications(ui::MenuBox &menu) const;
         void openApplications();
     };
