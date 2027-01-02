@@ -3,6 +3,8 @@
     "etabli_show_on_desktop": "Afficher sur le bureau",
     "etabli_desktop_shortcut_save_failed": "Impossible de créer le raccourci",
     "etabli_desktop_shortcut_open_failed": "Impossible d’ouvrir le raccourci",
+    "etabli_remove_from_desktop": "Supprimer du bureau",
+    "etabli_desktop_shortcut_remove_failed": "Impossible de supprimer le raccourci",
     "etabli_volumes_settings": "Volumes et disques",
     "etabli_system_filesystem": "Système de fichiers",
     "etabli_hide_volume": "Masquer du bureau",

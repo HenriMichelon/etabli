@@ -855,6 +855,28 @@ namespace etabli {
             return icon;
         };
 
+        const auto connectIconMenu =
+            [this](const std::shared_ptr<ui::DesktopIcon> &icon, std::string label, auto action) {
+                icon->setSecondaryActivationEnabled(true);
+                icon->subscribe(
+                    ui::DesktopIcon::SECONDARY_ACTIVATED,
+                    icon->id,
+                    [this, weak = std::weak_ptr{icon}, label = std::move(label), action](const auto &event) {
+                        if (!weak.expired()) {
+                            const auto &position = event.payload;
+                            window.addUiWindow(
+                                std::make_shared<ui::PopupMenu>(
+                                    Rect{position.x, position.y, 0, 0},
+                                    [label](ui::MenuBox &menu) { menu.addItem(label); },
+                                    [action](int index) {
+                                        if (index == 0) {
+                                            action();
+                                        }
+                                    }));
+                        }
+                    });
+            };
+
         for (const auto &disk : disks) {
             const auto preference = volumeVisibility.find(disk.id);
             if (!(preference == volumeVisibility.end() ? disk.visibleByDefault : preference->second)) {
@@ -896,24 +918,9 @@ namespace etabli {
                 showErrorDialog(_T("etabli_open_volume_failed"), _T("etabli_volume_unavailable"));
 #endif
             });
-            icon->setSecondaryActivationEnabled(true);
-            icon->subscribe(
-                ui::DesktopIcon::SECONDARY_ACTIVATED,
-                icon->id,
-                [this, weak = std::weak_ptr{icon}, id = disk.id](const auto &event) {
-                    if (!weak.expired()) {
-                        const auto &position = event.payload;
-                        window.addUiWindow(
-                            std::make_shared<ui::PopupMenu>(
-                                Rect{position.x, position.y, 0, 0},
-                                [](ui::MenuBox &menu) { menu.addItem(_T("etabli_hide_volume")); },
-                                [id](int index) {
-                                    if (index == 0) {
-                                        ctx().events.push(VOLUME_VISIBILITY_CHANGED, {id, false});
-                                    }
-                                }));
-                    }
-                });
+            connectIconMenu(icon, _T("etabli_hide_volume"), [id = disk.id] {
+                ctx().events.push(VOLUME_VISIBILITY_CHANGED, {id, false});
+            });
         }
         const auto homeTitle = _T("etabli_home");
         const auto home = addIcon(
@@ -955,11 +962,22 @@ namespace etabli {
                     !std::filesystem::is_regular_file(iconDirectory / glyph, iconError)) {
                     glyph = "etabli-file.svg";
                 }
-                addIcon(
+                const auto icon = addIcon(
                     "shortcut/" + fileDisplayName(file.filename()),
                     shortcut->label,
                     glyph,
                     [this, shortcut = *shortcut] { openDesktopShortcut(shortcut); });
+                connectIconMenu(icon, _T("etabli_remove_from_desktop"), [this, file] {
+                    std::error_code removeError;
+                    std::filesystem::remove(file, removeError);
+                    if (removeError) {
+                        showErrorDialog(
+                            _T("etabli_desktop_shortcut_remove_failed"),
+                            fileDisplayName(file.filename()) + "\n" + removeError.message());
+                        return;
+                    }
+                    createDesktopIcons();
+                });
             }
         }
     }

@@ -3,6 +3,8 @@
     "etabli_show_on_desktop": "Show on Desktop",
     "etabli_desktop_shortcut_save_failed": "Could not create the shortcut",
     "etabli_desktop_shortcut_open_failed": "Could not open the shortcut",
+    "etabli_remove_from_desktop": "Remove from Desktop",
+    "etabli_desktop_shortcut_remove_failed": "Could not remove the shortcut",
     "etabli_volumes_settings": "Volumes and disks",
     "etabli_system_filesystem": "File System",
     "etabli_hide_volume": "Hide from desktop",
