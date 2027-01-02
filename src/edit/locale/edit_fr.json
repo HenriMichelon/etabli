@@ -56,6 +56,7 @@
     "source_preview_failed": "Impossible d’ouvrir le fichier HTML",
     "source_run_python": "Exécuter le script Python",
     "source_run_powershell": "Exécuter le script PowerShell",
+    "source_run_shell": "Exécuter le script shell",
     "source_tree_title": "Symboles",
     "symbols_namespaces": "Espaces de noms",
     "symbols_types": "Types",

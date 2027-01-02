@@ -20,6 +20,12 @@ export module etabli.syntax_highlighters;
 import std;
 import etabli.syntax;
 export namespace etabli {
+    struct ScriptShebang {
+        std::string_view language;
+        std::string_view program;
+        std::string_view argument;
+    };
+
     class SyntaxHighlighters {
     public:
         static std::map<std::string, std::string> extensionAssociations;
@@ -35,6 +41,8 @@ export namespace etabli {
         static std::shared_ptr<SyntaxHighlighter> byFileName(
             const std::string &fileName,
             std::string_view firstLine = {});
+
+        static std::optional<ScriptShebang> scriptShebang(std::string_view firstLine);
 
         static std::vector<std::string> getLanguages();
 

@@ -20,7 +20,7 @@ export namespace etabli {
 
     private:
         const std::string language{"Shell"};
-        const std::vector<std::string> extensions{"sh"};
+        const std::vector<std::string> extensions{"sh", "bash", "zsh", "fish"};
         const std::string lineComment{"#"};
     };
 

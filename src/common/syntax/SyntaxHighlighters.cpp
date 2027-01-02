@@ -61,23 +61,39 @@ namespace etabli {
             line.remove_prefix(word.size());
             return word;
         }
+    }
 
-        bool isShellShebang(std::string_view line) {
-            if (!line.starts_with("#!")) {
-                return false;
-            }
-            line.remove_prefix(2);
-            auto interpreter = nextShebangWord(line);
-            interpreter = interpreter.substr(interpreter.find_last_of('/') + 1);
-            if (interpreter == "env") {
-                interpreter = nextShebangWord(line);
-                if (interpreter == "-S" || interpreter == "--split-string") {
-                    interpreter = nextShebangWord(line);
-                }
-            }
-            constexpr auto shells = std::array<std::string_view, 7>{"sh", "bash", "dash", "ash", "ksh", "mksh", "zsh"};
-            return std::ranges::contains(shells, interpreter);
+    std::optional<ScriptShebang> SyntaxHighlighters::scriptShebang(std::string_view line) {
+        if (!line.starts_with("#!") || line.contains('\0')) {
+            return {};
         }
+        line.remove_prefix(2);
+        const auto program = nextShebangWord(line);
+        const auto argumentStart = line.find_first_not_of(" \t\r");
+        const auto argument = argumentStart == std::string_view::npos
+                                  ? std::string_view{}
+                                  : line.substr(argumentStart, line.find_last_not_of(" \t\r") - argumentStart + 1);
+        auto interpreter = program.substr(program.find_last_of('/') + 1);
+        if (interpreter == "env") {
+            interpreter = nextShebangWord(line);
+            if (interpreter == "-S" || interpreter == "--split-string") {
+                interpreter = nextShebangWord(line);
+            } else if (argument != interpreter) {
+                return {};
+            }
+        }
+        constexpr auto
+            shells = std::array<std::string_view, 8>{"sh", "bash", "dash", "ash", "ksh", "mksh", "zsh", "fish"};
+        if (std::ranges::contains(shells, interpreter)) {
+            return ScriptShebang{"Shell", program, argument};
+        }
+        if (interpreter == "python" || interpreter == "python2" || interpreter == "python3") {
+            return ScriptShebang{"Python", program, argument};
+        }
+        if (interpreter == "pwsh" || interpreter == "pwsh.exe" || interpreter == "powershell.exe") {
+            return ScriptShebang{"PowerShell", program, argument};
+        }
+        return {};
     }
 
     void SyntaxHighlighters::add(const std::shared_ptr<SyntaxHighlighter> &highlighter) {
@@ -134,8 +150,10 @@ namespace etabli {
         if (it != registry().end()) {
             return *it;
         }
-        if (!basename.empty() && extension.empty() && isShellShebang(firstLine)) {
-            return byLanguage("Shell");
+        if (!basename.empty() && extension.empty()) {
+            if (const auto shebang = scriptShebang(firstLine)) {
+                return byLanguage(std::string{shebang->language});
+            }
         }
         return nullptr;
     }

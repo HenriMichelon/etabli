@@ -160,6 +160,7 @@ namespace etabli::edit {
             std::static_pointer_cast<MarkdownPreview>(preview->second.view)->setMarkdown(editor->getText());
         }
         if (activePath == path) {
+            sourceToolBar->setSource(path.is_absolute() ? activePath : std::nullopt, editor->getLine(0));
             ctx().events.pushFrom(getNativeWindow().id, SAVE_AVAILABILITY_CHANGED, modified);
         }
     }
@@ -423,7 +424,9 @@ namespace etabli::edit {
                 editors.at(*activePath).view->setVisible(false);
             }
             activePath = path;
-            sourceToolBar->setSource(path.is_absolute() ? activePath : std::nullopt);
+            sourceToolBar->setSource(
+                path.is_absolute() && tab.source ? activePath : std::nullopt,
+                tab.source ? std::string_view{tab.source->getTextEditor()->getLine(0)} : std::string_view{});
             tab.view->setVisible(true);
         }
         auto modified = false;

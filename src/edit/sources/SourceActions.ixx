@@ -29,6 +29,7 @@ export namespace etabli::edit {
         void (*run)(
             unique_id windowId,
             const std::filesystem::path &path);
+        std::string_view language{};
     };
 
     std::span<const SourceAction> getSourceActions();

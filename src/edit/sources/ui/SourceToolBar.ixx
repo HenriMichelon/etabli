@@ -28,6 +28,9 @@ import etabli.edit.ui.widgets;
 import etabli.event_subscriptions;
 import etabli.locale;
 import etabli.native_window;
+import etabli.syntax;
+import etabli.syntax_highlighters;
+import etabli.utils;
 import etabli.ui.alignment;
 import etabli.ui.button;
 import etabli.ui.event;
@@ -121,21 +124,35 @@ export namespace etabli::edit {
 
         void setVisible(bool visible) { bar->setVisible(visible); }
 
-        void setSource(const std::optional<std::filesystem::path> &path) {
+        void setSource(
+            const std::optional<std::filesystem::path> &path,
+            const std::string_view firstLine = {}) {
+            if (sourcePath == path && sourceFirstLine == firstLine) {
+                return;
+            }
             sourcePath = path;
-            auto extension = path ? path->extension().string() : std::string{};
-            std::ranges::transform(extension, extension.begin(), [](const char character) {
-                return character >= 'A' && character <= 'Z' ? static_cast<char>(character - 'A' + 'a') : character;
-            });
+            sourceFirstLine = firstLine;
+            const auto filename = path ? path->filename().u8string() : std::u8string{};
+            const auto extension = path ? to_lower(path->extension().string()) : std::string{};
+            const auto syntax = path ? SyntaxHighlighters::byFileName(
+                                           std::string{filename.begin(), filename.end()},
+                                           firstLine)
+                                     : nullptr;
             const auto actions = getSourceActions();
             for (std::size_t index = 0; index < actions.size(); ++index) {
-                actionButtons[index]->setVisible(std::ranges::contains(actions[index].extensions, extension));
+                const auto &action = actions[index];
+                const auto matchesLanguage = action.language.empty() ||
+                                             (syntax && syntax->getLanguage() == action.language);
+                const auto matchesExtension = action.extensions.empty() ||
+                                              std::ranges::contains(action.extensions, extension);
+                actionButtons[index]->setVisible(matchesLanguage && matchesExtension);
             }
         }
 
     private:
         std::shared_ptr<ui::Widget> bar;
         std::optional<std::filesystem::path> sourcePath;
+        std::string sourceFirstLine;
         std::vector<std::shared_ptr<ui::Button>> actionButtons;
         EventSubscriptions subscriptions;
     };

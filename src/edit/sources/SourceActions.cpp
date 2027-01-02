@@ -41,6 +41,10 @@ import etabli.event_manager;
 import etabli.locale;
 import etabli.log;
 import etabli.types;
+#ifndef _WIN32
+import etabli.syntax_highlighters;
+import etabli.utils;
+#endif
 
 namespace etabli::edit {
     namespace {
@@ -77,15 +81,52 @@ namespace etabli::edit {
             ctx().events.pushFrom(windowId, RUN_TERMINAL_COMMAND, {std::move(arguments), path.parent_path()});
         }
 
+#ifndef _WIN32
+        void runUnixScript(
+            const unique_id windowId,
+            const std::filesystem::path &path,
+            const std::string_view language,
+            const std::string_view defaultInterpreter) {
+            if (path.extension().empty()) {
+                std::ifstream script{path};
+                std::string firstLine;
+                std::getline(script, firstLine);
+                if (const auto shebang = SyntaxHighlighters::scriptShebang(firstLine);
+                    shebang && shebang->language == language) {
+                    std::vector<std::string> arguments;
+                    arguments.emplace_back(shebang->program);
+                    if (!shebang->argument.empty()) {
+                        arguments.emplace_back(shebang->argument);
+                    }
+                    runScript(windowId, path, std::move(arguments));
+                    return;
+                }
+            }
+            runScript(windowId, path, {std::string{defaultInterpreter}});
+        }
+
+        void runShell(
+            const unique_id windowId,
+            const std::filesystem::path &path) {
+            const auto extension = to_lower(path.extension().string());
+            auto interpreter = "bash";
+            if (extension == ".zsh") {
+                interpreter = "zsh";
+            } else if (extension == ".fish") {
+                interpreter = "fish";
+            }
+            runUnixScript(windowId, path, "Shell", interpreter);
+        }
+#endif
+
         void runPython(
             const unique_id windowId,
             const std::filesystem::path &path) {
 #ifdef _WIN32
-            const auto interpreter = "python.exe";
+            runScript(windowId, path, {"python.exe"});
 #else
-            const auto interpreter = "python3";
+            runUnixScript(windowId, path, "Python", "python3");
 #endif
-            runScript(windowId, path, {interpreter});
         }
 
 #ifdef _WIN32
@@ -116,9 +157,11 @@ namespace etabli::edit {
                 [](const unique_id windowId, const std::filesystem::path &path) {
                     ctx().events.pushFrom(windowId, OPEN_MARKDOWN_PREVIEW, path);
                 }},
-            SourceAction{"play.svg", "source_run_python", {".py"}, runPython},
+            SourceAction{"play.svg", "source_run_python", {}, runPython, "Python"},
 #ifdef _WIN32
-            SourceAction{"play.svg", "source_run_powershell", {".ps1"}, runPowerShell},
+            SourceAction{"play.svg", "source_run_powershell", {".ps1"}, runPowerShell, "PowerShell"},
+#else
+            SourceAction{"play.svg", "source_run_shell", {}, runShell, "Shell"},
 #endif
         };
         return actions;
