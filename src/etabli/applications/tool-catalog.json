@@ -26,7 +26,7 @@
         "id": "etabli.terminal",
         "label": "etabli_terminal",
         "description": "etabli_terminal_description",
-        "icon": "terminal.svg",
+        "icon": "etabli-terminal.svg",
         "category": "etabli.utilities"
     },
     {
