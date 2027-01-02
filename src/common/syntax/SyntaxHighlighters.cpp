@@ -40,6 +40,7 @@ import etabli.syntax_markdown;
 import etabli.syntax_postgre_sql;
 import etabli.syntax_power_shell;
 import etabli.syntax_python;
+import etabli.syntax_shell;
 import etabli.syntax_slang;
 import etabli.syntax_svg;
 import etabli.syntax_toml;
@@ -47,6 +48,38 @@ import etabli.syntax_xml;
 import etabli.syntax_yaml;
 import etabli.utils;
 namespace etabli {
+    namespace {
+        std::string_view nextShebangWord(std::string_view &line) {
+            constexpr std::string_view whitespace{" \t\r"};
+            const auto start = line.find_first_not_of(whitespace);
+            if (start == std::string_view::npos) {
+                line = {};
+                return {};
+            }
+            line.remove_prefix(start);
+            const auto word = line.substr(0, line.find_first_of(whitespace));
+            line.remove_prefix(word.size());
+            return word;
+        }
+
+        bool isShellShebang(std::string_view line) {
+            if (!line.starts_with("#!")) {
+                return false;
+            }
+            line.remove_prefix(2);
+            auto interpreter = nextShebangWord(line);
+            interpreter = interpreter.substr(interpreter.find_last_of('/') + 1);
+            if (interpreter == "env") {
+                interpreter = nextShebangWord(line);
+                if (interpreter == "-S" || interpreter == "--split-string") {
+                    interpreter = nextShebangWord(line);
+                }
+            }
+            constexpr auto shells = std::array<std::string_view, 7>{"sh", "bash", "dash", "ash", "ksh", "mksh", "zsh"};
+            return std::ranges::contains(shells, interpreter);
+        }
+    }
+
     void SyntaxHighlighters::add(const std::shared_ptr<SyntaxHighlighter> &highlighter) {
         if (highlighter == nullptr) {
             return;
@@ -71,7 +104,9 @@ namespace etabli {
     std::map<std::string, std::string> SyntaxHighlighters::extensionAssociations;
     std::map<std::string, std::string> SyntaxHighlighters::fileNameAssociations;
 
-    std::shared_ptr<SyntaxHighlighter> SyntaxHighlighters::byFileName(const std::string &fileName) {
+    std::shared_ptr<SyntaxHighlighter> SyntaxHighlighters::byFileName(
+        const std::string &fileName,
+        const std::string_view firstLine) {
         const auto separator = fileName.find_last_of("/\\");
         const auto basename = etabli::to_lower(
             separator == std::string::npos ? fileName : fileName.substr(separator + 1));
@@ -96,7 +131,13 @@ namespace etabli {
         const auto it = std::ranges::find_if(registry(), [&fileName](const auto &highlighter) {
             return highlighter->matches(fileName);
         });
-        return it == registry().end() ? nullptr : *it;
+        if (it != registry().end()) {
+            return *it;
+        }
+        if (!basename.empty() && extension.empty() && isShellShebang(firstLine)) {
+            return byLanguage("Shell");
+        }
+        return nullptr;
     }
 
     std::vector<std::string> SyntaxHighlighters::getLanguages() {
@@ -110,19 +151,20 @@ namespace etabli {
 
     std::vector<std::shared_ptr<SyntaxHighlighter>> &SyntaxHighlighters::registry() {
         static std::vector<std::shared_ptr<SyntaxHighlighter>> highlighters{
-            std::make_shared<LuaSyntaxHighlighter>(),    std::make_shared<CppSyntaxHighlighter>(),
-            std::make_shared<DiffSyntaxHighlighter>(),   std::make_shared<DoxSyntaxHighlighter>(),
-            std::make_shared<DartSyntaxHighlighter>(),   std::make_shared<DesktopSyntaxHighlighter>(),
-            std::make_shared<EnvSyntaxHighlighter>(),    std::make_shared<GoSyntaxHighlighter>(),
-            std::make_shared<GoModSyntaxHighlighter>(),  std::make_shared<PythonSyntaxHighlighter>(),
-            std::make_shared<JsSyntaxHighlighter>(),     std::make_shared<JsonSyntaxHighlighter>(),
-            std::make_shared<HttpSyntaxHighlighter>(),   std::make_shared<YamlSyntaxHighlighter>(),
-            std::make_shared<TomlSyntaxHighlighter>(),   std::make_shared<PostgreSqlSyntaxHighlighter>(),
-            std::make_shared<SlangSyntaxHighlighter>(),  std::make_shared<CMakeSyntaxHighlighter>(),
-            std::make_shared<IgnoreSyntaxHighlighter>(), std::make_shared<MarkdownSyntaxHighlighter>(),
-            std::make_shared<SvgSyntaxHighlighter>(),    std::make_shared<XmlSyntaxHighlighter>(),
-            std::make_shared<HtmlSyntaxHighlighter>(),   std::make_shared<CssSyntaxHighlighter>(),
-            std::make_shared<LogSyntaxHighlighter>(),    std::make_shared<PowerShellSyntaxHighlighter>(),
+            std::make_shared<LuaSyntaxHighlighter>(),        std::make_shared<CppSyntaxHighlighter>(),
+            std::make_shared<DiffSyntaxHighlighter>(),       std::make_shared<DoxSyntaxHighlighter>(),
+            std::make_shared<DartSyntaxHighlighter>(),       std::make_shared<DesktopSyntaxHighlighter>(),
+            std::make_shared<EnvSyntaxHighlighter>(),        std::make_shared<GoSyntaxHighlighter>(),
+            std::make_shared<GoModSyntaxHighlighter>(),      std::make_shared<PythonSyntaxHighlighter>(),
+            std::make_shared<JsSyntaxHighlighter>(),         std::make_shared<JsonSyntaxHighlighter>(),
+            std::make_shared<HttpSyntaxHighlighter>(),       std::make_shared<YamlSyntaxHighlighter>(),
+            std::make_shared<TomlSyntaxHighlighter>(),       std::make_shared<PostgreSqlSyntaxHighlighter>(),
+            std::make_shared<SlangSyntaxHighlighter>(),      std::make_shared<CMakeSyntaxHighlighter>(),
+            std::make_shared<IgnoreSyntaxHighlighter>(),     std::make_shared<MarkdownSyntaxHighlighter>(),
+            std::make_shared<SvgSyntaxHighlighter>(),        std::make_shared<XmlSyntaxHighlighter>(),
+            std::make_shared<HtmlSyntaxHighlighter>(),       std::make_shared<CssSyntaxHighlighter>(),
+            std::make_shared<ShellSyntaxHighlighter>(),      std::make_shared<LogSyntaxHighlighter>(),
+            std::make_shared<PowerShellSyntaxHighlighter>(),
         };
         return highlighters;
     }

@@ -216,6 +216,9 @@ namespace etabli::edit {
         selecting = false;
         clickCount = 0;
         lines = splitLines(text);
+        if (automaticHighlighter && !fileName.empty()) {
+            updateFileHighlighter();
+        }
         caret = {};
         anchor = {};
         goalColumn = 0;
@@ -306,7 +309,18 @@ namespace etabli::edit {
     void TextEditor::clear() { setText(""); }
     void TextEditor::setFileName(const std::string &fileName) {
         this->fileName = fileName;
-        setHighlighter(SyntaxHighlighters::byFileName(fileName));
+        automaticHighlighter = true;
+        updateFileHighlighter();
+        rebuildHighlighting();
+        if (isAttached()) {
+            updateScrollBars();
+            refresh();
+        }
+    }
+
+    void TextEditor::updateFileHighlighter() {
+        highlighter = SyntaxHighlighters::byFileName(fileName, getLine(0));
+        indentation = Indentations::byLanguage(getLanguage());
     }
 
     void TextEditor::setLanguage(const std::string &language) {
@@ -319,6 +333,7 @@ namespace etabli::edit {
     }
 
     void TextEditor::setHighlighter(const std::shared_ptr<SyntaxHighlighter> &highlighter) {
+        automaticHighlighter = false;
         this->highlighter = highlighter;
         indentation = Indentations::byLanguage(getLanguage());
         rebuildHighlighting();

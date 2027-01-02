@@ -32,7 +32,9 @@ export namespace etabli {
 
         static std::shared_ptr<SyntaxHighlighter> byLanguage(const std::string &language);
 
-        static std::shared_ptr<SyntaxHighlighter> byFileName(const std::string &fileName);
+        static std::shared_ptr<SyntaxHighlighter> byFileName(
+            const std::string &fileName,
+            std::string_view firstLine = {});
 
         static std::vector<std::string> getLanguages();
 

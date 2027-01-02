@@ -284,6 +284,7 @@ export namespace etabli::edit {
         std::shared_ptr<SyntaxHighlighter> highlighter;
         std::shared_ptr<IndentationRules> indentation;
         std::string fileName;
+        bool automaticHighlighter{true};
         Position caret;
         Position anchor;
         bool selecting{false};
@@ -402,6 +403,8 @@ export namespace etabli::edit {
         std::size_t firstLine() const;
 
         std::size_t firstColumn() const;
+
+        void updateFileHighlighter();
 
         void rebuildHighlighting();
 
