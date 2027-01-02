@@ -434,6 +434,8 @@ struct ProcessStats {
     double sampledAt, cpuPercent;
 };
 
+enum SnapSide { SNAP_NONE, SNAP_LEFT, SNAP_RIGHT };
+
 struct View {
     uint32_t sessionWindowId;
     struct Server *server;
@@ -456,6 +458,7 @@ struct View {
     struct wlr_output *output;
     struct wlr_foreign_toplevel_handle_v1 *handle;
     struct wlr_box restore;
+    enum SnapSide snapSide;
     bool mapped, maximized, fullscreen, minimized;
     struct wl_listener map, unmap, commit, popup, destroy;
     struct wl_listener maximize, full, minimize, move, resize, menu, title, appId;
@@ -2429,7 +2432,8 @@ static void refreshDecorationTheme(struct Server *server) {
                 wlr_scene_rect_set_color(view->border[side], color);
             }
         }
-        if (dimensionsChanged && view->mapped && view->maximized && !view->fullscreen && managedView(view)) {
+        if (dimensionsChanged && view->mapped && (view->maximized || view->snapSide) && !view->fullscreen &&
+            managedView(view)) {
             fitView(view);
         }
         updateDecoration(view);
@@ -2602,7 +2606,7 @@ static void updateWindowDecorationSummary(
     free(view->decorationSummary);
     view->decorationSummary = summary;
     view->resizeBarDirty = true;
-    if (visibilityChanged && view->mapped && view->maximized && !view->fullscreen) {
+    if (visibilityChanged && view->mapped && (view->maximized || view->snapSide) && !view->fullscreen) {
         fitView(view);
     }
     updateDecoration(view);
@@ -2679,7 +2683,7 @@ static void sendWindowPosition(struct View *view) {
     if (!view->positionResource || !view->mapped) {
         return;
     }
-    const struct wlr_box box = view->maximized || view->fullscreen ? view->restore : viewBox(view);
+    const struct wlr_box box = view->maximized || view->fullscreen || view->snapSide ? view->restore : viewBox(view);
     etabli_window_position_v1_send_position(view->positionResource, box.x, box.y);
 }
 
@@ -2806,6 +2810,30 @@ extern void etabli_toggle_window_mode(
     bool *fullscreen,
     bool toggleFullscreen);
 
+static struct wlr_box fittedViewBox(
+    struct View *view,
+    struct Output *output,
+    enum SnapSide side) {
+    struct wlr_box box = output->usable;
+    if (view->fullscreen && side == SNAP_NONE) {
+        wlr_output_layout_get_box(view->server->layout, output->device, &box);
+    }
+    const int halfWidth = box.width / 2;
+    if (side == SNAP_LEFT) {
+        box.width = halfWidth;
+    } else if (side == SNAP_RIGHT) {
+        box.x += halfWidth;
+        box.width -= halfWidth;
+    }
+    const int borderSize = viewBorderSize(view);
+    const int titleHeight = viewTitleHeight(view);
+    const int top = titleHeight ? titleHeight : borderSize;
+    const int barHeight = viewResizeBarHeight(view);
+    const int bottom = barHeight ? barHeight : borderSize;
+    etabli_inset_window_bounds(&box.x, &box.y, &box.width, &box.height, borderSize, top, borderSize, bottom);
+    return box;
+}
+
 static void fitView(struct View *view) {
     if (!view->tree) {
         return;
@@ -2815,16 +2843,7 @@ static void fitView(struct View *view) {
         return;
     }
     setViewOutput(view, output->device);
-    struct wlr_box box = output->usable;
-    if (view->fullscreen) {
-        wlr_output_layout_get_box(view->server->layout, output->device, &box);
-    }
-    const int borderSize = viewBorderSize(view);
-    const int titleHeight = viewTitleHeight(view);
-    const int top = titleHeight ? titleHeight : borderSize;
-    const int barHeight = viewResizeBarHeight(view);
-    const int bottom = barHeight ? barHeight : borderSize;
-    etabli_inset_window_bounds(&box.x, &box.y, &box.width, &box.height, borderSize, top, borderSize, bottom);
+    const struct wlr_box box = fittedViewBox(view, output, view->snapSide);
     if (box.width > 0 && box.height > 0) {
         if (view->toplevel && view->tree->node.x == box.x && view->tree->node.y == box.y &&
             view->toplevel->scheduled.width == box.width && view->toplevel->scheduled.height == box.height) {
@@ -2851,8 +2870,11 @@ static void setViewState(
         &saveBounds,
         &fitOutput,
         &restoreBounds);
-    if (saveBounds) {
+    if (saveBounds && view->snapSide == SNAP_NONE) {
         view->restore = viewBox(view);
+    }
+    if (maximized || fullscreen) {
+        view->snapSide = SNAP_NONE;
     }
     if (view->server->menuView == view) {
         closeWindowMenu(view->server);
@@ -2892,6 +2914,37 @@ static void setViewState(
         }
     }
     updateDecoration(view);
+}
+
+static bool snapView(
+    struct View *view,
+    enum SnapSide side) {
+    if (!view->mapped || !view->tree || view->minimized || !managedView(view) || viewHasFixedSize(view)) {
+        return false;
+    }
+    if (view->snapSide == side) {
+        view->snapSide = SNAP_NONE;
+        configureView(view, &view->restore);
+        recoverWindowPosition(view);
+        return true;
+    }
+    struct Output *output = findOutput(view->server, view->output);
+    if (!output) {
+        return false;
+    }
+    const struct wlr_box box = fittedViewBox(view, output, side);
+    if (box.width <= 0 || box.height <= 0) {
+        return false;
+    }
+    if (view->maximized || view->fullscreen) {
+        setViewState(view, false, false, NULL);
+    } else if (view->snapSide == SNAP_NONE) {
+        view->restore = viewBox(view);
+    }
+    view->snapSide = side;
+    setViewOutput(view, output->device);
+    fitView(view);
+    return true;
 }
 
 static void toggleViewMode(
@@ -3750,7 +3803,7 @@ static void viewAppId(
         cancelKillConfirmation(view);
     }
     view->resizeBarDirty = true;
-    if (view->mapped && view->maximized && !view->fullscreen && managedView(view)) {
+    if (view->mapped && (view->maximized || view->snapSide) && !view->fullscreen && managedView(view)) {
         fitView(view);
     }
     updateDecoration(view);
@@ -3837,6 +3890,7 @@ static void hideView(struct View *view) {
         view->server->previousDesktopView = NULL;
     }
     view->mapped = false;
+    view->snapSide = SNAP_NONE;
     view->minimized = false;
     view->processStats = (struct ProcessStats){0};
     view->resizeBarDirty = true;
@@ -3936,6 +3990,10 @@ static void beginGrab(
         return;
     }
     closeWindowMenu(server);
+    if (view->snapSide != SNAP_NONE) {
+        view->snapSide = SNAP_NONE;
+        sendWindowPosition(view);
+    }
     server->grabbed = view;
     updatePointerConstraint(server);
     server->edges = edges;
@@ -4348,7 +4406,7 @@ static void arrange(struct Server *server) {
     }
     struct View *view;
     wl_list_for_each(view, &server->views, link) {
-        if (view->fullscreen || view->maximized) {
+        if (view->fullscreen || view->maximized || view->snapSide) {
             fitView(view);
         } else if (recover && view->mapped && managedView(view)) {
             recoverWindowPosition(view);
@@ -4645,7 +4703,7 @@ static void xDecorations(
     struct wl_listener *listener,
     void *data) {
     struct View *view = wl_container_of(listener, view, decorations);
-    if (view->mapped && view->maximized && !view->fullscreen && managedView(view)) {
+    if (view->mapped && (view->maximized || view->snapSide) && !view->fullscreen && managedView(view)) {
         fitView(view);
     }
     updateDecoration(view);
@@ -4663,7 +4721,7 @@ static void xConfigure(
     void *data) {
     struct View *view = wl_container_of(listener, view, configure);
     struct wlr_xwayland_surface_configure_event *event = data;
-    if (view->tree && (view->fullscreen || view->maximized)) {
+    if (view->tree && (view->fullscreen || view->maximized || view->snapSide)) {
         fitView(view);
     } else {
         struct wlr_box box = {event->x, event->y, event->width, event->height};
@@ -5131,9 +5189,9 @@ static void keyboardKey(
             input->consumedKeys[event->keycode] = false;
             return;
         }
+        const uint32_t shortcutModifiers = WLR_MODIFIER_LOGO | WLR_MODIFIER_SHIFT | WLR_MODIFIER_CTRL |
+                                           WLR_MODIFIER_ALT | WLR_MODIFIER_MOD3 | WLR_MODIFIER_MOD5;
         if (!server->locked && event->state == WL_KEYBOARD_KEY_STATE_PRESSED) {
-            const uint32_t shortcutModifiers = WLR_MODIFIER_LOGO | WLR_MODIFIER_SHIFT | WLR_MODIFIER_CTRL |
-                                               WLR_MODIFIER_ALT | WLR_MODIFIER_MOD3 | WLR_MODIFIER_MOD5;
             const uint32_t modifiers = wlr_keyboard_get_modifiers(input->keyboard) & shortcutModifiers;
             const xkb_keysym_t symbol = xkb_state_key_get_one_sym(input->keyboard->xkb_state, event->keycode + 8);
             if (modifiers == WLR_MODIFIER_LOGO && (symbol == XKB_KEY_l || symbol == XKB_KEY_L)) {
@@ -5161,6 +5219,14 @@ static void keyboardKey(
             } else if (server->focused && (modifiers & WLR_MODIFIER_ALT)) {
                 struct View *view = server->focused;
                 switch (symbol) {
+                case XKB_KEY_Left:
+                case XKB_KEY_Right:
+                    if ((modifiers & shortcutModifiers) == (WLR_MODIFIER_CTRL | WLR_MODIFIER_ALT) && !server->grabbed &&
+                        !server->menuView && !server->cycleKeyboard &&
+                        snapView(view, symbol == XKB_KEY_Left ? SNAP_LEFT : SNAP_RIGHT)) {
+                        return;
+                    }
+                    break;
                 case XKB_KEY_F4:
                     if (!(modifiers & (WLR_MODIFIER_CTRL | WLR_MODIFIER_SHIFT | WLR_MODIFIER_LOGO)) && view->toplevel &&
                         view->toplevel->app_id && strcmp(view->toplevel->app_id, "etabli") == 0) {
@@ -7262,8 +7328,9 @@ static void listExternalSessionWindows(
             continue;
         }
         const bool hasNormalGeometry = view->restore.width > 0 && view->restore.height > 0;
-        const struct wlr_box box = (view->maximized || view->fullscreen) && hasNormalGeometry ? view->restore
-                                                                                              : viewBox(view);
+        const struct wlr_box box = (view->maximized || view->fullscreen || view->snapSide) && hasNormalGeometry
+                                       ? view->restore
+                                       : viewBox(view);
         if (box.width <= 0 || box.height <= 0) {
             continue;
         }
@@ -7328,6 +7395,7 @@ static void placeExternalSessionWindow(
         if (view->maximized || view->fullscreen) {
             setViewState(view, false, false, NULL);
         }
+        view->snapSide = SNAP_NONE;
         configureView(view, &box);
         recoverWindowPosition(view);
         if (maximized) {
