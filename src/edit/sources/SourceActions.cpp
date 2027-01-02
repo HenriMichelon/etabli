@@ -21,8 +21,8 @@ module;
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
-#include <windows.h>
 #include <shellapi.h>
+#include <windows.h>
 #undef ERROR
 #else
 #include <cerrno>
@@ -68,20 +68,33 @@ namespace etabli::edit {
             ctx().events.pushFrom(windowId, LOG_MESSAGE, {LogLevel::ERROR, _T("source_preview_failed")});
         }
 
+        void runScript(
+            const unique_id windowId,
+            const std::filesystem::path &path,
+            std::vector<std::string> arguments) {
+            const auto filename = path.u8string();
+            arguments.emplace_back(filename.begin(), filename.end());
+            ctx().events.pushFrom(windowId, RUN_TERMINAL_COMMAND, {std::move(arguments), path.parent_path()});
+        }
+
         void runPython(
             const unique_id windowId,
             const std::filesystem::path &path) {
-            const auto filename = path.u8string();
 #ifdef _WIN32
             const auto interpreter = "python.exe";
 #else
             const auto interpreter = "python3";
 #endif
-            ctx().events.pushFrom(
-                windowId,
-                RUN_TERMINAL_COMMAND,
-                {{interpreter, std::string{filename.begin(), filename.end()}}, path.parent_path()});
+            runScript(windowId, path, {interpreter});
         }
+
+#ifdef _WIN32
+        void runPowerShell(
+            const unique_id windowId,
+            const std::filesystem::path &path) {
+            runScript(windowId, path, {"powershell.exe", "-File"});
+        }
+#endif
     }
 
     void openSourceBrowserLink(
@@ -104,6 +117,9 @@ namespace etabli::edit {
                     ctx().events.pushFrom(windowId, OPEN_MARKDOWN_PREVIEW, path);
                 }},
             SourceAction{"play.svg", "source_run_python", {".py"}, runPython},
+#ifdef _WIN32
+            SourceAction{"play.svg", "source_run_powershell", {".ps1"}, runPowerShell},
+#endif
         };
         return actions;
     }
