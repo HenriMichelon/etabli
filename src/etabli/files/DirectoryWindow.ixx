@@ -80,6 +80,7 @@ export namespace etabli {
         EventSubscriptions subscriptions;
         std::shared_ptr<ui::TextEdit> location;
         std::shared_ptr<ui::Text> status;
+        std::optional<std::pair<std::filesystem::path, std::string>> refreshFailure;
         std::vector<ui::DirectoryEntry> directoryEntries;
         std::vector<ui::DirectoryEntry> entries;
 
@@ -123,6 +124,10 @@ export namespace etabli {
         std::optional<std::uintmax_t> getItemSize(int32 index) const override;
         void onHiddenFilesChanged() override;
         void watchDirectory();
+        void showError(
+            const std::string &title,
+            const std::string &message);
+        void showRefreshError(const std::string &message);
         void showStatus(const std::string &message);
         std::shared_ptr<ui::Widget> createCell(
             int32 row,

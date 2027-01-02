@@ -12,7 +12,6 @@ import etabli.app.theme;
 import etabli.app.theme_preferences;
 import etabli.geometry_2d;
 import etabli.locale;
-import etabli.log;
 import etabli.ui.confirm_dialog;
 import etabli.ui.alignment;
 import etabli.ui.button;
@@ -78,15 +77,15 @@ namespace etabli {
             std::move(names),
             selected == themes.end() ? ui::DropDownList::NO_ITEM : static_cast<int>(selected - themes.begin()));
         const auto selectedLabel = field->getSelectedItem();
-        const auto status = content.create<ui::Text>(ui::Alignment::TOP);
-        subscribe(THEME_CHANGE_FAILED, [field, status, selectedLabel](const auto &) {
+        subscribe(THEME_CHANGE_FAILED, [this, field, selectedLabel](const auto &) {
             field->setItems(field->getItems(), selectedLabel);
-            status->setText(_T("etabli_theme_change_error"));
+            ctx().events.push(
+                SHOW_ERROR_DIALOG,
+                {_T("etabli_theme_settings"), _T("etabli_theme_change_error"), weak_from_this()});
         });
-        subscribe(ui::UIEvent::OnSelectItem, field->id, [themes = std::move(themes), status](const auto &event) {
+        subscribe(ui::UIEvent::OnSelectItem, field->id, [themes = std::move(themes)](const auto &event) {
             const auto index = static_cast<std::size_t>(event.payload.index);
             if (index < themes.size()) {
-                status->setText("");
                 ctx().events.push(REQUEST_THEME_CHANGE, themes[index].id);
             }
         });
@@ -103,19 +102,9 @@ namespace etabli {
                 ctx().events.push(OPEN_ON_DOUBLE_CLICK_CHANGED, enabled);
             } catch (const std::exception &error) {
                 doubleClick->setState(enabled ? ui::CheckWidget::UNCHECK : ui::CheckWidget::CHECK);
-                const auto title = _T("etabli_open_on_double_click");
-                Log::warning(title, " ", error.what());
-                const auto dialog = std::make_shared<ui::ConfirmDialog>(
-                    title,
-                    error.what(),
-                    std::vector<std::string>{_T("etabli_logout_close")});
-                dialog->setOnClose([weak = std::weak_ptr{dialog}](auto) {
-                    if (const auto confirmation = weak.lock()) {
-                        confirmation->close();
-                    }
-                });
-                dialog->add(*this);
-                dialog->show();
+                ctx().events.push(
+                    SHOW_ERROR_DIALOG,
+                    {_T("etabli_open_on_double_click"), error.what(), weak_from_this()});
             }
         });
 

@@ -1,6 +1,7 @@
 export module etabli.app.events;
 
 import std;
+import etabli.ui.core;
 import etabli.ui.floating_window;
 import etabli.app.desktop_bar_item;
 import etabli.app.session_actions;
@@ -25,6 +26,14 @@ export namespace etabli {
         std::filesystem::path file;
         unique_id sourceWindowId;
     };
+
+    struct ErrorDialogRequest {
+        std::string title;
+        std::string message;
+        std::optional<std::weak_ptr<ui::Window>> parent{};
+    };
+
+    inline constexpr Event<ErrorDialogRequest> SHOW_ERROR_DIALOG{};
 
     using SettingsWindowSource = std::shared_ptr<ui::FloatingWindow>;
 

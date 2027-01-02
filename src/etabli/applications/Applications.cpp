@@ -14,6 +14,7 @@ import etabli.directory_watcher;
 import etabli.event_manager;
 import etabli.event_subscriptions;
 import etabli.geometry_2d;
+import etabli.locale;
 import etabli.log;
 import etabli.main_loop;
 import etabli.running_applications;
@@ -145,7 +146,14 @@ namespace etabli {
                 catalogLoad = std::async(std::launch::async, [] { return ToolCatalog{true}; });
             }
         } catch (const std::exception &error) {
-            Log::warning("Could not load the application catalog: ", error.what());
+            const auto title = _T("etabli_application_catalog_failed");
+            if (!categories.empty()) {
+                ctx().events.push(SHOW_ERROR_DIALOG, {title, error.what(), categories.back()->weak_from_this()});
+            } else if (!catalogReady) {
+                ctx().events.push(SHOW_ERROR_DIALOG, {title, error.what()});
+            } else {
+                Log::warning(title, " ", error.what());
+            }
         }
     }
 

@@ -26,7 +26,6 @@ import etabli.event_manager;
 import etabli.event_subscriptions;
 import etabli.geometry_2d;
 import etabli.locale;
-import etabli.log;
 import etabli.main_loop;
 import etabli.native_window;
 import etabli.resources.unique;
@@ -136,7 +135,10 @@ namespace etabli {
                 navigate(history[historyIndex].parent_path());
             }
         });
-        addButton("refresh.svg", [this] { refresh(); });
+        addButton("refresh.svg", [this] {
+            refreshFailure.reset();
+            refresh();
+        });
         location = bar->create<ui::TextEdit>(ui::Alignment::FILL);
         status = content.create<ui::Text>(ui::Alignment::BOTTOM);
         status->setVisible(false);
@@ -216,7 +218,8 @@ namespace etabli {
         const auto start = initialDirectory.value_or(roots.size() == 1 ? roots.front() : std::filesystem::path{});
         if (!start.empty()) {
             navigate(start);
-        } else {
+        }
+        if (history.empty()) {
             history.emplace_back();
             showCurrentLocation();
         }
@@ -375,9 +378,11 @@ namespace etabli {
         std::error_code error;
         auto target = std::filesystem::absolute(path, error).lexically_normal();
         if (error || !std::filesystem::is_directory(target, error)) {
-            showStatus(_T("etabli_directory_failed"));
+            const auto title = _T("etabli_directory_failed");
+            showError(title, error ? error.message() : fileDisplayName(path));
             return;
         }
+        refreshFailure.reset();
         if (!history.empty() && target == history[historyIndex]) {
             refresh();
             return;
@@ -397,6 +402,7 @@ namespace etabli {
         }
         saveState();
         historyIndex = direction < 0 ? historyIndex - 1 : historyIndex + 1;
+        refreshFailure.reset();
         showCurrentLocation();
     }
 
@@ -448,7 +454,7 @@ namespace etabli {
                 openFile(path);
             }
         } catch (const std::exception &error) {
-            showStatus(error.what());
+            showError(_T("etabli_directory_failed"), error.what());
         }
     }
 
@@ -479,7 +485,7 @@ namespace etabli {
         std::error_code error;
         if (!isVolumeAvailable()) {
             presentEntries({});
-            showStatus(_T("etabli_volume_unavailable"));
+            showRefreshError(_T("etabli_volume_unavailable"));
             return;
         }
         if (isVolumeList()) {
@@ -528,7 +534,27 @@ namespace etabli {
         }
 
         presentEntries(selected);
-        showStatus(error ? error.message() : isVolumeList() && directoryEntries.empty() ? _T("etabli_no_volumes") : "");
+        if (error) {
+            showRefreshError(error.message());
+            return;
+        }
+        refreshFailure.reset();
+        showStatus(isVolumeList() && directoryEntries.empty() ? _T("etabli_no_volumes") : "");
+    }
+
+    void DirectoryWindow::showError(
+        const std::string &title,
+        const std::string &message) {
+        ctx().events.push(SHOW_ERROR_DIALOG, {title, message, weak_from_this()});
+    }
+
+    void DirectoryWindow::showRefreshError(const std::string &message) {
+        showStatus("");
+        const auto failure = std::pair{getCurrentDirectory().value_or(std::filesystem::path{}), message};
+        if (refreshFailure != failure) {
+            refreshFailure = failure;
+            showError(_T("etabli_directory_failed"), message);
+        }
     }
 
     void DirectoryWindow::showStatus(const std::string &message) {
@@ -638,7 +664,7 @@ namespace etabli {
         const auto dialog = std::make_shared<ui::TextInputDialog>(
             title,
             std::vector<std::string>{title, _T("etabli_trash_cancel")},
-            [weak = weak_from_this(), source, directory = history[historyIndex]](
+            [weak = weak_from_this(), source, directory = history[historyIndex], title](
                 const std::string &name) -> std::string {
                 const auto window = std::static_pointer_cast<DirectoryWindow>(weak.lock());
                 if (!window || !window->isAttached()) {
@@ -651,10 +677,10 @@ namespace etabli {
                         createFolder(directory, name);
                     }
                     window->refresh();
-                    return {};
                 } catch (const std::exception &error) {
-                    return error.what();
+                    window->showError(title, error.what());
                 }
+                return {};
             });
         if (source) {
             dialog->setText(fileDisplayName(source->filename()));
@@ -810,23 +836,15 @@ namespace etabli {
                     std::erase(clipboard.sources, source);
                 }
             } catch (const std::exception &error) {
-                Log::warning(_T("etabli_transfer_failed"), ": ", error.what());
-                failure = error.what();
+                if (!failure.empty()) {
+                    failure += '\n';
+                }
+                failure += error.what();
             }
         }
         refresh();
         if (!failure.empty()) {
-            const auto dialog = std::make_shared<ui::ConfirmDialog>(
-                _T("etabli_transfer_failed"),
-                failure,
-                std::vector<std::string>{_T("etabli_logout_close")});
-            dialog->setOnClose([weak = std::weak_ptr{dialog}](auto) {
-                if (const auto error = weak.lock()) {
-                    error->close();
-                }
-            });
-            dialog->add(static_cast<const ui::Window &>(*this));
-            dialog->show();
+            showError(_T("etabli_transfer_failed"), failure);
         }
     }
 
@@ -898,7 +916,7 @@ namespace etabli {
             break;
         }
         if (!failure.empty()) {
-            showStatus(failure);
+            showError(_T("etabli_directory_failed"), failure);
         }
     }
 

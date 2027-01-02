@@ -2,6 +2,7 @@ module etabli.screenshot.window;
 
 import std;
 import etabli.app.desktop_date_format;
+import etabli.app.events;
 import etabli.app.theme;
 import etabli.screenshot.capture;
 import etabli.context;
@@ -18,7 +19,6 @@ import etabli.resources.unique;
 import etabli.ui.alignment;
 import etabli.ui.button;
 import etabli.ui.core;
-import etabli.ui.confirm_dialog;
 import etabli.ui.dialog;
 import etabli.ui.check_widget;
 import etabli.ui.event;
@@ -154,35 +154,20 @@ namespace etabli {
                             destination,
                             std::filesystem::copy_options::overwrite_existing,
                             error);
-                        const char *failureMessage = "etabli_screenshot_save_failed";
                         if (error) {
-                            Log::warning("Could not save screenshot to ", path, ": ", error.message());
-                        } else {
-                            status->setText(_T("etabli_screenshot_saved"));
-                            try {
-                                EtabliPreferences{}.setScreenshotDirectory(destination.parent_path());
-                                return;
-                            } catch (const std::exception &preferenceError) {
-                                Log::warning("Could not save screenshot preferences: ", preferenceError.what());
-                                failureMessage = "etabli_input_failed";
-                            }
+                            ctx().events.push(
+                                SHOW_ERROR_DIALOG,
+                                {_T("etabli_screenshot_save_failed"), path + "\n" + error.message(), owner});
+                            return;
                         }
-
-                        const auto dialog = std::make_shared<ui::ConfirmDialog>(
-                            _T("etabli_screenshot_save"),
-                            _T(failureMessage),
-                            std::vector<std::string>{_T("etabli_logout_close")});
-                        const auto &bounds = window->getRect();
-                        dialog->setPos(
-                            bounds.x + (bounds.width - dialog->getWidth()) / 2.0f,
-                            bounds.y + (bounds.height - dialog->getHeight()) / 2.0f);
-                        dialog->setOnClose([weak = std::weak_ptr{dialog}](auto) {
-                            if (const auto confirmed = weak.lock()) {
-                                confirmed->close();
-                            }
-                        });
-                        dialog->add(*window);
-                        dialog->show();
+                        status->setText(_T("etabli_screenshot_saved"));
+                        try {
+                            EtabliPreferences{}.setScreenshotDirectory(destination.parent_path());
+                        } catch (const std::exception &preferenceError) {
+                            ctx().events.push(
+                                SHOW_ERROR_DIALOG,
+                                {_T("etabli_screenshot_preferences_failed"), preferenceError.what(), owner});
+                        }
                     },
                     {folder.begin(), folder.end()},
                     name,
@@ -193,8 +178,8 @@ namespace etabli {
                     openScreenshotFile(image);
                     opened = true;
                     status->setText("");
-                } catch (const std::exception &) {
-                    status->setText(_T("etabli_launch_failed"));
+                } catch (const std::exception &error) {
+                    ctx().events.push(SHOW_ERROR_DIALOG, {_T("etabli_launch_failed"), error.what(), weak_from_this()});
                 }
             });
             addButton("etabli_screenshot_again", [this] { ctx().events.push(RESTART, id); });
@@ -203,8 +188,10 @@ namespace etabli {
                 previewImage = ctx().images.open(std::string{utf8.begin(), utf8.end()});
                 const auto preview = content.create<ui::Image>(ui::Alignment::FILL, *previewImage, false, false);
                 preview->setKeepAspectRatio();
-            } catch (const std::exception &) {
-                status->setText(_T("etabli_screenshot_preview_failed"));
+            } catch (const std::exception &error) {
+                ctx().events.push(
+                    SHOW_ERROR_DIALOG,
+                    {_T("etabli_screenshot_preview_failed"), error.what(), weak_from_this()});
             }
             return;
         }
@@ -280,7 +267,9 @@ namespace etabli {
         delayRow->create<ui::Text>(ui::Alignment::LEFTCENTER, _T("etabli_screenshot_seconds"));
 
         if (failed) {
-            content.create<ui::Text>(ui::Alignment::TOP, _T("etabli_screenshot_failed"));
+            ctx().events.push(
+                SHOW_ERROR_DIALOG,
+                {_T("etabli_screenshot"), _T("etabli_screenshot_failed"), weak_from_this()});
         }
     }
 }

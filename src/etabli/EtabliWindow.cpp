@@ -244,6 +244,16 @@ namespace etabli {
         subscriptions.subscribe(EXTERNAL_SESSION_RESTORE_INCOMPLETE, [this](const auto &) {
             showErrorDialog(_T("etabli_save_session"), _T("etabli_restore_external_session_incomplete"));
         });
+        subscriptions.subscribe(SHOW_ERROR_DIALOG, [this](const auto &event) {
+            const auto &request = event.payload;
+            if (!request.parent) {
+                showErrorDialog(request.title, request.message);
+            } else if (const auto parent = request.parent->lock(); parent && parent->isAttached()) {
+                showErrorDialog(request.title, request.message, parent.get());
+            } else {
+                Log::warning(request.title, " ", request.message);
+            }
+        });
         subscriptions.subscribe(TOOL_LAUNCH_FAILED, [this](const auto &event) {
             const auto &failure = event.payload;
             auto message = _T(failure.label);

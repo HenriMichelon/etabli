@@ -6,7 +6,6 @@ import etabli.app.theme;
 import etabli.app.window_state_store;
 import etabli.app.workbench_window;
 import etabli.geometry_2d;
-import etabli.ui.text;
 
 export namespace etabli {
     class TrashWindow final : public WorkbenchWindow {
@@ -19,7 +18,6 @@ export namespace etabli {
             const std::optional<WindowState> &saved);
 
         void onAttach() override;
-        void onDetach() override;
         void refresh();
         WindowState getState() const;
         void saveState() const;
@@ -28,7 +26,6 @@ export namespace etabli {
         static constexpr int DELETION_DATE_COLUMN{1};
 
         const WindowStateStore &windowStates;
-        std::shared_ptr<ui::Text> status;
         std::vector<TrashEntry> trashEntries;
         std::vector<TrashEntry> entries;
         int sortColumn{};

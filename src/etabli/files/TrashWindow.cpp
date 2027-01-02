@@ -1,10 +1,13 @@
 module etabli.app.trash_window;
 
 import std;
+import etabli.app.events;
 import etabli.app.file_operations;
 import etabli.app.theme;
 import etabli.app.window_state_store;
 import etabli.app.workbench_window;
+import etabli.context;
+import etabli.event_manager;
 import etabli.geometry_2d;
 import etabli.locale;
 import etabli.native_window;
@@ -50,7 +53,6 @@ namespace etabli {
     void TrashWindow::onAttach() {
         WorkbenchWindow::onAttach();
         subscribe(ui::FloatingWindow::OnGeometryCommitted, id, [this](const auto &) { saveState(); });
-        status = getContent().create<ui::Text>(ui::Alignment::BOTTOM);
         createViews(true);
         table->addColumn(_T("etabli_column_deletion_date"), ui::Grid::AUTO_SIZE, true, false);
         table->sort(sortColumn, sortDescending ? ui::Table::SortOrder::DESCENDING : ui::Table::SortOrder::ASCENDING);
@@ -83,21 +85,14 @@ namespace etabli {
         refresh();
     }
 
-    void TrashWindow::onDetach() {
-        status.reset();
-        WorkbenchWindow::onDetach();
-    }
-
     void TrashWindow::refresh() {
         const auto selected = selectedIds();
         try {
             trashEntries = listTrash(showsHiddenFiles());
             sortEntries();
-            status->setVisible(false);
-        } catch (const std::exception &) {
+        } catch (const std::exception &error) {
             trashEntries.clear();
-            status->setText(_T("etabli_trash_read_failed"));
-            status->setVisible(true);
+            ctx().events.push(SHOW_ERROR_DIALOG, {_T("etabli_trash_read_failed"), error.what(), weak_from_this()});
         }
         showEntries(selected);
     }
@@ -230,19 +225,24 @@ namespace etabli {
     void TrashWindow::applyAction(
         const std::vector<TrashEntry> &selection,
         TrashAction action) {
-        bool failed = false;
+        std::string failures;
         for (const auto &entry : selection) {
             try {
                 entry.apply(action);
-            } catch (const std::exception &) {
-                failed = true;
+            } catch (const std::exception &error) {
+                if (!failures.empty()) {
+                    failures += '\n';
+                }
+                failures += error.what();
             }
         }
         refresh();
-        if (failed) {
-            status->setText(
-                _T(action == TrashAction::RESTORE ? "etabli_trash_restore_failed" : "etabli_trash_delete_failed"));
-            status->setVisible(true);
+        if (!failures.empty()) {
+            ctx().events.push(
+                SHOW_ERROR_DIALOG,
+                {_T(action == TrashAction::RESTORE ? "etabli_trash_restore_failed" : "etabli_trash_delete_failed"),
+                 std::move(failures),
+                 weak_from_this()});
         }
     }
 

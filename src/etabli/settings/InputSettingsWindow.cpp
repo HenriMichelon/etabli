@@ -1,6 +1,7 @@
 module etabli.app.input_settings_window;
 
 import std;
+import etabli.app.events;
 import etabli.app.settings_window;
 import etabli.ui.form_window;
 import etabli.app.theme;
@@ -180,8 +181,11 @@ namespace etabli {
         deviceField->setEnabled(!devices.empty());
         const bool failure = connection.takeFailure();
         if (failure) {
-            status->setText(_T("etabli_input_failed"));
-        } else if (devices.empty()) {
+            ctx().events.push(
+                SHOW_ERROR_DIALOG,
+                {_T("etabli_input_settings"), _T("etabli_input_failed"), weak_from_this()});
+        }
+        if (devices.empty()) {
             status->setText(_T(connection.isReady() ? "etabli_input_no_devices" : "etabli_input_unavailable"));
         } else if (changed) {
             status->setText("");

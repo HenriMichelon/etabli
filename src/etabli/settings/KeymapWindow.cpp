@@ -1,10 +1,13 @@
 module etabli.app.keymap_window;
 
 import std;
+import etabli.app.events;
 import etabli.app.keymap;
 import etabli.app.settings_window;
 import etabli.ui.form_window;
 import etabli.app.theme;
+import etabli.context;
+import etabli.event_manager;
 import etabli.geometry_2d;
 import etabli.locale;
 import etabli.ui.alignment;
@@ -124,7 +127,9 @@ namespace etabli {
                 const auto result = Keymap::instance().setBinding(*index, {});
                 showCurrent();
                 if (result == ShortcutUpdate::SAVE_FAILED) {
-                    status->setText(_T("etabli_keymap_save_failed"));
+                    ctx().events.push(
+                        SHOW_ERROR_DIALOG,
+                        {_T("etabli_keymap"), _T("etabli_keymap_save_failed"), weak_from_this()});
                 }
             }
         });
@@ -132,7 +137,9 @@ namespace etabli {
             const auto saved = Keymap::instance().reset();
             showCurrent();
             if (!saved) {
-                status->setText(_T("etabli_keymap_save_failed"));
+                ctx().events.push(
+                    SHOW_ERROR_DIALOG,
+                    {_T("etabli_keymap"), _T("etabli_keymap_save_failed"), weak_from_this()});
             }
         });
     }
@@ -221,14 +228,21 @@ namespace etabli {
                 showCurrent();
                 break;
             case ShortcutUpdate::CONFLICT:
-                status->setText(_T("etabli_keymap_conflict"));
+                showCurrent();
+                ctx().events.push(
+                    SHOW_ERROR_DIALOG,
+                    {_T("etabli_keymap"), _T("etabli_keymap_conflict"), weak_from_this()});
                 break;
             case ShortcutUpdate::SAVE_FAILED:
-                status->setText(_T("etabli_keymap_save_failed"));
+                showCurrent();
+                ctx().events.push(
+                    SHOW_ERROR_DIALOG,
+                    {_T("etabli_keymap"), _T("etabli_keymap_save_failed"), weak_from_this()});
                 break;
             }
         } else {
-            status->setText(_T("etabli_keymap_invalid"));
+            showCurrent();
+            ctx().events.push(SHOW_ERROR_DIALOG, {_T("etabli_keymap"), _T("etabli_keymap_invalid"), weak_from_this()});
         }
         return true;
     }

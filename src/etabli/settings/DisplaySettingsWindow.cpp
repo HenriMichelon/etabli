@@ -1,6 +1,7 @@
 module etabli.app.display_settings_window;
 
 import std;
+import etabli.app.events;
 import etabli.app.settings_window;
 import etabli.ui.form_window;
 import etabli.app.theme;
@@ -189,7 +190,7 @@ namespace etabli {
         const auto promptRow = row();
         promptField = promptRow->create<ui::CheckBox>(ui::Alignment::LEFTCENTER);
         promptRow->create<ui::Text>(ui::Alignment::LEFTCENTER, _T("etabli_display_prompt_on_connect"));
-        status = row()->create<ui::Text>(ui::Alignment::FILL, _T("etabli_display_unavailable"));
+        status = row()->create<ui::Text>(ui::Alignment::FILL);
 
         subscribe(ui::DisplayLayout::OnSelect, layout->id, [this](const auto &event) { selectOutput(event.payload); });
         subscribe(ui::DisplayLayout::OnMove, layout->id, [this](const auto &event) {
@@ -361,9 +362,15 @@ namespace etabli {
 
     void DisplaySettingsWindow::poll() {
         connection.poll();
-        if (const auto result = connection.takeResult()) {
+        const auto result = connection.takeResult();
+        if (result) {
             waiting = false;
-            status->setText(*result ? "" : _T("etabli_display_error"));
+            status->setText("");
+            if (!*result) {
+                ctx().events.push(
+                    SHOW_ERROR_DIALOG,
+                    {_T("etabli_display_settings"), _T("etabli_display_error"), weak_from_this()});
+            }
             updateControls();
         }
         if (const auto payload = connection.takeState()) {
@@ -377,7 +384,12 @@ namespace etabli {
         } else {
             closeConfirmation();
             preview = false;
-            status->setText(_T("etabli_display_unavailable"));
+            waiting = false;
+            if (!result || *result) {
+                ctx().events.push(
+                    SHOW_ERROR_DIALOG,
+                    {_T("etabli_display_settings"), _T("etabli_display_unavailable"), weak_from_this()});
+            }
         }
     }
 
@@ -397,7 +409,6 @@ namespace etabli {
         const auto activePreview = root.getBoolean("preview", false);
         const auto currentRevision = connection.getRevision();
         if (!revision || currentRevision != *revision || activePreview != preview) {
-            const bool first = !revision;
             const bool wasPreview = preview;
             preview = activePreview;
             revision = currentRevision;
@@ -454,8 +465,6 @@ namespace etabli {
                 showConfirmation();
             } else if (!preview && wasPreview) {
                 closeConfirmation();
-            } else if (first && status->getText() == _T("etabli_display_unavailable")) {
-                status->setText("");
             }
         }
         std::vector<std::string> profiles;
@@ -558,7 +567,9 @@ namespace etabli {
                 });
             });
             if (possible == outputs.front().modes.end()) {
-                status->setText(_T("etabli_display_no_common_mode"));
+                ctx().events.push(
+                    SHOW_ERROR_DIALOG,
+                    {_T("etabli_display_settings"), _T("etabli_display_no_common_mode"), weak_from_this()});
                 return;
             }
             const auto width = possible->width;
@@ -599,13 +610,17 @@ namespace etabli {
         const std::string &other) {
         if (waiting || (dirty && command == DisplaySettingsCommand::Save)) {
             if (dirty && command == DisplaySettingsCommand::Save) {
-                status->setText(_T("etabli_display_apply_before_saving"));
+                ctx().events.push(
+                    SHOW_ERROR_DIALOG,
+                    {_T("etabli_display_settings"), _T("etabli_display_apply_before_saving"), weak_from_this()});
             }
             return;
         }
         waiting = connection.send(command, value, other);
         if (!waiting) {
-            status->setText(_T("etabli_display_unavailable"));
+            ctx().events.push(
+                SHOW_ERROR_DIALOG,
+                {_T("etabli_display_settings"), _T("etabli_display_unavailable"), weak_from_this()});
         }
     }
 
@@ -615,7 +630,9 @@ namespace etabli {
         }
         const auto scale = displayScale(scaleField->getText());
         if (!scale) {
-            status->setText(_T("etabli_display_invalid_scale"));
+            ctx().events.push(
+                SHOW_ERROR_DIALOG,
+                {_T("etabli_display_settings"), _T("etabli_display_invalid_scale"), weak_from_this()});
             return;
         }
         outputs[selection].scale = *scale;
