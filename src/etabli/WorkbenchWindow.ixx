@@ -1,6 +1,7 @@
 export module etabli.app.workbench_window;
 
 import std;
+import etabli.app.desktop_shortcut;
 import etabli.app.theme;
 import etabli.geometry_2d;
 import etabli.types;
@@ -54,6 +55,11 @@ export namespace etabli {
         void setShowHiddenFiles(bool enabled) { showHiddenFiles = enabled; }
         ui::Widget &activeView() const;
         int32 getSelectedIndex() const;
+        int32 getItemAt(
+            float x,
+            float y) const;
+        void connectDesktopShortcutMenu();
+        virtual std::optional<DesktopShortcut> getDesktopShortcut(int32 row) const { return std::nullopt; }
         void onPointerClick(
             float x,
             float y) override;
@@ -77,6 +83,10 @@ export namespace etabli {
         bool openOnDoubleClick{};
         std::optional<std::tuple<int32, std::size_t, std::size_t, std::uintmax_t>> decorationSummary;
 
+        std::any getDragPayload(
+            float x,
+            float y) const override;
+        float getFileDragThreshold() const override;
         bool onTextInput(const std::string &text) override;
         void onUnhandledTextInput(const std::string &text) override;
         static float clampZoom(float factor);

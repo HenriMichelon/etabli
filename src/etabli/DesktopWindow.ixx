@@ -11,11 +11,25 @@ export namespace etabli {
     public:
         DesktopWindow(const Rect &rect);
         bool shouldFocusFirstWidgetOnRestore() const override { return false; }
+        void setShortcutDropArea(std::function<Rect()> area) { shortcutDropArea = std::move(area); }
         void addNavigationIcon(const std::shared_ptr<ui::DesktopIcon> &icon);
 
     private:
         std::vector<std::weak_ptr<ui::DesktopIcon>> navigationIcons;
+        std::function<Rect()> shortcutDropArea;
 
+        bool dropFiles(
+            const std::vector<std::filesystem::path> &paths,
+            float x,
+            float y,
+            bool copy,
+            bool perform) override;
+        bool dropPayload(
+            const std::any &payload,
+            float x,
+            float y,
+            bool perform) override;
+        std::optional<MouseCursor> getAcceptedDropCursor() const override { return MouseCursor::dragShortcut; }
         void onPointerClick(
             float x,
             float y) override;

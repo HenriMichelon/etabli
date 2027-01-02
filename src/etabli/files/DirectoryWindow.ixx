@@ -55,7 +55,7 @@ export namespace etabli {
     private:
         enum class Sort { NAME, TYPE, SIZE, DATE };
         enum class Activation { OPEN, ITEM_CLICK };
-        enum class Action { OPEN, NEW_FOLDER, RENAME, COPY, CUT, PASTE, TRASH };
+        enum class Action { OPEN, NEW_FOLDER, RENAME, COPY, CUT, PASTE, TRASH, DESKTOP_SHORTCUT };
 
         const ui::DirectoryColumnStyle columns;
         FileClipboard &clipboard;
@@ -100,13 +100,9 @@ export namespace etabli {
             FileClipboard contents,
             const std::filesystem::path &directory,
             bool fromClipboard);
-        int32 itemAt(
-            float x,
-            float y) const;
         std::vector<std::filesystem::path> getFileDragPaths(
             float x,
             float y) const override;
-        float getFileDragThreshold() const override;
         bool dropFiles(
             const std::vector<std::filesystem::path> &sources,
             float x,

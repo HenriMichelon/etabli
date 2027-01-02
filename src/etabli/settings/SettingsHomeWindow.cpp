@@ -1,19 +1,8 @@
-module;
-
-#ifdef _WIN32
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <shellapi.h>
-#include <windows.h>
-#endif
-
 module etabli.app.settings_home_window;
 
 import std;
-#ifdef _WIN32
+import etabli.app.desktop_shortcut;
 import etabli.app.applications.events;
-#endif
 import etabli.app.events;
 import etabli.app.keymap;
 import etabli.app.theme;
@@ -37,22 +26,20 @@ namespace etabli {
         void openEntry(
             int32 index,
             const SettingsWindowSource &source = {}) {
-            if (index == 0) {
-                ctx().events.push(OPEN_KEYMAP, source);
-            } else if (index == 1) {
-                ctx().events.push(OPEN_DESKTOP_SETTINGS, source);
-            } else if (index == 2) {
-                ctx().events.push(OPEN_ETABLI_SETTINGS, source);
+            constexpr std::array ids{
+                "keymap",
+                "desktop",
+                "application",
 #ifdef _WIN32
-            } else if (index == 3) {
-                const auto result = ShellExecuteW(nullptr, L"open", L"ms-settings:", nullptr, nullptr, SW_SHOWNORMAL);
-                if (reinterpret_cast<INT_PTR>(result) <= 32) {
-                    ctx().events.push(TOOL_LAUNCH_FAILED, {"Windows", {}});
-                }
+                "windows"
 #else
-            } else if (index == 3) {
-                ctx().events.push(OPEN_HARDWARE_SETTINGS, source);
+                "hardware"
 #endif
+            };
+            try {
+                openSettingsShortcut(ids[index], source);
+            } catch (const std::exception &error) {
+                ctx().events.push(TOOL_LAUNCH_FAILED, {"Windows", error.what()});
             }
         }
     }
@@ -75,11 +62,13 @@ namespace etabli {
               appearance,
               listView,
               zoom,
-              showHiddenFiles}, hardwareAvailable{hardwareAvailable} {}
+              showHiddenFiles},
+          hardwareAvailable{hardwareAvailable} {}
 
     void SettingsHomeWindow::onAttach() {
         WorkbenchWindow::onAttach();
         createViews();
+        connectDesktopShortcutMenu();
         useItemClickPreference();
         iconGrid->setHandCursorEnabled(true);
         table->setHandCursorEnabled(true);
@@ -127,48 +116,64 @@ namespace etabli {
 
     void SettingsHomeWindow::onNameFilterChanged() { showEntries(ui::IconGrid::NO_ITEM); }
 
+    std::array<
+        DesktopShortcut,
+        4>
+    SettingsHomeWindow::getShortcuts() const {
+        return {
+            makeInternalShortcut(_T("etabli_keymap"), "settings", "keymap", appearance.getKeymapIcon()),
+            makeInternalShortcut(
+                _T("etabli_desktop_settings"),
+                "settings",
+                "desktop",
+                appearance.getDesktopSettingsIcon()),
+            makeInternalShortcut(
+                _T("etabli_application_settings"),
+                "settings",
+                "application",
+                appearance.getSettingsIcon()),
+#ifdef _WIN32
+            makeInternalShortcut("Windows", "settings", "windows", appearance.getSettingsIcon()),
+#else
+            makeInternalShortcut(
+                _T("etabli_hardware_settings"),
+                "settings",
+                "hardware",
+                appearance.getHardwareSettingsIcon()),
+#endif
+        };
+    }
+
+    std::optional<DesktopShortcut> SettingsHomeWindow::getDesktopShortcut(int32 row) const {
+        if (row < 0 || static_cast<std::size_t>(row) >= visibleEntries.size()) {
+            return std::nullopt;
+        }
+        return getShortcuts()[visibleEntries[row]];
+    }
+
     void SettingsHomeWindow::showEntries(int32 selection) {
-        const std::array names{
-            _T("etabli_keymap"),
-            _T("etabli_desktop_settings"),
-            _T("etabli_application_settings"),
-#ifdef _WIN32
-            _T("Windows"),
-#else
-            _T("etabli_hardware_settings"),
-#endif
-        };
-        const std::array glyphs{
-            appearance.getKeymapIcon(),
-            appearance.getDesktopSettingsIcon(),
-            appearance.getSettingsIcon(),
-#ifdef _WIN32
-            appearance.getSettingsIcon(),
-#else
-            appearance.getHardwareSettingsIcon(),
-#endif
-        };
+        const auto shortcuts = getShortcuts();
         const auto directory = getResourceDirectory() / "icons";
         visibleEntries.clear();
         std::vector<ui::IconGridItem> items;
-        for (int32 index = 0; index < static_cast<int32>(names.size()); ++index) {
+        for (int32 index = 0; index < static_cast<int32>(shortcuts.size()); ++index) {
 #ifndef _WIN32
             if (index == 3 && !hardwareAvailable) {
                 continue;
             }
 #endif
-            if (matchesNameFilter(names[index])) {
+            if (matchesNameFilter(shortcuts[index].label)) {
                 visibleEntries.push_back(index);
-                items.push_back({names[index], (directory / glyphs[index]).string(), index});
+                items.push_back({shortcuts[index].label, (directory / shortcuts[index].icon).string(), index});
             }
         }
 
         if (isListView()) {
             table->setRowModel(
                 static_cast<int32>(visibleEntries.size()),
-                [this, names](int32 row, int32) {
+                [this, shortcuts](int32 row, int32) {
                     const auto index = visibleEntries[row];
-                    const auto label = std::make_shared<ui::Text>(names[index]);
+                    const auto label = std::make_shared<ui::Text>(shortcuts[index].label);
                     label->setUserData(index);
                     return label;
                 },

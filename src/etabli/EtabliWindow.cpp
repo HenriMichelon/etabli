@@ -5,6 +5,7 @@ import etabli.app.file_chooser_portal;
 #endif
 
 import std;
+import etabli.app.desktop_shortcut;
 #ifdef ETABLI_SESSION_LOCK
 import etabli.lock;
 #endif
@@ -15,6 +16,7 @@ import etabli.app.authentication_dialog;
 import etabli.app.applications;
 import etabli.app.applications.events;
 import etabli.app.desktop_window;
+import etabli.directory_watcher;
 import etabli.app.desktop_bar;
 import etabli.app.desktop_bar_item;
 import etabli.app.desktop_bar_settings_window;
@@ -216,6 +218,11 @@ namespace etabli {
         disks = getStorageDevices();
         volumeVisibility = EtabliPreferences{}.getVolumeVisibility();
         homeDirectory = getHomeDirectory();
+        shortcutDirectory = desktopShortcutDirectory(homeDirectory);
+        if (!shortcutDirectory.empty()) {
+            static_cast<DesktopWindow &>(*desktop).setShortcutDropArea([this] { return getWorkspace(); });
+        }
+        startDesktopShortcutWatcher();
         createDesktopIcons();
         window.activateUiWindow(desktop);
         subscriptions.subscribe(EXTERNAL_SESSION_RESTORE_INCOMPLETE, [this](const auto &) {
@@ -234,6 +241,9 @@ namespace etabli {
         });
         subscriptions.subscribe(LANGUAGE_CHANGE_FAILED, [this](const auto &) {
             showErrorDialog(_T("etabli_language_settings"), _T("etabli_language_change_error"));
+        });
+        subscriptions.subscribe(CREATE_DESKTOP_SHORTCUTS, [this](const auto &event) {
+            createDesktopShortcuts(event.payload);
         });
         subscriptions.subscribe(OPEN_DIRECTORY, [this](const auto &event) { openDirectory(event.payload); });
         subscriptions.subscribe(OPEN_DEFAULT_APPLICATION, [this](const auto &event) {
@@ -434,6 +444,7 @@ namespace etabli {
                 refreshStorageDevices();
             }
 #endif
+            pollDesktopShortcuts();
             updateLogoutDialog();
             updateGlobalShortcuts();
             updateScreenshotCapture();
@@ -669,6 +680,102 @@ namespace etabli {
         dialog->show();
     }
 
+    void EtabliWindow::startDesktopShortcutWatcher() {
+        std::error_code error;
+        if (!shortcutWatcher && !shortcutDirectory.empty() && std::filesystem::is_directory(shortcutDirectory, error)) {
+            try {
+                auto watcher = std::make_unique<DirectoryWatcher>(
+                    shortcutDirectory,
+                    DirectoryWatcher::Options{.recursive = false});
+                watcher->start();
+                shortcutWatcher = std::move(watcher);
+            } catch (const std::exception &failure) {
+                Log::warning("Desktop shortcuts: ", failure.what());
+            }
+        }
+    }
+
+    void EtabliWindow::pollDesktopShortcuts() {
+        if (!shortcutWatcher) {
+            return;
+        }
+        const auto batch = shortcutWatcher->takeChanges();
+        if (batch && (batch->rescan || std::ranges::any_of(batch->changes, [](const auto &change) {
+                          return !change.directory && std::string_view{change.path}.ends_with(".desktop");
+                      }))) {
+            createDesktopIcons();
+        }
+    }
+
+    void EtabliWindow::createDesktopShortcuts(const DesktopShortcutRequest &request) {
+        auto position = request.position;
+        const auto save = [&](const DesktopShortcut &shortcut) {
+            const auto file = saveDesktopShortcut(shortcutDirectory, shortcut);
+            if (position) {
+                const auto &layout = appearance.getLayout();
+                auto &point = *position;
+                if (point.x + layout.desktopIconSize.width > getWorkspace().width) {
+                    point.x = layout.desktopPadding;
+                    point.y += layout.desktopIconSize.height + layout.desktopPadding;
+                }
+                if (!windowStates.saveDesktopIconPosition("shortcut/" + fileDisplayName(file.filename()), point)) {
+                    throw std::runtime_error{_T("etabli_desktop_shortcut_position_failed")};
+                }
+                point.x += layout.desktopIconSize.width + layout.desktopPadding;
+            }
+        };
+        try {
+            for (const auto &shortcut : request.shortcuts) {
+                save(shortcut);
+            }
+            for (const auto &path : request.paths) {
+                save(makePathShortcut(path));
+            }
+        } catch (const std::exception &error) {
+            showErrorDialog(_T("etabli_desktop_shortcut_save_failed"), error.what());
+        }
+        startDesktopShortcutWatcher();
+        createDesktopIcons();
+    }
+
+    void EtabliWindow::openDesktopShortcut(const DesktopShortcut &shortcut) {
+        constexpr std::string_view app = "etabli:app/";
+        constexpr std::string_view category = "etabli:category/";
+        constexpr std::string_view settings = "etabli:settings/";
+        const std::string_view url = shortcut.url;
+        try {
+            if (url.starts_with("file://")) {
+                const auto path = shortcutFilePath(url);
+                if (path.is_absolute() && std::filesystem::is_directory(path)) {
+                    ctx().events.push(
+                        OPEN_DIRECTORY,
+                        DirectoryRequest{
+                            "directory/" + WindowStateStore::directoryKey(path).key,
+                            shortcut.label,
+                            {path}});
+                    return;
+                }
+                if (path.is_absolute() && std::filesystem::exists(path)) {
+                    ctx().events.push(SHOW_WAIT_CURSOR);
+                    openFile(path);
+                    return;
+                }
+            } else if (url.starts_with(app)) {
+                ctx().events.push(LAUNCH_TOOL, decodeShortcutUrl(url.substr(app.size())));
+                return;
+            } else if (url.starts_with(category)) {
+                ctx().events.push(OPEN_CATEGORY, {decodeShortcutUrl(url.substr(category.size()))});
+                return;
+            } else if (
+                url.starts_with(settings) && openSettingsShortcut(decodeShortcutUrl(url.substr(settings.size())))) {
+                return;
+            }
+            showErrorDialog(_T("etabli_desktop_shortcut_open_failed"), shortcut.label);
+        } catch (const std::exception &error) {
+            showErrorDialog(_T("etabli_desktop_shortcut_open_failed"), shortcut.label + "\n" + error.what());
+        }
+    }
+
     void EtabliWindow::createDesktopIcons() {
         const auto &layout = appearance.getLayout();
         desktop->getWidget().setFocusChildrenOnBackgroundClick(false);
@@ -682,7 +789,10 @@ namespace etabli {
         const auto iconDirectory = getResourceDirectory() / "icons";
         Point2D nextPosition{layout.desktopPadding, layout.desktopPadding};
         const auto openOnDoubleClick = EtabliPreferences{}.getOpenOnDoubleClick();
-        const auto addIcon = [&](const std::string &key, const std::string &title, const char *glyph, auto action) {
+        const auto addIcon = [&](const std::string &key,
+                                 const std::string &title,
+                                 const std::filesystem::path &glyph,
+                                 auto action) {
             const auto &size = layout.desktopIconSize;
             if (nextPosition.x > layout.desktopPadding &&
                 nextPosition.x + size.width + layout.desktopPadding > surface->getWidth()) {
@@ -730,14 +840,17 @@ namespace etabli {
                     }
                 });
             icon->setDefaultKeyboardActivationEnabled(false);
-            icon->setOpenOnDoubleClick(openOnDoubleClick);
-            icon->subscribe(OPEN_ON_DOUBLE_CLICK_CHANGED, [weak = std::weak_ptr{icon}](const auto &event) {
-                if (const auto widget = weak.lock()) {
-                    widget->setOpenOnDoubleClick(event.payload);
-                }
-            });
+            const bool shortcut = key.starts_with("shortcut/");
+            icon->setOpenOnDoubleClick(!shortcut && openOnDoubleClick);
+            if (!shortcut) {
+                icon->subscribe(OPEN_ON_DOUBLE_CLICK_CHANGED, [weak = std::weak_ptr{icon}](const auto &event) {
+                    if (const auto widget = weak.lock()) {
+                        widget->setOpenOnDoubleClick(event.payload);
+                    }
+                });
+            }
             icon->setPadding(layout.iconPadding);
-            icon->setContent(title, (iconDirectory / glyph).string(), appearance.getGlyphResource());
+            icon->setContent(title, fileDisplayName(iconDirectory / glyph), appearance.getGlyphResource());
             icon->subscribe(ui::DesktopIcon::ACTIVATED, icon->id, [action](const auto &) { action(); });
             return icon;
         };
@@ -818,6 +931,37 @@ namespace etabli {
             ctx().events.push(OPEN_SETTINGS);
         });
         addIcon("trash", _T("etabli_trash_window"), "etabli-trash.svg", [] { ctx().events.push(OPEN_TRASH); });
+        if (shortcutDirectory.empty()) {
+            return;
+        }
+        std::error_code error;
+        std::vector<std::filesystem::path> files;
+        for (std::filesystem::directory_iterator entry{shortcutDirectory, error}, end; !error && entry != end;
+             entry.increment(error)) {
+            std::error_code status;
+            if (entry->path().extension() == ".desktop" && entry->is_regular_file(status)) {
+                files.push_back(entry->path());
+            }
+        }
+        std::ranges::sort(files);
+        for (const auto &file : files) {
+            if (const auto shortcut = loadDesktopShortcut(file)) {
+                auto glyph = shortcut->icon.empty()
+                                 ? std::filesystem::path{"etabli-file.svg"}
+                                 : std::filesystem::path{std::u8string{shortcut->icon.begin(), shortcut->icon.end()}};
+                const auto extension = glyph.extension();
+                std::error_code iconError;
+                if ((extension != ".svg" && extension != ".png") ||
+                    !std::filesystem::is_regular_file(iconDirectory / glyph, iconError)) {
+                    glyph = "etabli-file.svg";
+                }
+                addIcon(
+                    "shortcut/" + fileDisplayName(file.filename()),
+                    shortcut->label,
+                    glyph,
+                    [this, shortcut = *shortcut] { openDesktopShortcut(shortcut); });
+            }
+        }
     }
 
     void EtabliWindow::refreshStorageDevices() {

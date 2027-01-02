@@ -82,6 +82,7 @@ export namespace etabli {
         resizeVertical,
         dragMove,
         dragCopy,
+        dragShortcut,
         dragForbidden,
         resizeDiagonalNWSE,
         hand,

@@ -45,11 +45,13 @@ namespace etabli {
         });
         subscriptions.subscribe(OPEN_CATEGORY, [this](const auto &event) {
             const auto &request = event.payload;
-            openCategory(
-                request.id,
-                {},
-                request.source ? this->windows.find(*request.source) : nullptr,
-                request.replaceSource);
+            if (!openCategory(
+                    request.id,
+                    {},
+                    request.source ? this->windows.find(*request.source) : nullptr,
+                    request.replaceSource)) {
+                ctx().events.push(TOOL_LAUNCH_FAILED, {request.id, {}});
+            }
         });
         subscriptions.subscribe(LAUNCH_TOOL, [this](const auto &event) { launch(event.payload); });
 #ifdef _WIN32

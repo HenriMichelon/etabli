@@ -1,6 +1,7 @@
 export module etabli.app.window;
 
 import std;
+import etabli.app.desktop_shortcut;
 #ifdef __linux__
 import etabli.app.file_chooser_portal;
 #endif
@@ -40,6 +41,7 @@ import etabli.app.directory_window;
 import etabli.app.file_operations;
 import etabli.app.trash_window;
 import etabli.app.events;
+import etabli.directory_watcher;
 import etabli.app.storage_devices;
 import etabli.app.volumes_settings_window;
 import etabli.ui.panel;
@@ -97,6 +99,8 @@ export namespace etabli {
         std::shared_ptr<bool> volumeMountLifetime{std::make_shared<bool>()};
 #endif
         std::filesystem::path homeDirectory;
+        std::filesystem::path shortcutDirectory;
+        std::unique_ptr<DirectoryWatcher> shortcutWatcher;
         FileClipboard clipboard;
         std::map<std::string, std::shared_ptr<DirectoryWindow>, std::less<>> directories;
         std::map<std::string, std::string, std::less<>> directoryVolumes;
@@ -217,6 +221,10 @@ export namespace etabli {
         WindowState getSettingsWindowState() const;
         WindowState getKeymapWindowState() const;
         void createDesktopIcons();
+        void createDesktopShortcuts(const DesktopShortcutRequest &request);
+        void openDesktopShortcut(const DesktopShortcut &shortcut);
+        void startDesktopShortcutWatcher();
+        void pollDesktopShortcuts();
         void refreshStorageDevices();
         void openVolumesSettings(
             std::optional<WindowState> restoredState = {},

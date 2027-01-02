@@ -31,6 +31,7 @@ namespace etabli {
     struct FileDrag {
         std::weak_ptr<ui::Window> source;
         std::vector<std::filesystem::path> paths;
+        std::any payload;
         float x;
         float y;
         KeyModifiers pressModifiers;
@@ -568,21 +569,25 @@ namespace etabli {
             return hit == uiState->windows.end() ? nullptr : *hit;
         };
         const auto copy = event.mouse.modifiers.shift;
-        const auto drop = [&](const std::shared_ptr<FileDrag> &drag, bool perform) {
+        const auto drop = [&](const std::shared_ptr<FileDrag> &drag,
+                              bool perform) -> std::pair<bool, std::optional<MouseCursor>> {
             const auto source = drag ? drag->source.lock() : nullptr;
             const auto target = hitWindow();
             if (!source || !source->isAttached() || !source->isVisible() || source->isClosing() || !target ||
                 target == source || modalVisible) {
-                return false;
+                return {};
             }
             const auto &rect = target->getRect();
-            return target->dropFiles(drag->paths, x - rect.x, y - rect.y, copy, perform);
+            const auto accepted = drag->payload.has_value()
+                                      ? target->dropPayload(drag->payload, x - rect.x, y - rect.y, perform)
+                                      : target->dropFiles(drag->paths, x - rect.x, y - rect.y, copy, perform);
+            return {accepted, accepted ? target->getAcceptedDropCursor() : std::nullopt};
         };
         if (event.type == Type::fileDragMotion || event.type == Type::fileDragDrop) {
             const auto perform = event.type == Type::fileDragDrop;
             const auto drag = UiState::nativeFileDrag.lock();
-            const auto accepted = drop(drag, false);
-            backend->updateFileDrop(accepted, copy, perform);
+            const auto [accepted, cursor] = drop(drag, false);
+            backend->updateFileDrop(accepted, copy || cursor == MouseCursor::dragShortcut, perform, cursor);
             if (accepted && perform) {
                 drop(drag, true);
             }
@@ -611,7 +616,8 @@ namespace etabli {
                     }
                 }
                 if (drag->started) {
-                    setFileDragCursor(fileDragMouseCursor(drop(drag, false), copy));
+                    const auto [accepted, cursor] = drop(drag, false);
+                    setFileDragCursor(cursor.value_or(fileDragMouseCursor(accepted, copy)));
                 }
                 return true;
             }
@@ -637,8 +643,10 @@ namespace etabli {
             if (const auto source = hitWindow()) {
                 const auto &rect = source->getRect();
                 auto paths = source->getFileDragPaths(x - rect.x, y - rect.y);
-                if (!paths.empty()) {
-                    uiState->fileDrag = std::make_shared<FileDrag>(FileDrag{source, std::move(paths), x, y, modifiers});
+                auto payload = source->getDragPayload(x - rect.x, y - rect.y);
+                if (!paths.empty() || payload.has_value()) {
+                    uiState->fileDrag = std::make_shared<FileDrag>(
+                        FileDrag{source, std::move(paths), std::move(payload), x, y, modifiers});
                     uiState->buttons |= static_cast<std::uint32_t>(MouseButton::left);
                     uiState->pointerWindow = source;
                     setUiFocusedWindow(source);

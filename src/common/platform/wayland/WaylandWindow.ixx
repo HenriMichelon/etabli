@@ -516,7 +516,8 @@ export namespace etabli {
         void updateFileDrop(
             bool accepted,
             bool copy,
-            bool dropped) override {
+            bool dropped,
+            std::optional<MouseCursor> cursor) override {
             if (!dragOffer.offer) {
                 return;
             }
@@ -534,7 +535,7 @@ export namespace etabli {
                 }
                 dragOfferAccepted = accepted && fileDragOwner;
                 if (fileDragOwner && fileDragTarget == this) {
-                    fileDragOwner->drawFileDragIcon(fileDragMouseCursor(dragOfferAccepted, copy));
+                    fileDragOwner->drawFileDragIcon(cursor.value_or(fileDragMouseCursor(dragOfferAccepted, copy)));
                 }
                 wl_data_offer_accept(
                     dragOffer.offer.get(),
@@ -596,6 +597,7 @@ export namespace etabli {
                 name = "move";
                 fallback = "fleur";
                 break;
+            case MouseCursor::dragShortcut:
             case MouseCursor::dragCopy:
                 name = "copy";
                 fallback = "plus";

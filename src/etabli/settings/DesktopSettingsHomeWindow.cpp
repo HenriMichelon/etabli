@@ -1,6 +1,7 @@
 module etabli.app.desktop_settings_home_window;
 
 import std;
+import etabli.app.desktop_shortcut;
 import etabli.app.events;
 import etabli.app.keymap;
 import etabli.app.theme;
@@ -87,6 +88,7 @@ namespace etabli {
     void DesktopSettingsHomeWindow::onAttach() {
         WorkbenchWindow::onAttach();
         createViews();
+        connectDesktopShortcutMenu();
         useItemClickPreference();
         iconGrid->setHandCursorEnabled(true);
         table->setHandCursorEnabled(true);
@@ -137,15 +139,21 @@ namespace etabli {
             Entry{
                 _T("etabli_desktop_bar_settings"),
                 appearance.getDesktopBarSettingsIcon(),
+                "desktop-bar",
                 &OPEN_DESKTOP_BAR_SETTINGS},
-            Entry{_T("etabli_volumes_settings"), "etabli-disk.svg", &OPEN_VOLUMES_SETTINGS},
-            Entry{_T("etabli_display_settings"), appearance.getDisplaySettingsIcon(), &OPEN_DISPLAY_SETTINGS},
+            Entry{_T("etabli_volumes_settings"), "etabli-disk.svg", "volumes", &OPEN_VOLUMES_SETTINGS},
+            Entry{
+                _T("etabli_display_settings"),
+                appearance.getDisplaySettingsIcon(),
+                "display",
+                &OPEN_DISPLAY_SETTINGS},
             Entry{
                 _T("etabli_lock_screen_settings"),
                 appearance.getLockScreenSettingsIcon(),
+                "lock-screen",
                 &OPEN_LOCK_SCREEN_SETTINGS},
-            Entry{_T("etabli_input_settings"), appearance.getInputSettingsIcon(), &OPEN_INPUT_SETTINGS},
-            Entry{_T("etabli_power_settings"), appearance.getPowerSettingsIcon(), &OPEN_POWER_SETTINGS},
+            Entry{_T("etabli_input_settings"), appearance.getInputSettingsIcon(), "input", &OPEN_INPUT_SETTINGS},
+            Entry{_T("etabli_power_settings"), appearance.getPowerSettingsIcon(), "power", &OPEN_POWER_SETTINGS},
         };
         entries.clear();
         for (const auto &entry : candidates) {
@@ -177,6 +185,14 @@ namespace etabli {
             items.push_back({entry.label, (icons / entry.icon).string(), entry.open});
         }
         iconGrid->setItems(std::move(items), selection);
+    }
+
+    std::optional<DesktopShortcut> DesktopSettingsHomeWindow::getDesktopShortcut(int32 row) const {
+        if (row < 0 || static_cast<std::size_t>(row) >= entries.size()) {
+            return std::nullopt;
+        }
+        const auto &entry = entries[row];
+        return makeInternalShortcut(entry.label, "settings", entry.shortcutId, entry.icon);
     }
 
     void DesktopSettingsHomeWindow::openEntry(int32 index) const {

@@ -534,6 +534,19 @@ export namespace etabli::ui {
             float) const {
             return {};
         }
+        virtual std::any getDragPayload(
+            float,
+            float) const {
+            return {};
+        }
+        virtual bool dropPayload(
+            const std::any &,
+            float,
+            float,
+            bool) {
+            return false;
+        }
+        virtual std::optional<MouseCursor> getAcceptedDropCursor() const { return std::nullopt; }
         virtual float getFileDragThreshold() const { return 0.0f; }
         virtual bool dropFiles(
             const std::vector<std::filesystem::path> &,

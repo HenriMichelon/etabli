@@ -326,6 +326,7 @@ export namespace etabli {
             case MouseCursor::dragMove:
                 glyph = 52;
                 break;
+            case MouseCursor::dragShortcut:
             case MouseCursor::dragCopy:
                 glyph = 90;
                 break;

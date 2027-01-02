@@ -1,6 +1,7 @@
 module etabli.app.applications.category_window;
 
 import std;
+import etabli.app.desktop_shortcut;
 import vireo;
 import etabli.resources.image;
 import etabli.resources.image_manager;
@@ -113,40 +114,57 @@ namespace etabli {
         }
     }
 
-    void CategoryWindow::showFavoriteMenu(
+    std::optional<DesktopShortcut> CategoryWindow::getDesktopShortcut(int32 row) const {
+        if (row < 0 || static_cast<std::size_t>(row) >= visibleTools.size()) {
+            return std::nullopt;
+        }
+        const auto &entry = tools[visibleTools[row]];
+        const bool category = entry.kind == DesktopEntryKind::CATEGORY;
+        const auto fallback = category ? "etabli-folder.svg" : "etabli-applications.svg";
+        return makeInternalShortcut(
+            _T(entry.label),
+            category ? "category" : "app",
+            entry.id,
+            entry.icon.empty() ? fallback : entry.icon);
+    }
+
+    void CategoryWindow::showEntryMenu(
         float x,
         float y) {
-        const auto selection = selectedTool();
-        if (selection < 0 || tools[selection].kind != DesktopEntryKind::TOOL) {
+        const auto shortcut = getDesktopShortcut(getSelectedIndex());
+        if (!shortcut) {
             return;
         }
-        const auto &entry = tools[selection];
-        const bool favorite = std::ranges::contains(favoriteIds, entry.id);
+        const auto &entry = tools[selectedTool()];
+        const bool tool = entry.kind == DesktopEntryKind::TOOL;
+        const bool favorite = tool && std::ranges::contains(favoriteIds, entry.id);
+        const bool canLaunchElevated =
 #ifdef _WIN32
-        const bool canLaunchElevated = ToolCatalog::canLaunchElevated(entry);
+            tool && ToolCatalog::canLaunchElevated(entry);
+#else
+            false;
 #endif
         const auto origin = getRect();
         getNativeWindow().addUiWindow(
             std::make_shared<ui::PopupMenu>(
                 Rect{origin.x + x, origin.y + y, 0, 0},
-#ifdef _WIN32
-                [favorite, canLaunchElevated](ui::MenuBox &menu) {
-#else
-                [favorite](ui::MenuBox &menu) {
-#endif
-                    menu.addItem(_T(favorite ? "etabli_remove_favorite" : "etabli_add_favorite"));
-#ifdef _WIN32
+                [tool, favorite, canLaunchElevated](ui::MenuBox &menu) {
+                    menu.addItem(_T("etabli_show_on_desktop"));
+                    if (tool) {
+                        menu.addItem(_T(favorite ? "etabli_remove_favorite" : "etabli_add_favorite"));
+                    }
                     if (canLaunchElevated) {
                         menu.addItem(_T("etabli_run_as_administrator"));
                     }
-#endif
                 },
-                [request = ApplicationFavoriteRequest{entry.id, !favorite}](int index) {
+                [shortcut = *shortcut, request = ApplicationFavoriteRequest{entry.id, !favorite}](int index) {
                     if (index == 0) {
+                        ctx().events.push(CREATE_DESKTOP_SHORTCUTS, {{shortcut}});
+                    } else if (index == 1) {
                         ctx().events.push(SET_APPLICATION_FAVORITE, request);
                     }
 #ifdef _WIN32
-                    if (index == 1) {
+                    else if (index == 2) {
                         ctx().events.push(LAUNCH_TOOL_ELEVATED, request.id);
                     }
 #endif
@@ -173,7 +191,7 @@ namespace etabli {
             });
             subscribe(ui::UIEvent::OnMouseDown, view.id, [this](const auto &event) {
                 if (event.payload.button == MouseButton::right) {
-                    showFavoriteMenu(event.payload.x, event.payload.y);
+                    showEntryMenu(event.payload.x, event.payload.y);
                 }
             });
         };

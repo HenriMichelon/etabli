@@ -10,6 +10,7 @@ module;
 module etabli.app.directory_window;
 
 import std;
+import etabli.app.desktop_shortcut;
 import etabli.ui.directory_views;
 import etabli.app.keymap;
 import etabli.app.workbench_window;
@@ -669,19 +670,13 @@ namespace etabli {
         transferSelection(clipboard, history[historyIndex], true);
     }
 
-    int32 DirectoryWindow::itemAt(
-        float x,
-        float y) const {
-        return isListView() ? table->getRowAt(x, y) : iconGrid->getItemAt(x, y);
-    }
-
     std::vector<std::filesystem::path> DirectoryWindow::getFileDragPaths(
         float x,
         float y) const {
         if (!isVolumeAvailable() || isVolumeList()) {
             return {};
         }
-        const auto index = itemAt(x, y);
+        const auto index = getItemAt(x, y);
         if (index < 0 || static_cast<std::size_t>(index) >= entries.size()) {
             return {};
         }
@@ -691,8 +686,6 @@ namespace etabli {
         }
         return {entries[index].path};
     }
-
-    float DirectoryWindow::getFileDragThreshold() const { return theme::DIRECTORY_DRAG_THRESHOLD; }
 
     bool DirectoryWindow::dropFiles(
         const std::vector<std::filesystem::path> &sources,
@@ -706,7 +699,7 @@ namespace etabli {
             return false;
         }
         auto directory = history[historyIndex];
-        const auto index = itemAt(x, y);
+        const auto index = getItemAt(x, y);
         if (index >= 0 && static_cast<std::size_t>(index) < entries.size() && entries[index].folder) {
             directory = entries[index].path;
         }
@@ -864,6 +857,9 @@ namespace etabli {
         };
 
         switch (action) {
+        case Action::DESKTOP_SHORTCUT:
+            ctx().events.push(CREATE_DESKTOP_SHORTCUTS, {{}, std::nullopt, {paths.begin(), paths.end()}});
+            break;
         case Action::NEW_FOLDER:
             startNameInput(std::nullopt);
             break;
@@ -938,6 +934,7 @@ namespace etabli {
                 actions.emplace_back(Action::RENAME, _T("etabli_rename"));
             }
             if (count > 0) {
+                actions.emplace_back(Action::DESKTOP_SHORTCUT, _T("etabli_show_on_desktop"));
                 actions.emplace_back(Action::COPY, _T("etabli_copy"));
                 actions.emplace_back(Action::CUT, _T("etabli_cut"));
                 actions.emplace_back(Action::TRASH, _T("etabli_trash"));

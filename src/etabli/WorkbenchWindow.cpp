@@ -1,8 +1,10 @@
 module etabli.app.workbench_window;
 
 import std;
+import etabli.app.desktop_shortcut;
 import etabli.ui.directory_views;
 import etabli.app.theme;
+import etabli.context;
 import etabli.app.events;
 import etabli.app.preferences;
 import etabli.event_manager;
@@ -23,6 +25,7 @@ import etabli.ui.grid;
 import etabli.ui.icon;
 import etabli.ui.icon_grid;
 import etabli.ui.icon_svg;
+import etabli.ui.menu;
 import etabli.ui.panel;
 import etabli.ui.ruler_popup;
 import etabli.ui.scroll_bar;
@@ -33,6 +36,50 @@ import etabli.window_backend;
 import etabli.window_event;
 
 namespace etabli {
+    int32 WorkbenchWindow::getItemAt(
+        float x,
+        float y) const {
+        if (!iconGrid || !table) {
+            return ui::IconGrid::NO_ITEM;
+        }
+        return isListView() ? table->getRowAt(x, y) : iconGrid->getItemAt(x, y);
+    }
+
+    std::any WorkbenchWindow::getDragPayload(
+        float x,
+        float y) const {
+        if (const auto shortcut = getDesktopShortcut(getItemAt(x, y))) {
+            return *shortcut;
+        }
+        return {};
+    }
+
+    float WorkbenchWindow::getFileDragThreshold() const { return theme::DIRECTORY_DRAG_THRESHOLD; }
+
+    void WorkbenchWindow::connectDesktopShortcutMenu() {
+        const auto openMenu = [this](const auto &event) {
+            if (event.payload.button != MouseButton::right) {
+                return;
+            }
+            const auto shortcut = getDesktopShortcut(getSelectedIndex());
+            if (!shortcut) {
+                return;
+            }
+            const auto origin = getRect();
+            getNativeWindow().addUiWindow(
+                std::make_shared<ui::PopupMenu>(
+                    Rect{origin.x + event.payload.x, origin.y + event.payload.y, 0, 0},
+                    [](ui::MenuBox &menu) { menu.addItem(_T("etabli_show_on_desktop")); },
+                    [shortcut = *shortcut](int index) {
+                        if (index == 0) {
+                            ctx().events.push(CREATE_DESKTOP_SHORTCUTS, {{shortcut}});
+                        }
+                    }));
+        };
+        subscribe(ui::UIEvent::OnMouseDown, iconGrid->id, openMenu);
+        subscribe(ui::UIEvent::OnMouseDown, table->id, openMenu);
+    }
+
     WorkbenchWindow::WorkbenchWindow(
         ui::FloatingWindowConfiguration configuration,
         const theme::Theme &appearance,

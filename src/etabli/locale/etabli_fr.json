@@ -1,4 +1,8 @@
 {
+    "etabli_desktop_shortcut_position_failed": "Impossible de sauvegarder la position du raccourci.",
+    "etabli_show_on_desktop": "Afficher sur le bureau",
+    "etabli_desktop_shortcut_save_failed": "Impossible de créer le raccourci",
+    "etabli_desktop_shortcut_open_failed": "Impossible d’ouvrir le raccourci",
     "etabli_volumes_settings": "Volumes et disques",
     "etabli_system_filesystem": "Système de fichiers",
     "etabli_hide_volume": "Masquer du bureau",

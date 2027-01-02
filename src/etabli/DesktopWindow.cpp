@@ -1,7 +1,10 @@
 module etabli.app.desktop_window;
 
 import std;
+import etabli.app.desktop_shortcut;
 import etabli.geometry_2d;
+import etabli.context;
+import etabli.event_manager;
 import etabli.ui.core;
 import etabli.ui.desktop_icon;
 import etabli.window_event;
@@ -12,6 +15,36 @@ namespace etabli {
     void DesktopWindow::addNavigationIcon(const std::shared_ptr<ui::DesktopIcon> &icon) {
         std::erase_if(navigationIcons, [](const auto &candidate) { return candidate.expired(); });
         navigationIcons.push_back(icon);
+    }
+
+    bool DesktopWindow::dropFiles(
+        const std::vector<std::filesystem::path> &paths,
+        float x,
+        float y,
+        bool,
+        bool perform) {
+        if (paths.empty() || !shortcutDropArea || !shortcutDropArea().contains(x, y)) {
+            return false;
+        }
+        if (perform) {
+            ctx().events.push(CREATE_DESKTOP_SHORTCUTS, {{}, Point2D{x, getRect().height - y}, paths});
+        }
+        return true;
+    }
+
+    bool DesktopWindow::dropPayload(
+        const std::any &payload,
+        float x,
+        float y,
+        bool perform) {
+        const auto shortcut = std::any_cast<DesktopShortcut>(&payload);
+        if (!shortcut || !shortcutDropArea || !shortcutDropArea().contains(x, y)) {
+            return false;
+        }
+        if (perform) {
+            ctx().events.push(CREATE_DESKTOP_SHORTCUTS, {{*shortcut}, Point2D{x, getRect().height - y}});
+        }
+        return true;
     }
 
     void DesktopWindow::onPointerClick(

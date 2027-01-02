@@ -104,7 +104,8 @@ export namespace etabli {
         virtual void updateFileDrop(
             bool,
             bool,
-            bool) {}
+            bool,
+            std::optional<MouseCursor>) {}
 
         void setCursorSet(const std::string &name) {
             if (cursorSet != name) {

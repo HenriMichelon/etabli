@@ -1,6 +1,7 @@
 export module etabli.app.applications.category_window;
 
 import std;
+import etabli.app.desktop_shortcut;
 import etabli.app.workbench_window;
 import etabli.geometry_2d;
 import etabli.types;
@@ -43,6 +44,7 @@ export namespace etabli {
         void setFavorites(std::span<const std::string> favorites);
         void onAttach() override;
         bool shouldFocusFirstWidgetOnRestore() const override { return false; }
+        std::optional<DesktopShortcut> getDesktopShortcut(int32 row) const override;
         bool onShortcutKey(const Key &key) override;
 
     private:
@@ -53,7 +55,7 @@ export namespace etabli {
         std::vector<std::string> favoriteIds;
         ui::Table::SortOrder sortOrder{ui::Table::SortOrder::NONE};
 
-        void showFavoriteMenu(
+        void showEntryMenu(
             float x,
             float y);
 

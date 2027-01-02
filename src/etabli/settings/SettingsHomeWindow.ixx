@@ -1,6 +1,7 @@
 export module etabli.app.settings_home_window;
 
 import std;
+import etabli.app.desktop_shortcut;
 import etabli.app.theme;
 import etabli.app.workbench_window;
 import etabli.geometry_2d;
@@ -25,6 +26,11 @@ export namespace etabli {
         std::vector<int32> visibleEntries;
         bool hardwareAvailable;
 
+        std::optional<DesktopShortcut> getDesktopShortcut(int32 row) const override;
+        std::array<
+            DesktopShortcut,
+            4>
+        getShortcuts() const;
         bool onShortcutKey(const Key &key) override;
         void toggleView() override;
         void onZoomChanged() override;

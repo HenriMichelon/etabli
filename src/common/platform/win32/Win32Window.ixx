@@ -247,6 +247,7 @@ export namespace etabli {
             case MouseCursor::dragMove:
                 resource = 32646;
                 break;
+            case MouseCursor::dragShortcut:
             case MouseCursor::dragCopy:
                 resource = 32515;
                 break;

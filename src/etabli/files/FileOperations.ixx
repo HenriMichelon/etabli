@@ -2,7 +2,7 @@ export module etabli.app.file_operations;
 
 import std;
 
-namespace etabli {
+export namespace etabli {
     std::error_code renameWithoutReplacement(
         const std::filesystem::path &source,
         const std::filesystem::path &target);
