@@ -367,9 +367,6 @@ namespace etabli::edit {
                 client->saveDocument(path);
             }
             const auto &name = editor->getFileName();
-            ctx().events.push(
-                LOG_MESSAGE,
-                {LogLevel::INFO, std::vformat(_T("source_saved"), std::make_format_args(name))});
             return true;
         } catch (const std::exception &error) {
             const auto &name = editor->getFileName();

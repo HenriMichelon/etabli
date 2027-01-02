@@ -74,9 +74,6 @@ namespace etabli::edit {
             startAction(Action::RESTORE);
         });
         loading = !projectDirectory.empty();
-        if (loading) {
-            Log::info(_T("git_loading"));
-        }
         tree = create<TreeView>(Alignment::FILL);
         tree->setSelectionMode(SelectionMode::SINGLE);
         tree->setContextMenu([this](const auto &item, const float x, const float y) { return fileMenu(item, x, y); });
@@ -165,7 +162,6 @@ namespace etabli::edit {
         if (index == repositories.size()) {
             if (std::exchange(loading, false) && !repositories.empty() &&
                 std::ranges::all_of(repositories, &Repository::available)) {
-                Log::info(_T("git_loaded"));
             }
             publishFileColors();
             drawChanges();
