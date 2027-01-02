@@ -38,6 +38,7 @@ import etabli.syntax_log;
 import etabli.syntax_lua;
 import etabli.syntax_markdown;
 import etabli.syntax_postgre_sql;
+import etabli.syntax_power_shell;
 import etabli.syntax_python;
 import etabli.syntax_slang;
 import etabli.syntax_svg;
@@ -55,8 +56,9 @@ namespace etabli {
     }
 
     void SyntaxHighlighters::remove(const std::string &language) {
-        std::erase_if(registry(),
-                      [&language](const auto &highlighter) { return highlighter->getLanguage() == language; });
+        std::erase_if(registry(), [&language](const auto &highlighter) {
+            return highlighter->getLanguage() == language;
+        });
     }
 
     std::shared_ptr<SyntaxHighlighter> SyntaxHighlighters::byLanguage(const std::string &language) {
@@ -71,8 +73,8 @@ namespace etabli {
 
     std::shared_ptr<SyntaxHighlighter> SyntaxHighlighters::byFileName(const std::string &fileName) {
         const auto separator = fileName.find_last_of("/\\");
-        const auto basename = etabli::to_lower(separator == std::string::npos ? fileName
-                                                                              : fileName.substr(separator + 1));
+        const auto basename = etabli::to_lower(
+            separator == std::string::npos ? fileName : fileName.substr(separator + 1));
         if (const auto found = fileNameAssociations.find(basename); found != fileNameAssociations.end()) {
             if (const auto syntax = byLanguage(found->second)) {
                 return syntax;
@@ -120,7 +122,7 @@ namespace etabli {
             std::make_shared<IgnoreSyntaxHighlighter>(), std::make_shared<MarkdownSyntaxHighlighter>(),
             std::make_shared<SvgSyntaxHighlighter>(),    std::make_shared<XmlSyntaxHighlighter>(),
             std::make_shared<HtmlSyntaxHighlighter>(),   std::make_shared<CssSyntaxHighlighter>(),
-            std::make_shared<LogSyntaxHighlighter>(),
+            std::make_shared<LogSyntaxHighlighter>(),    std::make_shared<PowerShellSyntaxHighlighter>(),
         };
         return highlighters;
     }

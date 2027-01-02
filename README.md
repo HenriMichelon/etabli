@@ -11,11 +11,14 @@ The UI uses GPU-accelerated 2D vector rendering with analytic signed distance fi
 
 ## Établi
 
-![etablie](docs/images/etabli-1.png)
+![etabli](docs/images/etabli-1.png)
 
 - **Application launcher** for browsing and opening installed applications.
-- **Desktop bar** with access to applications, the clock, and session controls.
-- **File management** for browsing folders, organizing files, and restoring items from the trash.
+- **Desktop bar** with access to applications, the clock, and session controls. Choose its position and date and time formats, and right-click bar items to open their context menus.
+- **Built-in tools** include a calendar, a log viewer, a screenshot tool, and a session lock.
+- **File management** for browsing folders, organizing files, and restoring items from the trash. Drag a selection box to select multiple items in folder windows, and browse with cached image thumbnails and icons for different file and folder types.
+- **Default applications** settings for choosing which apps Établi uses to open files and links.
+- **Desktop shortcuts** for quick access to files, folders, and websites. Drop a web link onto the desktop to create a shortcut, or use the launcher editor to configure `.desktop` launchers.
 - **Desktop customization** with themes and settings for the desktop and its bar.
 - **Wayland desktop session** on Linux with the Établi compositor.
 
