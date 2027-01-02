@@ -1,5 +1,10 @@
 [
     {
+        "icon": "etabli-file-3d.svg",
+        "names": [],
+        "extensions": [".assets", ".glb", ".sh3d", ".skp", ".blend", ".stl", ".dxf", ".fcstd"]
+    },
+    {
         "icon": "etabli-file-archive.svg",
         "names": [],
         "extensions": [".zip", ".7z", ".rar", ".tar", ".tar.gz", ".tar.bz2", ".tar.xz", ".tar.zst", ".tgz", ".tbz2", ".txz", ".gz", ".bz2", ".xz", ".zst"]
@@ -11,18 +16,28 @@
     },
     {
         "icon": "etabli-file-build.svg",
-        "names": ["Makefile", "GNUmakefile", "CMakeLists.txt", "Dockerfile", "Containerfile", "meson.build", "meson_options.txt", "build.gradle", "build.gradle.kts", "pom.xml", "Cargo.toml", "package.json"],
-        "extensions": [".cmake", ".mk", ".ninja"]
+        "names": ["Makefile", "GNUmakefile", "CMakeLists.txt", "Dockerfile", "Containerfile", "meson.build", "meson_options.txt", "build.gradle", "build.gradle.kts", "pom.xml", "Cargo.toml", "package.json", "Makefile.in", "Makefile.am", "Makefile.inc", "configure", "configure.ac", "go.mod", "go.sum", "pyproject.toml", "requirements.txt", ".gitlab-ci.yml", ".ninja_log", ".ninja_deps"],
+        "extensions": [".cmake", ".mk", ".ninja", ".sln", ".vcxproj", ".vcproj", ".pbxproj", ".props", ".xcconfig"]
     },
     {
         "icon": "etabli-file-code.svg",
         "names": [],
-        "extensions": [".c", ".h", ".cc", ".cpp", ".cxx", ".hpp", ".hxx", ".ixx", ".cppm", ".rs", ".go", ".java", ".kt", ".swift", ".cs", ".py", ".rb", ".php", ".lua", ".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx", ".html", ".css", ".scss", ".sql", ".sh", ".bash", ".zsh", ".fish", ".ps1", ".bat", ".cmd"]
+        "extensions": [".c", ".h", ".cc", ".cpp", ".cxx", ".hpp", ".hxx", ".ixx", ".cppm", ".rs", ".go", ".java", ".kt", ".swift", ".cs", ".py", ".rb", ".php", ".lua", ".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx", ".html", ".css", ".scss", ".sql", ".sh", ".bash", ".zsh", ".fish", ".ps1", ".bat", ".cmd", ".pyi", ".dart", ".hh", ".inl", ".slang", ".hlsl", ".hlsli", ".glsl", ".wgsl", ".metal", ".frag", ".s"]
+    },
+    {
+        "icon": "etabli-file-comic.svg",
+        "names": [],
+        "extensions": [".cbr", ".cbz"]
     },
     {
         "icon": "etabli-file-config.svg",
-        "names": [".gitignore", ".gitattributes", ".gitmodules", ".editorconfig", ".env", ".clang-format", ".clang-tidy"],
-        "extensions": [".json", ".jsonc", ".toml", ".ini", ".yaml", ".yml", ".xml", ".cfg", ".conf", ".properties", ".env"]
+        "names": [".gitignore", ".gitattributes", ".gitmodules", ".editorconfig", ".env", ".clang-format", ".clang-tidy", ".git", ".gitkeep", ".mailmap", ".dockerignore", ".npmignore", ".env.example", ".prettierrc", ".eslintrc", ".vimrc", ".zshrc", ".zshenv", ".clang_complete", ".mcp.json", ".pylintrc", ".travis.yml", ".cirrus.yml"],
+        "extensions": [".json", ".jsonc", ".toml", ".ini", ".yaml", ".yml", ".xml", ".cfg", ".conf", ".properties", ".env", ".jsonl", ".plist", ".config"]
+    },
+    {
+        "icon": "etabli-file-database.svg",
+        "names": [],
+        "extensions": [".sqlite", ".ldb"]
     },
     {
         "icon": "etabli-file-document.svg",
@@ -35,13 +50,28 @@
         "extensions": [".exe", ".com", ".msi", ".appimage", ".elf", ".bin"]
     },
     {
+        "icon": "etabli-file-font.svg",
+        "names": [],
+        "extensions": [".ttf", ".otf"]
+    },
+    {
         "icon": "etabli-file-image.svg",
         "names": [],
-        "extensions": [".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp", ".avif", ".bmp", ".ico", ".tif", ".tiff", ".heic", ".psd", ".xcf"]
+        "extensions": [".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp", ".avif", ".bmp", ".ico", ".tif", ".tiff", ".heic", ".psd", ".xcf", ".mpo", ".crw", ".nef", ".jp2", ".dng", ".tga"]
+    },
+    {
+        "icon": "etabli-file-library.svg",
+        "names": [],
+        "extensions": [".o", ".a", ".so", ".dll", ".class", ".jar", ".spv"]
     },
     {
         "icon": "etabli-file-license.svg",
-        "names": ["LICENSE", "LICENCE", "COPYING", "LICENSE.txt", "LICENCE.txt", "COPYING.txt", "LICENSE.md", "LICENCE.md"]
+        "names": ["LICENSE", "LICENCE", "COPYING", "LICENSE.txt", "LICENCE.txt", "COPYING.txt", "LICENSE.md", "LICENCE.md", "NOTICE", "NOTICE.txt", "LICENSE.html", "LICENSE.MIT"]
+    },
+    {
+        "icon": "etabli-file-mail.svg",
+        "names": [],
+        "extensions": [".eml"]
     },
     {
         "icon": "etabli-file-pdf.svg",
@@ -55,7 +85,7 @@
     },
     {
         "icon": "etabli-file-readme.svg",
-        "names": ["README", "README.md", "README.txt", "README.rst", "README.adoc", "CHANGELOG", "CHANGELOG.md", "CONTRIBUTING.md"]
+        "names": ["README", "README.md", "README.txt", "README.rst", "README.adoc", "CHANGELOG", "CHANGELOG.md", "CONTRIBUTING.md", "AUTHORS", "AUTHORS.txt", "INSTALL", "INSTALL.md", "NEWS", "TODO", "TODO.md", "README.html", "README.markdown"]
     },
     {
         "icon": "etabli-file-spreadsheet.svg",
