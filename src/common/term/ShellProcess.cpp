@@ -41,9 +41,12 @@ module;
 #include <unistd.h>
 extern char **environ;
 #endif
-module etabli.edit.term.shell;
+module etabli.term.shell;
 
-namespace etabli::edit {
+import std;
+import etabli.process_options;
+
+namespace etabli {
 
     ShellProcess::~ShellProcess() { terminate(); }
 

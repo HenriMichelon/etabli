@@ -67,14 +67,6 @@ export namespace etabli::edit {
         static constexpr float TREEVIEW_FONT_SCALE{0.56f};
         static constexpr float LOG_FONT_SCALE{0.56f};
 
-        static constexpr std::size_t TERMINAL_MAX_TAB_LABEL{48};
-        static constexpr std::size_t TERMINAL_MIN_TAB_LABEL{3};
-        static constexpr float TERMINAL_WHEEL_LINES{1.0f};
-        static constexpr float TERMINAL_DIM_OPACITY{0.65f};
-        static constexpr float TERMINAL_MARK_THICKNESS{0.06f};
-        static constexpr float TERMINAL_MIN_CURSOR_THICKNESS{1.0f};
-        static constexpr float TERMINAL_STRIKE_OFFSET{0.45f};
-
         std::optional<float> INTERFACE_SDF_THRESHOLD;
         std::optional<float> MONOSPACE_SDF_THRESHOLD;
         float SDF_EDGE_WIDTH{1.0f};
@@ -125,10 +117,5 @@ export namespace etabli::edit {
 
         static Color sourceTokenColor(TokenType type);
         static Theme load();
-        Color terminalPaletteColor(std::uint8_t index) const;
-        Color terminalRgbColor(
-            std::uint8_t red,
-            std::uint8_t green,
-            std::uint8_t blue) const;
     };
 }

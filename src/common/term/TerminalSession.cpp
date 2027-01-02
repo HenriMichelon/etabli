@@ -16,16 +16,16 @@
  * the complete license terms and conditions.
  */
 
-module etabli.edit.term.session;
+module etabli.term.session;
 
 import std;
 import etabli.process_options;
 import etabli.context;
 import etabli.deferred_actions;
-import etabli.edit.term.emulator;
-import etabli.edit.term.shell;
+import etabli.term.emulator;
+import etabli.term.shell;
 
-namespace etabli::edit {
+namespace etabli {
 
     TerminalSession::TerminalSession() : command{ShellProcess::defaultShell()} {
         emulator.setOnResponse([this](const std::string &response) { write(response); });

@@ -63,6 +63,7 @@ export namespace etabli {
     inline constexpr Event<SettingsWindowSource> OPEN_DEFAULT_APPLICATIONS_SETTINGS{};
     inline constexpr Event<> OPEN_CALENDAR{};
     inline constexpr Event<> OPEN_LOG{};
+    inline constexpr Event<> OPEN_TERMINAL{};
     inline constexpr Event<> OPEN_SCREENSHOT{};
     inline constexpr Event<SettingsWindowSource> OPEN_KEYMAP{};
     inline constexpr Event<SettingsWindowSource> OPEN_DESKTOP_SETTINGS{};

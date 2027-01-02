@@ -32,6 +32,7 @@ import etabli.resources.image_manager;
 import etabli.app.applications.tool_catalog;
 import etabli.app.calendar_window;
 import etabli.app.log_window;
+import etabli.app.terminal_window;
 import etabli.app.launcher_editor;
 import etabli.app.launcher_file;
 import etabli.web_link;
@@ -329,6 +330,7 @@ namespace etabli {
         subscriptions.subscribe(OPEN_KEYMAP, [this](const auto &event) { openKeymap({}, event.payload); });
         subscriptions.subscribe(OPEN_CALENDAR, [this](const auto &) { openCalendar(); });
         subscriptions.subscribe(OPEN_LOG, [this](const auto &) { openLog(); });
+        subscriptions.subscribe(OPEN_TERMINAL, [this](const auto &) { openTerminal(); });
         subscriptions.subscribe(OPEN_SCREENSHOT, [this](const auto &) { openScreenshot(); });
         subscriptions.subscribe(OPEN_DESKTOP_SETTINGS, [this](const auto &event) {
             openDesktopSettings({}, event.payload);
@@ -1440,6 +1442,41 @@ namespace etabli {
         }
     }
 
+    void EtabliWindow::openTerminal(std::optional<WindowState> restoredState) {
+        NativeWindow *source{};
+        if (const auto focused = sessionWindows.getFocused(); focused && focused->isAttached()) {
+            source = &focused->getNativeWindow();
+        }
+        if (!terminalWindow) {
+            const auto &key = TerminalWindow::STATE_KEY;
+            const auto saved = restoredState ? restoredState : windowStates.load(key);
+            auto rect = getInitialWindowRect(saved);
+            if (!saved) {
+                const auto size = appearance.getTerminalWindowInitialSize();
+                rect.width = size.width;
+                rect.height = size.height;
+            }
+            terminalWindow = std::make_shared<TerminalWindow>(getWorkspace(), rect, appearance, tooltips);
+            sessionWindows.attach(terminalWindow, key);
+            terminalWindow->subscribe(ui::FloatingWindow::OnGeometryCommitted, terminalWindow->id, [this](const auto &) {
+                if (terminalWindow) {
+                    windowStates.save(TerminalWindow::STATE_KEY, terminalWindow->getState());
+                }
+            });
+            terminalWindow->subscribe(ui::UIEvent::OnClose, terminalWindow->id, [this](const auto &) { closeTerminal(); });
+        }
+        sessionWindows.activate(terminalWindow, source);
+    }
+
+    void EtabliWindow::closeTerminal() {
+        if (terminalWindow) {
+            windowStates.save(TerminalWindow::STATE_KEY, terminalWindow->getState());
+            sessionWindows.saveGeometry();
+            const auto closing = std::exchange(terminalWindow, {});
+            closing->close();
+        }
+    }
+
     WindowState EtabliWindow::getScreenshotState() const {
         const auto options = screenshot->getOptions();
         return {
@@ -2197,6 +2234,7 @@ namespace etabli {
                                  static_cast<std::size_t>(keymapSettings != nullptr) +
                                  static_cast<std::size_t>(calendar != nullptr) +
                                  static_cast<std::size_t>(logWindow != nullptr) +
+                                 static_cast<std::size_t>(terminalWindow != nullptr) +
                                  static_cast<std::size_t>(screenshot != nullptr) +
                                  static_cast<std::size_t>(desktopSettingsHome != nullptr) +
                                  static_cast<std::size_t>(etabliSettings != nullptr) +
@@ -2347,6 +2385,11 @@ namespace etabli {
                 openLog(entry.state);
                 if (entry.focused) {
                     focused = logWindow;
+                }
+            } else if (entry.identity.kind == TerminalWindow::STATE_KEY.kind) {
+                openTerminal(entry.state);
+                if (entry.focused) {
+                    focused = terminalWindow;
                 }
             } else if (entry.identity.kind == "screenshot") {
                 openScreenshot(entry.state);
@@ -2525,6 +2568,11 @@ namespace etabli {
             const auto state = logWindow->getState();
             windowStates.save(LogWindow::STATE_KEY, state);
             session.push_back({LogWindow::STATE_KEY, {}, state, logWindow == focused});
+        }
+        if (terminalWindow) {
+            const auto state = terminalWindow->getState();
+            windowStates.save(TerminalWindow::STATE_KEY, state);
+            session.push_back({TerminalWindow::STATE_KEY, {}, state, terminalWindow == focused});
         }
         if (screenshot) {
             const auto state = getScreenshotState();

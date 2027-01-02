@@ -23,8 +23,8 @@ import etabli.process_options;
 import etabli.edit.launch_output_directory;
 import etabli.edit.projects.cmake.debug.debugger;
 import etabli.edit.sources.debug_session;
-import etabli.edit.term.emulator;
-import etabli.edit.term.session;
+import etabli.term.emulator;
+import etabli.term.session;
 import etabli.locale;
 
 namespace etabli::edit {

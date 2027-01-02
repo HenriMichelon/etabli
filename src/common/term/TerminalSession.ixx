@@ -16,14 +16,14 @@
  * the complete license terms and conditions.
  */
 
-export module etabli.edit.term.session;
+export module etabli.term.session;
 
 import std;
 import etabli.process_options;
-import etabli.edit.term.emulator;
-import etabli.edit.term.shell;
+import etabli.term.emulator;
+import etabli.term.shell;
 
-export namespace etabli::edit {
+export namespace etabli {
 
     class TerminalSession {
     public:

@@ -23,6 +23,14 @@
     },
     {
         "kind": "tool",
+        "id": "etabli.terminal",
+        "label": "etabli_terminal",
+        "description": "etabli_terminal_description",
+        "icon": "terminal.svg",
+        "category": "etabli.utilities"
+    },
+    {
+        "kind": "tool",
         "id": "etabli.screenshot",
         "label": "etabli_screenshot",
         "description": "etabli_screenshot_description",

@@ -16,29 +16,75 @@
  * the complete license terms and conditions.
  */
 
-module etabli.edit.ui.panel.terminal;
+module etabli.ui.terminal_panel;
 
 import std;
 import etabli.context;
 import etabli.deferred_actions;
-import etabli.edit.events;
-import etabli.edit.keymap;
-import etabli.edit.sources.editor_font;
-import etabli.edit.term.emulator;
-import etabli.edit.term.session;
-import etabli.edit.ui.widgets;
+import etabli.term.emulator;
+import etabli.term.session;
 import etabli.locale;
-import etabli.log;
+import etabli.event_manager;
+import etabli.geometry_2d;
+import etabli.renderers.vector_2d;
+import etabli.ui.button;
+import etabli.ui.scroll_bar;
+import etabli.ui.theme_document;
+import etabli.ui.tooltip;
+import etabli.ui.uiresource;
+import etabli.ui.value_select;
 import etabli.native_window;
 import etabli.resources.font;
 import etabli.ui.alignment;
 import etabli.ui.core;
 import etabli.ui.event;
+import etabli.ui.key_chord;
 import etabli.ui.tab_bar;
 import etabli.ui.text;
 import etabli.window_event;
 
-namespace etabli::edit {
+namespace etabli::ui {
+    namespace {
+        Color terminalRgbColor(
+            const std::uint8_t red,
+            const std::uint8_t green,
+            const std::uint8_t blue) {
+            constexpr float scale{1.0f / 255.0f};
+            return ThemeDocument::srgbToLinear({red * scale, green * scale, blue * scale, 1.0f});
+        }
+
+        Color terminalPaletteColor(const std::uint8_t index) {
+            static constexpr std::array<Color, 16> ansiColors{{
+                {0.0f, 0.0f, 0.0f, 1.0f},
+                {170.0f / 255.0f, 0.0f, 0.0f, 1.0f},
+                {0.0f, 170.0f / 255.0f, 0.0f, 1.0f},
+                {170.0f / 255.0f, 85.0f / 255.0f, 0.0f, 1.0f},
+                {0.0f, 0.0f, 170.0f / 255.0f, 1.0f},
+                {170.0f / 255.0f, 0.0f, 170.0f / 255.0f, 1.0f},
+                {0.0f, 170.0f / 255.0f, 170.0f / 255.0f, 1.0f},
+                {170.0f / 255.0f, 170.0f / 255.0f, 170.0f / 255.0f, 1.0f},
+                {85.0f / 255.0f, 85.0f / 255.0f, 85.0f / 255.0f, 1.0f},
+                {1.0f, 85.0f / 255.0f, 85.0f / 255.0f, 1.0f},
+                {85.0f / 255.0f, 1.0f, 85.0f / 255.0f, 1.0f},
+                {1.0f, 1.0f, 85.0f / 255.0f, 1.0f},
+                {85.0f / 255.0f, 85.0f / 255.0f, 1.0f, 1.0f},
+                {1.0f, 85.0f / 255.0f, 1.0f, 1.0f},
+                {85.0f / 255.0f, 1.0f, 1.0f, 1.0f},
+                {1.0f, 1.0f, 1.0f, 1.0f},
+            }};
+            if (index < ansiColors.size()) {
+                return ThemeDocument::srgbToLinear(ansiColors[index]);
+            }
+            if (index < 232) {
+                constexpr std::uint8_t levels[]{0, 95, 135, 175, 215, 255};
+                const auto value = index - 16;
+                return terminalRgbColor(levels[value / 36], levels[(value / 6) % 6], levels[value % 6]);
+            }
+            const auto gray = static_cast<std::uint8_t>(8 + (index - 232) * 10);
+            return terminalRgbColor(gray, gray, gray);
+        }
+
+    }
 
     void TerminalPanel::appendUtf8(
         std::string &text,
@@ -123,12 +169,12 @@ namespace etabli::edit {
     };
 
     TerminalPanel::TerminalPanel(
-        const Theme &theme,
+        TerminalStyle style,
         ui::TooltipManager &tooltips,
-        bool externalSession)
-        : theme{theme},
+        TerminalPanelOptions options)
+        : terminalStyle{std::move(style)},
           tooltips{tooltips},
-          externalSession{externalSession} {
+          options{std::move(options)} {
         customDraw = true;
         allowFocus = true;
         consumeMouseEvent = true;
@@ -137,36 +183,52 @@ namespace etabli::edit {
 
     void TerminalPanel::setOnHiddenOutput(std::function<void()> callback) { onHiddenOutput = std::move(callback); }
 
-    void TerminalPanel::onAttach() {
-        const auto updateFont = [this](float scale) {
-            if (const auto font = loadEditorFont()) {
-                const auto gridFont = font->clone();
-                gridFont->setOutlineWidthRelative(0.0f);
-                gridFont->setOutlineWidthAbsolute(0.0f);
-                gridFont->setOutlineBlur(0.0f);
-                gridFont->setRoundedOutline(gridFont->getRoundedInterior());
-                gridFont->setOutlineColor({});
-                setFont(gridFont);
-            }
-            setFontScale(scale);
-        };
-        updateFont(theme.TERMINAL_FONT_SCALE);
-        subscribe(APPEARANCE_CHANGED, [this, updateFont](const auto &event) {
-            updateFont(event.payload.TERMINAL_FONT_SCALE);
+    void TerminalPanel::setTerminalStyle(TerminalStyle style) {
+        terminalStyle = std::move(style);
+        if (isAttached()) {
+            applyTerminalStyle();
             onResize();
             refresh();
-        });
+        }
+    }
+
+    void TerminalPanel::applyTerminalStyle() {
+        if (terminalStyle.font) {
+            const auto gridFont = terminalStyle.font->clone();
+            gridFont->setOutlineWidthRelative(0.0f);
+            gridFont->setOutlineWidthAbsolute(0.0f);
+            gridFont->setOutlineBlur(0.0f);
+            gridFont->setRoundedOutline(gridFont->getRoundedInterior());
+            gridFont->setOutlineColor({});
+            setFont(gridFont);
+        }
+        setFontScale(terminalStyle.fontScale);
+        if (tabBar) {
+            tabBar->setTabPadding(terminalStyle.tabPadding);
+        }
+    }
+
+    void TerminalPanel::onAttach() {
+        applyTerminalStyle();
         setTabStop(false);
         setLayoutDirection(TextDirection::LTR);
-        if (!externalSession) {
-            const Widgets widgets{theme};
-            const auto toolbar = widgets.addPanelToolbar(*this);
-            const auto clear = widgets.addIconButton(*toolbar, "broom.svg", ui::Alignment::RIGHTCENTER);
-            const auto restartButton = widgets.addIconButton(*toolbar, "refresh.svg", ui::Alignment::RIGHTCENTER);
-            const auto add = widgets.addIconButton(*toolbar, "plus.svg", ui::Alignment::RIGHTCENTER);
-            tooltips.add(clear, _T("hint_terminal_clear"), false);
-            tooltips.add(restartButton, _T("hint_terminal_restart"), false);
-            tooltips.add(add, _T("hint_terminal_new"), false);
+        if (!options.externalSession && options.createToolbar && options.createIconButton) {
+            const auto toolbar = options.createToolbar(*this);
+            const auto clear = toolbar->add(
+                options.createIconButton("broom.svg"),
+                Alignment::RIGHTCENTER,
+                options.toolbarButtonResource);
+            const auto restartButton = toolbar->add(
+                options.createIconButton("refresh.svg"),
+                Alignment::RIGHTCENTER,
+                options.toolbarButtonResource);
+            const auto add = toolbar->add(
+                options.createIconButton("plus.svg"),
+                Alignment::RIGHTCENTER,
+                options.toolbarButtonResource);
+            toolbarTooltips.push_back(tooltips.watch(clear, _T("hint_terminal_clear"), true, true));
+            toolbarTooltips.push_back(tooltips.watch(restartButton, _T("hint_terminal_restart"), true, true));
+            toolbarTooltips.push_back(tooltips.watch(add, _T("hint_terminal_new"), true, true));
             subscribe(ui::UIEvent::OnClick, clear->id, [this](const auto &) {
                 clearTerminal();
                 setFocus();
@@ -178,7 +240,7 @@ namespace etabli::edit {
             subscribe(ui::UIEvent::OnClick, add->id, [this](const auto &) { addTerminal(); });
 
             tabBar = toolbar->create<ui::TabBar>(ui::Alignment::FILL, ui::TabPlacement::TOP);
-            tabBar->setTabPadding(theme.COMPACT_PADDING);
+            tabBar->setTabPadding(terminalStyle.tabPadding);
             subscribe(ui::UIEvent::OnSelectItem, tabBar->id, [this](const auto &event) {
                 if (event.payload.index == tabBar->getSelected()) {
                     showTerminal(static_cast<std::size_t>(event.payload.index));
@@ -186,7 +248,7 @@ namespace etabli::edit {
             });
         }
 
-        scrollBar = create<ui::VScrollBar>(ui::Alignment::RIGHT);
+        scrollBar = options.externalScrollBar ? options.externalScrollBar : create<VScrollBar>(Alignment::RIGHT);
         scrollBar->setTabStop(false);
         scrollBar->setStep(1.0f);
         subscribe(ui::UIEvent::OnValueChange, scrollBar->id, [this](const auto &) { refresh(); });
@@ -207,7 +269,7 @@ namespace etabli::edit {
         if (terminalArea == nullptr || !isVisible()) {
             return;
         }
-        if (terminals.empty() && !externalSession) {
+        if (terminals.empty() && !options.externalSession) {
             addTerminal();
         } else {
             setFocus();
@@ -216,6 +278,11 @@ namespace etabli::edit {
     }
 
     void TerminalPanel::onDetach() {
+        clearTooltips(tabTooltips);
+        clearTooltips(toolbarTooltips);
+        if (session) {
+            session->setOnOutput({});
+        }
         session.reset();
         terminals.clear();
         terminalArea.reset();
@@ -225,10 +292,26 @@ namespace etabli::edit {
         outputRefreshScheduled = false;
     }
 
-    std::filesystem::path TerminalPanel::projectDirectory() const {
-        std::filesystem::path directory;
-        ctx().signals.fire(QUERY_PROJECT_DIRECTORY, {getNativeWindow().id, directory});
-        return directory;
+    std::filesystem::path TerminalPanel::workingDirectory(const Terminal &terminal) const {
+        if (terminal.workingDirectory.empty() && options.getWorkingDirectory) {
+            return options.getWorkingDirectory(*this);
+        }
+        return terminal.workingDirectory;
+    }
+
+    void TerminalPanel::clearTooltips(std::vector<TooltipManager::HoverRegistration> &registrations) {
+        for (const auto &registration : registrations) {
+            tooltips.unwatch(registration);
+        }
+        registrations.clear();
+    }
+
+    void TerminalPanel::reportStartFailure(TerminalSession &source) const {
+        const auto message = _T("terminal_start_failed");
+        source.getEmulator().write(message + "\r\n");
+        if (options.onStartFailed) {
+            options.onStartFailed(*this, message);
+        }
     }
 
     void TerminalPanel::displaySession(const std::shared_ptr<TerminalSession> &source) {
@@ -342,15 +425,16 @@ namespace etabli::edit {
             return;
         }
         fittingTabs = true;
+        clearTooltips(tabTooltips);
         tabBar->removeAllTabs();
         for (auto i = std::size_t{0}; i < terminals.size(); i++) {
-            const auto closeMark = Widgets{theme}.createIconButton("x.svg");
+            const auto closeMark = options.createIconButton("x.svg");
             closeMark->setConsumeMouseEvent(true);
             auto &terminal = terminals[i];
             terminal.labelText = tabLabelText(i, tabLabelChars);
             const auto label = std::make_shared<ui::Text>(terminal.labelText);
             const auto index = tabBar->addTab(label, "", nullptr, closeMark);
-            tooltips.add(closeMark, _T("hint_terminal_close"), false);
+            tabTooltips.push_back(tooltips.watch(closeMark, _T("hint_terminal_close"), true, true));
             const auto &row = tabBar->getTabs()[index].row;
             const auto requestClose = [this, id = terminal.id] {
                 const auto target = std::ranges::find(terminals, id, &Terminal::id);
@@ -400,8 +484,8 @@ namespace etabli::edit {
 
         const auto scale = getFontScale();
         const auto aspect = getAspectRatio();
-        auto limit = Theme::TERMINAL_MAX_TAB_LABEL;
-        for (; limit > Theme::TERMINAL_MIN_TAB_LABEL; --limit) {
+        auto limit = TERMINAL_MAX_TAB_LABEL;
+        for (; limit > TERMINAL_MIN_TAB_LABEL; --limit) {
             auto width = 0.0f;
             for (std::size_t i = 0; i < terminals.size(); ++i) {
                 width += font->getSize(tabLabelText(i, limit), scale).x / aspect;
@@ -444,12 +528,10 @@ namespace etabli::edit {
         if (index == current) {
             clearSelection();
         }
-        const auto directory = terminal.workingDirectory.empty() ? projectDirectory() : terminal.workingDirectory;
+        const auto directory = workingDirectory(terminal);
         const bool started = terminal.session->restart(directory, columns, rows);
         if (!started) {
-            const auto message = _T("terminal_start_failed");
-            terminal.session->getEmulator().write(message + "\r\n");
-            ctx().events.pushFrom(getNativeWindow().id, LOG_MESSAGE, {LogLevel::ERROR, message});
+            reportStartFailure(*terminal.session);
         }
         terminal.title.clear();
         fitTabs();
@@ -508,7 +590,8 @@ namespace etabli::edit {
     }
 
     void TerminalPanel::scheduleStart() {
-        if (externalSession || startScheduled || !isVisible() || gridRect.width <= 0.0f || gridRect.height <= 0.0f) {
+        if (options.externalSession || startScheduled || !isVisible() || gridRect.width <= 0.0f ||
+            gridRect.height <= 0.0f) {
             return;
         }
         const auto pending = std::ranges::any_of(terminals, [](const Terminal &terminal) {
@@ -532,12 +615,9 @@ namespace etabli::edit {
                 if (terminal.session->hasStarted()) {
                     continue;
                 }
-                const auto directory = terminal.workingDirectory.empty() ? projectDirectory()
-                                                                         : terminal.workingDirectory;
+                const auto directory = workingDirectory(terminal);
                 if (!terminal.session->start(directory, columns, rows)) {
-                    const auto message = _T("terminal_start_failed");
-                    terminal.session->getEmulator().write(message + "\r\n");
-                    ctx().events.pushFrom(getNativeWindow().id, LOG_MESSAGE, {LogLevel::ERROR, message});
+                    reportStartFailure(*terminal.session);
                 }
             }
             updateScrollBar(isAtBottom());
@@ -656,6 +736,20 @@ namespace etabli::edit {
     bool TerminalPanel::onShortcutKey(
         const Key &input,
         const Widget &focusedWidget) {
+        if (tabBar && options.newTabShortcut && options.newTabShortcut->matches(input)) {
+            addTerminal();
+            return true;
+        }
+        const auto step = options.tabNavigationStep ? options.tabNavigationStep(input) : 0;
+        if (step != 0) {
+            if (tabBar && tabBar->getCount() > 1) {
+                const auto count = tabBar->getCount();
+                const auto index = (tabBar->getSelected() + count + step) % count;
+                tabBar->select(index, false);
+                showTerminal(static_cast<std::size_t>(index));
+            }
+            return true;
+        }
         if (&focusedWidget != this) {
             return false;
         }
@@ -668,16 +762,6 @@ namespace etabli::edit {
             const auto modifier = 1 + static_cast<int>(shift) + 2 * static_cast<int>(alt) + 4 * static_cast<int>(ctrl);
             send("\x1b[1;" + std::to_string(modifier) + (key == KeyCode::left ? "D" : "C"));
             clearSelection();
-            return true;
-        }
-        const auto command = Keymap::match(ShortcutContext::TAB_NAVIGATION, input);
-        if (command != ShortcutCommand::NONE) {
-            if (tabBar && tabBar->getCount() > 1) {
-                const auto count = tabBar->getCount();
-                const auto selected = tabBar->getSelected();
-                const auto step = command == ShortcutCommand::PREVIOUS_TAB ? -1 : 1;
-                tabBar->select((selected + count + step) % count, true);
-            }
             return true;
         }
         const auto symbol = input.symbol >= U'A' && input.symbol <= U'Z' ? input.symbol + (U'a' - U'A') : input.symbol;
@@ -905,7 +989,7 @@ namespace etabli::edit {
         if (!isVisible() || !getRect().contains(x, y)) {
             return false;
         }
-        scrollBar->setValue(scrollBar->getValue() + notches * Theme::TERMINAL_WHEEL_LINES);
+        scrollBar->setValue(scrollBar->getValue() + notches * TERMINAL_WHEEL_LINES);
         return true;
     }
 
@@ -968,12 +1052,12 @@ namespace etabli::edit {
             if (!background && (index < 8) && ((attributes & TERM_ATTRIBUTE_BOLD) != 0)) {
                 index += 8;
             }
-            return theme.terminalPaletteColor(index);
+            return terminalPaletteColor(index);
         }
         case TerminalColor::Kind::RGB:
-            return theme.terminalRgbColor(color.red, color.green, color.blue);
+            return terminalRgbColor(color.red, color.green, color.blue);
         default:
-            return background ? theme.TERMINAL_BACKGROUND_COLOR : theme.TERMINAL_FOREGROUND_COLOR;
+            return background ? terminalStyle.background : terminalStyle.foreground;
         }
     }
 
@@ -984,7 +1068,7 @@ namespace etabli::edit {
         if (!before || gridRect.width <= 0.0f || gridRect.height <= 0.0f) {
             return;
         }
-        renderer.setPenColor(theme.TERMINAL_BACKGROUND_COLOR);
+        renderer.setPenColor(terminalStyle.background);
         renderer.drawRect(gridRect);
 
         const auto font = getFont();
@@ -1035,7 +1119,7 @@ namespace etabli::edit {
                 const auto width = static_cast<float>(end - start) * charWidth;
 
                 if (selected) {
-                    renderer.setPenColor(theme.TERMINAL_SELECTION_COLOR);
+                    renderer.setPenColor(terminalStyle.selection);
                     fill({columnX(start), y, width, lineHeight});
                 } else if (inverse || (cell.background.kind != TerminalColor::Kind::DEFAULT)) {
                     renderer.setPenColor(background);
@@ -1050,9 +1134,9 @@ namespace etabli::edit {
                     if (text.find_first_not_of(' ') != std::string::npos) {
                         if ((cell.attributes & TERM_ATTRIBUTE_DIM) != 0) {
                             foreground = {
-                                static_cast<float>(foreground.r) * theme.TERMINAL_DIM_OPACITY,
-                                static_cast<float>(foreground.g) * theme.TERMINAL_DIM_OPACITY,
-                                static_cast<float>(foreground.b) * theme.TERMINAL_DIM_OPACITY,
+                                static_cast<float>(foreground.r) * TERMINAL_DIM_OPACITY,
+                                static_cast<float>(foreground.g) * TERMINAL_DIM_OPACITY,
+                                static_cast<float>(foreground.b) * TERMINAL_DIM_OPACITY,
                                 static_cast<float>(foreground.a)};
                         }
                         renderer.setPenColor(foreground);
@@ -1060,15 +1144,15 @@ namespace etabli::edit {
                     }
                     if ((cell.attributes & TERM_ATTRIBUTE_UNDERLINE) != 0) {
                         renderer.setPenColor(foreground);
-                        fill({columnX(start), y, width, lineHeight * theme.TERMINAL_MARK_THICKNESS});
+                        fill({columnX(start), y, width, lineHeight * TERMINAL_MARK_THICKNESS});
                     }
                     if ((cell.attributes & TERM_ATTRIBUTE_STRIKE) != 0) {
                         renderer.setPenColor(foreground);
                         fill(
                             {columnX(start),
-                             y + lineHeight * theme.TERMINAL_STRIKE_OFFSET,
+                             y + lineHeight * TERMINAL_STRIKE_OFFSET,
                              width,
-                             lineHeight * theme.TERMINAL_MARK_THICKNESS});
+                             lineHeight * TERMINAL_MARK_THICKNESS});
                     }
                 }
                 start = end;
@@ -1078,7 +1162,7 @@ namespace etabli::edit {
         if (emulator.isCursorVisible() && session->isRunning()) {
             const auto line = emulator.getCursorLine();
             if ((line >= first) && (line < (first + displayed))) {
-                renderer.setPenColor(theme.TERMINAL_CURSOR_COLOR);
+                renderer.setPenColor(terminalStyle.cursor);
                 const auto row = line - first;
                 const auto column = std::min(emulator.getCursorColumn(), columns - 1);
                 if (isFocused()) {
@@ -1088,7 +1172,7 @@ namespace etabli::edit {
                         auto text = std::string{};
                         appendUtf8(text, cells[column].character);
                         if (text != " ") {
-                            renderer.setPenColor(theme.TERMINAL_BACKGROUND_COLOR);
+                            renderer.setPenColor(terminalStyle.background);
                             renderer.drawText(
                                 text,
                                 *font,
@@ -1101,8 +1185,8 @@ namespace etabli::edit {
                     }
                 } else {
                     const auto thickness = std::max(
-                        Theme::TERMINAL_MIN_CURSOR_THICKNESS,
-                        lineHeight * theme.TERMINAL_MARK_THICKNESS);
+                        TERMINAL_MIN_CURSOR_THICKNESS,
+                        lineHeight * TERMINAL_MARK_THICKNESS);
                     fill({columnX(column), lineY(row), charWidth, thickness});
                 }
             }

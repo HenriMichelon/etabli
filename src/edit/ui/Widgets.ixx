@@ -26,6 +26,8 @@ import etabli.ui.button;
 import etabli.ui.core;
 import etabli.ui.icon_svg;
 import etabli.ui.tab_container;
+import etabli.ui.terminal_panel;
+import etabli.ui.tooltip;
 
 export namespace etabli::edit {
     class Widgets {
@@ -54,6 +56,10 @@ export namespace etabli::edit {
             ui::Widget &parent,
             const std::string &iconName,
             ui::Alignment alignment) const;
+
+        std::shared_ptr<ui::TerminalPanel> createTerminalPanel(
+            ui::TooltipManager &tooltips,
+            bool externalSession = false) const;
 
     private:
         const Theme &theme;

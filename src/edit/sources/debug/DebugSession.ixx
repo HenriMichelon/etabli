@@ -21,7 +21,7 @@ export module etabli.edit.sources.debug_session;
 import std;
 import etabli.edit.sources.debug_actions;
 import etabli.edit.sources.debug_types;
-import etabli.edit.term.session;
+import etabli.term.session;
 
 export namespace etabli::edit {
 

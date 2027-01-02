@@ -22,7 +22,7 @@ import std;
 import etabli.context;
 import etabli.edit.events;
 import etabli.edit.ui.panel.log;
-import etabli.edit.ui.panel.terminal;
+import etabli.ui.terminal_panel;
 import etabli.edit.ui.theme;
 import etabli.edit.ui.widgets;
 import etabli.event_manager;
@@ -102,7 +102,7 @@ namespace etabli::edit {
         tooltips.add(logIcon, _T("log_tab"), false);
         logs->setOnHiddenLine([marker = logsMarker] { marker->setVisible(true); });
 
-        const auto terminal = std::make_shared<TerminalPanel>(theme, tooltips);
+        const auto terminal = widgets.createTerminalPanel(tooltips);
         terminal->setName("terminal");
         const auto terminalIcon = widgets.createIcon("terminal.svg");
         terminalMarker = std::make_shared<ui::Text>("•");

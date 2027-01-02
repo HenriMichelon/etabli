@@ -16,9 +16,11 @@
  * the complete license terms and conditions.
  */
 
-module etabli.edit.term.emulator;
+module etabli.term.emulator;
 
-namespace etabli::edit {
+import std;
+
+namespace etabli {
 
     constexpr char BELL{0x07};
     constexpr char BACKSPACE{0x08};

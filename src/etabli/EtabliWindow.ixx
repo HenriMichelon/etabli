@@ -22,6 +22,7 @@ import std;
 import etabli.app.thumbnail_cache;
 import etabli.app.calendar_window;
 import etabli.app.log_window;
+import etabli.app.terminal_window;
 import etabli.app.launcher_editor;
 import etabli.app.launcher_file;
 import etabli.app.desktop_shortcut;
@@ -142,6 +143,7 @@ export namespace etabli {
         GlobalShortcuts globalShortcuts;
         std::shared_ptr<CalendarWindow> calendar;
         std::shared_ptr<LogWindow> logWindow;
+        std::shared_ptr<TerminalWindow> terminalWindow;
         std::shared_ptr<ScreenshotWindow> screenshot;
         std::shared_ptr<ScreenshotSelectionWindow> screenshotSelection;
         std::optional<ScreenshotOptions> pendingScreenshot;
@@ -196,6 +198,8 @@ export namespace etabli {
         void closeCalendar();
         void openLog(std::optional<WindowState> restoredState = std::nullopt);
         void closeLog();
+        void openTerminal(std::optional<WindowState> restoredState = std::nullopt);
+        void closeTerminal();
         void openScreenshot(
             std::optional<WindowState> restoredState = {},
             std::filesystem::path image = {},

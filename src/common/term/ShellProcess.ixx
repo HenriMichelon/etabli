@@ -16,12 +16,12 @@
  * the complete license terms and conditions.
  */
 
-export module etabli.edit.term.shell;
+export module etabli.term.shell;
 
 import std;
 import etabli.process_options;
 
-export namespace etabli::edit {
+export namespace etabli {
 
     class ShellProcess {
     public:

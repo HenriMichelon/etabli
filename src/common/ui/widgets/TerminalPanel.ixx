@@ -16,10 +16,12 @@
  * the complete license terms and conditions.
  */
 
-export module etabli.edit.ui.panel.terminal;
+export module etabli.ui.terminal_panel;
 
 import std;
-import etabli.edit.ui.theme;
+import etabli.resources.font;
+import etabli.ui.button;
+import etabli.ui.key_chord;
 import etabli.geometry_2d;
 import etabli.renderers.vector_2d;
 import etabli.ui.core;
@@ -28,17 +30,41 @@ import etabli.ui.tab_bar;
 import etabli.ui.tooltip;
 import etabli.ui.uiresource;
 import etabli.window_event;
-import etabli.edit.term.emulator;
-import etabli.edit.term.session;
+import etabli.term.emulator;
+import etabli.term.session;
 
-export namespace etabli::edit {
+export namespace etabli::ui {
+
+    struct TerminalStyle {
+        std::shared_ptr<Font> font;
+        float fontScale{0.7f};
+        float tabPadding{};
+        Color background{0.0f, 0.0f, 0.0f, 1.0f};
+        Color foreground{0.09019608f, 0.94117647f, 0.09411765f, 1.0f};
+        Color cursor{foreground};
+        Color selection{0.20f, 0.32f, 0.56f, 1.0f};
+    };
+
+    struct TerminalPanelOptions {
+        std::function<std::shared_ptr<Widget>(Widget &)> createToolbar;
+        std::function<std::shared_ptr<Button>(const std::string &)> createIconButton;
+        std::function<std::filesystem::path(const Widget &)> getWorkingDirectory;
+        std::function<int(const Key &)> tabNavigationStep;
+        std::function<void(const Widget &, const std::string &)> onStartFailed;
+        std::shared_ptr<VScrollBar> externalScrollBar;
+        bool externalSession{};
+        std::optional<KeyChord> newTabShortcut;
+        std::string toolbarButtonResource;
+    };
 
     class TerminalPanel : public ui::Widget {
     public:
         TerminalPanel(
-            const Theme &theme,
+            TerminalStyle style,
             ui::TooltipManager &tooltips,
-            bool externalSession = false);
+            TerminalPanelOptions options = {});
+
+        void setTerminalStyle(TerminalStyle style);
 
         void addTerminal(
             const std::vector<std::string> &arguments = {},
@@ -109,14 +135,24 @@ export namespace etabli::edit {
             bool exitReported{false};
         };
 
-        const Theme &theme;
+        static constexpr std::size_t TERMINAL_MAX_TAB_LABEL{48};
+        static constexpr std::size_t TERMINAL_MIN_TAB_LABEL{3};
+        static constexpr float TERMINAL_WHEEL_LINES{1.0f};
+        static constexpr float TERMINAL_DIM_OPACITY{0.65f};
+        static constexpr float TERMINAL_MARK_THICKNESS{0.06f};
+        static constexpr float TERMINAL_MIN_CURSOR_THICKNESS{1.0f};
+        static constexpr float TERMINAL_STRIKE_OFFSET{0.45f};
+
+        TerminalStyle terminalStyle;
         ui::TooltipManager &tooltips;
-        bool externalSession;
+        TerminalPanelOptions options;
+        std::vector<TooltipManager::HoverRegistration> toolbarTooltips;
+        std::vector<TooltipManager::HoverRegistration> tabTooltips;
         std::function<void()> onHiddenOutput;
         std::vector<Terminal> terminals;
         std::size_t current{0};
         std::size_t nextTerminalId{1};
-        std::size_t tabLabelChars{Theme::TERMINAL_MAX_TAB_LABEL};
+        std::size_t tabLabelChars{TERMINAL_MAX_TAB_LABEL};
         bool fittingTabs{false};
         std::shared_ptr<TerminalSession> session;
 
@@ -137,7 +173,10 @@ export namespace etabli::edit {
         bool startScheduled{false};
         bool outputRefreshScheduled{false};
 
-        std::filesystem::path projectDirectory() const;
+        std::filesystem::path workingDirectory(const Terminal &terminal) const;
+        void applyTerminalStyle();
+        void reportStartFailure(TerminalSession &session) const;
+        void clearTooltips(std::vector<TooltipManager::HoverRegistration> &registrations);
 
         static void appendUtf8(
             std::string &text,

@@ -235,6 +235,10 @@ namespace etabli {
             ctx().events.push(OPEN_LOG);
             return;
         }
+        if (id == TERMINAL_TOOL_ID) {
+            ctx().events.push(OPEN_TERMINAL);
+            return;
+        }
         if (id == SCREENSHOT_TOOL_ID) {
             ctx().events.push(OPEN_SCREENSHOT);
             return;

@@ -16,11 +16,11 @@
  * the complete license terms and conditions.
  */
 
-export module etabli.edit.term.emulator;
+export module etabli.term.emulator;
 
 import std;
 
-export namespace etabli::edit {
+export namespace etabli {
 
     struct TerminalColor {
         enum class Kind : std::uint8_t {

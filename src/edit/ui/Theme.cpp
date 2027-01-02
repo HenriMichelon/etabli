@@ -121,45 +121,6 @@ namespace etabli::edit {
         }
     }
 
-    Color Theme::terminalPaletteColor(const std::uint8_t index) const {
-        static constexpr std::array<Color, 16> ansiColors{{
-            {0.0f, 0.0f, 0.0f, 1.0f},
-            {170.0f / 255.0f, 0.0f, 0.0f, 1.0f},
-            {0.0f, 170.0f / 255.0f, 0.0f, 1.0f},
-            {170.0f / 255.0f, 85.0f / 255.0f, 0.0f, 1.0f},
-            {0.0f, 0.0f, 170.0f / 255.0f, 1.0f},
-            {170.0f / 255.0f, 0.0f, 170.0f / 255.0f, 1.0f},
-            {0.0f, 170.0f / 255.0f, 170.0f / 255.0f, 1.0f},
-            {170.0f / 255.0f, 170.0f / 255.0f, 170.0f / 255.0f, 1.0f},
-            {85.0f / 255.0f, 85.0f / 255.0f, 85.0f / 255.0f, 1.0f},
-            {1.0f, 85.0f / 255.0f, 85.0f / 255.0f, 1.0f},
-            {85.0f / 255.0f, 1.0f, 85.0f / 255.0f, 1.0f},
-            {1.0f, 1.0f, 85.0f / 255.0f, 1.0f},
-            {85.0f / 255.0f, 85.0f / 255.0f, 1.0f, 1.0f},
-            {1.0f, 85.0f / 255.0f, 1.0f, 1.0f},
-            {85.0f / 255.0f, 1.0f, 1.0f, 1.0f},
-            {1.0f, 1.0f, 1.0f, 1.0f},
-        }};
-        if (index < ansiColors.size()) {
-            return ThemeDocument::srgbToLinear(ansiColors[index]);
-        }
-        if (index < 232) {
-            constexpr std::uint8_t levels[]{0, 95, 135, 175, 215, 255};
-            const auto value = index - 16;
-            return terminalRgbColor(levels[value / 36], levels[(value / 6) % 6], levels[value % 6]);
-        }
-        const auto gray = static_cast<std::uint8_t>(8 + (index - 232) * 10);
-        return terminalRgbColor(gray, gray, gray);
-    }
-
-    Color Theme::terminalRgbColor(
-        const std::uint8_t red,
-        const std::uint8_t green,
-        const std::uint8_t blue) const {
-        constexpr float scale{1.0f / 255.0f};
-        return ThemeDocument::srgbToLinear({red * scale, green * scale, blue * scale, 1.0f});
-    }
-
     std::vector<ui::ThemeInfo> Theme::availableThemes() {
         auto themes = ThemeDocument::available();
         std::erase_if(themes, [](const auto &theme) { return theme.id == "default"; });

@@ -216,6 +216,7 @@ export namespace etabli::theme {
         std::string getGlyphResource() const;
         std::string getTitleActionButtonResource() const;
         std::string getTitleActionIconResource() const;
+        Size getTerminalWindowInitialSize() const { return {32 * getSettingsFieldHeight(), 20 * getSettingsFieldHeight()}; }
         Size getLogWindowInitialSize() const { return {28 * getSettingsFieldHeight(), 16 * getSettingsFieldHeight()}; }
         std::string_view getLogTokenColor(TokenType type) const {
             const auto background = floatingWindowBackground ? floatingWindowBackground : categoryFrameBackground;

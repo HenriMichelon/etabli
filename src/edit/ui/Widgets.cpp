@@ -19,7 +19,14 @@
 module etabli.edit.ui.widgets;
 
 import std;
+import etabli.context;
 import etabli.edit.events;
+import etabli.edit.keymap;
+import etabli.edit.sources.editor_font;
+import etabli.event_manager;
+import etabli.log;
+import etabli.native_window;
+import etabli.signal_manager;
 import etabli.ui.icon;
 import etabli.edit.ui.theme;
 import etabli.renderers.vector_2d;
@@ -30,6 +37,9 @@ import etabli.ui.drop_down_list;
 import etabli.ui.icon_svg;
 import etabli.ui.panel;
 import etabli.ui.tab_container;
+import etabli.ui.terminal_panel;
+import etabli.ui.tooltip;
+import etabli.window_event;
 import etabli.ui.text;
 
 import etabli.utils;
@@ -112,4 +122,54 @@ namespace etabli::edit {
         addIcon(*button, iconName);
         return button;
     }
+    std::shared_ptr<ui::TerminalPanel> Widgets::createTerminalPanel(
+        ui::TooltipManager &tooltips,
+        const bool externalSession) const {
+        const auto terminalStyle = [](const Theme &appearance) {
+            return ui::TerminalStyle{
+                .font = loadEditorFont(),
+                .fontScale = appearance.TERMINAL_FONT_SCALE,
+                .tabPadding = appearance.COMPACT_PADDING,
+                .background = appearance.TERMINAL_BACKGROUND_COLOR,
+                .foreground = appearance.TERMINAL_FOREGROUND_COLOR,
+                .cursor = appearance.TERMINAL_CURSOR_COLOR,
+                .selection = appearance.TERMINAL_SELECTION_COLOR,
+            };
+        };
+        auto panel = std::make_shared<ui::TerminalPanel>(
+            terminalStyle(theme),
+            tooltips,
+            ui::TerminalPanelOptions{
+                .createToolbar = [widgets = *this](ui::Widget &parent) { return widgets.addPanelToolbar(parent); },
+                .createIconButton =
+                    [widgets = *this](const std::string &name) { return widgets.createIconButton(name); },
+                .getWorkingDirectory =
+                    [](const ui::Widget &terminal) {
+                        std::filesystem::path directory;
+                        ctx().signals.fire(QUERY_PROJECT_DIRECTORY, {terminal.getNativeWindow().id, directory});
+                        return directory;
+                    },
+                .tabNavigationStep =
+                    [](const Key &input) {
+                        switch (Keymap::match(ShortcutContext::TAB_NAVIGATION, input)) {
+                        case ShortcutCommand::PREVIOUS_TAB:
+                            return -1;
+                        case ShortcutCommand::NEXT_TAB:
+                            return 1;
+                        default:
+                            return 0;
+                        }
+                    },
+                .onStartFailed =
+                    [](const ui::Widget &terminal, const std::string &message) {
+                        ctx().events.pushFrom(terminal.getNativeWindow().id, LOG_MESSAGE, {LogLevel::ERROR, message});
+                    },
+                .externalSession = externalSession,
+            });
+        panel->subscribe(APPEARANCE_CHANGED, [terminal = panel.get(), terminalStyle](const auto &event) {
+            terminal->setTerminalStyle(terminalStyle(event.payload));
+        });
+        return panel;
+    }
+
 }

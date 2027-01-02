@@ -25,8 +25,8 @@ import etabli.edit.project_preferences;
 import etabli.edit.sources.debug_actions;
 import etabli.edit.sources.debug_session;
 import etabli.edit.sources.lsp_types;
-import etabli.edit.term.session;
-import etabli.edit.ui.panel.terminal;
+import etabli.term.session;
+import etabli.ui.terminal_panel;
 import etabli.edit.ui.theme;
 import etabli.edit.ui.widgets;
 import etabli.event_manager;
@@ -152,7 +152,7 @@ namespace etabli::edit {
 
         outputList = std::make_shared<ListBox>();
         addTab("logs", "debug_output", outputList);
-        terminal = std::make_shared<TerminalPanel>(theme, tooltips, true);
+        terminal = widgets.createTerminalPanel(tooltips, true);
         addTab("terminal", "debug_console", terminal);
 
         const auto breakpointPage = std::make_shared<Widget>();

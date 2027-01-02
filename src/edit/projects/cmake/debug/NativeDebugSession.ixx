@@ -23,7 +23,7 @@ import etabli.process_options;
 import etabli.edit.launch_output_directory;
 import etabli.edit.projects.cmake.debug.debugger;
 import etabli.edit.sources.debug_session;
-import etabli.edit.term.session;
+import etabli.term.session;
 
 export namespace etabli::edit {
     class NativeDebugSession final : public DebugSession {

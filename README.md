@@ -28,6 +28,7 @@ The UI uses GPU-accelerated 2D vector rendering with analytic signed distance fi
 | --- | --- |
 | Desktop | `Super+Tab` Show desktop, `Print Screen` or `Super+Shift+S` Take screenshot |
 | Integrated windows | `Alt+F4` Close the active window or open the logout dialog on an empty desktop |
+| Terminal | `Ctrl+Shift+T` Open a terminal tab, `Ctrl+Shift+C` / `Ctrl+Shift+V` Copy / paste, `Ctrl+Page Up` / `Ctrl+Page Down` Switch terminal tabs, `Shift+Page Up` / `Shift+Page Down` Scroll, `Ctrl+Enter` Restart a stopped session |
 | Windows shell and Wayland sessions | `Super+L` Lock the session, `Alt+Tab` Cycle forwards, `Alt+Shift+Tab` Cycle backwards, `Alt+F4` Close, `Alt+F9` Minimize, `Alt+F10` Toggle maximize, `Alt+F11` Toggle fullscreen, `Alt` + left-button drag Move a window, `Alt` + right-button drag Resize a window from the corner nearest the starting point , `Ctrl+Alt+←` / `Ctrl+Alt+→` Snap or restore window |
 | Applications | `Enter` Launch selected app |
 | File browsing | `F5` Refresh, `Ctrl+H` Toggle hidden files, `Alt+←` or `Backspace` Back, `Alt+→` Forward, `Alt+↑` Parent folder,  `Ctrl` + mouse wheel Zoom in or out  |

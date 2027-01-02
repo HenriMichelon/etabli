@@ -22,7 +22,7 @@ import std;
 import etabli.edit.project_preferences;
 import etabli.edit.sources.debug_actions;
 import etabli.edit.sources.debug_session;
-import etabli.edit.ui.panel.terminal;
+import etabli.ui.terminal_panel;
 import etabli.edit.ui.theme;
 import etabli.timer;
 import etabli.ui.button;
@@ -93,7 +93,7 @@ export namespace etabli::edit {
         bool variablesDirty{true};
         std::shared_ptr<ui::ListBox> breakpointList;
         std::shared_ptr<ui::ListBox> outputList;
-        std::shared_ptr<TerminalPanel> terminal;
+        std::shared_ptr<ui::TerminalPanel> terminal;
         bool outputLineComplete{true};
         bool breakpointKeyPressed{};
         bool projectActive{};
