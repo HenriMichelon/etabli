@@ -1,10 +1,13 @@
 module etabli.app.theme_preferences;
 
 import std;
+import etabli.resources.cursor_images;
 import etabli.app.theme;
 import etabli.common_preferences;
 import etabli.log;
 import etabli.ui.theme_document;
+import etabli.ui.icon_theme;
+import etabli.utils;
 
 namespace etabli::theme {
     std::vector<ui::ThemeInfo> availableThemes() {
@@ -38,6 +41,60 @@ namespace etabli::theme {
             return true;
         } catch (const std::exception &error) {
             Log::warning("Could not save Établi theme: ", error.what());
+            return false;
+        }
+    }
+
+    std::vector<ui::IconThemeInfo> availableIconThemes(std::string_view themeId) {
+        auto themes = ui::IconTheme::available(getResourceDirectory() / "icons");
+        std::erase_if(themes, [themeId](const ui::IconThemeInfo &info) {
+            try {
+                const Theme theme{themeId, info.id};
+                return false;
+            } catch (const std::exception &) {
+                return true;
+            }
+        });
+        return themes;
+    }
+
+    Theme loadPreferredAppearance() {
+        const auto themeId = loadPreferredTheme();
+        const CommonPreferences preferences;
+        std::string cursorTheme;
+        try {
+            cursorTheme = preferences.getEtabliCursorTheme();
+            if (!cursorTheme.empty() && !isCursorSetAvailable(cursorTheme)) {
+                Log::warning("Établi cursor theme is unavailable: ", cursorTheme);
+                cursorTheme.clear();
+            }
+        } catch (const std::exception &error) {
+            Log::warning("Could not load Établi cursor theme: ", error.what());
+        }
+        try {
+            return {themeId, preferences.getEtabliIconTheme(), cursorTheme};
+        } catch (const std::exception &error) {
+            Log::warning("Could not load Établi icon theme: ", error.what());
+        }
+        return {themeId, {}, cursorTheme};
+    }
+
+    bool savePreferredIconTheme(const std::string &id) {
+        try {
+            CommonPreferences{}.setEtabliIconTheme(id);
+            return true;
+        } catch (const std::exception &error) {
+            Log::warning("Could not save Établi icon theme: ", error.what());
+            return false;
+        }
+    }
+
+    bool savePreferredCursorTheme(const std::string &id) {
+        try {
+            CommonPreferences{}.setEtabliCursorTheme(id);
+            return true;
+        } catch (const std::exception &error) {
+            Log::warning("Could not save Établi cursor theme: ", error.what());
             return false;
         }
     }

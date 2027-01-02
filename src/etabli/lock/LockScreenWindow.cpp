@@ -42,7 +42,7 @@ namespace etabli {
                        VECTOR_2D_SCREEN_SIZE,
                        VECTOR_2D_SCREEN_SIZE},
                   .resizable = false},
-              appearance.createLockScreenWindowStyle(getResourceDirectory() / "icons"),
+              appearance.createLockScreenWindowStyle(),
               appearance.getLockScreenLayout().padding},
           appearance{appearance},
           french{french},
@@ -60,7 +60,7 @@ namespace etabli {
         header->setPadding(layout.spacing);
         icon = header->create<ui::IconSVG>(
             ui::Alignment::LEFTCENTER,
-            (getResourceDirectory() / "icons" / "etabli-lock.svg").string(),
+            appearance.iconPath("etabli-lock.svg").string(),
             appearance.getIconStrokeWidth());
         icon->setSize(layout.iconSide / outputAspect, layout.iconSide);
         iconGap = header->create<ui::Panel>(ui::Alignment::LEFTCENTER);

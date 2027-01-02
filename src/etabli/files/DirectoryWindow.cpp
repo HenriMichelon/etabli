@@ -13,6 +13,7 @@ import std;
 import etabli.app.thumbnail_cache;
 import etabli.resources.thumbnail_image;
 import etabli.app.desktop_shortcut;
+import etabli.app.folder_icons;
 import etabli.ui.directory_views;
 import etabli.app.keymap;
 import etabli.app.workbench_window;
@@ -120,7 +121,7 @@ namespace etabli {
             const auto icon = button->create<ui::IconSVG>(
                 iconResource,
                 ui::Alignment::CENTER,
-                (getResourceDirectory() / "icons" / glyph).string(),
+                appearance.iconPath(glyph).string(),
                 appearance.getIconStrokeWidth());
             icon->setScale(appearance.getIconScale());
             subscribe(ui::UIEvent::OnClick, button->id, [action](const auto &) { action(); });
@@ -607,16 +608,15 @@ namespace etabli {
                 return createCell(row, column);
             });
         } else {
-            const auto icons = getResourceDirectory() / "icons";
             std::vector<ui::IconGridItem> items;
             items.reserve(entries.size());
             for (const auto &entry : entries) {
                 const auto glyph = isVolumeList() ? "etabli-disk.svg"
-                                   : entry.folder ? "etabli-folder.svg"
+                                   : entry.folder ? getFolderIcon(entry.path)
                                                   : "etabli-file.svg";
                 ui::IconGridItem item{
                     fileDisplayName(isVolumeList() ? entry.path : entry.path.filename()),
-                    (icons / glyph).string(),
+                    appearance.iconPath(glyph).string(),
                     entry.path,
                     entry.folder,
                 };

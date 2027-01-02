@@ -1,6 +1,7 @@
 export module etabli.ui.floating_window;
 
 import std;
+import etabli.ui.icon_theme;
 import etabli.event_manager;
 import etabli.geometry_2d;
 import etabli.resources.svg;
@@ -62,7 +63,7 @@ export namespace etabli::ui {
     };
 
     struct FloatingWindowTitleActions {
-        std::filesystem::path iconDirectory;
+        std::shared_ptr<const IconTheme> iconTheme;
         std::string buttonResource;
         std::string iconResource;
         std::string preferencesLabel;

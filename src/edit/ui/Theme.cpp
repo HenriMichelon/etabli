@@ -7,6 +7,7 @@ import etabli.edit.sources.syntax;
 import etabli.geometry_2d;
 import etabli.json;
 import etabli.ui.theme_document;
+import etabli.ui.icon_theme;
 
 namespace etabli::edit {
     namespace {
@@ -149,15 +150,21 @@ namespace etabli::edit {
 
     std::shared_ptr<ui::Style> Theme::loadUiStyle() { return activeTheme().createStyle(); }
 
-    std::string Theme::iconFile(const std::string &name) {
-        const auto role = std::filesystem::path{name}.stem().string();
+    std::filesystem::path Theme::iconPath(const std::string &name) {
+        const auto &theme = activeTheme();
+        const auto &icons = theme.getIconTheme();
+        const auto path = std::filesystem::path{name};
+        if (path.extension() == ".png") {
+            return icons->resolve(path);
+        }
+        const auto role = path.stem().string();
         if (role == "x") {
-            return activeTheme().icon("edit", "close");
+            return icons->resolve(theme.icon("edit", "close"));
         }
         try {
-            return activeTheme().icon("edit", role);
+            return icons->resolve(theme.icon("edit", role));
         } catch (const std::runtime_error &) {
-            return name.ends_with(".svg") ? name : name + ".svg";
+            return icons->resolve(name.ends_with(".svg") ? name : name + ".svg");
         }
     }
 

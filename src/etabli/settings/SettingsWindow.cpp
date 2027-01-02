@@ -22,7 +22,7 @@ namespace etabli {
                   .minimumWidth = appearance.getLayout().categoryMinimumSize.width +
                                   2 * appearance.getFormWindowPadding(),
                   .minimumHeight = minimumHeight + 2 * appearance.getFormWindowPadding()},
-              appearance.createWorkbenchWindowStyle(getResourceDirectory() / "icons"),
+              appearance.createWorkbenchWindowStyle(),
               appearance.getFormWindowPadding()},
           appearance{appearance} {
         setDefaultKeyboardCloseEnabled(false);

@@ -21,7 +21,6 @@ namespace etabli {
 
     void LogoutBarItem::onAttach() {
         setDrawBackground(false);
-        const auto icons = getResourceDirectory() / "icons";
 
         for (const auto &entry : sessionActionAppearance) {
             if (!actions.test(static_cast<std::size_t>(entry.action))) {
@@ -34,7 +33,7 @@ namespace etabli {
                 ui::DesktopIcon::Presentation::ICON_ONLY);
             icon->setName(_T(entry.label));
             icon->setSecondaryActivationEnabled(true);
-            icon->setContent({}, (icons / entry.icon).string());
+            icon->setContent({}, appearance.iconPath(entry.icon).string());
             subscribe(ui::DesktopIcon::ACTIVATED, icon->id, [action = entry.action](const auto &) {
                 ctx().events.push(REQUEST_SESSION_ACTION, action);
             });

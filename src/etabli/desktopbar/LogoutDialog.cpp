@@ -135,7 +135,6 @@ namespace etabli {
         grid->setSize(getActionRowWidth(std::min(columnCount, entries.size()), aspect), getActionGridHeight(aspect));
         const auto buttonResource = std::format("width={};height={}", side / aspect, side);
         const auto iconResource = std::format("width={};height={}", iconSize / aspect, iconSize);
-        const auto icons = getResourceDirectory() / "icons";
 
         for (std::size_t first = 0; first < entries.size(); first += columnCount) {
             const auto count = std::min(columnCount, entries.size() - first);
@@ -152,7 +151,7 @@ namespace etabli {
                     ui::DesktopIcon::Presentation::BUTTON);
                 button->setContent(
                     _T(entry.label),
-                    (icons / entry.icon).string(),
+                    appearance.iconPath(entry.icon).string(),
                     iconResource,
                     appearance.getLogoutActionLabelScale(),
                     spacing);

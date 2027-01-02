@@ -159,7 +159,6 @@ namespace etabli {
 
     void SettingsHomeWindow::showEntries(int32 selection) {
         const auto shortcuts = getShortcuts();
-        const auto directory = getResourceDirectory() / "icons";
         visibleEntries.clear();
         std::vector<ui::IconGridItem> items;
         for (int32 index = 0; index < static_cast<int32>(shortcuts.size()); ++index) {
@@ -170,7 +169,7 @@ namespace etabli {
 #endif
             if (matchesNameFilter(shortcuts[index].label)) {
                 visibleEntries.push_back(index);
-                items.push_back({shortcuts[index].label, (directory / shortcuts[index].icon).string(), index});
+                items.push_back({shortcuts[index].label, appearance.iconPath(shortcuts[index].icon).string(), index});
             }
         }
 

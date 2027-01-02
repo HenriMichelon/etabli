@@ -149,7 +149,17 @@ namespace etabli::theme {
         }
     }
 
-    Theme::Theme(std::string_view id) : document{ui::ThemeDocument::load(id)} {
+    Theme::Theme(
+        std::string_view id,
+        std::string_view iconThemeId,
+        std::string_view cursorThemeId)
+        : id{id},
+          iconThemeId{iconThemeId},
+          cursorThemeId{cursorThemeId},
+          document{ui::ThemeDocument::load(
+              id,
+              iconThemeId,
+              cursorThemeId)} {
         const auto root = document.getRoot();
         const auto etabli = root["etabli"];
         layout = readLayout(etabli["layout"], document);
@@ -201,13 +211,12 @@ namespace etabli::theme {
         return ui::ThemeDocument::readColor(colors["textError"]);
     }
 
-    ui::FloatingWindowStyle Theme::createLockScreenWindowStyle(const std::filesystem::path &iconDirectory) const {
-        return createUnscrollableWorkbenchWindowStyle(iconDirectory);
+    ui::FloatingWindowStyle Theme::createLockScreenWindowStyle() const {
+        return createUnscrollableWorkbenchWindowStyle();
     }
 
-    ui::FloatingWindowStyle Theme::createUnscrollableWorkbenchWindowStyle(
-        const std::filesystem::path &iconDirectory) const {
-        auto style = createWorkbenchWindowStyle(iconDirectory);
+    ui::FloatingWindowStyle Theme::createUnscrollableWorkbenchWindowStyle() const {
+        auto style = createWorkbenchWindowStyle();
         style.scrollStyle.reset();
         style.sideRailResource.clear();
         return style;
@@ -343,7 +352,5 @@ namespace etabli::theme {
         return widths.type + widths.size + widths.date + layout.statusBarHeight * 3.0f + layout.categoryScrollWidth;
     }
 
-    ui::FloatingWindowStyle Theme::createWorkbenchWindowStyle(const std::filesystem::path &iconDirectory) const {
-        return document.createWorkbenchWindowStyle(iconDirectory);
-    }
+    ui::FloatingWindowStyle Theme::createWorkbenchWindowStyle() const { return document.createWorkbenchWindowStyle(); }
 }

@@ -51,7 +51,7 @@ namespace etabli {
         }
 
         ui::FloatingWindowStyle screenshotStyle(const theme::Theme &appearance) {
-            auto style = appearance.createWorkbenchWindowStyle(getResourceDirectory() / "icons");
+            auto style = appearance.createWorkbenchWindowStyle();
             style.scrollStyle.reset();
             style.sideRailResource.clear();
             return style;
@@ -139,6 +139,8 @@ namespace etabli {
                     *this,
                     {.cancelLabel = _T("etabli_trash_cancel"),
                      .saveLabel = title,
+                     .iconThemeId = appearance.getIconThemeId(),
+                     .cursorThemeId = appearance.getCursorThemeId(),
                      .viewPreferences = EtabliPreferences{}.getFileChooserStore(),
                      .openOnDoubleClick = [] { return EtabliPreferences{}.getOpenOnDoubleClick(); }},
                     [owner = weak_from_this(), status](const std::string &path) {

@@ -24,7 +24,7 @@ export namespace etabli::edit {
         static constexpr float SETTINGS_PADDING{8.0f};
         static std::vector<ui::ThemeInfo> availableThemes();
         static std::shared_ptr<ui::Style> loadUiStyle();
-        static std::string iconFile(const std::string &name);
+        static std::filesystem::path iconPath(const std::string &name);
         static constexpr float MAIN_TOOLBAR_HEIGHT{38.0f};
         static constexpr float MAIN_TOOLBAR_ICON_SIZE{32.0f};
         static constexpr float DEBUG_POLL_INTERVAL{0.05f};

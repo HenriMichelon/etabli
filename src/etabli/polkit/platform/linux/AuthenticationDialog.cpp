@@ -35,7 +35,7 @@ namespace etabli {
                        appearance.getAuthenticationDialogSize().height},
                   .workspace = workspace,
                   .resizable = false},
-              appearance.createUnscrollableWorkbenchWindowStyle(getResourceDirectory() / "icons"),
+              appearance.createUnscrollableWorkbenchWindowStyle(),
               appearance.getFormWindowPadding()},
           agent{agent},
           view{request},

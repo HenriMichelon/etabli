@@ -23,5 +23,23 @@ namespace etabli {
         store.update([&](const JsonValue &root) { root.set("theme", theme); });
     }
 
+    std::string CommonPreferences::getEtabliIconTheme() const {
+        const auto document = store.load();
+        return document.getRoot().getString("etabliIconTheme", "");
+    }
+
+    void CommonPreferences::setEtabliIconTheme(const std::string &theme) const {
+        store.update([&](const JsonValue &root) { root.set("etabliIconTheme", theme); });
+    }
+
+    std::string CommonPreferences::getEtabliCursorTheme() const {
+        const auto document = store.load();
+        return document.getRoot().getString("etabliCursorTheme", "");
+    }
+
+    void CommonPreferences::setEtabliCursorTheme(const std::string &theme) const {
+        store.update([&](const JsonValue &root) { root.set("etabliCursorTheme", theme); });
+    }
+
     std::filesystem::path CommonPreferences::getPath() const { return store.getPath(); }
 }

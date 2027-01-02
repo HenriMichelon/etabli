@@ -50,7 +50,6 @@ namespace etabli {
                 ctx().events.push(SAVE_EXTERNAL_SESSION_CHANGED, checked);
             }
         });
-        const auto iconDirectory = getResourceDirectory() / "icons";
         for (const auto &entry : sessionActionAppearance) {
             const auto index = static_cast<std::size_t>(entry.action);
             const auto row = createFormRow(appearance.getSettingsFieldHeight());
@@ -59,7 +58,7 @@ namespace etabli {
             const auto icon = row->create<ui::IconSVG>(
                 appearance.getQuitIconResource(),
                 ui::Alignment::LEFTCENTER,
-                (iconDirectory / entry.icon).string(),
+                appearance.iconPath(entry.icon).string(),
                 0.0f);
             icon->setScale(appearance.getIconScale());
             row->create<ui::Text>(ui::Alignment::LEFTCENTER, _T(entry.label));

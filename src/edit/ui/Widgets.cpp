@@ -45,7 +45,7 @@ namespace etabli::edit {
         const auto icon = std::make_shared<ui::IconSVG>();
         icon->setSize(ICON_SIZE, ICON_SIZE);
         const auto applyIcon = [widget = icon.get(), iconName](const Theme &appearance) {
-            const auto path = (getResourceDirectory() / "icons" / Theme::iconFile(iconName)).generic_u8string();
+            const auto path = Theme::iconPath(iconName).generic_u8string();
             widget->setSVG(std::string{path.begin(), path.end()}, appearance.ICON_STROKE_WIDTH);
             widget->setScale(appearance.ICON_SCALE);
         };

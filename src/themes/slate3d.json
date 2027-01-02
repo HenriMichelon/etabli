@@ -1,5 +1,6 @@
 {
     "name": "Slate 3D",
+    "iconTheme": "etabli",
     "cursorSet": "slate",
     "style": "3D",
     "colors": {
@@ -28,10 +29,6 @@
     "fonts": {
         "interfaceScale": 0.7,
         "sdfEdgeWidth": 1.0
-    },
-    "icons": {
-        "close": "x.svg",
-        "quit": "etabli-quit.svg"
     },
     "edit": {
         "sourceEditor": {
@@ -69,52 +66,6 @@
             "terminalScale": 0.7,
             "sourceEditorScale": 0.7,
             "mainPanelScale": 0.56
-        },
-        "icons": {
-            "arrow-down": "arrow-down.svg",
-            "arrow-left": "arrow-left.svg",
-            "arrow-right": "arrow-right.svg",
-            "arrow-up": "arrow-up.svg",
-            "bolt": "bolt.svg",
-            "broom": "broom.svg",
-            "bug": "bug.svg",
-            "cmake": "cmake.svg",
-            "cog-pencil": "cog-pencil.svg",
-            "cog": "cog.svg",
-            "collapse-all": "collapse-all.svg",
-            "copy": "copy.svg",
-            "dependencies": "dependencies.svg",
-            "docker": "docker.svg",
-            "dot": "dot.svg",
-            "expand-all": "expand-all.svg",
-            "eye": "eye.svg",
-            "flutter": "flutter.svg",
-            "folder": "folder.svg",
-            "funnel": "funnel.svg",
-            "git-commit-horizontal": "git-commit-horizontal.svg",
-            "golang": "golang.svg",
-            "hammer": "hammer.svg",
-            "list-checks": "list-checks.svg",
-            "logs": "logs.svg",
-            "pause": "pause.svg",
-            "play": "play.svg",
-            "plus": "plus.svg",
-            "project": "project.svg",
-            "refresh": "refresh.svg",
-            "save": "save.svg",
-            "search-files": "search-files.svg",
-            "search-symbols": "search-symbols.svg",
-            "search-text": "search-text.svg",
-            "sort": "sort.svg",
-            "square": "square.svg",
-            "step-into": "step-into.svg",
-            "step-out": "step-out.svg",
-            "step-over": "step-over.svg",
-            "symbol-tree": "symbol-tree.svg",
-            "tag": "tag.svg",
-            "terminal": "terminal.svg",
-            "trash": "trash.svg",
-            "undo": "undo.svg"
         }
     },
     "etabli": {
@@ -145,9 +96,6 @@
             "categoryScrollTrack": "LOWERED",
             "categoryScrollThumb": "RAISED",
             "categoryGrip": "RAISED"
-        },
-        "icons": {
-            "categoryGripIcon": "etabli-resize.svg"
         },
         "colors": {
             "floatingWindowBackground": [0.2745, 0.3216, 0.3804, 1.0]

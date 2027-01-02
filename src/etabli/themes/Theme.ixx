@@ -10,6 +10,7 @@ import etabli.resources.font;
 import etabli.ui.core;
 import etabli.ui.floating_window;
 import etabli.ui.theme_document;
+import etabli.ui.icon_theme;
 
 export namespace etabli::theme {
     inline constexpr float DIRECTORY_DRAG_THRESHOLD = 6.0f;
@@ -81,7 +82,13 @@ export namespace etabli::theme {
         static constexpr float MAX_ICON_ZOOM_PERCENT = 200.0f;
         static constexpr float ICON_ZOOM_STEP_PERCENT = 5.0f;
 
-        Theme(std::string_view id);
+        Theme(
+            std::string_view id,
+            std::string_view iconThemeId = {},
+            std::string_view cursorThemeId = {});
+        const std::string &getId() const { return id; }
+        const std::string &getIconThemeId() const { return iconThemeId; }
+        const std::string &getCursorThemeId() const { return cursorThemeId; }
 
         const char *getSettingsIcon() const { return "etabli-settings.svg"; }
         const char *getDesktopBarSettingsIcon() const { return "etabli-desktop-bar.svg"; }
@@ -92,7 +99,7 @@ export namespace etabli::theme {
         LockScreenLayout getLockScreenLayout() const;
         std::string getLockScreenHeaderResource() const;
         std::optional<Color> getLockScreenErrorColor() const;
-        ui::FloatingWindowStyle createLockScreenWindowStyle(const std::filesystem::path &iconDirectory) const;
+        ui::FloatingWindowStyle createLockScreenWindowStyle() const;
         float getIdleSettingsLabelWidth() const { return 11 * getSettingsFieldHeight(); }
         float getIdleSettingsMinimumWidth() const { return getIdleSettingsLabelWidth() + 6 * getSettingsFieldHeight(); }
         float getIdleSettingsMinimumHeight(std::size_t rows) const {
@@ -198,11 +205,17 @@ export namespace etabli::theme {
         ui::DirectoryColumnStyle createDirectoryColumnStyle() const;
         DirectoryColumnWidths getDirectoryColumnWidths() const;
         float getDirectoryMinimumWidth() const;
-        ui::FloatingWindowStyle createWorkbenchWindowStyle(const std::filesystem::path &iconDirectory) const;
-        ui::FloatingWindowStyle createUnscrollableWorkbenchWindowStyle(
-            const std::filesystem::path &iconDirectory) const;
+        ui::FloatingWindowStyle createWorkbenchWindowStyle() const;
+        ui::FloatingWindowStyle createUnscrollableWorkbenchWindowStyle() const;
+        const std::shared_ptr<const ui::IconTheme> &getIconTheme() const { return document.getIconTheme(); }
+        std::filesystem::path iconPath(const std::filesystem::path &name) const {
+            return getIconTheme()->resolve(name);
+        }
 
     private:
+        std::string id;
+        std::string iconThemeId;
+        std::string cursorThemeId;
         ui::ThemeDocument document;
         mutable std::shared_ptr<Font> listFont;
         ThemeLayout layout{};

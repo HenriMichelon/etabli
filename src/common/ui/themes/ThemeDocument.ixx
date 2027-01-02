@@ -5,6 +5,7 @@ import etabli.geometry_2d;
 import etabli.json;
 import etabli.ui.core;
 import etabli.ui.floating_window;
+import etabli.ui.icon_theme;
 
 export namespace etabli::ui {
     struct ThemeInfo {
@@ -14,14 +15,18 @@ export namespace etabli::ui {
 
     class ThemeDocument {
     public:
-        static ThemeDocument load(std::string_view id);
+        static ThemeDocument load(
+            std::string_view id,
+            std::string_view iconThemeId = {},
+            std::string_view cursorSetId = {});
         static std::vector<ThemeInfo> available();
         JsonValue getRoot() const;
         std::shared_ptr<Style> createStyle() const;
-        FloatingWindowStyle createWorkbenchWindowStyle(const std::filesystem::path &iconDirectory) const;
+        FloatingWindowStyle createWorkbenchWindowStyle() const;
         float size(const std::string &key) const;
         float fontScale() const;
         std::optional<float> fontSdfThreshold(const std::string &key) const;
+        const std::shared_ptr<const IconTheme> &getIconTheme() const { return iconTheme; }
         std::string icon(
             const std::string &application,
             const std::string &role) const;
@@ -33,7 +38,13 @@ export namespace etabli::ui {
 
     private:
         JsonDocument document;
+        std::string cursorSet;
 
-        ThemeDocument(JsonDocument document);
+        std::shared_ptr<const IconTheme> iconTheme;
+
+        ThemeDocument(
+            JsonDocument document,
+            std::shared_ptr<const IconTheme> iconTheme,
+            std::string cursorSet);
     };
 }

@@ -104,6 +104,7 @@ namespace etabli {
             "Video",
             "Development",
             "Education",
+            "HealthFitness",
             "Game",
             "Graphics",
             "Network",

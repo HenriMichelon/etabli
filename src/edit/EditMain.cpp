@@ -4,6 +4,7 @@ import etabli.application_entry;
 import etabli.context;
 import etabli.edit;
 import etabli.edit.events;
+import etabli.edit.ui.theme;
 import etabli.graphics_backend;
 import etabli.locale;
 import etabli.log;
@@ -25,7 +26,7 @@ int etabliMain(
         .backendConfiguration = {.backend = backend},
         .loggingConfiguration = {.loggingMode = etabli::LOGGING_MODE_STDOUT | etabli::LOGGING_MODE_CALLBACK}};
 
-    auto iconPath = etabli::getResourceDirectory() / "icons" / "edit.png";
+    auto iconPath = etabli::edit::Theme::iconPath("edit.png");
 
     const etabli::NativeWindowConfiguration windowConfiguration{
         .title = "Etabli Edit",

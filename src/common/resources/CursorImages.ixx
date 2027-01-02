@@ -31,6 +31,14 @@ export namespace etabli {
 }
 
 namespace etabli {
+    bool isCursorSetId(std::string_view id) {
+        return !id.empty() && std::ranges::all_of(id, [](char c) {
+            return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_';
+        });
+    }
+
+    std::filesystem::path getCursorSetDirectory() { return getResourceDirectory() / "icons" / "cursors"; }
+
     struct CursorDesign {
         const char *file;
         int hotX;
@@ -68,6 +76,25 @@ namespace etabli {
 }
 
 export namespace etabli {
+    bool isCursorSetAvailable(std::string_view id) {
+        std::error_code error;
+        return isCursorSetId(id) && std::filesystem::is_regular_file(getCursorSetDirectory() / id / "arrow.svg", error);
+    }
+
+    std::vector<std::string> getAvailableCursorSets() {
+        std::vector<std::string> sets;
+        std::error_code error;
+        for (std::filesystem::directory_iterator entry{getCursorSetDirectory(), error}, end; entry != end && !error;
+             entry.increment(error)) {
+            const auto id = entry->path().filename().string();
+            if (isCursorSetAvailable(id)) {
+                sets.push_back(id);
+            }
+        }
+        std::ranges::sort(sets);
+        return sets;
+    }
+
     std::shared_ptr<const CursorImage> getCursorImage(
         const std::string &cursorSet,
         MouseCursor cursor,
@@ -75,10 +102,7 @@ export namespace etabli {
         size = std::clamp(size, 1, MAX_CURSOR_SIZE);
         static std::mutex mutex;
         constexpr std::string_view fallback = "etabli3d";
-        const bool validSet = !cursorSet.empty() && std::ranges::all_of(cursorSet, [](char c) {
-            return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_';
-        });
-        const std::string_view name = validSet ? std::string_view{cursorSet} : fallback;
+        const std::string_view name = isCursorSetId(cursorSet) ? std::string_view{cursorSet} : fallback;
         static std::map<std::tuple<std::string, MouseCursor, int>, std::shared_ptr<const CursorImage>> images;
         const std::scoped_lock lock{mutex};
         auto [entry, inserted] = images.try_emplace({std::string{name}, cursor, size});
@@ -88,7 +112,7 @@ export namespace etabli {
 
         const auto design = getCursorDesign(cursor);
         const auto load = [&](std::string_view set) -> std::optional<SVG> {
-            const auto path = (getResourceDirectory() / "icons" / "cursors" / set / design.file).generic_u8string();
+            const auto path = (getCursorSetDirectory() / set / design.file).generic_u8string();
             try {
                 auto svg = SVG::load(std::string{path.begin(), path.end()});
                 if (!svg.getPaints().empty()) {

@@ -56,9 +56,7 @@ namespace etabli::edit {
         toggle->setSize(Widgets::ICON_SIZE, Widgets::ICON_SIZE);
         toggleIcon = toggle->create<ui::IconSVG>(ui::Alignment::FILL);
         const auto updateToggleIcon = [this](const Theme &appearance) {
-            const auto path = (getResourceDirectory() / "icons" /
-                               Theme::iconFile(collapsed ? "arrow-up.svg" : "arrow-down.svg"))
-                                  .generic_u8string();
+            const auto path = Theme::iconPath(collapsed ? "arrow-up.svg" : "arrow-down.svg").generic_u8string();
             toggleIcon->setSVG(std::string{path.begin(), path.end()}, appearance.ICON_STROKE_WIDTH);
             toggleIcon->setScale(appearance.ICON_SCALE);
         };
@@ -203,9 +201,7 @@ namespace etabli::edit {
         if (!collapsed) {
             clearSelectedMarker();
         }
-        const auto path = (getResourceDirectory() / "icons" /
-                           Theme::iconFile(collapsed ? "arrow-up.svg" : "arrow-down.svg"))
-                              .generic_u8string();
+        const auto path = Theme::iconPath(collapsed ? "arrow-up.svg" : "arrow-down.svg").generic_u8string();
         toggleIcon->setSVG(std::string{path.begin(), path.end()}, theme.ICON_STROKE_WIDTH);
     }
 }

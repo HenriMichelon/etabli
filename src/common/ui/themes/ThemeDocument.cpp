@@ -1,7 +1,9 @@
 module etabli.ui.theme_document;
 
 import std;
+import etabli.resources.cursor_images;
 import etabli.ui.icon_svg;
+import etabli.ui.icon_theme;
 import etabli.ui.floating_window;
 import etabli.geometry_2d;
 import etabli.json;
@@ -9,9 +11,18 @@ import etabli.ui.core;
 import etabli.utils;
 
 namespace etabli::ui {
-    ThemeDocument::ThemeDocument(JsonDocument document) : document{std::move(document)} {}
+    ThemeDocument::ThemeDocument(
+        JsonDocument document,
+        std::shared_ptr<const IconTheme> iconTheme,
+        std::string cursorSet)
+        : document{std::move(document)},
+          cursorSet{std::move(cursorSet)},
+          iconTheme{std::move(iconTheme)} {}
 
-    ThemeDocument ThemeDocument::load(std::string_view id) {
+    ThemeDocument ThemeDocument::load(
+        std::string_view id,
+        std::string_view iconThemeId,
+        std::string_view cursorSetId) {
         if (id.empty() || !std::ranges::all_of(id, [](const char c) {
                 return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' ||
                        c == '_';
@@ -27,7 +38,15 @@ namespace etabli::ui {
         if (!document.getRoot().isObject() || document.getRoot().getString("name", "").empty()) {
             throw std::runtime_error(std::format("Invalid theme '{}'", path.string()));
         }
-        return {std::move(document)};
+        const auto configuredIconTheme = document.getRoot()["iconTheme"].getString();
+        auto iconTheme = std::make_shared<const IconTheme>(IconTheme::load(
+            getResourceDirectory() / "icons",
+            iconThemeId.empty() ? std::string_view{configuredIconTheme} : iconThemeId));
+        if (!cursorSetId.empty() && !isCursorSetAvailable(cursorSetId)) {
+            throw std::runtime_error(std::format("Unknown cursor theme '{}'", cursorSetId));
+        }
+        auto cursorSet = cursorSetId.empty() ? document.getRoot().getString("cursorSet", "") : std::string{cursorSetId};
+        return {std::move(document), std::move(iconTheme), std::move(cursorSet)};
     }
 
     std::vector<ThemeInfo> ThemeDocument::available() {
@@ -86,14 +105,7 @@ namespace etabli::ui {
     std::string ThemeDocument::icon(
         const std::string &application,
         const std::string &role) const {
-        const auto root = getRoot();
-        const auto common = root["icons"][role];
-        const auto value = common.isValid() ? common : root[application]["icons"][role];
-        auto name = value.getString();
-        if (!name.ends_with(".svg") || name.contains('\0') || name.find_first_of("/\\:") != std::string::npos) {
-            throw std::runtime_error(std::format("Invalid theme SVG for '{}'", role));
-        }
-        return name;
+        return iconTheme->icon(application, role);
     }
 
     Color ThemeDocument::srgbToLinear(const Color &color) {
@@ -132,7 +144,7 @@ namespace etabli::ui {
     std::shared_ptr<Style> ThemeDocument::createStyle() const {
         const auto root = getRoot();
         auto style = Style::create(root.getString("style", Style::DEFAULT_STYLE));
-        style->setCursorSet(root.getString("cursorSet", ""));
+        style->setCursorSet(cursorSet);
         const auto colors = root["colors"];
         constexpr std::array mapping{
             std::pair{"foreground", "color_foreground_up"},
@@ -170,7 +182,7 @@ namespace etabli::ui {
         return style;
     }
 
-    FloatingWindowStyle ThemeDocument::createWorkbenchWindowStyle(const std::filesystem::path &iconDirectory) const {
+    FloatingWindowStyle ThemeDocument::createWorkbenchWindowStyle() const {
         const auto root = getRoot();
         const auto desktop = root["etabli"];
         const auto layout = desktop["layout"];
@@ -212,8 +224,8 @@ namespace etabli::ui {
                 titleBackground),
             .gripResource = withColor(square(resizeBarHeight) + ";style=RAISED", button ? button : titleBackground),
             .gripIconResource = square(gripIcon),
-            .closeIcon = IconSVG::load((iconDirectory / icon("etabli", "close")).string(), strokeWidth),
-            .gripIcon = IconSVG::load((iconDirectory / icon("etabli", "categoryGripIcon")).string(), strokeWidth),
+            .closeIcon = IconSVG::load(iconTheme->resolve(icon("etabli", "close")).string(), strokeWidth),
+            .gripIcon = IconSVG::load(iconTheme->resolve(icon("etabli", "categoryGripIcon")).string(), strokeWidth),
             .inactiveTitleColor = readColor(desktopColors["inactiveTitleText"]),
             .framePadding = layout.getFloat("categoryFramePadding", 0.0f),
             .titlePadding = titlePadding,

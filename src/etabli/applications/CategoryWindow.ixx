@@ -24,6 +24,7 @@ export namespace etabli {
         .kind = DesktopEntryKind::CATEGORY,
         .id = "categories",
         .label = "etabli_categories",
+        .icon = "etabli-folder-applications.svg",
     };
 
     class CategoryWindow final : public WorkbenchWindow {

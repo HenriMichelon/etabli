@@ -95,7 +95,7 @@ namespace etabli {
             const auto button = row->create<ui::Button>(
                 appearance.getDirectoryButtonResource(),
                 ui::Alignment::RIGHTCENTER);
-            const auto iconPath = getResourceDirectory() / "icons" / (folder ? "etabli-folder.svg" : "etabli-file.svg");
+            const auto iconPath = appearance.iconPath(folder ? "etabli-folder.svg" : "etabli-file.svg");
             const auto glyph = button->create<ui::IconSVG>(
                 appearance.getQuitIconResource(),
                 ui::Alignment::CENTER,
@@ -145,6 +145,8 @@ namespace etabli {
         }
         const ui::OpenFileDialogOptions options{
             .mode = ui::OpenFileDialogMode::INTEGRATED,
+            .iconThemeId = appearance.getIconThemeId(),
+            .cursorThemeId = appearance.getCursorThemeId(),
             .viewPreferences = EtabliPreferences{}.getFileChooserStore(),
             .openOnDoubleClick = [] { return false; },
             .registerDetachedWindow = registerChooserWindow};

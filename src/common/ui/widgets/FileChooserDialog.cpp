@@ -6,6 +6,7 @@ module;
 module etabli.ui.file_chooser_dialog;
 
 import std;
+import etabli.ui.icon_theme;
 import etabli.utils;
 import etabli.common_preferences;
 import etabli.ui.theme_document;
@@ -55,10 +56,12 @@ namespace etabli::ui {
 
     namespace {
 
-        ThemeDocument loadChooserTheme() {
+        ThemeDocument loadChooserTheme(
+            std::string_view iconThemeId,
+            std::string_view cursorThemeId) {
             constexpr auto defaultTheme = "etabli3d";
             try {
-                return ThemeDocument::load(CommonPreferences{}.getTheme());
+                return ThemeDocument::load(CommonPreferences{}.getTheme(), iconThemeId, cursorThemeId);
             } catch (const std::exception &error) {
                 Log::warning("Could not load file chooser theme: ", error.what());
                 return ThemeDocument::load(defaultTheme);
@@ -162,7 +165,7 @@ namespace etabli::ui {
                     },
                 .windowStyle = theme.createStyle(),
                 .interfaceFont = interfaceFont,
-                .iconDirectory = getResourceDirectory() / "icons",
+                .iconTheme = theme.getIconTheme(),
                 .toolbarResource = std::format("height={}", row),
                 .buttonResource = sizeResource(row, row),
                 .navigationIconResource = sizeResource(icon, icon),
@@ -247,9 +250,8 @@ namespace etabli::ui {
             const OpenFileDialogOptions &options,
             const std::string &title,
             FileChooserAction action) {
-            const auto theme = loadChooserTheme();
-            const auto iconDirectory = getResourceDirectory() / "icons";
-            auto frame = theme.createWorkbenchWindowStyle(iconDirectory);
+            const auto theme = loadChooserTheme(options.iconThemeId, options.cursorThemeId);
+            auto frame = theme.createWorkbenchWindowStyle();
             if (!options.resource.empty()) {
                 frame.frameResource += ";" + options.resource;
             }
@@ -410,7 +412,7 @@ namespace etabli::ui {
             const auto &options = *viewOptions;
             setTitleActions(
                 {
-                    .iconDirectory = options.iconDirectory,
+                    .iconTheme = options.iconTheme,
                     .buttonResource = options.actionButtonResource,
                     .iconResource = options.iconResource,
                     .preferencesLabel = options.preferencesLabel,
@@ -638,7 +640,7 @@ namespace etabli::ui {
             const auto glyph = button->create<IconSVG>(
                 resource,
                 Alignment::CENTER,
-                (options.iconDirectory / icon).string(),
+                options.iconTheme->resolve(icon).string(),
                 options.iconStrokeWidth);
             scaleWidth(glyph);
             glyph->setScale(options.iconScale);
@@ -742,7 +744,7 @@ namespace etabli::ui {
             if (!viewState.listView) {
                 icons.push_back({
                     label,
-                    (options.iconDirectory / (entry.folder ? "etabli-folder.svg" : "etabli-file.svg")).string(),
+                    options.iconTheme->resolve(entry.folder ? "etabli-folder.svg" : "etabli-file.svg").string(),
                     entry,
                     entry.folder,
                 });

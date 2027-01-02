@@ -10,6 +10,7 @@ export module etabli.compositor.window_decoration;
 import std;
 import etabli.locale;
 import etabli.common_preferences;
+import etabli.ui.icon_theme;
 import etabli.window_decoration_metrics;
 
 namespace {
@@ -61,15 +62,37 @@ namespace {
         int height = 27;
         double iconStroke = 1.5;
         double fontScale = 0.7;
-        std::filesystem::path icons;
+        std::shared_ptr<const etabli::ui::IconTheme> icons;
         std::string closeIcon = "x.svg";
     };
 
     Appearance loadAppearance(
         json_object *theme,
-        const std::filesystem::path &root) {
+        const std::filesystem::path &root,
+        std::string_view preferredIconTheme) {
         Appearance appearance;
-        appearance.icons = root / "icons";
+        const auto *configuredIconTheme = json_object_get_string(field(theme, "iconTheme"));
+        for (const auto candidate : {
+                 preferredIconTheme,
+                 std::string_view{configuredIconTheme ? configuredIconTheme : "etabli"},
+                 std::string_view{"etabli"},
+             }) {
+            if (candidate.empty()) {
+                continue;
+            }
+            try {
+                auto icons = std::make_shared<const etabli::ui::IconTheme>(
+                    etabli::ui::IconTheme::load(root / "icons", candidate));
+                auto resizeIcon = icons->icon("etabli", "categoryGripIcon");
+                auto closeIcon = icons->icon("etabli", "close");
+                appearance.icons = std::move(icons);
+                appearance.resizeIcon = std::move(resizeIcon);
+                appearance.closeIcon = std::move(closeIcon);
+                break;
+            } catch (const std::exception &) {
+                continue;
+            }
+        }
         if (!theme) {
             return appearance;
         }
@@ -97,9 +120,6 @@ namespace {
         if (const auto *relief = json_object_get_string(field(field(desktop, "chrome"), "categoryGrip"))) {
             appearance.resizeBarRaised = std::string_view{relief} == "RAISED";
         }
-        if (const auto *name = json_object_get_string(field(field(desktop, "icons"), "categoryGripIcon"))) {
-            appearance.resizeIcon = name;
-        }
         auto *button = field(layout, "categoryCloseButtonSize");
         auto *icon = field(layout, "categoryCloseIconSize");
         appearance.metrics.titleButtonSize = length(item(button, 1), appearance.metrics.titleButtonSize);
@@ -110,13 +130,6 @@ namespace {
         if (auto *scale = field(field(theme, "fonts"), "interfaceScale")) {
             appearance.fontScale = json_object_get_double(scale);
         }
-        auto *close = field(field(theme, "icons"), "close");
-        if (!close) {
-            close = field(field(desktop, "icons"), "close");
-        }
-        if (const auto *name = json_object_get_string(close)) {
-            appearance.closeIcon = name;
-        }
         return appearance;
     }
 
@@ -126,6 +139,7 @@ namespace {
         std::optional<std::string> preferenceSource;
         std::optional<std::string> themeSource;
         std::string themeName = "etabli3d";
+        std::string iconThemeName;
         Appearance value;
     };
 
@@ -141,10 +155,15 @@ namespace {
     }
 
     bool refreshAppearance(AppearanceState &state) {
+        bool iconThemeChanged{};
         if (auto source = readFile(state.preferencePath); source != state.preferenceSource) {
             state.preferenceSource = std::move(source);
             try {
-                const auto name = etabli::CommonPreferences{}.getTheme();
+                const etabli::CommonPreferences preferences;
+                const auto name = preferences.getTheme();
+                auto iconTheme = preferences.getEtabliIconTheme();
+                iconThemeChanged = iconTheme != state.iconThemeName;
+                state.iconThemeName = std::move(iconTheme);
                 const bool valid = !name.empty() && std::ranges::all_of(name, [](char character) {
                     return (character >= 'a' && character <= 'z') || (character >= 'A' && character <= 'Z') ||
                            (character >= '0' && character <= '9') || character == '-' || character == '_';
@@ -152,13 +171,15 @@ namespace {
                 state.themeName = valid ? name : "etabli3d";
             } catch (const std::exception &) {
                 state.themeName = "etabli3d";
+                iconThemeChanged = !state.iconThemeName.empty();
+                state.iconThemeName.clear();
             }
         }
         auto source = readFile(state.root / "themes" / (state.themeName + ".json"));
         if (!source && state.themeName != "etabli3d") {
             source = readFile(state.root / "themes/etabli3d.json");
         }
-        if (source == state.themeSource) {
+        if (source == state.themeSource && !iconThemeChanged) {
             return false;
         }
         state.themeSource = std::move(source);
@@ -166,7 +187,7 @@ namespace {
         if (state.themeSource && !json_object_is_type(theme.get(), json_type_object)) {
             return false;
         }
-        state.value = loadAppearance(theme.get(), state.root);
+        state.value = loadAppearance(theme.get(), state.root, state.iconThemeName);
         return true;
     }
 
@@ -184,7 +205,8 @@ namespace {
                 Json theme{fallback ? json_tokener_parse(fallback->c_str()) : nullptr, json_object_put};
                 value.value = loadAppearance(
                     json_object_is_type(theme.get(), json_type_object) ? theme.get() : nullptr,
-                    value.root);
+                    value.root,
+                    value.iconThemeName);
             }
             return value;
         }();
@@ -245,7 +267,16 @@ namespace {
         const RsvgRectangle &viewport,
         bool themeStroke = true) {
         const auto &style = appearance();
-        auto *svg = rsvg_handle_new_from_file((style.icons / icon).c_str(), nullptr);
+        if (!style.icons) {
+            return;
+        }
+        std::filesystem::path path;
+        try {
+            path = style.icons->resolve(icon);
+        } catch (const std::exception &) {
+            return;
+        }
+        auto *svg = rsvg_handle_new_from_file(path.c_str(), nullptr);
         if (!svg) {
             return;
         }
@@ -425,9 +456,9 @@ extern "C" void etabli_draw_resize_bar(
             text = summary;
         } else {
             const auto processId = pid > 0 ? std::to_string(pid) : "-";
-            //const auto virtualMemory = statsAvailable ? formatMemory(virtualBytes) : "-";
+            // const auto virtualMemory = statsAvailable ? formatMemory(virtualBytes) : "-";
             const auto residentMemory = statsAvailable ? formatMemory(residentBytes) : "-";
-            //const auto sharedMemory = sharedAvailable ? formatMemory(sharedBytes) : "-";
+            // const auto sharedMemory = sharedAvailable ? formatMemory(sharedBytes) : "-";
             const auto percent = statsAvailable && cpuPercent >= 0 ? std::format("{:.1f} %", cpuPercent) : "-";
             const auto cpuTime = statsAvailable ? std::format(
                                                       "{:02}:{:02}:{:02}",

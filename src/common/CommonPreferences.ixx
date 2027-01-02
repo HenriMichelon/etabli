@@ -10,6 +10,10 @@ export namespace etabli {
         void setLanguage(const std::string &language) const;
         std::string getTheme() const;
         void setTheme(const std::string &theme) const;
+        std::string getEtabliIconTheme() const;
+        void setEtabliIconTheme(const std::string &theme) const;
+        std::string getEtabliCursorTheme() const;
+        void setEtabliCursorTheme(const std::string &theme) const;
         std::filesystem::path getPath() const;
 
     private:

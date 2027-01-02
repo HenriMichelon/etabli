@@ -39,7 +39,7 @@ namespace etabli {
     void DesktopBar::onAttach() {
         setLayoutDirection(TextDirection::LTR);
         setPadding(appearance.getLayout().statusBarPadding);
-        const auto iconPath = getResourceDirectory() / "icons" / "etabli.svg";
+        const auto iconPath = appearance.iconPath("etabli.svg");
         const auto logo = create<ui::IconSVG>(ui::Alignment::LEFTCENTER, iconPath.string(), 0.0f);
         const auto inset = getPadding() + getVBorder();
         const auto height = std::max(0.0f, appearance.getLayout().statusBarHeight - 2.0f * inset);

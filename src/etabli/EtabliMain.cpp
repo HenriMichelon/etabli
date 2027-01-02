@@ -146,12 +146,11 @@ int etabliMain(
         }
     }
 #endif
-    auto theme = std::make_unique<etabli::theme::Theme>(etabli::theme::loadPreferredTheme());
+    auto theme = std::make_unique<etabli::theme::Theme>(etabli::theme::loadPreferredAppearance());
     etabli::NativeWindowConfiguration configuration{
         .mode = session ? etabli::NativeWindowMode::NORMAL : etabli::NativeWindowMode::FULLSCREEN,
         .system = session ? sessionSystem : etabli::WindowSystem::automatic,
         .swapChainConfiguration = {.format = etabli::getSwapChainFormat(backend)},
-        .iconPath = etabli::getResourceDirectory() / "icons" / "etabli.png",
         .appId = "etabli",
         .stackUiWindows = true,
         .role = session ? etabli::NativeWindowRole::DESKTOP : etabli::NativeWindowRole::TOPLEVEL,
@@ -163,6 +162,7 @@ int etabliMain(
     auto shellRuntimeError = sessionMode == etabli::SessionMode::LOGIN ? startShellAppRuntime() : std::error_code{};
 #endif
     while (true) {
+        configuration.iconPath = theme->iconPath("etabli.png");
         configuration.title = etabli::_T("etabli_title");
         configuration.rendererConfiguration = {};
         if (const auto &color = theme->getDesktopBackground()) {

@@ -21,7 +21,7 @@ import etabli.window_event;
 namespace etabli {
     namespace {
         ui::FloatingWindowStyle selectionStyle(const theme::Theme &appearance) {
-            auto style = appearance.createWorkbenchWindowStyle(getResourceDirectory() / "icons");
+            auto style = appearance.createWorkbenchWindowStyle();
             style.scrollStyle.reset();
             style.sideRailResource.clear();
             return style;

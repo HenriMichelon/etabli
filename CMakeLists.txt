@@ -160,16 +160,18 @@ endfunction()
 set(ETABLI_RESOURCE_FILES)
 set(ETABLI_RESOURCE_DIR "${CMAKE_CURRENT_BINARY_DIR}/etabli")
 set(ETABLI_TOOL_CATALOG "${ETABLI_RESOURCE_DIR}/tool-catalog.json")
+set(ETABLI_FOLDER_ICONS "${ETABLI_RESOURCE_DIR}/folder-icons.json")
 etabli_copy_resource("${ETABLI_SRC_DIR}/applications/tool-catalog.json" "${ETABLI_TOOL_CATALOG}")
+etabli_copy_resource("${ETABLI_SRC_DIR}/folder-icons.json" "${ETABLI_FOLDER_ICONS}")
 set(ETABLI_ICON_SRC_DIR "${CMAKE_CURRENT_SOURCE_DIR}/src/icons")
 set(ETABLI_ICON_DIR "${CMAKE_CURRENT_BINARY_DIR}/icons")
-file(GLOB ETABLI_ICONS
+file(GLOB_RECURSE ETABLI_ICONS
         RELATIVE "${ETABLI_ICON_SRC_DIR}"
         CONFIGURE_DEPENDS
+        "${ETABLI_ICON_SRC_DIR}/*.json"
         "${ETABLI_ICON_SRC_DIR}/*.svg"
-        "${ETABLI_ICON_SRC_DIR}/cursors/*/*.svg"
-        "${ETABLI_ICON_SRC_DIR}/edit.png"
-        "${ETABLI_ICON_SRC_DIR}/etabli.png")
+        "${ETABLI_ICON_SRC_DIR}/*.png"
+        "${ETABLI_ICON_SRC_DIR}/*.ico")
 foreach(ETABLI_ICON IN LISTS ETABLI_ICONS)
     etabli_copy_resource("${ETABLI_ICON_SRC_DIR}/${ETABLI_ICON}" "${ETABLI_ICON_DIR}/${ETABLI_ICON}")
 endforeach()
@@ -215,7 +217,7 @@ function(etabli_add_application target source_dir resource_file)
     if(WIN32)
         set_source_files_properties("${source_dir}/${resource_file}" PROPERTIES
                 INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/src"
-                OBJECT_DEPENDS "${ETABLI_ICON_SRC_DIR}/${target}.ico")
+                OBJECT_DEPENDS "${ETABLI_ICON_SRC_DIR}/etabli/${target}.ico")
         add_executable(${target} WIN32 ${sources} "${SRC_DIR}/platform/win32/Main.cpp"
                 "${source_dir}/${resource_file}")
     else()
@@ -275,7 +277,7 @@ target_link_libraries(edit PRIVATE CURL::libcurl MbedTLS::mbedcrypto miniz)
 etabli_add_application(etabli "${ETABLI_SRC_DIR}" Etabli.rc)
 add_etabli_sqlite(etabli)
 target_link_libraries(etabli_core PRIVATE etabli_sqlite)
-target_link_libraries(etabli PRIVATE etabli_sqlite PNG::PNG)
+target_link_libraries(etabli PRIVATE etabli_sqlite ICU::uc PNG::PNG)
 set(SCREENSHOT_SRC_DIR "${ETABLI_SRC_DIR}/screenshot")
 if(WIN32)
     target_link_libraries(etabli PRIVATE user32 gdi32 dwmapi comdlg32)
@@ -478,7 +480,7 @@ endif()
 set_target_properties(edit etabli PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${ETABLI_BUILD_ROOT}/bin")
 
 install(TARGETS edit etabli RUNTIME DESTINATION bin CONFIGURATIONS Release)
-install(FILES "${ETABLI_TOOL_CATALOG}" DESTINATION etabli CONFIGURATIONS Release)
+install(FILES "${ETABLI_TOOL_CATALOG}" "${ETABLI_FOLDER_ICONS}" DESTINATION etabli CONFIGURATIONS Release)
 install(DIRECTORY "${ETABLI_LOCALE_DIR}" "${SHADERS_BUILD_DIR}" "${ETABLI_THEME_DIR}" "${ETABLI_ICON_DIR}"
         DESTINATION . CONFIGURATIONS Release)
 
@@ -537,10 +539,10 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     target_link_libraries(etabli PRIVATE PkgConfig::ETABLI_APPLICATION_MENU)
     install(FILES "${EDIT_SRC_DIR}/edit.desktop"
             DESTINATION "${CMAKE_INSTALL_DATADIR}/applications" CONFIGURATIONS Release RENAME etabli-edit.desktop)
-    install(FILES "${ETABLI_ICON_SRC_DIR}/edit.png"
+    install(FILES "${ETABLI_ICON_SRC_DIR}/etabli/edit.png"
             DESTINATION "${ETABLI_ICON_INSTALL_DIR}" CONFIGURATIONS Release RENAME etabli-edit.png)
     install(FILES "${ETABLI_SRC_DIR}/etabli.desktop"
             DESTINATION "${CMAKE_INSTALL_DATADIR}/applications" CONFIGURATIONS Release)
-    install(FILES "${ETABLI_ICON_SRC_DIR}/etabli.png"
+    install(FILES "${ETABLI_ICON_SRC_DIR}/etabli/etabli.png"
             DESTINATION "${ETABLI_ICON_INSTALL_DIR}" CONFIGURATIONS Release)
 endif()

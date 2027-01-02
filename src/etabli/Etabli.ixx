@@ -22,7 +22,8 @@ export namespace etabli {
             const NativeWindowConfiguration &configuration,
             const theme::Theme &appearance,
             SessionMode sessionMode)
-            : window{
+            : appearance{appearance},
+              window{
                   configuration,
                   appearance,
                   sessionMode} {
@@ -32,11 +33,16 @@ export namespace etabli {
                 languageChanged = false;
                 mainLoop.requestQuit();
             });
-            subscriptions.subscribe(REQUEST_THEME_CHANGE, [this](const auto &event) {
-                if (!quitting && !nextTheme && !languageChanged && window.getNativeWindow().isOpen()) {
-                    requestThemeChange(event.payload);
-                }
-            });
+            const auto subscribeTheme = [this](const Event<std::string> &request, AppearanceSetting setting) {
+                subscriptions.subscribe(request, [this, setting](const auto &event) {
+                    if (!quitting && !nextTheme && !languageChanged && window.getNativeWindow().isOpen()) {
+                        requestThemeChange(event.payload, setting);
+                    }
+                });
+            };
+            subscribeTheme(REQUEST_THEME_CHANGE, AppearanceSetting::THEME);
+            subscribeTheme(REQUEST_ICON_THEME_CHANGE, AppearanceSetting::ICONS);
+            subscribeTheme(REQUEST_CURSOR_THEME_CHANGE, AppearanceSetting::CURSORS);
             subscriptions.subscribe(REQUEST_LANGUAGE_CHANGE, [this](const auto &event) {
                 if (!quitting && !nextTheme && !languageChanged && window.getNativeWindow().isOpen()) {
                     requestLanguageChange(event.payload);
@@ -51,6 +57,9 @@ export namespace etabli {
         bool hasLanguageChanged() const { return languageChanged; }
 
     private:
+        enum class AppearanceSetting { THEME, ICONS, CURSORS };
+
+        const theme::Theme &appearance;
         std::unique_ptr<theme::Theme> nextTheme;
         bool quitting{};
         bool languageChanged{};
@@ -58,18 +67,38 @@ export namespace etabli {
         EtabliWindow window;
         EventSubscriptions subscriptions;
 
-        void requestThemeChange(const std::string &id) {
+        void requestThemeChange(
+            const std::string &id,
+            AppearanceSetting setting) {
+            auto save = theme::savePreferredTheme;
+            const auto *failed = &THEME_CHANGE_FAILED;
+            switch (setting) {
+            case AppearanceSetting::ICONS:
+                save = theme::savePreferredIconTheme;
+                failed = &ICON_THEME_CHANGE_FAILED;
+                break;
+            case AppearanceSetting::CURSORS:
+                save = theme::savePreferredCursorTheme;
+                failed = &CURSOR_THEME_CHANGE_FAILED;
+                break;
+            case AppearanceSetting::THEME:
+                break;
+            }
+
             try {
-                auto selectedTheme = std::make_unique<theme::Theme>(id);
-                if (window.saveWindowSession() && theme::savePreferredTheme(id)) {
+                auto selectedTheme = std::make_unique<theme::Theme>(
+                    setting == AppearanceSetting::THEME ? id : appearance.getId(),
+                    setting == AppearanceSetting::ICONS ? id : appearance.getIconThemeId(),
+                    setting == AppearanceSetting::CURSORS ? id : appearance.getCursorThemeId());
+                if (window.saveWindowSession() && save(id)) {
                     nextTheme = std::move(selectedTheme);
                     mainLoop.requestQuit();
                     return;
                 }
             } catch (const std::exception &error) {
-                Log::warning("Could not apply Établi theme: ", error.what());
+                Log::warning("Could not apply Établi appearance: ", error.what());
             }
-            ctx().events.push(THEME_CHANGE_FAILED);
+            ctx().events.push(*failed);
         }
 
         void requestLanguageChange(const std::string &language) {

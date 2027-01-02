@@ -49,6 +49,10 @@ export namespace etabli {
     inline constexpr Event<SettingsWindowSource> OPEN_ETABLI_SETTINGS{};
     inline constexpr Event<std::string> REQUEST_THEME_CHANGE{};
     inline constexpr Event<> THEME_CHANGE_FAILED{};
+    inline constexpr Event<std::string> REQUEST_ICON_THEME_CHANGE{};
+    inline constexpr Event<> ICON_THEME_CHANGE_FAILED{};
+    inline constexpr Event<std::string> REQUEST_CURSOR_THEME_CHANGE{};
+    inline constexpr Event<> CURSOR_THEME_CHANGE_FAILED{};
     inline constexpr Event<std::string> REQUEST_LANGUAGE_CHANGE{};
     inline constexpr Event<> LANGUAGE_CHANGE_FAILED{};
     inline constexpr Event<> OPEN_DATE_TIME_SETTINGS{};

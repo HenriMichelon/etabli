@@ -88,7 +88,7 @@ namespace etabli {
         bool showHiddenFiles)
         : FloatingWindow{
               std::move(configuration),
-              appearance.createWorkbenchWindowStyle(getResourceDirectory() / "icons")},
+              appearance.createWorkbenchWindowStyle()},
           appearance{appearance},
           listView{listView},
           zoom{clampZoom(zoom)},
@@ -106,7 +106,7 @@ namespace etabli {
         subscribe(MainLoop::PROCESS, [this](const auto &) { updateDecorationSummary(); });
         setTitleActions(
             {
-                .iconDirectory = getResourceDirectory() / "icons",
+                .iconTheme = appearance.getIconTheme(),
                 .buttonResource = appearance.getTitleActionButtonResource(),
                 .iconResource = appearance.getTitleActionIconResource(),
                 .preferencesLabel = _T("etabli_window_preferences"),

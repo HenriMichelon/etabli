@@ -1,6 +1,7 @@
 export module etabli.ui.dialog;
 
 import std;
+import etabli.ui.icon_theme;
 import etabli.native_window;
 import etabli.preferences_store;
 import etabli.resources.font;
@@ -19,7 +20,7 @@ export namespace etabli::ui {
         RulerPopupStyle zoomStyle;
         std::shared_ptr<Style> windowStyle;
         std::shared_ptr<Font> interfaceFont;
-        std::filesystem::path iconDirectory;
+        std::shared_ptr<const IconTheme> iconTheme;
         std::string toolbarResource;
         std::string buttonResource;
         std::string navigationIconResource;
@@ -56,6 +57,8 @@ export namespace etabli::ui {
         std::string cancelLabel;
         std::string resource;
         std::string saveLabel;
+        std::string iconThemeId;
+        std::string cursorThemeId;
         std::optional<FileChooserViewOptions> directoryViews;
         std::optional<PreferencesStore> viewPreferences;
         std::function<bool()> openOnDoubleClick;

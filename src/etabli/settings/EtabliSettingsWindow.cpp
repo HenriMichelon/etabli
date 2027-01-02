@@ -1,6 +1,7 @@
 module etabli.app.etabli_settings_window;
 
 import std;
+import etabli.resources.cursor_images;
 import etabli.app.events;
 import etabli.app.preferences;
 import etabli.language_preferences;
@@ -26,6 +27,7 @@ import etabli.ui.modal_dialog;
 import etabli.ui.panel;
 import etabli.ui.text;
 import etabli.ui.theme_document;
+import etabli.ui.icon_theme;
 
 namespace etabli {
     EtabliSettingsWindow::EtabliSettingsWindow(
@@ -64,7 +66,7 @@ namespace etabli {
 
         content.create<ui::Text>(ui::Alignment::TOP, _T("etabli_theme_settings"));
         auto themes = theme::availableThemes();
-        const auto preferred = theme::loadPreferredTheme();
+        const auto &preferred = appearance.getId();
         const auto selected = std::ranges::find(themes, preferred, &ui::ThemeInfo::id);
         std::vector<std::string> names;
         names.reserve(themes.size());
@@ -89,6 +91,64 @@ namespace etabli {
                 ctx().events.push(REQUEST_THEME_CHANGE, themes[index].id);
             }
         });
+
+        const auto addThemeOverride = [this, &content](
+                                          const std::string &title,
+                                          const std::string &error,
+                                          const std::string &preferredId,
+                                          std::vector<std::string> ids,
+                                          std::vector<std::string> names,
+                                          const Event<std::string> &request,
+                                          const Event<> &failed) {
+            content.create<ui::Text>(ui::Alignment::TOP, title);
+            ids.emplace(ids.begin());
+            names.insert(names.begin(), _T("etabli_theme_automatic"));
+            const auto selected = std::ranges::find(ids, preferredId);
+            const auto field = content.create<ui::DropDownList>(
+                std::format("height={}", appearance.getSettingsFieldHeight()),
+                ui::Alignment::TOP,
+                std::move(names),
+                selected == ids.end() ? 0 : static_cast<int>(selected - ids.begin()));
+            const auto label = field->getSelectedItem();
+            subscribe(failed, [this, field, label, title, error](const auto &) {
+                field->setItems(field->getItems(), label);
+                ctx().events.push(SHOW_ERROR_DIALOG, {title, error, weak_from_this()});
+            });
+            subscribe(
+                ui::UIEvent::OnSelectItem,
+                field->id,
+                [&request, preferredId, ids = std::move(ids)](const auto &event) {
+                    const auto index = static_cast<std::size_t>(event.payload.index);
+                    if (index < ids.size() && ids[index] != preferredId) {
+                        ctx().events.push(request, ids[index]);
+                    }
+                });
+        };
+
+        std::vector<std::string> iconThemeIds;
+        std::vector<std::string> iconThemeNames;
+        for (auto &iconTheme : theme::availableIconThemes(appearance.getId())) {
+            iconThemeIds.push_back(std::move(iconTheme.id));
+            iconThemeNames.push_back(std::move(iconTheme.name));
+        }
+        addThemeOverride(
+            _T("etabli_icon_theme_settings"),
+            _T("etabli_icon_theme_change_error"),
+            appearance.getIconThemeId(),
+            std::move(iconThemeIds),
+            std::move(iconThemeNames),
+            REQUEST_ICON_THEME_CHANGE,
+            ICON_THEME_CHANGE_FAILED);
+
+        const auto cursorThemes = getAvailableCursorSets();
+        addThemeOverride(
+            _T("etabli_cursor_theme_settings"),
+            _T("etabli_cursor_theme_change_error"),
+            appearance.getCursorThemeId(),
+            cursorThemes,
+            cursorThemes,
+            REQUEST_CURSOR_THEME_CHANGE,
+            CURSOR_THEME_CHANGE_FAILED);
 
         const auto clickRow = createFormRow(appearance.getSettingsFieldHeight());
         const auto doubleClick = clickRow->create<ui::CheckBox>(ui::Alignment::LEFTCENTER);

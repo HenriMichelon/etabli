@@ -1,6 +1,7 @@
 module etabli.ui.floating_window;
 
 import std;
+import etabli.ui.icon_theme;
 import etabli.context;
 import etabli.event_manager;
 import etabli.geometry_2d;
@@ -149,7 +150,7 @@ namespace etabli::ui {
                 auto glyph = button->create<IconSVG>(
                     style.iconResource,
                     Alignment::CENTER,
-                    (style.iconDirectory / icon).string(),
+                    style.iconTheme->resolve(icon).string(),
                     strokeWidth);
                 if (toolbar) {
                     glyph->setScale(style.iconScale);
@@ -176,7 +177,7 @@ namespace etabli::ui {
             const auto &style = *titleActions;
             titleViewButton->setName(listView ? style.showIconsLabel : style.showListLabel);
             titleViewGlyph->setSVG(
-                (style.iconDirectory / (listView ? "view-icons.svg" : "view-list.svg")).string(),
+                style.iconTheme->resolve(listView ? "view-icons.svg" : "view-list.svg").string(),
                 style.iconStrokeWidth);
         }
     }

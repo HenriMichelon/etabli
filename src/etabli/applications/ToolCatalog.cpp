@@ -28,7 +28,7 @@ namespace etabli {
                 .kind = kind == "category" ? DesktopEntryKind::CATEGORY : DesktopEntryKind::TOOL,
                 .id = id,
                 .label = label,
-                .icon = (resources / "icons" / icon).string(),
+                .icon = icon,
                 .target = {},
                 .category = category,
                 .description = item["description"].getString(),

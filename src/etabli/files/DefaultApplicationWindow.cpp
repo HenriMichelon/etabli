@@ -219,7 +219,7 @@ namespace etabli {
             Log::warning(label, " ", error.what());
         }
         if (!image) {
-            const auto fallback = getResourceDirectory() / "icons" / "etabli-applications.svg";
+            const auto fallback = appearance.iconPath("etabli-applications.svg");
             image = cell->create<ui::IconSVG>(ui::Alignment::LEFTCENTER, fallback.string(), 0.0f);
         }
         image->setSize(side, side);

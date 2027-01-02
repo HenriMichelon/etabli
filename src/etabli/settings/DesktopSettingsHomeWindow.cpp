@@ -180,9 +180,8 @@ namespace etabli {
         }
 
         std::vector<ui::IconGridItem> items;
-        const auto icons = getResourceDirectory() / "icons";
         for (const auto &entry : entries) {
-            items.push_back({entry.label, (icons / entry.icon).string(), entry.open});
+            items.push_back({entry.label, appearance.iconPath(entry.icon).string(), entry.open});
         }
         iconGrid->setItems(std::move(items), selection);
     }

@@ -157,7 +157,7 @@ namespace etabli {
                 return std::make_shared<ui::Text>(column == DELETION_DATE_COLUMN ? entry.deletionDate : entry.name);
             });
         } else {
-            const auto glyph = (getResourceDirectory() / "icons" / "etabli-file.svg").string();
+            const auto glyph = appearance.iconPath("etabli-file.svg").string();
             std::vector<ui::IconGridItem> items;
             items.reserve(entries.size());
             for (const auto &entry : entries) {

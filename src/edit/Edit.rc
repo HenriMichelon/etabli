@@ -1,6 +1,6 @@
 #pragma code_page(65001)
 
-1 ICON "icons/edit.ico"
+1 ICON "icons/etabli/edit.ico"
 
 1 VERSIONINFO
 BEGIN

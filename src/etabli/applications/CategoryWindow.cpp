@@ -2,6 +2,7 @@ module etabli.app.applications.category_window;
 
 import std;
 import etabli.app.desktop_shortcut;
+import etabli.app.folder_icons;
 import etabli.app.launcher_file;
 import vireo;
 import etabli.resources.image;
@@ -30,6 +31,25 @@ import etabli.app.theme;
 import etabli.app.applications.tool_catalog;
 
 namespace etabli {
+    namespace {
+        std::string getEntryIcon(const DesktopEntry &entry) {
+            if (entry.kind != DesktopEntryKind::CATEGORY) {
+                return entry.icon.empty() ? "etabli-applications.svg" : entry.icon;
+            }
+            auto name = std::string_view{entry.id};
+            if (const auto slash = name.rfind('/'); slash != std::string_view::npos) {
+                name.remove_prefix(slash + 1);
+            }
+            if (const auto colon = name.find(':'); colon != std::string_view::npos) {
+                name.remove_prefix(colon + 1);
+            }
+            if (const auto *icon = getCategoryFolderIcon(name, entry.label)) {
+                return icon;
+            }
+            return entry.icon.empty() ? "etabli-folder.svg" : entry.icon;
+        }
+    }
+
     CategoryWindow::CategoryWindow(
         DesktopEntry category,
         const ToolCatalog &catalog,
@@ -124,12 +144,11 @@ namespace etabli {
         }
         const auto &entry = tools[visibleTools[row]];
         const bool category = entry.kind == DesktopEntryKind::CATEGORY;
-        const auto fallback = category ? "etabli-folder.svg" : "etabli-applications.svg";
         auto shortcut = makeInternalShortcut(
             _T(entry.label),
             category ? "category" : "app",
             entry.id,
-            entry.icon.empty() ? fallback : entry.icon);
+            getEntryIcon(entry));
         shortcut.description = _T(entry.description);
         return shortcut;
     }
@@ -254,16 +273,14 @@ namespace etabli {
             return;
         }
 
-        const auto iconDirectory = getResourceDirectory() / "icons";
         std::vector<ui::IconGridItem> items;
         items.reserve(visibleTools.size());
         for (const auto index : visibleTools) {
             const auto &entry = tools[index];
-            const auto fallback = entry.kind == DesktopEntryKind::CATEGORY ? "etabli-folder.svg"
-                                                                           : "etabli-applications.svg";
-            const auto path = entry.id == ALL_APPLICATIONS_ENTRY.id ? iconDirectory / entry.icon
-                              : entry.icon.empty()                  ? iconDirectory / fallback
-                                                                    : std::filesystem::path{entry.icon};
+            auto path = std::filesystem::path{getEntryIcon(entry)};
+            if (!path.has_parent_path()) {
+                path = appearance.iconPath(path);
+            }
             std::shared_ptr<const Image> icon;
             if (!entry.iconPng.empty()) {
                 icon = ctx().images.create(entry.iconPng, entry.id, vireo::ImageFormat::R8G8B8A8_SRGB);

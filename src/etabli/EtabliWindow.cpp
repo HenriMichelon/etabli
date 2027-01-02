@@ -1008,7 +1008,6 @@ namespace etabli {
         const auto &surface = desktopIcons;
         surface->setFocusChildrenOnBackgroundClick(false);
         surface->setDrawBackground(false);
-        const auto iconDirectory = getResourceDirectory() / "icons";
         Point2D nextPosition{layout.desktopPadding, layout.desktopPadding};
         const auto openOnDoubleClick = EtabliPreferences{}.getOpenOnDoubleClick();
         const auto addIcon = [&](const std::string &key,
@@ -1075,7 +1074,7 @@ namespace etabli {
             icon->setPadding(layout.iconPadding);
             icon->setContent(
                 title,
-                fileDisplayName(iconDirectory / glyph),
+                fileDisplayName(appearance.iconPath(glyph)),
                 appearance.getGlyphResource(),
                 {},
                 0.0f,
@@ -1208,7 +1207,7 @@ namespace etabli {
             const auto extension = glyph.extension();
             std::error_code iconError;
             const auto hasCustomGlyph = !useDefaultIcon && (extension == ".svg" || extension == ".png") &&
-                                        std::filesystem::is_regular_file(iconDirectory / glyph, iconError);
+                                        std::filesystem::is_regular_file(appearance.iconPath(glyph), iconError);
             if (!hasCustomGlyph) {
                 glyph = defaultGlyph;
             }

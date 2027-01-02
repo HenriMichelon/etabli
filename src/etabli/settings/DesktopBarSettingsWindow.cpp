@@ -38,7 +38,6 @@ namespace etabli {
 
     void DesktopBarSettingsWindow::onAttach() {
         SettingsWindow::onAttach();
-        const auto iconDirectory = getResourceDirectory() / "icons";
         for (std::size_t index = 0; index < checks.size(); ++index) {
             const auto row = createFormRow(appearance.getSettingsFieldHeight());
             checks[index] = row->create<ui::CheckBox>(ui::Alignment::LEFTCENTER);
@@ -49,7 +48,7 @@ namespace etabli {
             const auto settingsIcon = settings->create<ui::IconSVG>(
                 appearance.getQuitIconResource(),
                 ui::Alignment::CENTER,
-                (iconDirectory / appearance.getSettingsIcon()).string(),
+                appearance.iconPath(appearance.getSettingsIcon()).string(),
                 appearance.getIconStrokeWidth());
             settingsIcon->setScale(appearance.getIconScale());
             subscribe(ui::UIEvent::OnClick, settings->id, [this, index](const auto &) {
