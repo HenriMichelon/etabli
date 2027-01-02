@@ -103,11 +103,18 @@ namespace etabli::edit {
         name->setText(editable ? profile.name : _T("launch_profile_default"));
         const auto path = profile.directory.generic_u8string();
         directory->setText(std::string{path.begin(), path.end()});
-        auto argumentList = JsonDocument::parse("[]");
+        std::ostringstream argumentText;
         for (const auto &argument : profile.arguments) {
-            argumentList.getRoot().add(argument);
+            if (argumentText.tellp() > 0) {
+                argumentText << ' ';
+            }
+            if (argument.empty() || argument.find_first_of(" \t\"") != std::string::npos) {
+                argumentText << std::quoted(argument);
+            } else {
+                argumentText << argument;
+            }
         }
-        arguments->setText(argumentList.dump(-1));
+        arguments->setText(argumentText.str());
         auto variables = JsonDocument::parse("{}");
         for (const auto &[key, value] : profile.environment) {
             variables.getRoot().set(key, value);
@@ -179,22 +186,50 @@ namespace etabli::edit {
             status->setText(_T("launch_profile_name_invalid"));
             return;
         }
-        const auto args = JsonDocument::tryParse(arguments->getText());
+        const auto argumentText = arguments->getText();
+        profile.arguments.clear();
+        std::string argument;
+        bool quoted = false;
+        bool started = false;
+        for (std::size_t i = 0; i < argumentText.size(); ++i) {
+            const auto character = argumentText[i];
+            if (character == '\0') {
+                status->setText(_T("launch_arguments_invalid"));
+                return;
+            }
+            if (!quoted && (character == ' ' || character == '\t')) {
+                if (started) {
+                    profile.arguments.push_back(std::move(argument));
+                    argument.clear();
+                    started = false;
+                }
+                continue;
+            }
+            started = true;
+            if (character == '"') {
+                quoted = !quoted;
+            } else if (
+                quoted && character == '\\' && i + 1 < argumentText.size() &&
+                (argumentText[i + 1] == '"' || argumentText[i + 1] == '\\')) {
+                argument += argumentText[++i];
+            } else {
+                argument += character;
+            }
+        }
+        if (quoted) {
+            status->setText(_T("launch_arguments_invalid"));
+            return;
+        }
+        if (started) {
+            profile.arguments.push_back(std::move(argument));
+        }
+
         const auto vars = JsonDocument::tryParse(environment->getText());
-        if (!args || !vars || !args->getRoot().isArray() || !vars->getRoot().isObject()) {
+        if (!vars || !vars->getRoot().isObject()) {
             status->setText(_T("launch_profile_values_invalid"));
             return;
         }
-        profile.arguments.clear();
         profile.environment.clear();
-        for (const auto &value : args->getRoot().getValues()) {
-            const auto text = value.getString();
-            if (!value.isString() || text.find('\0') != std::string::npos) {
-                status->setText(_T("launch_profile_values_invalid"));
-                return;
-            }
-            profile.arguments.push_back(text);
-        }
         const auto variables = vars->getRoot();
         for (const auto &key : variables.getKeys()) {
             const auto value = variables[key];
