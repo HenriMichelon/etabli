@@ -23,6 +23,17 @@ namespace etabli {
         constexpr auto freeApplications = [](GList *list) { g_list_free_full(list, g_object_unref); };
         using ApplicationList = std::unique_ptr<GList, decltype(freeApplications)>;
 
+        void launchApplicationForFile(
+            GAppInfo *application,
+            GFile *file) {
+            GList files{file, nullptr, nullptr};
+            GError *launchError{};
+            if (!g_app_info_launch(application, &files, nullptr, &launchError)) {
+                const std::unique_ptr<GError, decltype(&g_error_free)> error{launchError, g_error_free};
+                throw std::runtime_error{error ? error->message : _T("etabli_launch_failed")};
+            }
+        }
+
         std::string queryContentType(GFile *file) {
             GError *queryError{};
             const std::unique_ptr<GFileInfo, decltype(&g_object_unref)> info{
@@ -285,8 +296,8 @@ namespace etabli {
             const std::unique_ptr<GFile, decltype(&g_object_unref)> file{
                 g_file_new_for_path(target.c_str()),
                 g_object_unref};
-            GList files{file.get(), nullptr, nullptr};
-            launched = g_app_info_launch(application, &files, nullptr, &launchError);
+            launchApplicationForFile(application, file.get());
+            return true;
         }
         const std::unique_ptr<GError, decltype(&g_error_free)> error{launchError, g_error_free};
         if (!launched) {
@@ -296,7 +307,17 @@ namespace etabli {
     }
 
     void openFile(const std::filesystem::path &path) {
-        if (!launchPreferredApplication(fileAssociationType(path), path.string())) {
+        const std::unique_ptr<GFile, decltype(&g_object_unref)> file{g_file_new_for_path(path.c_str()), g_object_unref};
+        const auto type = queryContentType(file.get());
+        if (launchPreferredApplication(type, path.string())) {
+            return;
+        }
+        const std::unique_ptr<GAppInfo, decltype(&g_object_unref)> application{
+            type.empty() ? nullptr : g_app_info_get_default_for_type(type.c_str(), false),
+            g_object_unref};
+        if (application) {
+            launchApplicationForFile(application.get(), file.get());
+        } else {
             runFileCommand({"xdg-open", path.string()}, true);
         }
     }
@@ -330,15 +351,7 @@ namespace etabli {
             }
             const std::shared_ptr<GAppInfo> application{G_APP_INFO(g_object_ref(app)), g_object_unref};
             applications.push_back(
-                {label, [application, file] {
-                     GList files{};
-                     files.data = file.get();
-                     GError *launchError{};
-                     if (!g_app_info_launch(application.get(), &files, nullptr, &launchError)) {
-                         const std::unique_ptr<GError, decltype(&g_error_free)> error{launchError, g_error_free};
-                         throw std::runtime_error{error ? error->message : _T("etabli_launch_failed")};
-                     }
-                 }});
+                {label, [application, file] { launchApplicationForFile(application.get(), file.get()); }});
         }
         return applications;
     }
