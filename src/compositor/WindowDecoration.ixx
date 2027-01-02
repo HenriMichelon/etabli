@@ -10,6 +10,8 @@ export module etabli.compositor.window_decoration;
 import std;
 import etabli.locale;
 import etabli.common_preferences;
+import etabli.resources.cursor_images;
+import etabli.window_event;
 import etabli.ui.icon_theme;
 import etabli.window_decoration_metrics;
 
@@ -140,6 +142,8 @@ namespace {
         std::optional<std::string> themeSource;
         std::string themeName = "etabli3d";
         std::string iconThemeName;
+        std::string cursorThemeOverride;
+        std::string cursorThemeName;
         Appearance value;
     };
 
@@ -156,11 +160,18 @@ namespace {
 
     bool refreshAppearance(AppearanceState &state) {
         bool iconThemeChanged{};
+        bool cursorThemeChanged{};
         if (auto source = readFile(state.preferencePath); source != state.preferenceSource) {
             state.preferenceSource = std::move(source);
             try {
                 const etabli::CommonPreferences preferences;
                 const auto name = preferences.getTheme();
+                auto cursorTheme = preferences.getEtabliCursorTheme();
+                if (!cursorTheme.empty() && !etabli::isCursorSetAvailable(cursorTheme)) {
+                    cursorTheme.clear();
+                }
+                cursorThemeChanged = cursorTheme != state.cursorThemeOverride;
+                state.cursorThemeOverride = std::move(cursorTheme);
                 auto iconTheme = preferences.getEtabliIconTheme();
                 iconThemeChanged = iconTheme != state.iconThemeName;
                 state.iconThemeName = std::move(iconTheme);
@@ -173,13 +184,15 @@ namespace {
                 state.themeName = "etabli3d";
                 iconThemeChanged = !state.iconThemeName.empty();
                 state.iconThemeName.clear();
+                cursorThemeChanged = !state.cursorThemeOverride.empty();
+                state.cursorThemeOverride.clear();
             }
         }
         auto source = readFile(state.root / "themes" / (state.themeName + ".json"));
         if (!source && state.themeName != "etabli3d") {
             source = readFile(state.root / "themes/etabli3d.json");
         }
-        if (source == state.themeSource && !iconThemeChanged) {
+        if (source == state.themeSource && !iconThemeChanged && !cursorThemeChanged) {
             return false;
         }
         state.themeSource = std::move(source);
@@ -187,6 +200,9 @@ namespace {
         if (state.themeSource && !json_object_is_type(theme.get(), json_type_object)) {
             return false;
         }
+        const auto *cursorSet = json_object_get_string(field(theme.get(), "cursorSet"));
+        state.cursorThemeName = state.cursorThemeOverride.empty() ? (cursorSet ? cursorSet : "")
+                                                                  : state.cursorThemeOverride;
         state.value = loadAppearance(theme.get(), state.root, state.iconThemeName);
         return true;
     }
@@ -381,6 +397,34 @@ namespace {
 }
 
 extern "C" bool etabli_reload_decoration_theme() { return refreshAppearance(appearanceState()); }
+
+extern "C" const std::uint32_t *etabli_decoration_cursor(
+    int shape,
+    int *size,
+    int *hotX,
+    int *hotY) {
+    constexpr std::array shapes{
+        etabli::MouseCursor::arrow,
+        etabli::MouseCursor::resizeHorizontal,
+        etabli::MouseCursor::resizeVertical,
+        etabli::MouseCursor::resizeDiagonalNWSE,
+    };
+    try {
+        const auto image = etabli::getCursorImage(
+            appearanceState().cursorThemeName,
+            shapes.at(shape),
+            etabli::getLinuxCursorSize());
+        if (image) {
+            *size = image->size;
+            *hotX = image->hotX;
+            *hotY = image->hotY;
+            return image->pixels.data();
+        }
+    } catch (const std::exception &) {
+        return nullptr;
+    }
+    return nullptr;
+}
 
 extern "C" int etabli_resize_bar_height() { return appearance().metrics.resizeBarHeight; }
 

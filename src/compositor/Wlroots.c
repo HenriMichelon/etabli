@@ -113,6 +113,11 @@ extern void etabli_display_profiles_visit(
         const char *),
     void *data);
 
+extern const uint32_t *etabli_decoration_cursor(
+    int shape,
+    int *size,
+    int *hotX,
+    int *hotY);
 extern int etabli_decoration_height(void);
 extern int etabli_resize_bar_height(void);
 extern int etabli_resize_grip_width(void);
@@ -176,6 +181,14 @@ enum ResizeBarProcessAction {
     RESIZE_BAR_PROCESS_KILL,
     RESIZE_BAR_PROCESS_CONFIRM,
     RESIZE_BAR_PROCESS_CANCEL
+};
+
+enum DecorationCursor {
+    DECORATION_CURSOR_ARROW,
+    DECORATION_CURSOR_HORIZONTAL,
+    DECORATION_CURSOR_VERTICAL,
+    DECORATION_CURSOR_NWSE,
+    DECORATION_CURSOR_NESW
 };
 
 enum DecorationAction {
@@ -293,6 +306,9 @@ struct Server {
     struct wl_listener textInput, keyboardTextFocus, newInputMethod;
     struct wl_listener inputMethodCommit, inputMethodPopup, inputMethodGrab, inputMethodDestroy;
     struct wlr_xcursor_manager *cursorTheme;
+    const uint32_t *decorationCursorPixels;
+    uint32_t decorationCursorEdges;
+    bool decorationCursorActive;
     struct wlr_foreign_toplevel_manager_v1 *foreign;
     struct wlr_foreign_toplevel_handle_v1 *desktopEntry;
     struct wl_listener desktopActivate;
@@ -2033,6 +2049,85 @@ static const struct wlr_buffer_impl decorationBufferImpl = {
     .end_data_ptr_access = endDecorationBufferAccess,
 };
 
+static void setDefaultCursor(struct Server *server) {
+    server->decorationCursorActive = false;
+    wlr_cursor_set_xcursor(server->cursor, server->cursorTheme, "default");
+}
+
+static void setDecorationCursor(
+    struct Server *server,
+    uint32_t edges) {
+    const bool horizontal = edges & (WLR_EDGE_LEFT | WLR_EDGE_RIGHT);
+    const bool vertical = edges & (WLR_EDGE_TOP | WLR_EDGE_BOTTOM);
+    enum DecorationCursor shape = DECORATION_CURSOR_ARROW;
+    if (horizontal && vertical) {
+        shape = edges == (WLR_EDGE_LEFT | WLR_EDGE_TOP) || edges == (WLR_EDGE_RIGHT | WLR_EDGE_BOTTOM)
+                    ? DECORATION_CURSOR_NWSE
+                    : DECORATION_CURSOR_NESW;
+    } else if (horizontal) {
+        shape = DECORATION_CURSOR_HORIZONTAL;
+    } else if (vertical) {
+        shape = DECORATION_CURSOR_VERTICAL;
+    }
+
+    int size, hotX, hotY;
+    const bool mirror = shape == DECORATION_CURSOR_NESW;
+    const uint32_t *pixels = etabli_decoration_cursor(mirror ? DECORATION_CURSOR_NWSE : shape, &size, &hotX, &hotY);
+    if (server->decorationCursorActive && server->decorationCursorEdges == edges &&
+        server->decorationCursorPixels == pixels) {
+        return;
+    }
+    struct DecorationBuffer *buffer = pixels ? malloc(sizeof(*buffer) + (size_t)size * size * 4) : NULL;
+    server->decorationCursorPixels = buffer ? pixels : NULL;
+    if (buffer) {
+        wlr_buffer_init(&buffer->base, &decorationBufferImpl, size, size);
+        if (mirror) {
+            uint32_t *target = (uint32_t *)buffer->pixels;
+            for (int y = 0; y < size; ++y) {
+                for (int x = 0; x < size; ++x) {
+                    target[y * size + x] = pixels[y * size + size - 1 - x];
+                }
+            }
+            hotX = size - 1 - hotX;
+        } else {
+            memcpy(buffer->pixels, pixels, (size_t)size * size * 4);
+        }
+        wlr_cursor_set_buffer(server->cursor, &buffer->base, hotX, hotY, 1);
+        wlr_buffer_drop(&buffer->base);
+    } else {
+        const char *name = "default";
+        switch (edges) {
+        case WLR_EDGE_LEFT:
+            name = "left_side";
+            break;
+        case WLR_EDGE_RIGHT:
+            name = "right_side";
+            break;
+        case WLR_EDGE_TOP:
+            name = "top_side";
+            break;
+        case WLR_EDGE_BOTTOM:
+            name = "bottom_side";
+            break;
+        case WLR_EDGE_TOP | WLR_EDGE_LEFT:
+            name = "top_left_corner";
+            break;
+        case WLR_EDGE_TOP | WLR_EDGE_RIGHT:
+            name = "top_right_corner";
+            break;
+        case WLR_EDGE_BOTTOM | WLR_EDGE_LEFT:
+            name = "bottom_left_corner";
+            break;
+        case WLR_EDGE_BOTTOM | WLR_EDGE_RIGHT:
+            name = "bottom_right_corner";
+            break;
+        }
+        wlr_cursor_set_xcursor(server->cursor, server->cursorTheme, name);
+    }
+    server->decorationCursorActive = true;
+    server->decorationCursorEdges = edges;
+}
+
 static void clearDisplayIdentification(struct Server *server) {
     if (server->displayIdentificationTimer) {
         wl_event_source_remove(server->displayIdentificationTimer);
@@ -2439,6 +2534,9 @@ static void refreshDecorationTheme(struct Server *server) {
         updateDecoration(view);
     }
     refreshWindowMenuTheme(server);
+    if (server->decorationCursorActive) {
+        setDecorationCursor(server, server->decorationCursorEdges);
+    }
 }
 
 static int refreshProcessStats(void *data) {
@@ -3997,6 +4095,9 @@ static void beginGrab(
     server->grabbed = view;
     updatePointerConstraint(server);
     server->edges = edges;
+    if (fromDecoration) {
+        setDecorationCursor(server, edges);
+    }
     server->grabBox = viewBox(view);
     server->grabX = server->cursor->x;
     server->grabY = server->cursor->y;
@@ -6133,6 +6234,7 @@ static void tabletSetCursor(
     struct wlr_tablet_v2_event_cursor *event = data;
     if (tool->tool->focused_surface && event->seat_client &&
         wl_resource_get_client(tool->tool->focused_surface->resource) == event->seat_client->client) {
+        tool->server->decorationCursorActive = false;
         wlr_cursor_set_surface(tool->server->cursor, event->surface, event->hotspot_x, event->hotspot_y);
     }
 }
@@ -6160,11 +6262,11 @@ static void tabletPosition(
     if (!target || !wlr_surface_accepts_tablet_v2(tablet->data, target->surface)) {
         wlr_tablet_v2_tablet_tool_notify_proximity_out(tool->tool);
         tabletSetNode(tool, NULL);
-        wlr_cursor_set_xcursor(server->cursor, server->cursorTheme, "default");
+        setDefaultCursor(server);
         return;
     }
     if (tool->tool->focused_surface != target->surface) {
-        wlr_cursor_set_xcursor(server->cursor, server->cursorTheme, "default");
+        setDefaultCursor(server);
         wlr_tablet_v2_tablet_tool_notify_proximity_in(tool->tool, tablet->data, target->surface);
     }
     if (tool->node != &target->buffer->node) {
@@ -6184,7 +6286,7 @@ static void tabletProximity(
         if (tool) {
             wlr_tablet_v2_tablet_tool_notify_proximity_out(tool->tool);
             tabletSetNode(tool, NULL);
-            wlr_cursor_set_xcursor(server->cursor, server->cursorTheme, "default");
+            setDefaultCursor(server);
         }
         return;
     }
@@ -6303,6 +6405,38 @@ static uint32_t resizeBarEdgesAt(
     return 0;
 }
 
+static uint32_t decorationEdgesAt(
+    struct View *view,
+    struct wlr_scene_node *node,
+    double x,
+    double y) {
+    if (view->maximized || view->fullscreen || viewHasFixedSize(view)) {
+        return 0;
+    }
+    if (node == &view->resizeBar->node) {
+        return resizeBarEdgesAt(view, node, x);
+    }
+    if (node == &view->titleBar->node) {
+        return y < 1 && etabli_decoration_action(view->decorationWidth, x, y, view->decorationActions != NULL) ==
+                            DECORATION_MOVE
+                   ? WLR_EDGE_TOP
+                   : 0;
+    }
+    if (node == &view->border[0]->node) {
+        return WLR_EDGE_LEFT;
+    }
+    if (node == &view->border[1]->node) {
+        return WLR_EDGE_RIGHT;
+    }
+    uint32_t edges = node == &view->border[3]->node ? WLR_EDGE_TOP : WLR_EDGE_BOTTOM;
+    if (x < 6) {
+        edges |= WLR_EDGE_LEFT;
+    } else if (x >= view->border[2]->width - 6) {
+        edges |= WLR_EDGE_RIGHT;
+    }
+    return edges;
+}
+
 static void cursorMoved(
     struct Server *server,
     uint32_t time) {
@@ -6314,7 +6448,7 @@ static void cursorMoved(
             wlr_seat_pointer_notify_motion(server->seat, time, x, y);
         } else {
             wlr_seat_pointer_notify_clear_focus(server->seat);
-            wlr_cursor_set_xcursor(server->cursor, server->cursorTheme, "default");
+            setDefaultCursor(server);
         }
         return;
     }
@@ -6335,7 +6469,7 @@ static void cursorMoved(
         }
         if (!server->seat->pointer_state.button_count) {
             wlr_seat_pointer_notify_clear_focus(server->seat);
-            wlr_cursor_set_xcursor(server->cursor, server->cursorTheme, "default");
+            setDefaultCursor(server);
         }
         return;
     }
@@ -6352,6 +6486,7 @@ static void cursorMoved(
     if (node && node->type == WLR_SCENE_NODE_BUFFER) {
         struct wlr_scene_surface *sceneSurface = wlr_scene_surface_try_from_buffer(wlr_scene_buffer_from_node(node));
         if (sceneSurface) {
+            server->decorationCursorActive = false;
             wlr_seat_pointer_notify_enter(server->seat, sceneSurface->surface, x, y);
             if (!server->pointerConstraint || server->pointerConstraint->type != WLR_POINTER_CONSTRAINT_V1_LOCKED) {
                 wlr_seat_pointer_notify_motion(server->seat, time, x, y);
@@ -6360,29 +6495,16 @@ static void cursorMoved(
         }
     }
     wlr_seat_pointer_notify_clear_focus(server->seat);
-    const char *cursor = "default";
     if (node) {
         struct View *view;
         wl_list_for_each(view, &server->views, link) {
-            if (node->parent != view->decoration) {
-                continue;
+            if (view->decoration && node->parent == view->decoration) {
+                setDecorationCursor(server, decorationEdgesAt(view, node, x, y));
+                return;
             }
-            const uint32_t edges = resizeBarEdgesAt(view, node, x);
-            switch (edges) {
-            case WLR_EDGE_RIGHT | WLR_EDGE_BOTTOM:
-                cursor = "bottom_right_corner";
-                break;
-            case WLR_EDGE_RIGHT:
-                cursor = "right_side";
-                break;
-            case WLR_EDGE_BOTTOM:
-                cursor = "bottom_side";
-                break;
-            }
-            break;
         }
     }
-    wlr_cursor_set_xcursor(server->cursor, server->cursorTheme, cursor);
+    setDefaultCursor(server);
 }
 
 static void cursorMotion(
@@ -6513,7 +6635,7 @@ static bool decorationButton(
             if (action != RESIZE_BAR_PROCESS_NONE) {
                 handleResizeBarProcessAction(view, action);
             } else {
-                const uint32_t edges = resizeBarEdgesAt(view, node, x);
+                const uint32_t edges = decorationEdgesAt(view, node, x, y);
                 if (edges) {
                     beginGrab(view, edges, true);
                 }
@@ -6558,22 +6680,10 @@ static bool decorationButton(
                 break;
             }
         } else {
-            uint32_t edges = WLR_EDGE_BOTTOM;
-            if (node == &view->border[0]->node) {
-                edges = WLR_EDGE_LEFT;
-            } else if (node == &view->border[1]->node) {
-                edges = WLR_EDGE_RIGHT;
-            } else {
-                if (node == &view->border[3]->node) {
-                    edges = WLR_EDGE_TOP;
-                }
-                if (x < 6) {
-                    edges |= WLR_EDGE_LEFT;
-                } else if (x >= view->border[2]->width - 6) {
-                    edges |= WLR_EDGE_RIGHT;
-                }
+            const uint32_t edges = decorationEdgesAt(view, node, x, y);
+            if (edges) {
+                beginGrab(view, edges, true);
             }
-            beginGrab(view, edges, true);
         }
         return true;
     }
@@ -6689,6 +6799,7 @@ static void setCursor(
     struct Server *server = wl_container_of(listener, server, cursorRequest);
     struct wlr_seat_pointer_request_set_cursor_event *event = data;
     if (server->seat->pointer_state.focused_client == event->seat_client) {
+        server->decorationCursorActive = false;
         wlr_cursor_set_surface(server->cursor, event->surface, event->hotspot_x, event->hotspot_y);
     }
 }
@@ -7063,7 +7174,7 @@ static void resetLockInput(struct Server *server) {
         wlr_tablet_v2_tablet_tool_notify_proximity_out(tool->tool);
         tabletSetNode(tool, NULL);
     }
-    wlr_cursor_set_xcursor(server->cursor, server->cursorTheme, "default");
+    setDefaultCursor(server);
     server->titleClickView = NULL;
     server->shortcutButton = 0;
 }
@@ -7124,7 +7235,8 @@ static void newSessionLock(
     struct Server *server = wl_container_of(listener, server, newLock);
     struct wlr_session_lock_v1 *lock = data;
 #ifdef ETABLI_SESSION_LOCK
-    const bool managed = server->locker && wl_resource_get_client(server->locker) == wl_resource_get_client(lock->resource);
+    const bool managed = server->locker &&
+                         wl_resource_get_client(server->locker) == wl_resource_get_client(lock->resource);
     const bool canResume = server->managedLock && managed;
     if ((managed && !server->lockPending) || (server->lockPending && !managed)) {
         wlr_session_lock_v1_destroy(lock);

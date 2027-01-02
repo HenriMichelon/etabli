@@ -434,7 +434,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND USE_WAYLAND)
         target_compile_features(etabli-compositor PRIVATE cxx_std_23)
         set_target_properties(etabli-compositor PROPERTIES CXX_EXTENSIONS OFF)
         target_compile_options(etabli-compositor PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:-stdlib=libc++>")
-        target_link_options(etabli-compositor PRIVATE -stdlib=libc++)
+        target_link_options(etabli-compositor PRIVATE -stdlib=libc++ -static-libstdc++)
         target_compile_definitions(etabli-compositor PRIVATE WLR_USE_UNSTABLE)
         target_include_directories(etabli-compositor PRIVATE "${compositor_protocol_dir}" "${CMAKE_CURRENT_BINARY_DIR}")
         target_link_libraries(etabli-compositor PRIVATE
