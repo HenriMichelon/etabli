@@ -74,8 +74,12 @@ export namespace etabli {
         const std::tm &date) {
         return formatDesktopClockField(format, [&date](char directive) -> std::optional<std::string> {
             switch (directive) {
+            case 'a':
+                return _T(std::format("etabli_desktop_weekday_short_{}", date.tm_wday));
             case 'A':
                 return _T(std::format("etabli_desktop_weekday_{}", date.tm_wday));
+            case 'b':
+                return _T(std::format("etabli_desktop_month_short_{}", date.tm_mon + 1));
             case 'B':
                 return _T(std::format("etabli_desktop_month_{}", date.tm_mon + 1));
             case 'd':
@@ -84,6 +88,8 @@ export namespace etabli {
                 return std::to_string(date.tm_mday);
             case 'm':
                 return std::format("{:02}", date.tm_mon + 1);
+            case 'n':
+                return std::to_string(date.tm_mon + 1);
             case 'Y':
                 return std::to_string(date.tm_year + 1900);
             case 'y':
@@ -103,12 +109,18 @@ export namespace etabli {
                 return std::format("{:02}", time.tm_hour);
             case 'I':
                 return std::format("{:02}", (time.tm_hour + 11) % 12 + 1);
+            case 'k':
+                return std::to_string(time.tm_hour);
+            case 'l':
+                return std::to_string((time.tm_hour + 11) % 12 + 1);
             case 'M':
                 return std::format("{:02}", time.tm_min);
             case 'S':
                 return std::format("{:02}", time.tm_sec);
             case 'p':
                 return time.tm_hour < 12 ? "AM" : "PM";
+            case 'P':
+                return time.tm_hour < 12 ? "am" : "pm";
             default:
                 return {};
             }
@@ -128,12 +140,15 @@ export namespace etabli {
                 int first{};
                 int last{};
                 switch (directive) {
+                case 'a':
                 case 'A':
                     field = &std::tm::tm_wday;
                     last = 6;
                     break;
+                case 'b':
                 case 'B':
                 case 'm':
+                case 'n':
                     field = &std::tm::tm_mon;
                     last = 11;
                     break;
@@ -149,7 +164,10 @@ export namespace etabli {
                     break;
                 case 'H':
                 case 'I':
+                case 'k':
+                case 'l':
                 case 'p':
+                case 'P':
                     field = &std::tm::tm_hour;
                     last = 23;
                     break;
