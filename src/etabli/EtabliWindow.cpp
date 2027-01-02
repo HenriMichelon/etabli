@@ -12,6 +12,7 @@ import etabli.platform.win32.shell_icon;
 import etabli.resources.image_manager;
 #endif
 import etabli.app.applications.tool_catalog;
+import etabli.app.calendar_window;
 import etabli.app.launcher_editor;
 import etabli.app.launcher_file;
 import etabli.web_link;
@@ -87,6 +88,7 @@ import etabli.ui.alignment;
 import etabli.ui.button;
 import etabli.ui.confirm_dialog;
 import etabli.ui.core;
+import etabli.ui.calendar;
 import etabli.ui.event;
 import etabli.ui.floating_window;
 import etabli.ui.icon;
@@ -302,6 +304,7 @@ namespace etabli {
         });
         subscriptions.subscribe(OPEN_SETTINGS, [this](const auto &) { openSettings(); });
         subscriptions.subscribe(OPEN_KEYMAP, [this](const auto &event) { openKeymap({}, event.payload); });
+        subscriptions.subscribe(OPEN_CALENDAR, [this](const auto &) { openCalendar(); });
         subscriptions.subscribe(OPEN_SCREENSHOT, [this](const auto &) { openScreenshot(); });
         subscriptions.subscribe(OPEN_DESKTOP_SETTINGS, [this](const auto &event) {
             openDesktopSettings({}, event.payload);
@@ -1319,6 +1322,48 @@ namespace etabli {
         removeScreenshot(screenshotPath);
     }
 
+    void EtabliWindow::openCalendar(std::optional<WindowState> restoredState) {
+        NativeWindow *source{};
+        if (const auto focused = sessionWindows.getFocused(); focused && focused->isAttached()) {
+            source = &focused->getNativeWindow();
+        }
+        if (!calendar) {
+            const auto &key = CalendarWindow::STATE_KEY;
+            const auto saved = restoredState ? restoredState : windowStates.load(key);
+            auto rect = getInitialWindowRect(saved);
+            if (!saved) {
+                const auto style = appearance.getCalendarStyle();
+                const auto &layout = appearance.getLayout();
+                rect.width = style.width + 2.0f * layout.categoryFramePadding;
+                rect.height = style.height + layout.categoryTitleHeight + 2.0f * layout.categoryFramePadding;
+            }
+            calendar = std::make_shared<CalendarWindow>(
+                getWorkspace(),
+                rect,
+                appearance,
+                saved ? std::string_view{saved->selection} : std::string_view{});
+            sessionWindows.attach(calendar, key);
+            const auto save = [this](const auto &) {
+                if (calendar) {
+                    windowStates.save(CalendarWindow::STATE_KEY, calendar->getState());
+                }
+            };
+            calendar->subscribe(ui::FloatingWindow::OnGeometryCommitted, calendar->id, save);
+            calendar->subscribe(ui::Calendar::ON_MONTH_CHANGED, calendar->getCalendar()->id, save);
+            calendar->subscribe(ui::UIEvent::OnClose, calendar->id, [this](const auto &) { closeCalendar(); });
+        }
+        sessionWindows.activate(calendar, source);
+    }
+
+    void EtabliWindow::closeCalendar() {
+        if (calendar) {
+            windowStates.save(CalendarWindow::STATE_KEY, calendar->getState());
+            sessionWindows.saveGeometry();
+            const auto closing = std::exchange(calendar, {});
+            closing->close();
+        }
+    }
+
     WindowState EtabliWindow::getScreenshotState() const {
         const auto options = screenshot->getOptions();
         return {
@@ -2068,6 +2113,7 @@ namespace etabli {
         const auto windowCount = applications.getWindowCount() + directories.size() +
                                  static_cast<std::size_t>(settings != nullptr) +
                                  static_cast<std::size_t>(keymapSettings != nullptr) +
+                                 static_cast<std::size_t>(calendar != nullptr) +
                                  static_cast<std::size_t>(screenshot != nullptr) +
                                  static_cast<std::size_t>(desktopSettingsHome != nullptr) +
                                  static_cast<std::size_t>(etabliSettings != nullptr) +
@@ -2208,6 +2254,11 @@ namespace etabli {
                     entry.state);
                 if (entry.focused && editor) {
                     focused = editor;
+                }
+            } else if (entry.identity.kind == CalendarWindow::STATE_KEY.kind) {
+                openCalendar(entry.state);
+                if (entry.focused) {
+                    focused = calendar;
                 }
             } else if (entry.identity.kind == "screenshot") {
                 openScreenshot(entry.state);
@@ -2376,6 +2427,11 @@ namespace etabli {
                  path.generic_u8string(),
                  {.rect = editor->getRect(), .selection = std::move(draft).str()},
                  editor == focused});
+        }
+        if (calendar) {
+            const auto state = calendar->getState();
+            windowStates.save(CalendarWindow::STATE_KEY, state);
+            session.push_back({CalendarWindow::STATE_KEY, {}, state, calendar == focused});
         }
         if (screenshot) {
             const auto state = getScreenshotState();

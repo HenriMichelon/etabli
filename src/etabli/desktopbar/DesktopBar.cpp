@@ -148,7 +148,7 @@ namespace etabli {
                 widget = std::make_shared<RunningApplicationsBarItem>(appearance);
                 break;
             case DesktopBarItem::DATE_TIME:
-                widget = std::make_shared<DateTimeBarItem>(dateFormat, timeFormat);
+                widget = std::make_shared<DateTimeBarItem>(appearance, dateFormat, timeFormat);
                 break;
             case DesktopBarItem::LOGOUT: {
                 auto actions = configuration.sessionActions;

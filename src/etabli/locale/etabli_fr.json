@@ -385,6 +385,8 @@
     "etabli_maximize_window": "Agrandir ou restaurer la fenêtre",
     "etabli_minimize_window": "Réduire la fenêtre",
     "etabli_fullscreen_window": "Basculer la fenêtre en plein écran",
+    "etabli_calendar": "Calendrier",
+    "etabli_calendar_description": "Parcourir les mois et afficher les numéros de semaine",
     "etabli_screenshot": "Capture d’écran",
     "etabli_screenshot_description": "Capturer tout ou partie de l’écran",
     "etabli_screenshot_print": "Capture d’écran (Impr. écran)",

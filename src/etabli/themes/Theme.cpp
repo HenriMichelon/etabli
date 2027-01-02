@@ -5,6 +5,7 @@ import etabli.locale;
 import etabli.ui.directory_views;
 import etabli.ui.icon_grid;
 import etabli.ui.ruler_popup;
+import etabli.ui.calendar;
 import etabli.geometry_2d;
 import etabli.json;
 import etabli.resources.font;
@@ -271,6 +272,21 @@ namespace etabli::theme {
     std::string Theme::getTitleActionIconResource() const {
         const auto size = decorationMetrics(layout).titleIconSize;
         return sizeResource({size, size});
+    }
+
+    ui::CalendarStyle Theme::getCalendarStyle() const {
+        return {
+            .width = layout.statusBarHeight * 10.0f,
+            .height = layout.statusBarHeight * 7.0f,
+            .cellPadding = layout.statusBarPadding,
+            .panelResource = withColor("style=" + chrome.categoryFrame, categoryFrameBackground),
+            .todayResource = getDirectorySelectionResource(),
+            .iconResource = getQuitIconResource(),
+            .previousIcon = iconPath("arrow-left.svg").string(),
+            .nextIcon = iconPath("arrow-right.svg").string(),
+            .iconScale = getIconScale(),
+            .iconStrokeWidth = getIconStrokeWidth(),
+        };
     }
 
     ui::RulerPopupStyle Theme::getZoomRulerPopupStyle() const {

@@ -385,6 +385,8 @@
     "etabli_maximize_window": "Toggle window maximization",
     "etabli_minimize_window": "Minimize window",
     "etabli_fullscreen_window": "Toggle window fullscreen",
+    "etabli_calendar": "Calendar",
+    "etabli_calendar_description": "Browse months and view week numbers",
     "etabli_screenshot": "Screenshot",
     "etabli_screenshot_description": "Capture all or part of the screen",
     "etabli_screenshot_print": "Screenshot (Print Screen)",

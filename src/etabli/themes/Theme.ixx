@@ -5,6 +5,7 @@ import etabli.app.session_actions;
 import etabli.ui.icon_grid;
 import etabli.ui.directory_views;
 import etabli.ui.ruler_popup;
+import etabli.ui.calendar;
 import etabli.geometry_2d;
 import etabli.resources.font;
 import etabli.ui.core;
@@ -195,6 +196,7 @@ export namespace etabli::theme {
         std::string getGlyphResource() const;
         std::string getTitleActionButtonResource() const;
         std::string getTitleActionIconResource() const;
+        ui::CalendarStyle getCalendarStyle() const;
         ui::RulerPopupStyle getZoomRulerPopupStyle() const;
         std::string getDirectoryToolbarResource() const;
         std::string getDirectoryButtonResource() const;

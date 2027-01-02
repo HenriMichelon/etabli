@@ -7,6 +7,14 @@
     },
     {
         "kind": "tool",
+        "id": "etabli.calendar",
+        "label": "etabli_calendar",
+        "description": "etabli_calendar_description",
+        "icon": "etabli-calendar.svg",
+        "category": "etabli.utilities"
+    },
+    {
+        "kind": "tool",
         "id": "etabli.screenshot",
         "label": "etabli_screenshot",
         "description": "etabli_screenshot_description",

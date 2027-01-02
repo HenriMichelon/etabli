@@ -209,6 +209,10 @@ namespace etabli {
             return;
         }
 
+        if (id == CALENDAR_TOOL_ID) {
+            ctx().events.push(OPEN_CALENDAR);
+            return;
+        }
         if (id == SCREENSHOT_TOOL_ID) {
             ctx().events.push(OPEN_SCREENSHOT);
             return;

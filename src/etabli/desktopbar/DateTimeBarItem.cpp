@@ -1,24 +1,33 @@
 module etabli.app.date_time_bar_item;
 
 import std;
+import etabli.app.calendar_window;
 import etabli.app.desktop_date_format;
 import etabli.app.events;
+import etabli.app.theme;
 import etabli.event_manager;
+import etabli.geometry_2d;
 import etabli.locale;
+import etabli.native_window;
 import etabli.main_loop;
 import etabli.renderers.vector_2d;
 import etabli.resources.font;
 import etabli.signal_manager;
 import etabli.ui.alignment;
+import etabli.ui.calendar;
+import etabli.ui.calendar_popup;
 import etabli.ui.panel;
 import etabli.ui.core;
 import etabli.ui.text;
+import etabli.window_event;
 
 namespace etabli {
     DateTimeBarItem::DateTimeBarItem(
+        const theme::Theme &appearance,
         std::string dateFormat,
         std::string timeFormat)
-        : dateFormat{std::move(dateFormat)},
+        : appearance{appearance},
+          dateFormat{std::move(dateFormat)},
           timeFormat{std::move(timeFormat)} {}
 
     void DateTimeBarItem::onAttach() {
@@ -40,6 +49,54 @@ namespace etabli {
         });
         subscribe(MainLoop::PROCESS, [this](const auto &) { updateClock(); });
         updateClock();
+    }
+
+    void DateTimeBarItem::onDetach() {
+        if (const auto popup = calendar.lock()) {
+            popup->close();
+        }
+    }
+
+    bool DateTimeBarItem::eventMouseUp(
+        MouseButton button,
+        float x,
+        float y) {
+        const auto consumed = ui::Panel::eventMouseUp(button, x, y);
+        if (button == MouseButton::left && isEnabled() && isVisible() && getRect().contains(x, y)) {
+            openCalendar();
+            return true;
+        }
+        return consumed;
+    }
+
+    void DateTimeBarItem::openCalendar() {
+        if (const auto popup = calendar.lock(); popup && !popup->isClosing()) {
+            return;
+        }
+        const auto &window = getWindow();
+        auto &native = window.getNativeWindow();
+        const auto anchor = getScreenRect();
+        const auto style = appearance.getCalendarStyle();
+        const auto nativeSurface = native.supportsLayerPopup();
+        const auto popup = std::make_shared<ui::CalendarPopup>(
+            anchor,
+            style,
+            getCalendarLocale(),
+            getCalendarToday(),
+            nativeSurface);
+        popup->inheritStyle(window);
+        calendar = popup;
+        if (nativeSurface) {
+            const auto pixel = window.getRenderer().getPixelSize();
+            native.showLayerPopup(
+                popup,
+                anchor,
+                {static_cast<int>(std::ceil(style.width / pixel.x)),
+                 static_cast<int>(std::ceil(style.height / pixel.y))},
+                pixel);
+        } else {
+            native.addUiWindow(popup);
+        }
     }
 
     void DateTimeBarItem::eventAspectRatioChanged() {
