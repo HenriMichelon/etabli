@@ -6,6 +6,7 @@ import etabli.app.session_actions;
 import etabli.app.theme;
 import etabli.ui.box;
 import etabli.ui.core;
+import etabli.window_event;
 
 export namespace etabli {
     class DesktopBar : public ui::Box {
@@ -21,6 +22,10 @@ export namespace etabli {
 
     protected:
         void onAttach() override;
+        bool eventMouseUp(
+            MouseButton button,
+            float x,
+            float y) override;
 
     private:
         const theme::Theme &appearance;
@@ -29,8 +34,12 @@ export namespace etabli {
         DesktopBarConfiguration configuration;
         const bool localSession;
         std::optional<SessionActionSelection> availableSessionActions;
-        std::vector<std::shared_ptr<ui::Widget>> items;
+        std::vector<std::pair<DesktopBarItem, std::shared_ptr<ui::Widget>>> items;
 
         void updateItems();
+        void showItemMenu(
+            DesktopBarItem item,
+            float x,
+            float y);
     };
 }

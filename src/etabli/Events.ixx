@@ -61,6 +61,18 @@ export namespace etabli {
     inline constexpr Event<SettingsWindowSource> OPEN_POWER_SETTINGS{};
     inline constexpr Event<SettingsWindowSource> OPEN_LOCK_SCREEN_SETTINGS{};
     inline constexpr Event<> OPEN_SESSION_ACTIONS_SETTINGS{};
+    inline const Event<> *getDesktopBarItemSettingsEvent(DesktopBarItem item) {
+        switch (item) {
+        case DesktopBarItem::DATE_TIME:
+            return &OPEN_DATE_TIME_SETTINGS;
+        case DesktopBarItem::LOGOUT:
+            return &OPEN_SESSION_ACTIONS_SETTINGS;
+        case DesktopBarItem::RUNNING_APPLICATIONS:
+            return nullptr;
+        }
+        return nullptr;
+    }
+
     inline constexpr Event<SessionActionSelection> DESKTOP_SESSION_ACTIONS_CHANGED{};
     inline constexpr Event<bool> SAVE_EXTERNAL_SESSION_CHANGED{};
     inline constexpr Event<bool> OPEN_ON_DOUBLE_CLICK_CHANGED{};

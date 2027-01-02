@@ -102,6 +102,7 @@
     "etabli_session_lock_description": "Verrouiller la session",
     "etabli_logout_cancel": "Annuler",
     "etabli_logout_loading": "Recherche des actions disponibles…",
+    "etabli_desktop_bar_remove": "Retirer",
     "etabli_logout_configure": "Configurer",
     "etabli_logout_pending": "Action de session en cours…",
     "etabli_logout_failed": "L’action de session a échoué.",

@@ -359,6 +359,14 @@ namespace etabli {
         subscriptions.subscribe(OPEN_DESKTOP_BAR_SETTINGS, [this](const auto &event) {
             openDesktopBarSettings({}, event.payload);
         });
+        subscriptions.subscribe(DESKTOP_BAR_CONFIGURATION_CHANGED, [this](const auto &event) {
+            const WindowStateKey key{"desktop_bar_settings", ""};
+            const auto saved = windowStates.load(key);
+            auto state = saved.value_or(WindowState{});
+            state.rect = desktopBarSettings ? desktopBarSettings->getRect() : getInitialWindowRect(saved);
+            state.desktopBar = event.payload;
+            windowStates.save(key, state);
+        });
         subscriptions.subscribe(OPEN_SESSION_ACTIONS_SETTINGS, [this](const auto &) { openSessionActionsSettings(); });
         subscriptions.subscribe(OPEN_DATE_TIME_SETTINGS, [this](const auto &) { openDateTimeSettings(); });
         subscriptions.subscribe(KeyEvent::GLOBAL_SHORTCUT, [this](const auto &signal) {
@@ -1830,7 +1838,6 @@ namespace etabli {
             sessionWindows.attach(desktopBarSettings, key, {}, {}, source);
             const auto save = [this, key](const auto &) { windowStates.save(key, getDesktopBarSettingsWindowState()); };
             desktopBarSettings->subscribe(ui::FloatingWindow::OnGeometryCommitted, desktopBarSettings->id, save);
-            desktopBarSettings->subscribe(DESKTOP_BAR_CONFIGURATION_CHANGED, save);
             desktopBarSettings->subscribe(
                 ui::UIEvent::OnClose,
                 desktopBarSettings->id,

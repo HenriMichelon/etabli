@@ -23,20 +23,6 @@ import etabli.ui.text;
 import etabli.utils;
 
 namespace etabli {
-    namespace {
-        const Event<> *getItemSettingsEvent(DesktopBarItem item) {
-            switch (item) {
-            case DesktopBarItem::DATE_TIME:
-                return &OPEN_DATE_TIME_SETTINGS;
-            case DesktopBarItem::LOGOUT:
-                return &OPEN_SESSION_ACTIONS_SETTINGS;
-            case DesktopBarItem::RUNNING_APPLICATIONS:
-                return nullptr;
-            }
-            return nullptr;
-        }
-    }
-
     DesktopBarSettingsWindow::DesktopBarSettingsWindow(
         Rect workspace,
         Rect rect,
@@ -67,7 +53,7 @@ namespace etabli {
                 appearance.getIconStrokeWidth());
             settingsIcon->setScale(appearance.getIconScale());
             subscribe(ui::UIEvent::OnClick, settings->id, [this, index](const auto &) {
-                if (const auto *event = getItemSettingsEvent(configuration.items[index])) {
+                if (const auto *event = getDesktopBarItemSettingsEvent(configuration.items[index])) {
                     ctx().events.push(*event);
                 }
             });
@@ -98,6 +84,10 @@ namespace etabli {
                 }
             });
         }
+        subscribe(DESKTOP_BAR_CONFIGURATION_CHANGED, [this](const auto &event) {
+            configuration = event.payload;
+            updateRows();
+        });
         updateRows();
     }
 
@@ -105,7 +95,7 @@ namespace etabli {
         const auto &items = configuration.items;
         for (std::size_t index = 0; index < items.size(); ++index) {
             const auto item = items[index];
-            settingsButtons[index]->setEnabled(getItemSettingsEvent(item) != nullptr);
+            settingsButtons[index]->setEnabled(getDesktopBarItemSettingsEvent(item) != nullptr);
             switch (item) {
             case DesktopBarItem::RUNNING_APPLICATIONS:
                 labels[index]->setText(_T("etabli_desktop_bar_running_applications"));
