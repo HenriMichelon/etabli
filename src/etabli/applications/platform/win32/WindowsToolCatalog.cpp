@@ -84,14 +84,16 @@ namespace etabli {
             return SUCCEEDED(result) && name ? name.get() : L"";
         }
 
-        std::wstring applicationId(IShellItem *item) {
+        std::wstring shellProperty(
+            IShellItem *item,
+            const PROPERTYKEY &key) {
             IShellItem2 *rawDetails{};
             if (FAILED(item->QueryInterface(IID_PPV_ARGS(&rawDetails)))) {
                 return {};
             }
             const ShellPointer<IShellItem2> details{rawDetails};
             PWSTR value{};
-            const auto result = details->GetString(PKEY_AppUserModel_ID, &value);
+            const auto result = details->GetString(key, &value);
             const std::unique_ptr<wchar_t, decltype(&CoTaskMemFree)> id{value, CoTaskMemFree};
             return SUCCEEDED(result) && id ? id.get() : L"";
         }
@@ -175,6 +177,7 @@ namespace etabli {
                 }
 
                 auto label = folder ? path.filename().native() : path.stem().native();
+                std::string description;
                 IShellItem *rawItem{};
                 if (SUCCEEDED(SHCreateItemFromParsingName(path.c_str(), nullptr, IID_PPV_ARGS(&rawItem)))) {
                     const ShellPointer<IShellItem> shellItem{rawItem};
@@ -182,12 +185,19 @@ namespace etabli {
                         label = std::move(display);
                     }
                     if (!folder) {
-                        if (auto appId = applicationId(shellItem.get()); !appId.empty()) {
+                        description = utf8(shellProperty(shellItem.get(), PKEY_Comment));
+                        if (auto appId = shellProperty(shellItem.get(), PKEY_AppUserModel_ID); !appId.empty()) {
                             appIds.insert(lowerCase(appId));
                         }
                     }
                 }
                 if (seen.insert(id).second) {
+                    if (extension == L".lnk" && description.empty()) {
+                        try {
+                            description = readLauncher(path).comment;
+                        } catch (const std::runtime_error &) {
+                        }
+                    }
                     entries.push_back(
                         {folder ? DesktopEntryKind::CATEGORY : DesktopEntryKind::TOOL,
                          id,
@@ -195,7 +205,8 @@ namespace etabli {
                          {},
                          path,
                          parent,
-                         folder ? std::vector<char>{} : getShellIcon(path.native())});
+                         folder ? std::vector<char>{} : getShellIcon(path.native()),
+                         std::move(description)});
                 }
             }
         }
@@ -216,7 +227,7 @@ namespace etabli {
             IShellItem *rawItem{};
             while (items->Next(1, &rawItem, nullptr) == S_OK) {
                 const ShellPointer<IShellItem> item{rawItem};
-                const auto id = applicationId(item.get());
+                const auto id = shellProperty(item.get(), PKEY_AppUserModel_ID);
                 if (!id.contains(L'!')) {
                     continue;
                 }
@@ -235,7 +246,8 @@ namespace etabli {
                          {},
                          L"shell:AppsFolder\\" + id,
                          {},
-                         std::move(icon)});
+                         std::move(icon),
+                         utf8(shellProperty(item.get(), PKEY_Comment))});
                 }
             }
         }
@@ -295,7 +307,9 @@ namespace etabli {
                          fields.name,
                          fields.icon,
                          item->path(),
-                         {}});
+                         {},
+                         {},
+                         fields.comment});
                 }
             } catch (const std::runtime_error &) {
                 continue;
@@ -413,7 +427,7 @@ namespace etabli {
         IShellItem *rawItem{};
         if (SUCCEEDED(SHCreateItemFromParsingName(entry.target.c_str(), nullptr, IID_PPV_ARGS(&rawItem)))) {
             const ShellPointer<IShellItem> item{rawItem};
-            if (const auto id = applicationId(item.get()); !id.empty()) {
+            if (const auto id = shellProperty(item.get(), PKEY_AppUserModel_ID); !id.empty()) {
                 ids.push_back(utf8(lowerCase(id)));
             }
         }

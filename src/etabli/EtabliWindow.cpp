@@ -24,6 +24,7 @@ import etabli.app.authentication_agent;
 import etabli.app.authentication_dialog;
 #endif
 import etabli.app.applications;
+import etabli.ui.tooltip;
 import etabli.app.applications.events;
 import etabli.app.desktop_window;
 import etabli.directory_watcher;
@@ -158,6 +159,7 @@ namespace etabli {
               sessionWindows,
               windowStates,
               appearance,
+              tooltips,
               [this] { return getWorkspace(); },
               [this](const auto &saved) { return getInitialWindowRect(saved); }},
           globalShortcuts{
@@ -986,6 +988,10 @@ namespace etabli {
     void EtabliWindow::createDesktopIcons() {
         const auto &layout = appearance.getLayout();
         desktop->getWidget().setFocusChildrenOnBackgroundClick(false);
+        for (const auto &tooltip : desktopIconTooltips) {
+            tooltips.unwatch(tooltip);
+        }
+        desktopIconTooltips.clear();
         if (desktopIcons) {
             desktop->remove(std::exchange(desktopIcons, {}));
         }
@@ -1219,6 +1225,9 @@ namespace etabli {
                 glyph,
                 [this, file, fields = *launcher] { openLauncherFile(file, fields); },
                 std::move(image));
+            if (!launcher->comment.empty()) {
+                desktopIconTooltips.push_back(tooltips.watch(icon, launcher->comment, true, true));
+            }
             std::vector<IconMenuAction> actions;
             actions.emplace_back(_T("etabli_launcher_edit_shortcut"), [file] {
                 ctx().events.push(OPEN_LAUNCHER_EDITOR, {false, file});

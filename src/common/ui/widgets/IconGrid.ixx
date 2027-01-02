@@ -7,6 +7,7 @@ import etabli.ui.selection;
 import etabli.ui.desktop_icon;
 import etabli.ui.panel;
 import etabli.ui.scroll_bar;
+import etabli.ui.tooltip;
 import etabli.window_event;
 
 export namespace etabli::ui {
@@ -16,6 +17,7 @@ export namespace etabli::ui {
         std::any userData;
         bool opensOnClick{};
         std::shared_ptr<const Image> iconImage{};
+        std::string tooltipText{};
     };
 
     struct IconGridStyle {
@@ -37,6 +39,9 @@ export namespace etabli::ui {
         void setItems(
             std::vector<IconGridItem> items,
             int32 selection = NO_ITEM);
+        void setTooltipManager(
+            TooltipManager &manager,
+            bool anchorToPointer = false);
         void setZoom(float factor);
         void setReferencePixelWidth(float width);
         void setHandCursorEnabled(bool enabled);
@@ -55,6 +60,7 @@ export namespace etabli::ui {
             float y) const;
 
         void onAttach() override;
+        void onDetach() override;
         void onResize() override;
         void eventAspectRatioChanged() override;
         bool onKeyDown(KeyCode key) override;
@@ -78,6 +84,9 @@ export namespace etabli::ui {
         std::shared_ptr<VScrollBar> scrollBar;
         std::vector<IconGridItem> items;
         std::vector<std::shared_ptr<DesktopIcon>> visibleIcons;
+        TooltipManager *tooltipManager{};
+        bool anchorTooltipToPointer{};
+        std::vector<TooltipManager::HoverRegistration> tooltips;
         int32 columns{1};
         int32 visibleRows{1};
         int32 firstRow{};
@@ -90,6 +99,7 @@ export namespace etabli::ui {
 
         void updateLayout();
         void renderItems();
+        void clearTooltips();
         void updateSelection();
         void select(
             int32 index,

@@ -107,7 +107,7 @@ export namespace etabli::ui {
             uint32 buttonsState,
             float x,
             float y) override {
-            const auto consumed = Box::eventMouseMove(buttonsState, x, y);
+            Box::eventMouseMove(buttonsState, x, y);
             const auto icon = glyph.lock();
             if (handCursorEnabled && isAttached() && isEnabled() && isVisible() && icon &&
                 icon->getRect().contains(x, y)) {
@@ -118,7 +118,7 @@ export namespace etabli::ui {
             } else {
                 resetHoverCursor();
             }
-            return consumed;
+            return false;
         }
 
         void onAttach() override {

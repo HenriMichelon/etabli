@@ -1,10 +1,20 @@
 module etabli.ui.tooltip;
 
+import std;
+import etabli.context;
+import etabli.event_handler_manager;
+import etabli.event_manager;
+import etabli.event_subscriptions;
 import etabli.geometry_2d;
+import etabli.native_window;
+import etabli.renderers.vector_2d;
+import etabli.timers;
 import etabli.types;
 import etabli.ui.alignment;
+import etabli.ui.core;
 import etabli.ui.event;
 import etabli.ui.text;
+import etabli.window_event;
 
 namespace etabli::ui {
 
@@ -80,48 +90,155 @@ namespace etabli::ui {
         screen = nativeWindow.createUiWindow(RECT_FULLSCREEN);
     }
 
+    TooltipManager::~TooltipManager() {
+        if (timerShow) {
+            timerShow->stop();
+        }
+    }
+
+    void TooltipManager::hideCurrent() {
+        if (timerShow) {
+            timerShow->stop();
+            timerShow.reset();
+        }
+        hovered = 0;
+        if (auto tooltip = std::exchange(current, {})) {
+            if (transient && tooltip->getParent()) {
+                tooltip->getParent()->remove(tooltip);
+            } else {
+                tooltip->setVisible(false);
+            }
+        }
+        transient = false;
+    }
+
+    std::shared_ptr<Tooltip> TooltipManager::add(
+        Window &host,
+        const std::string &text) {
+        auto tooltip = host.add(std::make_shared<Tooltip>(text), Alignment::NONE, {}, true);
+        tooltip->setResources(defaultBoxRes, defaultTextRes);
+        tooltip->setVisible(false);
+        return tooltip;
+    }
+
+    TooltipManager::HoverRegistration TooltipManager::watch(
+        const std::shared_ptr<Widget> &target,
+        const std::string &text,
+        const bool below,
+        const bool anchorToPointer) {
+        return watch(target, [this, text](Window &host) { return add(host, text); }, below, true, anchorToPointer);
+    }
+
+    TooltipManager::HoverRegistration TooltipManager::watch(
+        const std::shared_ptr<Widget> &target,
+        std::function<std::shared_ptr<Tooltip>(Window &)> create,
+        const bool below,
+        const bool transient,
+        const bool anchorToPointer) {
+        auto &owner = target->getWindow();
+        const auto nativeId = target->getNativeWindow().id;
+        const bool fullscreen = static_cast<bool>(screen);
+        const auto id = ++nextRegistration;
+        const auto hide = [this, id](const auto &) {
+            if (hovered == id) {
+                hideCurrent();
+            }
+        };
+        return {
+            id,
+            {
+                events.subscribe(
+                    UIEvent::OnMouseMove,
+                    fullscreen ? nativeId : owner.id,
+                    [this,
+                     target = std::weak_ptr{target},
+                     create = std::move(create),
+                     below,
+                     fullscreen,
+                     transient,
+                     anchorToPointer,
+                     id,
+                     hide](const EventMessage<UIEventMouseMove> &event) {
+                        const auto widget = target.lock();
+                        if (!widget || !widget->isAttached() || !widget->isVisible() || event.payload.buttonsState) {
+                            hide(event);
+                            return;
+                        }
+                        const auto rect = fullscreen ? widget->getScreenRect() : widget->getRect();
+                        const Point2D pointer{event.payload.x, event.payload.y};
+                        if (!rect.contains(pointer.x, pointer.y)) {
+                            hide(event);
+                            return;
+                        }
+                        pointerPosition = pointer;
+                        if (hovered == id) {
+                            return;
+                        }
+                        hideCurrent();
+                        hovered = id;
+                        this->transient = transient;
+                        timerShow = ctx().timers.create(
+                            TIME_BEFORE_SHOW,
+                            [this, target, create, below, fullscreen, anchorToPointer, id] {
+                                const auto widget = target.lock();
+                                if (hovered != id || !widget || !widget->isAttached() || !widget->isVisible()) {
+                                    return;
+                                }
+                                const auto rect = fullscreen ? widget->getScreenRect() : widget->getRect();
+                                const auto pointer = pointerPosition;
+                                if (!rect.contains(pointer.x, pointer.y)) {
+                                    return;
+                                }
+                                auto tooltip = create(screen ? *screen : widget->getWindow());
+                                if (!tooltip->isAttached()) {
+                                    return;
+                                }
+                                current = tooltip;
+                                tooltip->setVisible(true);
+                                const auto &area = tooltip->getParent()->getRect();
+                                const auto width = tooltip->getWidth();
+                                const auto height = tooltip->getHeight();
+                                const auto x = std::clamp(
+                                    anchorToPointer ? pointer.x : rect.x,
+                                    area.x,
+                                    area.x + std::max(0.0f, area.width - width));
+                                const auto clearance = anchorToPointer
+                                                           ? POINTER_CLEARANCE_PIXELS *
+                                                                 tooltip->getRenderer().getCanvasHeight() /
+                                                                 std::max(
+                                                                     1,
+                                                                     tooltip->getNativeWindow().getClientSize().height)
+                                                           : 0.0f;
+                                const auto lower = (anchorToPointer ? pointer.y - clearance : rect.y) - height;
+                                const auto upper = anchorToPointer ? pointer.y + clearance : rect.y + rect.height;
+                                const auto limit = area.y + std::max(0.0f, area.height - height);
+                                const auto y = below ? (lower >= area.y ? lower : upper)
+                                                     : (upper <= limit ? upper : lower);
+                                tooltip->setPos(x, std::clamp(y, area.y, limit));
+                            });
+                    }),
+                events.subscribe(UIEvent::OnMouseLeave, owner.id, hide),
+                events.subscribe(UIEvent::OnHide, owner.id, hide),
+                events.subscribe(UIEvent::OnMouseDown, nativeId, hide),
+            },
+        };
+    }
+
+    void TooltipManager::unwatch(const HoverRegistration &registration) {
+        for (const auto subscription : registration.subscriptions) {
+            events.unsubscribe(subscription);
+        }
+        if (hovered == registration.id) {
+            hideCurrent();
+        }
+    }
+
     std::shared_ptr<Tooltip> TooltipManager::add(
         const std::shared_ptr<Widget> &parent,
         const std::string &text,
         const bool below) {
-        auto tooltip = screen->create<Tooltip>(Alignment::NONE, text);
-        tooltip->setResources(defaultBoxRes, defaultTextRes);
-        tooltip->setVisible(false);
-        tooltip->setUserData(events.subscribe(
-            etabli::ui::UIEvent::OnMouseMove,
-            parent->getNativeWindow().id,
-            [this, parent, tooltip, below](const EventMessage<UIEventMouseMove> &e) {
-                if (parent->isAttached() && parent->isVisible()) {
-                    const auto &mouse = e.payload;
-                    const auto rect = parent->getScreenRect();
-                    if (rect.contains(mouse.x, mouse.y)) {
-                        if (current != tooltip) {
-                            if (timerShow) {
-                                timerShow->stop();
-                            }
-                            current = tooltip;
-                            timerShow = ctx().timers.create(TIME_BEFORE_SHOW, [parent, tooltip, rect, below] {
-                                if (!parent->isAttached() || !parent->isVisible()) {
-                                    return;
-                                }
-                                tooltip->setVisible(true);
-                                const auto &area = tooltip->getParent()->getRect();
-                                const auto x = std::clamp(rect.x, area.x, area.x + area.width - tooltip->getWidth());
-                                tooltip->setPos(x, below ? rect.y - tooltip->getHeight() : rect.y + rect.height);
-                            });
-                        }
-                        return;
-                    }
-                }
-                tooltip->setVisible(false);
-                if (current == tooltip) {
-                    if (timerShow) {
-                        timerShow->stop();
-                        timerShow.reset();
-                    }
-                    current.reset();
-                }
-            }));
+        auto tooltip = add(screen ? *screen : parent->getWindow(), text);
+        tooltip->setUserData(watch(parent, [tooltip](Window &) { return tooltip; }, below, false, false));
         return tooltip;
     }
 
@@ -139,15 +256,10 @@ namespace etabli::ui {
     }
 
     void TooltipManager::remove(const std::shared_ptr<Tooltip> &tooltip) {
-        events.unsubscribe(std::any_cast<etabli::unique_id>(tooltip->getUserData()));
-        if (current == tooltip) {
-            if (timerShow) {
-                timerShow->stop();
-                timerShow.reset();
-            }
-            current.reset();
+        unwatch(std::any_cast<HoverRegistration>(tooltip->getUserData()));
+        if (auto *parent = tooltip->getParent()) {
+            parent->remove(tooltip);
         }
-        screen->remove(tooltip);
     }
 
     void TooltipManager::setResources(

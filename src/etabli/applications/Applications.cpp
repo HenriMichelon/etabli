@@ -22,6 +22,7 @@ import etabli.native_window;
 import etabli.app.session_windows;
 import etabli.app.preferences;
 import etabli.ui.core;
+import etabli.ui.tooltip;
 import etabli.ui.event;
 import etabli.ui.floating_window;
 import etabli.window_event;
@@ -32,12 +33,14 @@ namespace etabli {
         SessionWindows &windows,
         const WindowStateStore &windowStates,
         const theme::Theme &appearance,
+        ui::TooltipManager &tooltips,
         std::function<Rect()> getWorkspace,
         std::function<Rect(const std::optional<WindowState> &)> getInitialWindowRect)
         : desktop{desktop},
           windows{windows},
           windowStates{windowStates},
           appearance{appearance},
+          tooltips{tooltips},
           getWorkspace{std::move(getWorkspace)},
           getInitialWindowRect{std::move(getInitialWindowRect)} {
         updateCatalogWatchers();
@@ -534,7 +537,8 @@ namespace etabli {
             saved && saved->listView,
             saved ? saved->zoom : 1.0f,
             saved && saved->showHiddenFiles,
-            appearance);
+            appearance,
+            tooltips);
         category->setDefaultKeyboardCloseEnabled(false);
         windows.attach(category, {std::string{SESSION_KIND}, id}, {}, {}, replaceSource);
         if (saved) {

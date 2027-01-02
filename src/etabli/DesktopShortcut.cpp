@@ -182,6 +182,10 @@ namespace etabli {
             {},
             {},
             directory,
-            {.kind = LauncherKind::LINK, .name = shortcut.label, .target = shortcut.url, .icon = shortcut.icon});
+            {.kind = LauncherKind::LINK,
+             .name = shortcut.label,
+             .comment = shortcut.description,
+             .target = shortcut.url,
+             .icon = shortcut.icon});
     }
 }

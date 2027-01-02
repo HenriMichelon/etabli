@@ -17,6 +17,7 @@ import etabli.ui.menu;
 import etabli.resources.unique;
 import etabli.types;
 import etabli.ui.core;
+import etabli.ui.tooltip;
 import etabli.ui.event;
 import etabli.ui.floating_window;
 import etabli.ui.icon_grid;
@@ -38,7 +39,8 @@ namespace etabli {
         bool listView,
         float zoom,
         bool showHiddenFiles,
-        const theme::Theme &appearance)
+        const theme::Theme &appearance,
+        ui::TooltipManager &tooltips)
         : WorkbenchWindow{
               ui::FloatingWindowConfiguration{
                   .title = _T(category.label),
@@ -53,6 +55,7 @@ namespace etabli {
               showHiddenFiles},
           category{std::move(category)},
           catalog{catalog},
+          tooltips{tooltips},
           favoriteIds{
               favorites.begin(),
               favorites.end()} {
@@ -122,11 +125,13 @@ namespace etabli {
         const auto &entry = tools[visibleTools[row]];
         const bool category = entry.kind == DesktopEntryKind::CATEGORY;
         const auto fallback = category ? "etabli-folder.svg" : "etabli-applications.svg";
-        return makeInternalShortcut(
+        auto shortcut = makeInternalShortcut(
             _T(entry.label),
             category ? "category" : "app",
             entry.id,
             entry.icon.empty() ? fallback : entry.icon);
+        shortcut.description = _T(entry.description);
+        return shortcut;
     }
 
     void CategoryWindow::showEntryMenu(
@@ -186,6 +191,7 @@ namespace etabli {
     void CategoryWindow::onAttach() {
         WorkbenchWindow::onAttach();
         createViews();
+        iconGrid->setTooltipManager(tooltips, true);
         useItemClickPreference();
         iconGrid->setHandCursorEnabled(true);
         table->setHandCursorEnabled(true);
@@ -262,7 +268,7 @@ namespace etabli {
             if (!entry.iconPng.empty()) {
                 icon = ctx().images.create(entry.iconPng, entry.id, vireo::ImageFormat::R8G8B8A8_SRGB);
             }
-            items.push_back({_T(entry.label), path.string(), entry, false, std::move(icon)});
+            items.push_back({_T(entry.label), path.string(), entry, false, std::move(icon), _T(entry.description)});
         }
         iconGrid->setItems(std::move(items), visibleSelection);
     }

@@ -11,6 +11,7 @@ export namespace etabli {
         std::string label;
         std::string url;
         std::string icon;
+        std::string description{};
     };
 
     struct DesktopShortcutRequest {

@@ -9,6 +9,7 @@
         "kind": "tool",
         "id": "etabli.screenshot",
         "label": "etabli_screenshot",
+        "description": "etabli_screenshot_description",
         "icon": "etabli-screenshot.svg",
         "category": "etabli.utilities"
     },
@@ -16,6 +17,7 @@
         "kind": "tool",
         "id": "etabli.lock",
         "label": "etabli_session_lock",
+        "description": "etabli_session_lock_description",
         "icon": "etabli-lock.svg",
         "category": "etabli.utilities"
     }

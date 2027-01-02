@@ -15,6 +15,7 @@ import etabli.running_applications;
 import etabli.app.session_windows;
 import etabli.app.preferences;
 import etabli.ui.core;
+import etabli.ui.tooltip;
 
 export namespace etabli {
     class Applications {
@@ -30,6 +31,7 @@ export namespace etabli {
             SessionWindows &windows,
             const WindowStateStore &windowStates,
             const theme::Theme &appearance,
+            ui::TooltipManager &tooltips,
             std::function<Rect()> getWorkspace,
             std::function<Rect(const std::optional<WindowState> &)> getInitialWindowRect);
 
@@ -62,6 +64,7 @@ export namespace etabli {
         SessionWindows &windows;
         const WindowStateStore &windowStates;
         const theme::Theme &appearance;
+        ui::TooltipManager &tooltips;
         const std::function<Rect()> getWorkspace;
         const std::function<Rect(const std::optional<WindowState> &)> getInitialWindowRect;
         ToolCatalog catalog;

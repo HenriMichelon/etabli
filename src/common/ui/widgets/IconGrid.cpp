@@ -15,6 +15,7 @@ import etabli.ui.event;
 import etabli.ui.panel;
 import etabli.ui.scroll_bar;
 import etabli.ui.selection;
+import etabli.ui.tooltip;
 import etabli.ui.value_select;
 import etabli.window_event;
 
@@ -100,7 +101,28 @@ namespace etabli::ui {
         renderItems();
     }
 
+    void IconGrid::setTooltipManager(
+        TooltipManager &manager,
+        const bool anchorToPointer) {
+        clearTooltips();
+        tooltipManager = &manager;
+        anchorTooltipToPointer = anchorToPointer;
+        if (isAttached()) {
+            renderItems();
+        }
+    }
+
+    void IconGrid::onDetach() { clearTooltips(); }
+
+    void IconGrid::clearTooltips() {
+        for (const auto &tooltip : tooltips) {
+            tooltipManager->unwatch(tooltip);
+        }
+        tooltips.clear();
+    }
+
     void IconGrid::renderItems() {
+        clearTooltips();
         removeAll();
         visibleIcons.clear();
         const auto count = static_cast<int32>(items.size());
@@ -126,6 +148,9 @@ namespace etabli::ui {
             icon->setContent(item.label, item.iconPath, glyphResource, {}, 0.0f, item.iconImage);
             icon->setUserData(item.userData);
             visibleIcons.push_back(icon);
+            if (tooltipManager && !item.tooltipText.empty()) {
+                tooltips.push_back(tooltipManager->watch(icon, item.tooltipText, true, anchorTooltipToPointer));
+            }
         }
         updateSelection();
     }

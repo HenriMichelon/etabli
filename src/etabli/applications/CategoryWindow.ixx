@@ -6,6 +6,7 @@ import etabli.app.workbench_window;
 import etabli.geometry_2d;
 import etabli.types;
 import etabli.ui.core;
+import etabli.ui.tooltip;
 import etabli.ui.table;
 import etabli.window_event;
 import etabli.app.theme;
@@ -36,7 +37,8 @@ export namespace etabli {
             bool listView,
             float zoom,
             bool showHiddenFiles,
-            const theme::Theme &appearance);
+            const theme::Theme &appearance,
+            ui::TooltipManager &tooltips);
 
         std::string_view getCategoryId() const { return category.id; }
 
@@ -51,6 +53,7 @@ export namespace etabli {
         std::vector<int32> visibleTools;
         DesktopEntry category;
         const ToolCatalog &catalog;
+        ui::TooltipManager &tooltips;
         std::vector<DesktopEntry> tools;
         std::vector<std::string> favoriteIds;
         ui::Table::SortOrder sortOrder{ui::Table::SortOrder::NONE};

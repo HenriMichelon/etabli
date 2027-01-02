@@ -3,6 +3,8 @@ module etabli.ui.core;
 import etabli.utils;
 import std;
 
+import etabli.context;
+import etabli.event_manager;
 import etabli.geometry_2d;
 import etabli.renderers.vector_2d;
 import etabli.resources.font;
@@ -298,6 +300,7 @@ namespace etabli::ui {
 
     void Window::clearMouseHover() {
         onPointerLeave();
+        ctx().events.push(UIEvent::OnMouseLeave, id);
         if (rootWidget) {
             rootWidget->clearMouseHover();
         }

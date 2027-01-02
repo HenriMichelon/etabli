@@ -22,13 +22,16 @@ namespace etabli {
                 if (!id || !filename) {
                     return;
                 }
+                const auto *description = g_app_info_get_description(info);
                 entries.push_back(
                     {DesktopEntryKind::TOOL,
                      id,
                      g_app_info_get_display_name(info),
                      icons.resolve(g_app_info_get_icon(info)),
                      filename,
-                     parent});
+                     parent,
+                     {},
+                     description ? description : ""});
             }
         };
     }

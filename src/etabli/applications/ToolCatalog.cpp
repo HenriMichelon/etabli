@@ -31,6 +31,7 @@ namespace etabli {
                 .icon = (resources / "icons" / icon).string(),
                 .target = {},
                 .category = category,
+                .description = item["description"].getString(),
             });
         }
     }

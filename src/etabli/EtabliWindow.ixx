@@ -15,6 +15,7 @@ import etabli.app.authentication_agent;
 import etabli.app.authentication_dialog;
 #endif
 import etabli.app.applications;
+import etabli.ui.tooltip;
 import etabli.app.desktop_bar;
 #ifdef _WIN32
 import etabli.window_manager;
@@ -81,6 +82,7 @@ export namespace etabli {
         std::unique_ptr<Lock> lockScreen;
         std::chrono::steady_clock::time_point nextLockConnection{};
 #endif
+        ui::TooltipManager tooltips;
         NativeWindow window;
         std::unique_ptr<NativeWindow> barWindow;
         SessionWindows sessionWindows;
@@ -96,6 +98,7 @@ export namespace etabli {
         std::vector<StorageDevice> disks;
         std::map<std::string, bool> volumeVisibility;
         std::shared_ptr<ui::Panel> desktopIcons;
+        std::vector<ui::TooltipManager::HoverRegistration> desktopIconTooltips;
 #ifdef __linux__
         std::chrono::steady_clock::time_point nextVolumePoll{};
         std::set<std::string> volumesMounting;

@@ -5,6 +5,9 @@ export module etabli.ui.tooltip;
 import std;
 import etabli.context;
 import etabli.event_manager;
+import etabli.event_handler_manager;
+import etabli.event_subscriptions;
+import etabli.geometry_2d;
 import etabli.timers;
 import etabli.ui.box;
 import etabli.ui.core;
@@ -79,7 +82,22 @@ export namespace etabli::ui {
     public:
         static constexpr auto TIME_BEFORE_SHOW{1.0f};
 
+        TooltipManager() = default;
         TooltipManager(NativeWindow &nativeWindow);
+
+        ~TooltipManager();
+
+        struct HoverRegistration {
+            EventId id{};
+            std::array<EventId, 4> subscriptions{};
+        };
+
+        HoverRegistration watch(
+            const std::shared_ptr<Widget> &target,
+            const std::string &text,
+            bool below = false,
+            bool anchorToPointer = false);
+        void unwatch(const HoverRegistration &registration);
 
         using TextProvider = std::function<std::string()>;
 
@@ -100,12 +118,30 @@ export namespace etabli::ui {
         void remove(const std::shared_ptr<Tooltip> &tooltip);
 
     private:
+        static constexpr float POINTER_CLEARANCE_PIXELS{32.0f};
+
         std::shared_ptr<Window> screen;
         EventSubscriptions events;
         std::shared_ptr<Timer> timerShow;
         std::shared_ptr<Tooltip> current;
         std::string defaultBoxRes;
         std::string defaultTextRes;
+
+        EventId nextRegistration{};
+        EventId hovered{};
+        Point2D pointerPosition{};
+        bool transient{};
+
+        HoverRegistration watch(
+            const std::shared_ptr<Widget> &target,
+            std::function<std::shared_ptr<Tooltip>(Window &)> create,
+            bool below,
+            bool transient,
+            bool anchorToPointer);
+        std::shared_ptr<Tooltip> add(
+            Window &host,
+            const std::string &text);
+        void hideCurrent();
     };
 
 }
