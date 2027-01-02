@@ -1231,4 +1231,33 @@ namespace etabli {
         return SVG{document, bounds, strokeWidth, tolerance};
     }
 
+    bool containsSVGPoint(
+        const SVG &shape,
+        float x,
+        float y) {
+        int winding = 0;
+        const float radius = shape.getStrokeWidth() * 0.5f;
+        for (const auto &edge : shape.getSegments()) {
+            if (radius > 0.0f) {
+                const float dx = edge.x1 - edge.x0;
+                const float dy = edge.y1 - edge.y0;
+                const float lengthSquared = dx * dx + dy * dy;
+                const float t = lengthSquared > 0.0f
+                                    ? std::clamp(((x - edge.x0) * dx + (y - edge.y0) * dy) / lengthSquared, 0.0f, 1.0f)
+                                    : 0.0f;
+                const float offsetX = x - edge.x0 - t * dx;
+                const float offsetY = y - edge.y0 - t * dy;
+                if (offsetX * offsetX + offsetY * offsetY <= radius * radius) {
+                    return true;
+                }
+                continue;
+            }
+            const bool rising = edge.y0 <= y && y < edge.y1;
+            const bool falling = edge.y1 <= y && y < edge.y0;
+            if ((rising || falling) && x < edge.x0 + (y - edge.y0) * (edge.x1 - edge.x0) / (edge.y1 - edge.y0)) {
+                winding += rising ? 1 : -1;
+            }
+        }
+        return shape.getFillRule() == SVGFillRule::EVEN_ODD ? winding % 2 != 0 : winding != 0;
+    }
 }

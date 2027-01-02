@@ -10,6 +10,8 @@ module;
 module etabli.app.directory_window;
 
 import std;
+import etabli.app.thumbnail_cache;
+import etabli.resources.thumbnail_image;
 import etabli.app.desktop_shortcut;
 import etabli.ui.directory_views;
 import etabli.app.keymap;
@@ -76,6 +78,7 @@ namespace etabli {
         const theme::Theme &appearance,
         FileClipboard &clipboard,
         const WindowStateStore &windowStates,
+        ThumbnailCache &thumbnails,
         WindowStateKey locationKey,
         WindowStateKey columnStateKey,
         std::array<
@@ -95,6 +98,7 @@ namespace etabli {
           columns{appearance.createDirectoryColumnStyle()},
           clipboard{clipboard},
           windowStates{windowStates},
+          thumbnails{thumbnails},
           rootTitle{std::move(title)},
           locationKey{std::move(locationKey)},
           columnStateKey{std::move(columnStateKey)},
@@ -208,8 +212,22 @@ namespace etabli {
         connectView(*table);
         connectView(*iconGrid);
         subscriptions.subscribe(MainLoop::PROCESS, [this](const auto &) {
-            if (watcher && watcher->takeChanges()) {
-                refresh();
+            if (watcher) {
+                if (const auto batch = watcher->takeChanges()) {
+                    for (const auto &change : batch->changes) {
+                        if (change.kinds & DirectoryWatcher::REMOVED) {
+                            const auto path = std::filesystem::u8path(batch->root) /
+                                              std::filesystem::u8path(change.path);
+                            if (supportsThumbnail(path)) {
+                                thumbnails.clean(path);
+                            }
+                        }
+                    }
+                    refresh();
+                }
+            }
+            if (!isListView() && isVisible()) {
+                iconGrid->refreshVisibleImages();
             }
         });
 
@@ -596,12 +614,18 @@ namespace etabli {
                 const auto glyph = isVolumeList() ? "etabli-disk.svg"
                                    : entry.folder ? "etabli-folder.svg"
                                                   : "etabli-file.svg";
-                items.push_back({
+                ui::IconGridItem item{
                     fileDisplayName(isVolumeList() ? entry.path : entry.path.filename()),
                     (icons / glyph).string(),
                     entry.path,
                     entry.folder,
-                });
+                };
+                if (entry.size && entry.modified && supportsThumbnail(entry.path)) {
+                    item.loadImage = [this, path = entry.path, size = *entry.size, modified = *entry.modified] {
+                        return thumbnails.get(path, size, modified);
+                    };
+                }
+                items.push_back(std::move(item));
             }
             iconGrid->setItems(std::move(items));
         }

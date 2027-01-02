@@ -103,6 +103,19 @@ export namespace etabli::ui {
             }
         }
 
+        void setGlyphImage(
+            std::shared_ptr<const Image> image,
+            const std::string &resource) {
+            const auto previous = glyph.lock();
+            if (!previous || !image) {
+                return;
+            }
+            auto &parent = *previous->getParent();
+            glyph = parent.addAfter(std::make_shared<IconImage>(*image), previous, previous->getAlignment(), resource);
+            parent.remove(previous);
+            iconImage = std::move(image);
+        }
+
         bool eventMouseMove(
             uint32 buttonsState,
             float x,

@@ -121,13 +121,27 @@ namespace etabli::ui {
         tooltips.clear();
     }
 
+    void IconGrid::refreshVisibleImages() {
+        const auto start = static_cast<std::size_t>(firstRow * columns);
+        for (std::size_t offset = 0; offset < visibleIcons.size() && start + offset < items.size(); ++offset) {
+            const auto &item = items[start + offset];
+            if (pendingImages[offset]) {
+                if (auto image = item.loadImage()) {
+                    visibleIcons[offset]->setGlyphImage(std::move(image), glyphResource);
+                    pendingImages[offset] = false;
+                }
+            }
+        }
+    }
+
     void IconGrid::renderItems() {
         clearTooltips();
         removeAll();
         visibleIcons.clear();
+        pendingImages.clear();
         const auto count = static_cast<int32>(items.size());
         const auto end = std::min(count, (firstRow + visibleRows) * columns);
-        const auto glyphResource = std::format(
+        glyphResource = std::format(
             "width={};height={}",
             style.glyphWidth * zoom * horizontalScale,
             style.glyphHeight * zoom);
@@ -145,7 +159,9 @@ namespace etabli::ui {
             icon->setTabStop(false);
             icon->setHandCursorEnabled(handCursorEnabled || item.opensOnClick);
             icon->setFontScale(getFontScale() * zoom);
-            icon->setContent(item.label, item.iconPath, glyphResource, {}, 0.0f, item.iconImage);
+            auto image = item.loadImage ? item.loadImage() : item.iconImage;
+            icon->setContent(item.label, item.iconPath, glyphResource, {}, 0.0f, image);
+            pendingImages.push_back(item.loadImage && !image);
             icon->setUserData(item.userData);
             visibleIcons.push_back(icon);
             if (tooltipManager && !item.tooltipText.empty()) {

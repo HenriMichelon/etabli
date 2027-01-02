@@ -1,6 +1,7 @@
 export module etabli.resources.image_manager;
 
 import std;
+import etabli.resources.image_decode;
 import vireo;
 export import etabli.resources.image;
 
@@ -16,6 +17,10 @@ export namespace etabli {
             std::span<const char> png,
             const std::string &name,
             vireo::ImageFormat format);
+
+        std::shared_ptr<const Image> create(
+            const DecodedImage &image,
+            const std::string &name);
 
     private:
         std::mutex mutex;

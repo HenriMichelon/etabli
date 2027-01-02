@@ -1,6 +1,7 @@
 export module etabli.app.window;
 
 import std;
+import etabli.app.thumbnail_cache;
 import etabli.app.launcher_editor;
 import etabli.app.launcher_file;
 import etabli.app.desktop_shortcut;
@@ -76,6 +77,7 @@ export namespace etabli {
 
     private:
         WindowStateStore windowStates;
+        ThumbnailCache thumbnails;
         const theme::Theme &appearance;
         const SessionMode sessionMode;
 #ifdef ETABLI_SESSION_LOCK

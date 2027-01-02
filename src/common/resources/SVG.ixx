@@ -115,4 +115,8 @@ export namespace etabli {
         float strokeWidth{0.0f};
         float aspectRatio{1.0f};
     };
+    bool containsSVGPoint(
+        const SVG &shape,
+        float x,
+        float y);
 }

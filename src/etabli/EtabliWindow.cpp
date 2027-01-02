@@ -62,6 +62,7 @@ import etabli.app.keymap_window;
 import etabli.app.keymap;
 import etabli.app.default_application_window;
 import etabli.app.directory_window;
+import etabli.app.thumbnail_cache;
 import etabli.app.trash_window;
 import etabli.app.file_operations;
 import etabli.app.storage_devices;
@@ -2147,6 +2148,7 @@ namespace etabli {
             appearance,
             clipboard,
             windowStates,
+            thumbnails,
             locationKey,
             columnStateKey,
             columnState.value_or(WindowState{}).directoryColumnWidths,

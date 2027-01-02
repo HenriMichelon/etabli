@@ -1,6 +1,7 @@
 export module etabli.app.directory_window;
 
 import std;
+import etabli.app.thumbnail_cache;
 import etabli.app.workbench_window;
 import etabli.app.theme;
 import etabli.app.window_state_store;
@@ -30,6 +31,7 @@ export namespace etabli {
             const theme::Theme &appearance,
             FileClipboard &clipboard,
             const WindowStateStore &windowStates,
+            ThumbnailCache &thumbnails,
             WindowStateKey locationKey,
             WindowStateKey columnStateKey,
             std::array<
@@ -60,6 +62,7 @@ export namespace etabli {
         const ui::DirectoryColumnStyle columns;
         FileClipboard &clipboard;
         const WindowStateStore &windowStates;
+        ThumbnailCache &thumbnails;
         const std::string rootTitle;
         WindowStateKey locationKey;
         const WindowStateKey columnStateKey;

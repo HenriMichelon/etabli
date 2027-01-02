@@ -18,6 +18,7 @@ export namespace etabli::ui {
         bool opensOnClick{};
         std::shared_ptr<const Image> iconImage{};
         std::string tooltipText{};
+        std::function<std::shared_ptr<const Image>()> loadImage{};
     };
 
     struct IconGridStyle {
@@ -39,6 +40,7 @@ export namespace etabli::ui {
         void setItems(
             std::vector<IconGridItem> items,
             int32 selection = NO_ITEM);
+        void refreshVisibleImages();
         void setTooltipManager(
             TooltipManager &manager,
             bool anchorToPointer = false);
@@ -84,6 +86,8 @@ export namespace etabli::ui {
         std::shared_ptr<VScrollBar> scrollBar;
         std::vector<IconGridItem> items;
         std::vector<std::shared_ptr<DesktopIcon>> visibleIcons;
+        std::vector<bool> pendingImages;
+        std::string glyphResource;
         TooltipManager *tooltipManager{};
         bool anchorTooltipToPointer{};
         std::vector<TooltipManager::HoverRegistration> tooltips;
