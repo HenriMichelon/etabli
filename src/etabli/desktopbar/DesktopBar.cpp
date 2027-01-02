@@ -66,6 +66,7 @@ namespace etabli {
         subscribe(DESKTOP_DATE_FORMAT_CHANGED, [this](const auto &event) { dateFormat = event.payload; });
         subscribe(DESKTOP_TIME_FORMAT_CHANGED, [this](const auto &event) { timeFormat = event.payload; });
         subscribe(DESKTOP_BAR_CONFIGURATION_CHANGED, [this](const auto &event) {
+            configuration.position = event.payload.position;
             configuration.items = event.payload.items;
             configuration.enabledItems = event.payload.enabledItems;
             updateItems();

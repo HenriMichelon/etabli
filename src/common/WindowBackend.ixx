@@ -99,6 +99,7 @@ export namespace etabli {
         virtual std::optional<std::uint64_t> getSessionToplevelRevision() const { return std::nullopt; }
         virtual std::vector<SessionToplevel> getSessionToplevels() const { return {}; }
         virtual void activateSessionToplevel(std::uint64_t) {}
+        virtual void setBarAtBottom(bool) {}
         virtual void resizePopup(WindowSize) {}
         virtual bool isFrameReady() const { return true; }
         virtual void requestNextFrame() {}

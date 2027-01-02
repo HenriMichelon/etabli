@@ -35,10 +35,9 @@ import etabli.ui.core;
 #endif
 
 export namespace etabli {
-    using WindowCycleNeighbor = void *(*)(
-        void *context,
-        void *window,
-        bool reverse);
+    using WindowCycleNeighbor = void *(*)(void *context,
+                                          void *window,
+                                          bool reverse);
     using WindowCycleEligible = bool (*)(
         void *context,
         void *window);
@@ -131,7 +130,9 @@ export namespace etabli {
             const ui::Window &background);
         ~WindowManager();
 
-        void updateDesktopWorkArea(int height);
+        void updateDesktopWorkArea(
+            int height,
+            bool bottom);
 
     private:
         struct WorkAreaReservation {
@@ -168,6 +169,7 @@ export namespace etabli {
         std::optional<WorkAreaReservation> reservation;
         std::chrono::steady_clock::time_point nextWorkAreaUpdate{};
         int lastBarHeight{};
+        bool lastBarAtBottom{};
         std::vector<CycleWindow> cycleOrder;
         CycleWindow *cycleSelection{};
         bool cyclePreviewMinimized{};

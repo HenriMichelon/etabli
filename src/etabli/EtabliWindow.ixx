@@ -37,6 +37,7 @@ import etabli.app.authentication_dialog;
 import etabli.app.applications;
 import etabli.ui.tooltip;
 import etabli.app.desktop_bar;
+import etabli.app.desktop_bar_item;
 #ifdef _WIN32
 import etabli.window_manager;
 #endif
@@ -113,6 +114,7 @@ export namespace etabli {
         std::unique_ptr<FileChooserPortal> fileChooserPortal;
 #endif
         std::shared_ptr<DesktopBar> desktopBar;
+        DesktopBarPosition desktopBarPosition{DesktopBarPosition::TOP};
 #ifdef _WIN32
         std::optional<WindowManager> windowManager;
 #endif

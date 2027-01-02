@@ -153,8 +153,9 @@ export namespace etabli::theme {
             return layout.categoryTitleHeight + getDisplayLayoutHeight() + 16 * getSettingsFieldHeight();
         }
 
+        float getDesktopBarSettingsLabelWidth() const { return 5 * getSettingsFieldHeight(); }
         float getDesktopBarSettingsMinimumHeight() const {
-            return layout.categoryTitleHeight + 5 * getSettingsFieldHeight();
+            return layout.categoryTitleHeight + 6 * getSettingsFieldHeight();
         }
         float getSessionActionsSettingsMinimumHeight() const {
             return layout.categoryTitleHeight + (3 + sessionActionAppearance.size()) * getSettingsFieldHeight();

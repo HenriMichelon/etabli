@@ -103,6 +103,11 @@ export namespace etabli {
         bool isOpen() const { return static_cast<bool>(backend); }
         void close();
         bool supportsLayerPopup() const { return role == NativeWindowRole::TOP_BAR; }
+        void setBarAtBottom(bool bottom) {
+            if (backend && role == NativeWindowRole::TOP_BAR) {
+                backend->setBarAtBottom(bottom);
+            }
+        }
         NativeWindow *showLayerPopup(
             const std::shared_ptr<ui::Window> &content,
             const Rect &anchor,

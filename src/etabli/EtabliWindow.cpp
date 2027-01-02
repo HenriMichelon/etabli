@@ -217,6 +217,7 @@ namespace etabli {
         } else if (sessionMode == SessionMode::LOGIN) {
             barConfiguration.sessionActions.set(static_cast<std::size_t>(SessionAction::LOGOUT));
         }
+        desktopBarPosition = barConfiguration.position;
         auto barRoot = desktop;
         if (configuration.role == NativeWindowRole::DESKTOP && window.handles().system == WindowSystem::wayland) {
             auto barWindowConfiguration = configuration;
@@ -225,13 +226,16 @@ namespace etabli {
             barWindowConfiguration.size.height = std::max(1, static_cast<int>(std::ceil(barHeight)));
             barWindowConfiguration.rendererConfiguration.canvasHeight = barHeight;
             barWindow = std::make_unique<NativeWindow>(barWindowConfiguration);
+            if (desktopBarPosition == DesktopBarPosition::BOTTOM) {
+                barWindow->setBarAtBottom(true);
+            }
             configureAppearance(*barWindow);
             barRoot = barWindow->createUiWindow({0.0f, 0.0f, VECTOR_2D_SCREEN_SIZE, barHeight});
             barWindow->activateUiWindow(barRoot);
         }
         desktopBar = barRoot->create<DesktopBar>(
             appearance.getStatusBarResource(),
-            ui::Alignment::TOP,
+            !barWindow && desktopBarPosition == DesktopBarPosition::BOTTOM ? ui::Alignment::BOTTOM : ui::Alignment::TOP,
             appearance,
             desktopState ? desktopState->desktopDateFormat : defaultDesktopDateFormat(),
             desktopState ? desktopState->desktopTimeFormat : std::string{defaultDesktopTimeFormat},
@@ -389,6 +393,19 @@ namespace etabli {
             state.rect = desktopBarSettings ? desktopBarSettings->getRect() : getInitialWindowRect(saved);
             state.desktopBar = event.payload;
             windowStates.save(key, state);
+            if (desktopBarPosition != event.payload.position) {
+                desktopBarPosition = event.payload.position;
+                const auto bottom = desktopBarPosition == DesktopBarPosition::BOTTOM;
+                if (barWindow) {
+                    barWindow->setBarAtBottom(bottom);
+                } else {
+                    desktopBar->setAlignment(bottom ? ui::Alignment::BOTTOM : ui::Alignment::TOP);
+                    createDesktopIcons();
+                }
+#ifdef _WIN32
+                updateDesktopWorkArea();
+#endif
+            }
         });
         subscriptions.subscribe(OPEN_SESSION_ACTIONS_SETTINGS, [this](const auto &) { openSessionActionsSettings(); });
         subscriptions.subscribe(OPEN_DATE_TIME_SETTINGS, [this](const auto &) { openDateTimeSettings(); });
@@ -1053,12 +1070,14 @@ namespace etabli {
                 layout.desktopPadding / 2.0f);
             static_cast<DesktopWindow &>(*desktop).addNavigationIcon(icon);
             icon->setSize(size.width, size.height);
-            const auto placeIcon = [position, weak = std::weak_ptr{icon}] {
+            const auto placeIcon = [this, position, weak = std::weak_ptr{icon}] {
                 if (const auto widget = weak.lock()) {
                     const auto &area = widget->getParent()->getRect();
                     const auto &rect = widget->getRect();
                     const auto x = std::clamp(position->x, 0.0f, std::max(0.0f, area.width - rect.width));
-                    const auto y = std::clamp(position->y, 0.0f, std::max(0.0f, area.height - rect.height));
+                    const auto bottom = desktopBarPosition == DesktopBarPosition::BOTTOM ? getWorkspace().y : area.y;
+                    const auto height = area.y + area.height - bottom;
+                    const auto y = std::clamp(position->y, 0.0f, std::max(0.0f, height - rect.height));
                     widget->setPos(area.x + x, area.y + area.height - rect.height - y);
                 }
             };
@@ -1981,7 +2000,9 @@ namespace etabli {
         const auto canvasHeight = desktop->getHeight();
         if (height > 0 && canvasHeight > 0.0f) {
             const auto barHeight = std::clamp(appearance.getLayout().statusBarHeight / canvasHeight, 0.0f, 1.0f);
-            windowManager->updateDesktopWorkArea(static_cast<int>(std::ceil(height * barHeight)));
+            windowManager->updateDesktopWorkArea(
+                static_cast<int>(std::ceil(height * barHeight)),
+                desktopBarPosition == DesktopBarPosition::BOTTOM);
         }
     }
 #endif
@@ -2119,7 +2140,11 @@ namespace etabli {
 
     Rect EtabliWindow::getWorkspace() const {
         const auto barHeight = barWindow ? 0.0f : appearance.getLayout().statusBarHeight;
-        return {0.0f, 0.0f, desktop->getWidth(), desktop->getHeight() - barHeight};
+        return {
+            0.0f,
+            desktopBarPosition == DesktopBarPosition::BOTTOM ? barHeight : 0.0f,
+            desktop->getWidth(),
+            desktop->getHeight() - barHeight};
     }
 
     Rect EtabliWindow::getInitialWindowRect(const std::optional<WindowState> &saved) const {

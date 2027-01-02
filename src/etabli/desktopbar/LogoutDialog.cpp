@@ -125,7 +125,10 @@ namespace etabli {
     void LogoutDialog::placeActions(theme::Size size) {
         const auto &renderer = getRenderer();
         const auto x = anchor ? anchor->x : (renderer.getCanvasWidth() - size.width) / 2;
-        const auto y = anchor ? anchor->y - size.height : (renderer.getCanvasHeight() - size.height) / 2;
+        auto y = (renderer.getCanvasHeight() - size.height) / 2;
+        if (anchor) {
+            y = anchor->y >= size.height ? anchor->y - size.height : anchor->y + anchor->height;
+        }
         setRect(
             {std::clamp(x, 0.0f, std::max(0.0f, renderer.getCanvasWidth() - size.width)),
              std::clamp(y, 0.0f, std::max(0.0f, renderer.getCanvasHeight() - size.height)),

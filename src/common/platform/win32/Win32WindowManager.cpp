@@ -758,12 +758,15 @@ namespace etabli {
         }
     }
 
-    void WindowManager::updateDesktopWorkArea(int height) {
+    void WindowManager::updateDesktopWorkArea(
+        int height,
+        bool bottom) {
         const auto now = std::chrono::steady_clock::now();
-        if (height == lastBarHeight && now < nextWorkAreaUpdate) {
+        if (height == lastBarHeight && bottom == lastBarAtBottom && now < nextWorkAreaUpdate) {
             return;
         }
         lastBarHeight = height;
+        lastBarAtBottom = bottom;
         nextWorkAreaUpdate = now + std::chrono::milliseconds{250};
         const auto monitor = MonitorFromWindow(desktop, MONITOR_DEFAULTTONEAREST);
         MONITORINFO info{};
@@ -784,7 +787,11 @@ namespace etabli {
             return;
         }
         auto target = previous;
-        target.top = std::clamp(info.rcMonitor.top + height, previous.top, previous.bottom - 1);
+        if (bottom) {
+            target.bottom = std::clamp(info.rcMonitor.bottom - height, previous.top + 1, previous.bottom);
+        } else {
+            target.top = std::clamp(info.rcMonitor.top + height, previous.top, previous.bottom - 1);
+        }
         if (!EqualRect(&target, &info.rcWork) && !SystemParametersInfoW(SPI_SETWORKAREA, 0, &target, SPIF_SENDCHANGE)) {
             throw std::system_error(static_cast<int>(GetLastError()), std::system_category(), "SPI_SETWORKAREA");
         }

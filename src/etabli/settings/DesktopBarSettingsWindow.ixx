@@ -25,6 +25,7 @@ import etabli.app.theme;
 import etabli.geometry_2d;
 import etabli.ui.button;
 import etabli.ui.check_box;
+import etabli.ui.drop_down_list;
 import etabli.ui.text;
 
 export namespace etabli {
@@ -43,6 +44,7 @@ export namespace etabli {
 
     private:
         DesktopBarConfiguration configuration;
+        std::shared_ptr<ui::DropDownList> positionField;
         std::array<std::shared_ptr<ui::CheckBox>, DesktopBarConfiguration::itemCount> checks;
         std::array<std::shared_ptr<ui::Text>, DesktopBarConfiguration::itemCount> labels;
 

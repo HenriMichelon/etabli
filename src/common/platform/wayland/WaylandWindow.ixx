@@ -327,6 +327,13 @@ export namespace etabli {
             }
         }
 
+        void setBarAtBottom(bool bottom) override {
+            if (layerSurface && trackToplevels) {
+                zwlr_layer_surface_v1_set_anchor(layerSurface.get(), barAnchors(bottom));
+                wl_surface_commit(surface.get());
+            }
+        }
+
         void resizePopup(WindowSize size) override {
             if (popup && !closeRequested) {
                 popup->resize(size);
@@ -851,6 +858,11 @@ export namespace etabli {
                 this);
         }
 
+        static std::uint32_t barAnchors(bool bottom) {
+            return ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT | ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT |
+                   (bottom ? ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM : ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP);
+        }
+
         void configureLayer(NativeWindowRole role) {
             if (!layerShell) {
                 throw std::runtime_error("Wayland compositor lacks wlr-layer-shell version 4");
@@ -872,12 +884,9 @@ export namespace etabli {
                 .closed = [](void *context, zwlr_layer_surface_v1 *) { onClose(context, nullptr); }};
             zwlr_layer_surface_v1_add_listener(layerSurface.get(), &listener, this);
 
-            std::uint32_t anchors = ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP | ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT |
-                                    ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT;
-            if (!bar) {
-                anchors |= ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM;
-            }
-            zwlr_layer_surface_v1_set_anchor(layerSurface.get(), anchors);
+            zwlr_layer_surface_v1_set_anchor(
+                layerSurface.get(),
+                barAnchors(false) | (bar ? 0u : ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM));
             zwlr_layer_surface_v1_set_size(layerSurface.get(), 0, bar ? height : 0);
             zwlr_layer_surface_v1_set_exclusive_zone(layerSurface.get(), bar ? height : 0);
             zwlr_layer_surface_v1_set_keyboard_interactivity(

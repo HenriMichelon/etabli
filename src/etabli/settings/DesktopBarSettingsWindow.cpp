@@ -33,6 +33,7 @@ import etabli.ui.arrow;
 import etabli.ui.button;
 import etabli.ui.check_box;
 import etabli.ui.check_widget;
+import etabli.ui.drop_down_list;
 import etabli.ui.event;
 import etabli.ui.floating_window;
 import etabli.ui.icon_svg;
@@ -56,6 +57,21 @@ namespace etabli {
 
     void DesktopBarSettingsWindow::onAttach() {
         SettingsWindow::onAttach();
+        const auto positionRow = createLabeledFormRow(
+            appearance.getSettingsFieldHeight(),
+            appearance.getDesktopBarSettingsLabelWidth(),
+            _T("etabli_desktop_bar_position"));
+        positionField = positionRow->create<ui::DropDownList>(ui::Alignment::FILL);
+        subscribe(ui::UIEvent::OnSelectItem, positionField->id, [this](const auto &event) {
+            if (event.payload.index < 0) {
+                return;
+            }
+            const auto position = event.payload.index == 0 ? DesktopBarPosition::TOP : DesktopBarPosition::BOTTOM;
+            if (configuration.position != position) {
+                configuration.position = position;
+                publishConfiguration();
+            }
+        });
         for (std::size_t index = 0; index < checks.size(); ++index) {
             const auto row = createFormRow(appearance.getSettingsFieldHeight());
             checks[index] = row->create<ui::CheckBox>(ui::Alignment::LEFTCENTER);
@@ -109,6 +125,12 @@ namespace etabli {
     }
 
     void DesktopBarSettingsWindow::updateRows() {
+        const int positionIndex = configuration.position == DesktopBarPosition::TOP ? 0 : 1;
+        if (positionField->getSelectedIndex() != positionIndex) {
+            const auto top = _T("etabli_desktop_bar_top");
+            const auto bottom = _T("etabli_desktop_bar_bottom");
+            positionField->setItems({top, bottom}, positionIndex == 0 ? top : bottom);
+        }
         const auto &items = configuration.items;
         for (std::size_t index = 0; index < items.size(); ++index) {
             const auto item = items[index];

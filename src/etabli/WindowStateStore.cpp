@@ -53,6 +53,7 @@ namespace etabli {
         }
 
         constexpr unsigned sessionActionsOffset = 6;
+        constexpr unsigned bottomDesktopBarFlag = 1u << 29;
         constexpr unsigned saveExternalSessionFlag = 1u << 30;
 
         WindowState readState(
@@ -69,8 +70,12 @@ namespace etabli {
             const auto scrollPosition = static_cast<float>(sqlite3_column_double(statement, column + 8));
             const auto bar = sqlite3_column_int(statement, column + 13);
             DesktopBarConfiguration configuration;
+            configuration.position = (static_cast<unsigned>(bar) & bottomDesktopBarFlag) != 0
+                                         ? DesktopBarPosition::BOTTOM
+                                         : DesktopBarPosition::TOP;
             configuration.sessionActions = SessionActionSelection{
-                ((static_cast<unsigned>(bar) & ~saveExternalSessionFlag) >> sessionActionsOffset) ^
+                ((static_cast<unsigned>(bar) & ~(saveExternalSessionFlag | bottomDesktopBarFlag)) >>
+                 sessionActionsOffset) ^
                 defaultSessionActionMask};
             configuration.enabled(DesktopBarItem::RUNNING_APPLICATIONS) = (bar & 1) != 0;
             configuration.enabled(DesktopBarItem::DATE_TIME) = (bar & 2) != 0;
@@ -121,6 +126,9 @@ namespace etabli {
                              static_cast<int>(
                                  (configuration.sessionActions.to_ulong() ^ defaultSessionActionMask)
                                  << sessionActionsOffset) |
+                             (configuration.position == DesktopBarPosition::BOTTOM
+                                  ? static_cast<int>(bottomDesktopBarFlag)
+                                  : 0) |
                              (state.saveExternalSession ? static_cast<int>(saveExternalSessionFlag) : 0);
             return sqlite3_bind_double(statement, column, rect.x) == SQLITE_OK &&
                    sqlite3_bind_double(statement, column + 1, rect.y) == SQLITE_OK &&
