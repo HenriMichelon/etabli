@@ -216,6 +216,10 @@ export namespace etabli::theme {
         std::string getGlyphResource() const;
         std::string getTitleActionButtonResource() const;
         std::string getTitleActionIconResource() const;
+        static constexpr float MIN_TERMINAL_ZOOM{0.5f};
+        static constexpr float MAX_TERMINAL_ZOOM{2.0f};
+        static constexpr float TERMINAL_ZOOM_STEP{0.05f};
+
         Size getTerminalWindowInitialSize() const { return {32 * getSettingsFieldHeight(), 20 * getSettingsFieldHeight()}; }
         Size getLogWindowInitialSize() const { return {28 * getSettingsFieldHeight(), 16 * getSettingsFieldHeight()}; }
         std::string_view getLogTokenColor(TokenType type) const {

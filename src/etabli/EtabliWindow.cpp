@@ -1456,13 +1456,20 @@ namespace etabli {
                 rect.width = size.width;
                 rect.height = size.height;
             }
-            terminalWindow = std::make_shared<TerminalWindow>(getWorkspace(), rect, appearance, tooltips);
+            terminalWindow = std::make_shared<TerminalWindow>(
+                getWorkspace(),
+                rect,
+                appearance,
+                tooltips,
+                saved ? saved->zoom : 1.0f);
             sessionWindows.attach(terminalWindow, key);
-            terminalWindow->subscribe(ui::FloatingWindow::OnGeometryCommitted, terminalWindow->id, [this](const auto &) {
+            const auto saveState = [this](const auto &) {
                 if (terminalWindow) {
                     windowStates.save(TerminalWindow::STATE_KEY, terminalWindow->getState());
                 }
-            });
+            };
+            terminalWindow->subscribe(ui::FloatingWindow::OnGeometryCommitted, terminalWindow->id, saveState);
+            terminalWindow->subscribe(TerminalWindow::OnZoomChanged, terminalWindow->id, saveState);
             terminalWindow->subscribe(ui::UIEvent::OnClose, terminalWindow->id, [this](const auto &) { closeTerminal(); });
         }
         sessionWindows.activate(terminalWindow, source);

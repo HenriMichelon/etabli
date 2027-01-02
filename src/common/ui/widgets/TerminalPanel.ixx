@@ -65,6 +65,7 @@ export namespace etabli::ui {
             TerminalPanelOptions options = {});
 
         void setTerminalStyle(TerminalStyle style);
+        void setTerminalFontScale(float scale);
 
         void addTerminal(
             const std::vector<std::string> &arguments = {},

@@ -192,6 +192,15 @@ namespace etabli::ui {
         }
     }
 
+    void TerminalPanel::setTerminalFontScale(const float scale) {
+        terminalStyle.fontScale = scale;
+        if (isAttached()) {
+            setFontScale(scale);
+            onResize();
+            refresh();
+        }
+    }
+
     void TerminalPanel::applyTerminalStyle() {
         if (terminalStyle.font) {
             const auto gridFont = terminalStyle.font->clone();

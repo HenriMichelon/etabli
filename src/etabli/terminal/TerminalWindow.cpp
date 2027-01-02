@@ -9,6 +9,8 @@ import etabli.context;
 import etabli.event_manager;
 import etabli.geometry_2d;
 import etabli.locale;
+import etabli.native_window;
+import etabli.resources.unique;
 import etabli.ui.alignment;
 import etabli.ui.box;
 import etabli.ui.button;
@@ -28,7 +30,8 @@ namespace etabli {
         Rect workspace,
         Rect rect,
         const theme::Theme &appearance,
-        ui::TooltipManager &tooltips)
+        ui::TooltipManager &tooltips,
+        float zoom)
         : FloatingWindow{
               ui::FloatingWindowConfiguration{
                   .title = _T("etabli_terminal"),
@@ -39,17 +42,21 @@ namespace etabli {
               },
               appearance.createWorkbenchWindowStyle()},
           appearance{appearance},
-          tooltips{tooltips} {
+          tooltips{tooltips},
+          zoom{std::clamp(
+              zoom,
+              theme::Theme::MIN_TERMINAL_ZOOM,
+              theme::Theme::MAX_TERMINAL_ZOOM)} {
         setDefaultKeyboardCloseEnabled(false);
     }
 
     void TerminalWindow::onAttach() {
         FloatingWindow::onAttach();
-        getContent().create<ui::TerminalPanel>(
+        terminal = getContent().create<ui::TerminalPanel>(
             ui::Alignment::FILL,
             ui::TerminalStyle{
                 .font = appearance.getListFont(),
-                .fontScale = appearance.getFontScale(),
+                .fontScale = appearance.getFontScale() * zoom,
                 .tabPadding = appearance.getLayout().statusBarPadding,
             },
             tooltips,
@@ -99,5 +106,35 @@ namespace etabli {
             });
     }
 
-    WindowState TerminalWindow::getState() const { return {.rect = getRect()}; }
+    void TerminalWindow::onDetach() {
+        terminal.reset();
+        FloatingWindow::onDetach();
+    }
+
+    bool TerminalWindow::onMouseWheel(
+        float x,
+        float y,
+        bool upward) {
+        if (!terminal || !terminal->getRect().contains(x, y)) {
+            return false;
+        }
+        const auto modifiers = getNativeWindow().getInputModifiers();
+        if (!modifiers.ctrl || modifiers.alt || modifiers.shift || modifiers.super) {
+            return false;
+        }
+
+        const auto step = theme::Theme::TERMINAL_ZOOM_STEP;
+        const auto nextZoom = std::clamp(
+            zoom + (upward ? -step : step),
+            theme::Theme::MIN_TERMINAL_ZOOM,
+            theme::Theme::MAX_TERMINAL_ZOOM);
+        if (zoom != nextZoom) {
+            zoom = nextZoom;
+            terminal->setTerminalFontScale(appearance.getFontScale() * zoom);
+            ctx().events.push(OnZoomChanged, id);
+        }
+        return true;
+    }
+
+    WindowState TerminalWindow::getState() const { return {.rect = getRect(), .zoom = zoom}; }
 }
