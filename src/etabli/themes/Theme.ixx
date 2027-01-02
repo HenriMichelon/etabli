@@ -25,6 +25,7 @@ import etabli.ui.directory_views;
 import etabli.ui.ruler_popup;
 import etabli.ui.calendar;
 import etabli.geometry_2d;
+import etabli.syntax;
 import etabli.resources.font;
 import etabli.ui.core;
 import etabli.ui.floating_window;
@@ -215,6 +216,30 @@ export namespace etabli::theme {
         std::string getGlyphResource() const;
         std::string getTitleActionButtonResource() const;
         std::string getTitleActionIconResource() const;
+        Size getLogWindowInitialSize() const { return {28 * getSettingsFieldHeight(), 16 * getSettingsFieldHeight()}; }
+        std::string_view getLogTokenColor(TokenType type) const {
+            const auto background = floatingWindowBackground ? floatingWindowBackground : categoryFrameBackground;
+            const auto light = background && (background->r + background->g + background->b > 1.65f);
+            switch (type) {
+            case TokenType::NUMBER:
+            case TokenType::COMMENT:
+                return light ? "#4d5361" : "#c2ccd9";
+            case TokenType::TYPE:
+            case TokenType::BUILTIN:
+                return light ? "#00517d" : "#91d6ff";
+            case TokenType::STRING:
+                return light ? "#17652d" : "#a5e5ad";
+            case TokenType::FUNCTION:
+            case TokenType::PREPROCESSOR:
+                return light ? "#653879" : "#e4c3f6";
+            case TokenType::CONSTANT:
+                return light ? "#784000" : "#ffd08a";
+            case TokenType::ERROR:
+                return light ? "#9b1c21" : "#ffb0ac";
+            default:
+                return {};
+            }
+        }
         ui::CalendarStyle getCalendarStyle() const;
         ui::RulerPopupStyle getZoomRulerPopupStyle() const;
         std::string getDirectoryToolbarResource() const;

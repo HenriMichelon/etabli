@@ -27,7 +27,7 @@ import etabli.edit.rest.request;
 import etabli.edit.rest.sequence;
 import etabli.edit.sources.lsp_types;
 import etabli.edit.sources.source_editor_widget;
-import etabli.edit.sources.syntax_http;
+import etabli.syntax_http;
 import etabli.edit.ui.theme;
 import etabli.edit.ui.widgets;
 import etabli.event_manager;
@@ -45,15 +45,18 @@ import etabli.ui.tooltip;
 
 namespace etabli::edit {
     namespace {
+        std::string executionErrorPrefix() { return _T("rest_error") + ": "; }
+
         void showOutput(
             TextEditor &output,
             const std::string &text,
-            const HttpLogSyntax &syntax = {}) {
-            output.setHighlighter(std::make_shared<HttpSyntaxHighlighter>(syntax));
+            HttpLogSyntax syntax = {}) {
+            syntax.errorPrefix = executionErrorPrefix();
+            output.setHighlighter(std::make_shared<HttpSyntaxHighlighter>(std::move(syntax)));
             output.setText(text);
         }
 
-        std::string executionError(std::string_view message) { return _T("rest_error") + ": " + std::string{message}; }
+        std::string executionError(std::string_view message) { return executionErrorPrefix() + std::string{message}; }
     }
 
     RestPanel::RestPanel(

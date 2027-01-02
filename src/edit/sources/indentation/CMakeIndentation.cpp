@@ -19,8 +19,8 @@
 module etabli.edit.sources.indentation_cmake;
 
 import etabli.edit.sources.indentation;
-import etabli.edit.sources.syntax;
-import etabli.edit.sources.syntax_cmake;
+import etabli.syntax;
+import etabli.syntax_cmake;
 import etabli.utils;
 
 namespace etabli::edit {

@@ -149,7 +149,8 @@ int etabliMain(
     const auto backend = etabli::parseGraphicsBackend(argc, argv, vireo::Backend::VULKAN);
     etabli::ContextConfiguration contextConfiguration{
         .backendConfiguration = {.backend = backend},
-        .loggingConfiguration = {.loggingMode = etabli::LOGGING_MODE_STDOUT | etabli::LOGGING_MODE_FILE},
+        .loggingConfiguration =
+            {.loggingMode = etabli::LOGGING_MODE_STDOUT | etabli::LOGGING_MODE_FILE | etabli::LOGGING_MODE_HISTORY},
     };
 #ifdef _WIN32
     if (sessionSystem == etabli::WindowSystem::win32) {

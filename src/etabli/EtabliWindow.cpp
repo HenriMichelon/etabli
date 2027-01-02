@@ -31,6 +31,7 @@ import etabli.resources.image_manager;
 #endif
 import etabli.app.applications.tool_catalog;
 import etabli.app.calendar_window;
+import etabli.app.log_window;
 import etabli.app.launcher_editor;
 import etabli.app.launcher_file;
 import etabli.web_link;
@@ -327,6 +328,7 @@ namespace etabli {
         subscriptions.subscribe(OPEN_SETTINGS, [this](const auto &) { openSettings(); });
         subscriptions.subscribe(OPEN_KEYMAP, [this](const auto &event) { openKeymap({}, event.payload); });
         subscriptions.subscribe(OPEN_CALENDAR, [this](const auto &) { openCalendar(); });
+        subscriptions.subscribe(OPEN_LOG, [this](const auto &) { openLog(); });
         subscriptions.subscribe(OPEN_SCREENSHOT, [this](const auto &) { openScreenshot(); });
         subscriptions.subscribe(OPEN_DESKTOP_SETTINGS, [this](const auto &event) {
             openDesktopSettings({}, event.payload);
@@ -1401,6 +1403,43 @@ namespace etabli {
         }
     }
 
+    void EtabliWindow::openLog(std::optional<WindowState> restoredState) {
+        NativeWindow *source{};
+        if (const auto focused = sessionWindows.getFocused(); focused && focused->isAttached()) {
+            source = &focused->getNativeWindow();
+        }
+        if (!logWindow) {
+            const auto &key = LogWindow::STATE_KEY;
+            const auto saved = restoredState ? restoredState : windowStates.load(key);
+            auto rect = getInitialWindowRect(saved);
+            if (!saved) {
+                const auto size = appearance.getLogWindowInitialSize();
+                rect.width = size.width;
+                rect.height = size.height;
+            }
+            const auto position = saved && saved->selection == "positioned" ? std::optional{saved->scrollPosition}
+                                                                            : std::nullopt;
+            logWindow = std::make_shared<LogWindow>(getWorkspace(), rect, appearance, position);
+            sessionWindows.attach(logWindow, key);
+            logWindow->subscribe(ui::FloatingWindow::OnGeometryCommitted, logWindow->id, [this](const auto &) {
+                if (logWindow) {
+                    windowStates.save(LogWindow::STATE_KEY, logWindow->getState());
+                }
+            });
+            logWindow->subscribe(ui::UIEvent::OnClose, logWindow->id, [this](const auto &) { closeLog(); });
+        }
+        sessionWindows.activate(logWindow, source);
+    }
+
+    void EtabliWindow::closeLog() {
+        if (logWindow) {
+            windowStates.save(LogWindow::STATE_KEY, logWindow->getState());
+            sessionWindows.saveGeometry();
+            const auto closing = std::exchange(logWindow, {});
+            closing->close();
+        }
+    }
+
     WindowState EtabliWindow::getScreenshotState() const {
         const auto options = screenshot->getOptions();
         return {
@@ -2157,6 +2196,7 @@ namespace etabli {
                                  static_cast<std::size_t>(settings != nullptr) +
                                  static_cast<std::size_t>(keymapSettings != nullptr) +
                                  static_cast<std::size_t>(calendar != nullptr) +
+                                 static_cast<std::size_t>(logWindow != nullptr) +
                                  static_cast<std::size_t>(screenshot != nullptr) +
                                  static_cast<std::size_t>(desktopSettingsHome != nullptr) +
                                  static_cast<std::size_t>(etabliSettings != nullptr) +
@@ -2302,6 +2342,11 @@ namespace etabli {
                 openCalendar(entry.state);
                 if (entry.focused) {
                     focused = calendar;
+                }
+            } else if (entry.identity.kind == LogWindow::STATE_KEY.kind) {
+                openLog(entry.state);
+                if (entry.focused) {
+                    focused = logWindow;
                 }
             } else if (entry.identity.kind == "screenshot") {
                 openScreenshot(entry.state);
@@ -2475,6 +2520,11 @@ namespace etabli {
             const auto state = calendar->getState();
             windowStates.save(CalendarWindow::STATE_KEY, state);
             session.push_back({CalendarWindow::STATE_KEY, {}, state, calendar == focused});
+        }
+        if (logWindow) {
+            const auto state = logWindow->getState();
+            windowStates.save(LogWindow::STATE_KEY, state);
+            session.push_back({LogWindow::STATE_KEY, {}, state, logWindow == focused});
         }
         if (screenshot) {
             const auto state = getScreenshotState();

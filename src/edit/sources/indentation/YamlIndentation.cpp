@@ -20,8 +20,8 @@ module etabli.edit.sources.indentation_yaml;
 
 import std;
 import etabli.edit.sources.indentation;
-import etabli.edit.sources.syntax;
-import etabli.edit.sources.syntax_yaml;
+import etabli.syntax;
+import etabli.syntax_yaml;
 
 namespace etabli::edit {
 

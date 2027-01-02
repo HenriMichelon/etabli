@@ -21,7 +21,7 @@ export module etabli.edit.ui.theme;
 import std;
 import etabli.ui.core;
 import etabli.ui.theme_document;
-import etabli.edit.sources.syntax;
+import etabli.syntax;
 import etabli.geometry_2d;
 
 export namespace etabli::edit {

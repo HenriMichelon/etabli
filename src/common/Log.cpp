@@ -78,6 +78,35 @@ namespace etabli {
         return logCallback;
     }
 
+    std::optional<std::vector<std::string>> Log::readHistory(std::size_t &revision) {
+        if (!loggingStreams) {
+            return std::nullopt;
+        }
+        const auto &logger = *loggingStreams;
+        const std::lock_guard lock{loggingStreams->streamMutex};
+        if (revision == logger.historyRevision) {
+            return std::nullopt;
+        }
+        auto lines = std::vector<std::string>{logger.history.begin(), logger.history.end()};
+        revision = logger.historyRevision;
+        return lines;
+    }
+
+    void Log::appendHistory(const std::string &line) {
+        constexpr std::size_t maxBytes = 256 * 1024;
+        constexpr std::size_t maxLines = 1000;
+        if (line.size() > maxBytes) {
+            return;
+        }
+        history.push_back(line);
+        historyBytes += line.size();
+        while (history.size() > maxLines || historyBytes > maxBytes) {
+            historyBytes -= history.front().size();
+            history.pop_front();
+        }
+        ++historyRevision;
+    }
+
     std::string Log::formatPrefix(const LogLevel level) {
         using namespace std::chrono;
         const auto in_time_t = system_clock::to_time_t(system_clock::now());
@@ -158,7 +187,7 @@ namespace etabli {
             if (config.loggingMode & LOGGING_MODE_FILE) {
                 fwrite(item.c_str(), item.size(), 1, Log::loggingStreams->logFile);
             }
-            if (config.loggingMode & LOGGING_MODE_CALLBACK) {
+            if (config.loggingMode & (LOGGING_MODE_CALLBACK | LOGGING_MODE_HISTORY)) {
                 lineBuffer += item;
             }
         }
@@ -175,10 +204,15 @@ namespace etabli {
                 fflush(Log::loggingStreams->logFile);
             }
         }
-        if (config.loggingMode & LOGGING_MODE_CALLBACK) {
+        if (config.loggingMode & (LOGGING_MODE_CALLBACK | LOGGING_MODE_HISTORY)) {
             if (newLine) {
-                if (const auto callback = Log::loggingStreams->getLogCallback()) {
-                    callback(level, lineBuffer);
+                if (config.loggingMode & LOGGING_MODE_HISTORY) {
+                    Log::loggingStreams->appendHistory(lineBuffer);
+                }
+                if (config.loggingMode & LOGGING_MODE_CALLBACK) {
+                    if (const auto callback = Log::loggingStreams->getLogCallback()) {
+                        callback(level, lineBuffer);
+                    }
                 }
                 lineBuffer.clear();
             } else {

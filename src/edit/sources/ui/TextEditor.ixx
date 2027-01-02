@@ -32,7 +32,7 @@ import etabli.edit.sources.lsp_types;
 import etabli.edit.sources.completion_popup;
 import etabli.timer;
 import etabli.edit.sources.indentation;
-import etabli.edit.sources.syntax;
+import etabli.syntax;
 export namespace etabli::edit {
 
     enum class LanguageAction {
@@ -51,7 +51,6 @@ export namespace etabli::edit {
 
         using Position = TextPosition;
 
-        static void registerDefaultHighlighters();
         static etabli::Color tokenColor(TokenType type);
 
         static constexpr std::size_t MAX_UNDO{200};

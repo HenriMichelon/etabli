@@ -29,32 +29,7 @@ import etabli.window_event;
 import etabli.edit.sources.indentation;
 import etabli.edit.sources.indentation_defaults;
 import etabli.edit.sources.indentations;
-import etabli.edit.sources.syntax;
-import etabli.edit.sources.syntax_cmake;
-import etabli.edit.sources.syntax_cpp;
-import etabli.edit.sources.syntax_css;
-import etabli.edit.sources.syntax_dart;
-import etabli.edit.sources.syntax_desktop;
-import etabli.edit.sources.syntax_diff;
-import etabli.edit.sources.syntax_dox;
-import etabli.edit.sources.syntax_env;
-import etabli.edit.sources.syntax_go;
-import etabli.edit.sources.syntax_go_mod;
-import etabli.edit.sources.syntax_html;
-import etabli.edit.sources.syntax_http;
-import etabli.edit.sources.syntax_ignore;
-import etabli.edit.sources.syntax_js;
-import etabli.edit.sources.syntax_json;
-import etabli.edit.sources.syntax_log;
-import etabli.edit.sources.syntax_lua;
-import etabli.edit.sources.syntax_markdown;
-import etabli.edit.sources.syntax_postgre_sql;
-import etabli.edit.sources.syntax_python;
-import etabli.edit.sources.syntax_slang;
-import etabli.edit.sources.syntax_svg;
-import etabli.edit.sources.syntax_toml;
-import etabli.edit.sources.syntax_xml;
-import etabli.edit.sources.syntax_yaml;
+import etabli.syntax;
 import etabli.context;
 import etabli.edit.sources.lsp_client;
 import etabli.locale;
@@ -62,42 +37,11 @@ import etabli.native_window;
 import etabli.ui.menu;
 import etabli.ui.scroll_bar;
 import etabli.edit.sources.editor_font;
-import etabli.edit.sources.syntax_highlighters;
+import etabli.syntax_highlighters;
 import etabli.resources.font;
 
 namespace etabli::edit {
     using namespace etabli::ui;
-
-    void TextEditor::registerDefaultHighlighters() {
-        [[maybe_unused]] static const auto registered = [] {
-            SyntaxHighlighters::add(std::make_shared<LuaSyntaxHighlighter>());
-            SyntaxHighlighters::add(std::make_shared<CppSyntaxHighlighter>());
-            SyntaxHighlighters::add(std::make_shared<DiffSyntaxHighlighter>());
-            SyntaxHighlighters::add(std::make_shared<DoxSyntaxHighlighter>());
-            SyntaxHighlighters::add(std::make_shared<DartSyntaxHighlighter>());
-            SyntaxHighlighters::add(std::make_shared<DesktopSyntaxHighlighter>());
-            SyntaxHighlighters::add(std::make_shared<EnvSyntaxHighlighter>());
-            SyntaxHighlighters::add(std::make_shared<GoSyntaxHighlighter>());
-            SyntaxHighlighters::add(std::make_shared<GoModSyntaxHighlighter>());
-            SyntaxHighlighters::add(std::make_shared<PythonSyntaxHighlighter>());
-            SyntaxHighlighters::add(std::make_shared<JsSyntaxHighlighter>());
-            SyntaxHighlighters::add(std::make_shared<JsonSyntaxHighlighter>());
-            SyntaxHighlighters::add(std::make_shared<HttpSyntaxHighlighter>());
-            SyntaxHighlighters::add(std::make_shared<YamlSyntaxHighlighter>());
-            SyntaxHighlighters::add(std::make_shared<TomlSyntaxHighlighter>());
-            SyntaxHighlighters::add(std::make_shared<PostgreSqlSyntaxHighlighter>());
-            SyntaxHighlighters::add(std::make_shared<SlangSyntaxHighlighter>());
-            SyntaxHighlighters::add(std::make_shared<CMakeSyntaxHighlighter>());
-            SyntaxHighlighters::add(std::make_shared<IgnoreSyntaxHighlighter>());
-            SyntaxHighlighters::add(std::make_shared<MarkdownSyntaxHighlighter>());
-            SyntaxHighlighters::add(std::make_shared<SvgSyntaxHighlighter>());
-            SyntaxHighlighters::add(std::make_shared<XmlSyntaxHighlighter>());
-            SyntaxHighlighters::add(std::make_shared<HtmlSyntaxHighlighter>());
-            SyntaxHighlighters::add(std::make_shared<CssSyntaxHighlighter>());
-            SyntaxHighlighters::add(std::make_shared<LogSyntaxHighlighter>());
-            return true;
-        }();
-    }
 
     etabli::Color TextEditor::tokenColor(const TokenType type) { return Theme::sourceTokenColor(type); }
 
@@ -176,7 +120,6 @@ namespace etabli::edit {
         mouseMoveOnFocus = true;
         redrawOnMouseMove = true;
         drawBackground = false;
-        registerDefaultHighlighters();
         registerDefaultIndentations();
     }
 

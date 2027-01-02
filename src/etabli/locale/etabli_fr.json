@@ -389,6 +389,8 @@
     "etabli_minimize_window": "Réduire la fenêtre",
     "etabli_fullscreen_window": "Basculer la fenêtre en plein écran",
     "etabli_calendar": "Calendrier",
+    "etabli_log": "Établi Log",
+    "etabli_log_description": "Consulter le journal de la session en cours",
     "etabli_calendar_description": "Parcourir les mois et afficher les numéros de semaine",
     "etabli_screenshot": "Capture d’écran",
     "etabli_screenshot_description": "Capturer tout ou partie de l’écran",

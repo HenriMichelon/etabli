@@ -36,6 +36,7 @@ export namespace etabli {
 
     inline constexpr std::string_view UTILITIES_CATEGORY_ID = "etabli.utilities";
     inline constexpr std::string_view CALENDAR_TOOL_ID = "etabli.calendar";
+    inline constexpr std::string_view LOG_TOOL_ID = "etabli.log";
     inline constexpr std::string_view SCREENSHOT_TOOL_ID = "etabli.screenshot";
     inline constexpr std::string_view LOCK_TOOL_ID = "etabli.lock";
 

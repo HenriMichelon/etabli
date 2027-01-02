@@ -43,7 +43,8 @@ export namespace etabli {
         /**
          * Forward each complete log line to the callback registered via Log::setLogCallback().
          */
-        LOGGING_MODE_CALLBACK = 0x1000
+        LOGGING_MODE_CALLBACK = 0x1000,
+        LOGGING_MODE_HISTORY = 0x2000
     };
 
     /**
@@ -136,6 +137,8 @@ export namespace etabli {
          * Registers the log callback or `nullptr` to unregister.
          */
         static void setLogCallback(LogCallback callback);
+
+        static std::optional<std::vector<std::string>> readHistory(std::size_t &revision);
 
         /**
          * Compile-time switch indicating whether logging produces output.
@@ -271,6 +274,9 @@ export namespace etabli {
         LogStream _critical{LogLevel::CRITICAL};
 
         std::mutex streamMutex;
+        std::deque<std::string> history;
+        std::size_t historyBytes{};
+        std::size_t historyRevision{};
         LogCallback logCallback;
         std::mutex logCallbackMutex;
 
@@ -281,6 +287,7 @@ export namespace etabli {
         static std::unique_ptr<Log> loggingStreams;
 
         LogCallback getLogCallback();
+        void appendHistory(const std::string &line);
     };
 
 }

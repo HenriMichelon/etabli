@@ -18,6 +18,7 @@
 
 export module etabli.ui.rich_text_area;
 
+import std;
 import etabli.context;
 import etabli.window_event;
 import etabli.geometry_2d;
@@ -176,6 +177,12 @@ export namespace etabli::ui {
          */
         void setResources(const std::string &resScroll);
 
+        void useExternalScrollBar(const std::shared_ptr<VScrollBar> &scrollBar);
+
+        static void appendLiteral(
+            std::string &output,
+            std::string_view text);
+
         /**
          * Scrolls to the first line of the text.
          */
@@ -249,6 +256,7 @@ export namespace etabli::ui {
         std::shared_ptr<Font> monoFont;
         std::shared_ptr<Font> emulatedBoldFont;
         std::shared_ptr<VScrollBar> vscroll;
+        bool externalScrollBar{};
 
         static std::vector<Span> parse(const std::string &bbcode);
 
@@ -273,6 +281,7 @@ export namespace etabli::ui {
 
         void layout();
 
+        void bindScrollBar(const std::shared_ptr<VScrollBar> &scrollBar);
         void updateScrollBar() const;
 
         float measure(

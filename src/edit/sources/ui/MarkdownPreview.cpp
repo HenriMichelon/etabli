@@ -24,7 +24,7 @@ import etabli.edit.events;
 import etabli.ui.style_resource;
 import etabli.edit.sources.actions;
 import etabli.edit.sources.editor_font;
-import etabli.edit.sources.syntax;
+import etabli.syntax;
 import etabli.edit.ui.theme;
 import etabli.event_manager;
 import etabli.geometry_2d;
@@ -49,18 +49,6 @@ namespace etabli::edit {
                 return {};
             }
             return text.substr(first, text.find_last_not_of(whitespace) - first + 1);
-        }
-
-        void appendLiteral(
-            std::string &output,
-            std::string_view text) {
-            for (const auto character : text) {
-                if (character == '[') {
-                    output += "[[b][/b]";
-                } else {
-                    output += character;
-                }
-            }
         }
 
         std::size_t findUnescaped(
@@ -91,7 +79,7 @@ namespace etabli::edit {
             std::string_view text,
             unsigned depth = 0) {
             if (depth == 8) {
-                appendLiteral(output, text);
+                ui::RichTextArea::appendLiteral(output, text);
                 return;
             }
             constexpr std::array markers{
@@ -106,7 +94,7 @@ namespace etabli::edit {
 
             while (!text.empty()) {
                 if (text.starts_with('\\') && text.size() > 1 && std::ispunct(static_cast<unsigned char>(text[1]))) {
-                    appendLiteral(output, text.substr(1, 1));
+                    ui::RichTextArea::appendLiteral(output, text.substr(1, 1));
                     text.remove_prefix(2);
                     continue;
                 }
@@ -120,12 +108,12 @@ namespace etabli::edit {
                     }
                     if (end != std::string_view::npos) {
                         output += "[code]";
-                        appendLiteral(output, text.substr(width, end - width));
+                        ui::RichTextArea::appendLiteral(output, text.substr(width, end - width));
                         output += "[/code]";
                         text.remove_prefix(end + width);
                         continue;
                     }
-                    appendLiteral(output, delimiter);
+                    ui::RichTextArea::appendLiteral(output, delimiter);
                     text.remove_prefix(width);
                     continue;
                 }
@@ -157,7 +145,7 @@ namespace etabli::edit {
                     break;
                 }
                 if (!matched) {
-                    appendLiteral(output, text.substr(0, 1));
+                    ui::RichTextArea::appendLiteral(output, text.substr(0, 1));
                     text.remove_prefix(1);
                 }
             }
@@ -262,7 +250,7 @@ namespace etabli::edit {
                             }
                             column += spaces;
                         }
-                        appendLiteral(output, line.substr(first));
+                        ui::RichTextArea::appendLiteral(output, line.substr(first));
                         output += '\n';
                     }
                     continue;

@@ -15,6 +15,14 @@
     },
     {
         "kind": "tool",
+        "id": "etabli.log",
+        "label": "etabli_log",
+        "description": "etabli_log_description",
+        "icon": "etabli-file-document.svg",
+        "category": "etabli.utilities"
+    },
+    {
+        "kind": "tool",
         "id": "etabli.screenshot",
         "label": "etabli_screenshot",
         "description": "etabli_screenshot_description",

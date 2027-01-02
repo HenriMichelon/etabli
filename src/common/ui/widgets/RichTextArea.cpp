@@ -18,6 +18,9 @@
 
 module etabli.ui.rich_text_area;
 
+import std;
+import etabli.ui.alignment;
+import etabli.ui.scroll_bar;
 import etabli.utils;
 import etabli.ui.core;
 
@@ -31,9 +34,34 @@ namespace etabli::ui {
         if (vscroll != nullptr) {
             return;
         }
-        vscroll = create<VScrollBar>(resScroll, Alignment::RIGHT);
+        bindScrollBar(create<VScrollBar>(resScroll, Alignment::RIGHT));
+    }
+
+    void RichTextArea::useExternalScrollBar(const std::shared_ptr<VScrollBar> &scrollBar) {
+        if (vscroll || !scrollBar) {
+            return;
+        }
+        externalScrollBar = true;
+        bindScrollBar(scrollBar);
+        updateScrollBar();
+    }
+
+    void RichTextArea::bindScrollBar(const std::shared_ptr<VScrollBar> &scrollBar) {
+        vscroll = scrollBar;
         vscroll->setTabStop(false);
         subscribe(UIEvent::OnValueChange, vscroll->id, [this](const EventMessage<UIEventValue> &) { refresh(); });
+    }
+
+    void RichTextArea::appendLiteral(
+        std::string &output,
+        std::string_view text) {
+        for (const auto character : text) {
+            if (character == '[') {
+                output += "[[b][/b]";
+            } else {
+                output += character;
+            }
+        }
     }
 
     void RichTextArea::eventAttach() {
@@ -403,7 +431,7 @@ namespace etabli::ui {
         client.y += vmargin;
         client.width = std::max(0.0f, client.width - 2 * hmargin);
         client.height = std::max(0.0f, client.height - 2 * vmargin);
-        if (vscroll != nullptr) {
+        if (vscroll != nullptr && !externalScrollBar) {
             client.width = std::max(0.0f, client.width - vscroll->getWidth());
             if (getEffectiveLayoutDirection() == TextDirection::RTL) {
                 client.x += vscroll->getWidth();
