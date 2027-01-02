@@ -43,7 +43,8 @@ export namespace etabli {
             const theme::Theme &appearance,
             bool listView = false,
             float zoom = 1.0f,
-            bool showHiddenFiles = false);
+            bool showHiddenFiles = false,
+            bool wheelZoomEnabled = false);
 
         void createViews(bool multiSelection = false);
         void useItemClickPreference();
@@ -80,6 +81,7 @@ export namespace etabli {
         float zoom{1.0f};
         float referencePixelWidth{};
         bool showHiddenFiles{};
+        bool wheelZoomEnabled{};
         bool openOnDoubleClick{};
         std::optional<std::tuple<int32, std::size_t, std::size_t, std::uintmax_t>> decorationSummary;
 
@@ -91,6 +93,11 @@ export namespace etabli {
         void onUnhandledTextInput(const std::string &text) override;
         static float clampZoom(float factor);
         void applyZoom();
+        bool onMouseWheel(
+            float x,
+            float y,
+            bool upward) override;
+        void changeZoom(float factor);
         void openPreferencesPopup();
         void toggleZoomPopup();
         void closeZoomPopup();

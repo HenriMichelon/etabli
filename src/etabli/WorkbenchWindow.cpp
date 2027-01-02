@@ -85,14 +85,16 @@ namespace etabli {
         const theme::Theme &appearance,
         bool listView,
         float zoom,
-        bool showHiddenFiles)
+        bool showHiddenFiles,
+        bool wheelZoomEnabled)
         : FloatingWindow{
               std::move(configuration),
               appearance.createWorkbenchWindowStyle()},
           appearance{appearance},
           listView{listView},
           zoom{clampZoom(zoom)},
-          showHiddenFiles{showHiddenFiles} {}
+          showHiddenFiles{showHiddenFiles},
+          wheelZoomEnabled{wheelZoomEnabled} {}
 
     float WorkbenchWindow::clampZoom(float factor) {
         return std::clamp(
@@ -364,6 +366,30 @@ namespace etabli {
 
     void WorkbenchWindow::onHiddenFilesChanged() { onZoomChanged(); }
 
+    bool WorkbenchWindow::onMouseWheel(
+        float x,
+        float y,
+        bool upward) {
+        if (!wheelZoomEnabled || !iconGrid || !table || !activeView().getRect().contains(x, y)) {
+            return false;
+        }
+        const auto modifiers = getNativeWindow().getInputModifiers();
+        if (!modifiers.ctrl || modifiers.alt || modifiers.shift || modifiers.super) {
+            return false;
+        }
+        const auto step = theme::Theme::ICON_ZOOM_STEP_PERCENT / 100.0f;
+        changeZoom(zoom + (upward ? step : -step));
+        return true;
+    }
+
+    void WorkbenchWindow::changeZoom(float factor) {
+        factor = clampZoom(factor);
+        if (zoom != factor) {
+            setZoom(factor);
+            onZoomChanged();
+        }
+    }
+
     void WorkbenchWindow::toggleZoomPopup() {
         if (!zoomPopup.expired()) {
             closeZoomPopup();
@@ -383,11 +409,7 @@ namespace etabli {
             [self = weak_from_this()](float value) {
                 if (const auto owner = self.lock(); owner && owner->isAttached()) {
                     auto &window = static_cast<WorkbenchWindow &>(*owner);
-                    const auto factor = value / 100.0f;
-                    if (window.zoom != factor) {
-                        window.setZoom(factor);
-                        window.onZoomChanged();
-                    }
+                    window.changeZoom(value / 100.0f);
                 }
             });
         popup->inheritStyle(*this);

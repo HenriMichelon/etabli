@@ -5131,6 +5131,17 @@ static void keyboardKey(
             input->consumedKeys[event->keycode] = false;
             return;
         }
+        if (!server->locked && event->state == WL_KEYBOARD_KEY_STATE_PRESSED) {
+            const uint32_t shortcutModifiers = WLR_MODIFIER_LOGO | WLR_MODIFIER_SHIFT | WLR_MODIFIER_CTRL |
+                                               WLR_MODIFIER_ALT | WLR_MODIFIER_MOD3 | WLR_MODIFIER_MOD5;
+            const uint32_t modifiers = wlr_keyboard_get_modifiers(input->keyboard) & shortcutModifiers;
+            const xkb_keysym_t symbol = xkb_state_key_get_one_sym(input->keyboard->xkb_state, event->keycode + 8);
+            if (modifiers == WLR_MODIFIER_LOGO && (symbol == XKB_KEY_l || symbol == XKB_KEY_L)) {
+                input->consumedKeys[event->keycode] = true;
+                startManagedLock(server);
+                return;
+            }
+        }
         if (!server->locked && !server->seat->drag && event->state == WL_KEYBOARD_KEY_STATE_PRESSED) {
             const xkb_keysym_t symbol = xkb_state_key_get_one_sym(input->keyboard->xkb_state, event->keycode + 8);
             const uint32_t modifiers = wlr_keyboard_get_modifiers(input->keyboard);

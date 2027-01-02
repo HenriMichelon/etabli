@@ -262,6 +262,9 @@ namespace etabli::ui {
         if (!visible) {
             return false;
         }
+        if (B == MouseButton::wheel && onMouseWheel(X, Y, true)) {
+            return true;
+        }
         bool consumed = false;
         if (rootWidget) {
             consumed = rootWidget->eventMouseDown(B, X, Y);
@@ -284,6 +287,9 @@ namespace etabli::ui {
         const float Y) {
         if (!visible) {
             return false;
+        }
+        if (B == MouseButton::wheel && onMouseWheel(X, Y, false)) {
+            return true;
         }
         bool consumed = false;
         if (rootWidget) {

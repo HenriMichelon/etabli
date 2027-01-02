@@ -63,7 +63,8 @@ namespace etabli {
               appearance,
               listView,
               zoom,
-              showHiddenFiles},
+              showHiddenFiles,
+              true},
           hardwareAvailable{hardwareAvailable} {}
 
     void SettingsHomeWindow::onAttach() {

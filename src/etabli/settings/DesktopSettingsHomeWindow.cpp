@@ -80,7 +80,8 @@ namespace etabli {
               appearance,
               listView,
               zoom,
-              showHiddenFiles},
+              showHiddenFiles,
+              true},
           displaySettingsAvailable{displaySettingsAvailable},
           managedIdleAvailable{managedIdleAvailable},
           hardware{hardware} {}

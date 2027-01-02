@@ -25,13 +25,13 @@ The UI uses GPU-accelerated 2D vector rendering with analytic signed distance fi
 | --- | --- |
 | Desktop | `Super+Tab` Show desktop, `Print Screen` or `Super+Shift+S` Take screenshot |
 | Integrated windows | `Alt+F4` Close the active window or open the logout dialog on an empty desktop |
-| Windows shell and Wayland sessions | `Alt+Tab` Cycle forwards, `Alt+Shift+Tab` Cycle backwards, `Alt+F4` Close, `Alt+F9` Minimize, `Alt+F10` Toggle maximize, `Alt+F11` Toggle fullscreen |
-| Windows shell and Wayland sessions | `Alt` + left-button drag Move a window, `Alt` + right-button drag Resize a window from the corner nearest the starting point |
+| Wayland sessions and Windows | 
+| Windows shell and Wayland sessions | `Super+L` Lock the session, `Alt+Tab` Cycle forwards, `Alt+Shift+Tab` Cycle backwards, `Alt+F4` Close, `Alt+F9` Minimize, `Alt+F10` Toggle maximize, `Alt+F11` Toggle fullscreen, `Alt` + left-button drag Move a window, `Alt` + right-button drag Resize a window from the corner nearest the starting point |
 | Windows shell session | `Ctrl+Alt+←` / `Ctrl+Alt+→` Snap or restore window |
 | Applications | `Enter` Launch selected app |
 | File browsing | `F5` Refresh, `Ctrl+H` Toggle hidden files, `Alt+←` or `Backspace` Back, `Alt+→` Forward, `Alt+↑` Parent folder |
 | View navigation | `Tab` / `Shift+Tab` or arrow keys Move between items |
-| File actions | `Enter` Open, `Super+Click` Open in current window, `Ctrl+C` Copy, `Ctrl+X` Cut, `Ctrl+V` Paste, `Insert` New folder, `F2` Rename, `Delete` Move to trash |
+| File actions | `Enter` Open, `Super+Click` Open in current window, `Ctrl+C` Copy, `Ctrl+X` Cut, `Ctrl+V` Paste, `Insert` New folder, `F2` Rename, `Delete` Move to trash, `Ctrl` + mouse wheel Zoom in or out |
 | Controls and inputs | `Enter` Activate focused control or confirm a name or location, `Esc` Cancel name entry or clear the name filter |
 
 `Super` is the Windows key on most keyboards.

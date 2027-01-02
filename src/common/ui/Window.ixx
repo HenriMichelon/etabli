@@ -355,6 +355,13 @@ export namespace etabli::ui {
          */
         virtual bool onKeyUp(KeyCode key) { return false; }
 
+        virtual bool onMouseWheel(
+            float x,
+            float y,
+            bool upward) {
+            return false;
+        }
+
         virtual void onPointerClick(
             float x,
             float y) {}
