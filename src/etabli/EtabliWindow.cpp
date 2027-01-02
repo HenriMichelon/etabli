@@ -771,9 +771,11 @@ namespace etabli {
                     return;
                 }
             } else if (isWebUrl(url) || url.starts_with("mailto:")) {
+                ctx().events.push(SHOW_WAIT_CURSOR);
                 openWebUrl(url);
                 return;
             } else if (url.starts_with(app)) {
+                ctx().events.push(SHOW_WAIT_CURSOR);
                 ctx().events.push(LAUNCH_TOOL, decodeShortcutUrl(url.substr(app.size())));
                 return;
             } else if (url.starts_with(category)) {
