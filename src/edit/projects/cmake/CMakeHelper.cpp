@@ -2,6 +2,7 @@ module etabli.edit.projects.cmake.helper;
 
 import std;
 import etabli.json;
+import etabli.process_options;
 import etabli.process_runner;
 import etabli.locale;
 
@@ -11,6 +12,42 @@ import etabli.edit.projects.cmake.commands;
 namespace etabli::edit {
     namespace {
         constexpr char NAMED_ALL_TARGET[] = "All (target)";
+
+#ifdef __linux__
+        std::string quoteProcessArgument(const std::string_view argument) {
+            auto quoted = std::string{"\""};
+            for (const auto character : argument) {
+                if (character == '\\' || character == '"') {
+                    quoted += '\\';
+                }
+                quoted += character;
+            }
+            quoted += '"';
+            return quoted;
+        }
+#endif
+
+        std::string cmakeProcessCommand(
+            const std::string &command,
+            [[maybe_unused]] etabli::ProcessEnvironment &environment) {
+#ifdef __linux__
+            const auto *shell = std::getenv("SHELL");
+            if (shell != nullptr && *shell != '\0') {
+                const auto fish = std::filesystem::path{shell}.filename() == "fish";
+                auto result = quoteProcessArgument(shell) + " -ic " +
+                              quoteProcessArgument(fish ? "exec env -- $argv" : "exec env -- \"$@\"");
+                if (!fish) {
+                    result += " edit-cmake";
+                }
+                for (const auto &[name, value] : environment) {
+                    result += " " + quoteProcessArgument(name + "=" + value);
+                }
+                environment.clear();
+                return result + " " + command;
+            }
+#endif
+            return command;
+        }
     }
 
     void CMakeHelper::build(
@@ -34,8 +71,10 @@ namespace etabli::edit {
         if (onBuildLine) {
             onBuildLine(etabli::ProcessStreamType::STDOUT, command);
         }
+        auto environment = config.environment;
+        auto processCommand = cmakeProcessCommand(command, environment);
         buildProcess = std::make_unique<etabli::ProcessRunner>(
-            command,
+            std::move(processCommand),
             directory,
             onBuildLine,
             [onDone](const int exitCode) {
@@ -45,7 +84,7 @@ namespace etabli::edit {
             },
             false,
             std::function<void(std::string_view)>{},
-            config.environment);
+            std::move(environment));
     }
 
     void CMakeHelper::writeFileApiQuery() const {
@@ -87,8 +126,10 @@ namespace etabli::edit {
         if (onLine) {
             onLine(etabli::ProcessStreamType::STDOUT, command);
         }
+        auto environment = config.environment;
+        auto processCommand = cmakeProcessCommand(command, environment);
         configureProcess = std::make_unique<etabli::ProcessRunner>(
-            command,
+            std::move(processCommand),
             directory,
             onLine,
             [this, onDone](const int exitCode) {
@@ -101,7 +142,7 @@ namespace etabli::edit {
             },
             false,
             std::function<void(std::string_view)>{},
-            config.environment);
+            std::move(environment));
     }
 
     static std::filesystem::path findIndexFile(const std::filesystem::path &replyDir) {
