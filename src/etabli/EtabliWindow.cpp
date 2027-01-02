@@ -16,6 +16,7 @@ import etabli.app.launcher_editor;
 import etabli.app.launcher_file;
 import etabli.web_link;
 import etabli.app.desktop_shortcut;
+import etabli.app.folder_icons;
 #ifdef ETABLI_SESSION_LOCK
 import etabli.lock;
 #endif
@@ -1160,7 +1161,7 @@ namespace etabli {
         const auto home = addIcon(
             "home",
             homeTitle,
-            "etabli-folder.svg",
+            "etabli-folder-home.svg",
             [request = DirectoryRequest{"home", homeTitle, {homeDirectory}}] {
                 ctx().events.push(OPEN_DIRECTORY, request);
             });
@@ -1200,7 +1201,7 @@ namespace etabli {
             const auto urlShortcut = internetShortcut ||
                                      (launcher->kind == LauncherKind::LINK &&
                                       (isWebUrl(launcher->target) || launcher->target.starts_with("mailto:")));
-            const auto defaultGlyph = urlShortcut ? DEFAULT_WEB_SHORTCUT_ICON : "etabli-file.svg";
+            const auto defaultGlyph = urlShortcut ? DEFAULT_WEB_SHORTCUT_ICON : getFileIcon(file);
             const auto useDefaultIcon = launcher->icon.empty() ||
                                         (urlShortcut && launcher->icon == "etabli-applications.svg");
             auto glyph = useDefaultIcon ? std::filesystem::path{defaultGlyph} : std::filesystem::u8path(launcher->icon);

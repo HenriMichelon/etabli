@@ -1,0 +1,80 @@
+[
+    {
+        "icon": "etabli-file-archive.svg",
+        "names": [],
+        "extensions": [".zip", ".7z", ".rar", ".tar", ".tar.gz", ".tar.bz2", ".tar.xz", ".tar.zst", ".tgz", ".tbz2", ".txz", ".gz", ".bz2", ".xz", ".zst"]
+    },
+    {
+        "icon": "etabli-file-audio.svg",
+        "names": [],
+        "extensions": [".mp3", ".wav", ".flac", ".ogg", ".opus", ".m4a", ".aac", ".aiff", ".mid", ".midi", ".wma"]
+    },
+    {
+        "icon": "etabli-file-build.svg",
+        "names": ["Makefile", "GNUmakefile", "CMakeLists.txt", "Dockerfile", "Containerfile", "meson.build", "meson_options.txt", "build.gradle", "build.gradle.kts", "pom.xml", "Cargo.toml", "package.json"],
+        "extensions": [".cmake", ".mk", ".ninja"]
+    },
+    {
+        "icon": "etabli-file-code.svg",
+        "names": [],
+        "extensions": [".c", ".h", ".cc", ".cpp", ".cxx", ".hpp", ".hxx", ".ixx", ".cppm", ".rs", ".go", ".java", ".kt", ".swift", ".cs", ".py", ".rb", ".php", ".lua", ".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx", ".html", ".css", ".scss", ".sql", ".sh", ".bash", ".zsh", ".fish", ".ps1", ".bat", ".cmd"]
+    },
+    {
+        "icon": "etabli-file-config.svg",
+        "names": [".gitignore", ".gitattributes", ".gitmodules", ".editorconfig", ".env", ".clang-format", ".clang-tidy"],
+        "extensions": [".json", ".jsonc", ".toml", ".ini", ".yaml", ".yml", ".xml", ".cfg", ".conf", ".properties", ".env"]
+    },
+    {
+        "icon": "etabli-file-document.svg",
+        "names": [],
+        "extensions": [".txt", ".md", ".markdown", ".rst", ".adoc", ".rtf", ".odt", ".doc", ".docx", ".tex"]
+    },
+    {
+        "icon": "etabli-file-executable.svg",
+        "names": [],
+        "extensions": [".exe", ".com", ".msi", ".appimage", ".elf", ".bin"]
+    },
+    {
+        "icon": "etabli-file-image.svg",
+        "names": [],
+        "extensions": [".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp", ".avif", ".bmp", ".ico", ".tif", ".tiff", ".heic", ".psd", ".xcf"]
+    },
+    {
+        "icon": "etabli-file-license.svg",
+        "names": ["LICENSE", "LICENCE", "COPYING", "LICENSE.txt", "LICENCE.txt", "COPYING.txt", "LICENSE.md", "LICENCE.md"]
+    },
+    {
+        "icon": "etabli-file-pdf.svg",
+        "names": [],
+        "extensions": [".pdf"]
+    },
+    {
+        "icon": "etabli-file-presentation.svg",
+        "names": [],
+        "extensions": [".odp", ".ppt", ".pptx"]
+    },
+    {
+        "icon": "etabli-file-readme.svg",
+        "names": ["README", "README.md", "README.txt", "README.rst", "README.adoc", "CHANGELOG", "CHANGELOG.md", "CONTRIBUTING.md"]
+    },
+    {
+        "icon": "etabli-file-spreadsheet.svg",
+        "names": [],
+        "extensions": [".csv", ".tsv", ".ods", ".xls", ".xlsx"]
+    },
+    {
+        "icon": "etabli-file-video.svg",
+        "names": [],
+        "extensions": [".mp4", ".mkv", ".webm", ".mov", ".avi", ".m4v", ".mpeg", ".mpg", ".wmv", ".ogv"]
+    },
+    {
+        "icon": "etabli-applications.svg",
+        "names": [],
+        "extensions": [".desktop", ".lnk"]
+    },
+    {
+        "icon": "etabli-url.svg",
+        "names": [],
+        "extensions": [".url"]
+    }
+]

@@ -613,7 +613,7 @@ namespace etabli {
             for (const auto &entry : entries) {
                 const auto glyph = isVolumeList() ? "etabli-disk.svg"
                                    : entry.folder ? getFolderIcon(entry.path)
-                                                  : "etabli-file.svg";
+                                                  : getFileIcon(entry.path);
                 ui::IconGridItem item{
                     fileDisplayName(isVolumeList() ? entry.path : entry.path.filename()),
                     appearance.iconPath(glyph).string(),

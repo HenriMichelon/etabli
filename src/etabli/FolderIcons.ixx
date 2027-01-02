@@ -98,11 +98,14 @@ namespace etabli {
             std::string knownFolder;
             std::vector<std::string> names;
             std::vector<std::string> translations;
+            std::vector<std::string> extensions;
         };
 
-        std::vector<IconAssociation> readAssociations(const JsonValue &entries) {
+        std::vector<IconAssociation> readAssociations(
+            const JsonValue &entries,
+            std::string_view resource) {
             if (!entries.isArray()) {
-                throw std::runtime_error("Expected an array of associations in folder-icons.json");
+                throw std::runtime_error("Expected an array of associations in " + std::string{resource});
             }
             std::vector<IconAssociation> associations;
             for (const auto &entry : entries.getValues()) {
@@ -111,13 +114,16 @@ namespace etabli {
                     .knownFolder = entry["knownFolder"].getString(),
                 };
                 if (association.icon.empty() || !entry["names"].isArray()) {
-                    throw std::runtime_error("Invalid association in folder-icons.json");
+                    throw std::runtime_error("Invalid association in " + std::string{resource});
                 }
                 for (const auto &name : entry["names"].getValues()) {
                     association.names.push_back(foldName(name.getString()));
                 }
                 for (const auto &key : entry["translations"].getValues()) {
                     association.translations.push_back(key.getString());
+                }
+                for (const auto &extension : entry["extensions"].getValues()) {
+                    association.extensions.push_back(foldName(extension.getString()));
                 }
                 associations.push_back(std::move(association));
             }
@@ -133,7 +139,10 @@ namespace etabli {
             static const auto catalog = [] {
                 const auto document = JsonDocument::load(getResourceDirectory() / "etabli" / "folder-icons.json");
                 const auto root = document.getRoot();
-                return IconCatalog{readAssociations(root["folders"]), readAssociations(root["categories"])};
+                return IconCatalog{
+                    readAssociations(root["folders"], "folder-icons.json"),
+                    readAssociations(root["categories"], "folder-icons.json"),
+                };
             }();
             return catalog;
         }
@@ -170,6 +179,17 @@ namespace etabli {
             return true;
         }
 
+        const char *findExactIcon(
+            std::span<const IconAssociation> associations,
+            std::string_view foldedName) {
+            for (const auto &association : associations) {
+                if (std::ranges::contains(association.names, foldedName)) {
+                    return association.icon.c_str();
+                }
+            }
+            return nullptr;
+        }
+
         const char *findNamedIcon(
             std::span<const IconAssociation> associations,
             std::string_view name) {
@@ -177,10 +197,8 @@ namespace etabli {
                 return nullptr;
             }
             const auto folded = foldName(name);
-            for (const auto &association : associations) {
-                if (std::ranges::contains(association.names, folded)) {
-                    return association.icon.c_str();
-                }
+            if (const auto *icon = findExactIcon(associations, folded)) {
+                return icon;
             }
             for (const auto &association : associations) {
                 for (const auto &key : association.translations) {
@@ -197,6 +215,11 @@ namespace etabli {
                 }
             }
             return nullptr;
+        }
+
+        std::string getIconFilename(const std::filesystem::path &path) {
+            const auto filename = path.filename().u8string();
+            return {reinterpret_cast<const char *>(filename.data()), filename.size()};
         }
 
         struct FolderIcon {
@@ -265,11 +288,31 @@ namespace etabli {
         if (icon != icons.end()) {
             return icon->icon;
         }
-        const auto filename = normalized.filename().u8string();
-        const std::string_view name{reinterpret_cast<const char *>(filename.data()), filename.size()};
-        if (const auto *namedIcon = findNamedIcon(getIconCatalog().folders, name)) {
+        if (const auto *namedIcon = findNamedIcon(getIconCatalog().folders, getIconFilename(normalized))) {
             return namedIcon;
         }
         return "etabli-folder.svg";
+    }
+
+    export const char *getFileIcon(const std::filesystem::path &path) {
+        static const auto associations = [] {
+            const auto document = JsonDocument::load(getResourceDirectory() / "etabli" / "file-icons.json");
+            return readAssociations(document.getRoot(), "file-icons.json");
+        }();
+
+        const auto filename = foldName(getIconFilename(path));
+        if (const auto *icon = findExactIcon(associations, filename)) {
+            return icon;
+        }
+
+        for (auto dot = filename.find('.', 1); dot != std::string::npos; dot = filename.find('.', dot + 1)) {
+            const auto suffix = std::string_view{filename}.substr(dot);
+            for (const auto &association : associations) {
+                if (std::ranges::contains(association.extensions, suffix)) {
+                    return association.icon.c_str();
+                }
+            }
+        }
+        return "etabli-file.svg";
     }
 }

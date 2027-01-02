@@ -98,7 +98,7 @@ namespace etabli {
         const auto label = fileDisplayName(absolute.filename().empty() ? absolute : absolute.filename());
         const auto utf8 = absolute.generic_u8string();
         auto encoded = encodeUrl({reinterpret_cast<const char *>(utf8.data()), utf8.size()});
-        const auto icon = std::filesystem::is_directory(absolute) ? getFolderIcon(absolute) : "etabli-file.svg";
+        const auto icon = std::filesystem::is_directory(absolute) ? getFolderIcon(absolute) : getFileIcon(absolute);
 #ifdef _WIN32
         if (encoded.size() >= 4 && encoded.substr(1, 3) == "%3A") {
             encoded.replace(1, 3, ":");
