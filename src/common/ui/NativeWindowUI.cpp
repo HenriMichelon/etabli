@@ -57,6 +57,7 @@ namespace etabli {
         std::function<bool(ui::Window &, MouseButton, float, float)> modifiedDragHandler;
         MouseButton modifiedDragButton{MouseButton::unknown};
         const float canvasUnitsPerPixel;
+        const float canvasWidthUnitsPerPixel;
         bool stackWindows = false;
         float defaultFontScale = 0.7f;
         std::uint32_t buttons = 0;
@@ -72,7 +73,8 @@ namespace etabli {
               presentation{std::move(presentation)},
               defaultFont{ui::createDefaultFont()},
               defaultStyle{ui::Style::create()},
-              canvasUnitsPerPixel{configuration.canvasUnitsPerPixel} {}
+              canvasUnitsPerPixel{configuration.canvasUnitsPerPixel},
+              canvasWidthUnitsPerPixel{configuration.canvasWidthUnitsPerPixel} {}
     };
 
     void NativeWindow::configureUi(const NativeWindowConfiguration &configuration) {
@@ -183,7 +185,8 @@ namespace etabli {
     NativeWindow *NativeWindow::showLayerPopup(
         const std::shared_ptr<ui::Window> &content,
         const Rect &anchor,
-        WindowSize size) {
+        WindowSize size,
+        Point2D canvasUnitsPerPixel) {
         if (!supportsLayerPopup()) {
             throw std::logic_error("Popup requires a Wayland bar");
         }
@@ -191,12 +194,13 @@ namespace etabli {
             return nullptr;
         }
         const auto canvasHeight = uiState->renderer.getCanvasHeight();
-        const auto scaleX = static_cast<float>(clientSize.width) / VECTOR_2D_SCREEN_SIZE;
+        const auto scaleX = static_cast<float>(clientSize.width) / uiState->renderer.getCanvasWidth();
         const auto scaleY = static_cast<float>(clientSize.height) / canvasHeight;
         auto popup = std::make_unique<NativeWindow>(NativeWindowConfiguration{
             .size = size,
             .system = WindowSystem::wayland,
-            .rendererConfiguration = {.canvasUnitsPerPixel = 1.0f},
+            .rendererConfiguration =
+                {.canvasUnitsPerPixel = canvasUnitsPerPixel.y, .canvasWidthUnitsPerPixel = canvasUnitsPerPixel.x},
             .swapChainConfiguration = swapChainConfiguration,
             .stackUiWindows = true,
             .role = NativeWindowRole::POPUP,
@@ -207,6 +211,7 @@ namespace etabli {
                  anchor.width * scaleX,
                  anchor.height * scaleY},
         });
+        popup->uiState->defaultFont = uiState->defaultFont;
         popup->setUiDefaultStyle(uiState->defaultStyle);
         popup->setUiDefaultFontScale(getUiDefaultFontScale());
         popup->fitUiWindowToCanvas(content);
@@ -251,7 +256,10 @@ namespace etabli {
             return;
         }
         auto lock = std::lock_guard(uiState->windowsMutex);
-        uiState->renderer.resize(extent, clientSize.height * uiState->canvasUnitsPerPixel);
+        uiState->renderer.resize(
+            extent,
+            clientSize.height * uiState->canvasUnitsPerPixel,
+            clientSize.width * uiState->canvasWidthUnitsPerPixel);
         if (const auto window = uiState->canvasWindow.lock()) {
             fitUiWindowToCanvas(window);
         }
@@ -262,9 +270,10 @@ namespace etabli {
 
     void NativeWindow::fitUiWindowToCanvas(const std::shared_ptr<ui::Window> &window) {
         const auto height = uiState->renderer.getCanvasHeight();
+        const auto width = uiState->renderer.getCanvasWidth();
         uiState->canvasWindow = window;
-        window->setMaximumSize(VECTOR_2D_SCREEN_SIZE, height);
-        window->setRect({0.0f, 0.0f, VECTOR_2D_SCREEN_SIZE, height});
+        window->setMaximumSize(width, height);
+        window->setRect({0.0f, 0.0f, width, height});
     }
 
     std::shared_ptr<ui::Window> NativeWindow::createUiWindow(const Rect &rect) {
@@ -539,7 +548,7 @@ namespace etabli {
         if (clientSize.width <= 0 || clientSize.height <= 0) {
             return modalVisible;
         }
-        const auto x = static_cast<float>(event.mouse.x) * VECTOR_2D_SCREEN_SIZE / clientSize.width;
+        const auto x = static_cast<float>(event.mouse.x) * uiState->renderer.getCanvasWidth() / clientSize.width;
         const auto y = (1.0f - static_cast<float>(event.mouse.y) / clientSize.height) *
                        uiState->renderer.getCanvasHeight();
         const auto hitWindow = [&]() -> std::shared_ptr<ui::Window> {
@@ -641,6 +650,7 @@ namespace etabli {
         const auto modifiedDrag = uiState->modifiedDragButton != MouseButton::unknown;
         if (event.type == Type::mouseButtonPressed) {
             uiState->buttons |= button;
+            ctx().events.push(ui::UIEvent::OnMouseDown, {.button = event.mouse.button, .x = x, .y = y}, id);
         } else if (event.type == Type::mouseButtonReleased) {
             uiState->buttons &= ~button;
             const auto endsModifiedDrag = modifiedDrag && event.mouse.button == uiState->modifiedDragButton;

@@ -320,6 +320,7 @@ struct Server {
     uint32_t nextContactId;
     bool recoverWindowPositions;
     struct View *focused, *grabbed, *killConfirmation;
+    struct View *previousDesktopView;
     struct wlr_surface *focusedLayerSurface;
     bool exclusiveLayerFocus;
     struct View *titleClickView;
@@ -3551,6 +3552,7 @@ static void setFocus(
     }
     if (view) {
         if (server->desktopEntry && !desktopView(view)) {
+            server->previousDesktopView = NULL;
             wlr_foreign_toplevel_handle_v1_set_activated(server->desktopEntry, false);
         }
         if (view->minimized) {
@@ -3605,6 +3607,9 @@ static void focusNext(struct Server *server) {
 static void showDesktop(struct Server *server) {
     if (server->locked || server->grabbed || exclusiveKeyboardLayer(server)) {
         return;
+    }
+    if (server->focused && !desktopView(server->focused) && managedView(server->focused)) {
+        server->previousDesktopView = server->focused;
     }
     struct View *view;
     wl_list_for_each(view, &server->views, link) {
@@ -3827,6 +3832,9 @@ static void hideView(struct View *view) {
     cancelKillConfirmation(view);
     if (view->server->titleClickView == view) {
         view->server->titleClickView = NULL;
+    }
+    if (view->server->previousDesktopView == view) {
+        view->server->previousDesktopView = NULL;
     }
     view->mapped = false;
     view->minimized = false;
@@ -4360,9 +4368,11 @@ static void layoutChanged(
     }
 }
 
-static void updateDesktopEntry(struct Server *server) {
+static struct Layer *findDesktopLayer(
+    struct Server *server,
+    pid_t *owner) {
     const pid_t sessionPid = server->desktopSession->pid;
-    pid_t owner = 0;
+    *owner = 0;
     struct Layer *layer;
     wl_list_for_each(layer, &server->layerSurfaces, link) {
         if (!layer->mapped || layer->surface->current.layer != ZWLR_LAYER_SHELL_V1_LAYER_BACKGROUND ||
@@ -4372,11 +4382,16 @@ static void updateDesktopEntry(struct Server *server) {
         pid_t pid = 0;
         wl_client_get_credentials(wl_resource_get_client(layer->surface->resource), &pid, NULL, NULL);
         if (pid > 0 && (sessionPid <= 0 || pid == sessionPid)) {
-            owner = pid;
-            break;
+            *owner = pid;
+            return layer;
         }
     }
+    return NULL;
+}
 
+static void updateDesktopEntry(struct Server *server) {
+    pid_t owner;
+    findDesktopLayer(server, &owner);
     server->desktopOwner = owner;
     if (owner > 0 && !server->desktopEntry) {
         server->desktopEntry = wlr_foreign_toplevel_handle_v1_create(server->foreign);
@@ -4392,6 +4407,7 @@ static void updateDesktopEntry(struct Server *server) {
         wl_list_remove(&server->desktopActivate.link);
         wlr_foreign_toplevel_handle_v1_destroy(server->desktopEntry);
         server->desktopEntry = NULL;
+        server->previousDesktopView = NULL;
     }
 }
 
@@ -5078,7 +5094,11 @@ static bool screenshotShortcut(
                 if (!server->desktopEntry || server->grabbed || exclusiveKeyboardLayer(server)) {
                     return false;
                 }
-                showDesktop(server);
+                if (server->previousDesktopView && !server->locked) {
+                    focus(server, server->previousDesktopView, NULL);
+                } else {
+                    showDesktop(server);
+                }
             } else {
                 etabli_screenshot_v1_send_shortcut(server->screenshotShortcuts);
             }
@@ -5148,6 +5168,16 @@ static void keyboardKey(
                     return;
                 default:
                     break;
+                }
+            } else if (
+                symbol == XKB_KEY_F4 && (modifiers & WLR_MODIFIER_ALT) &&
+                !(modifiers & (WLR_MODIFIER_CTRL | WLR_MODIFIER_SHIFT | WLR_MODIFIER_LOGO)) && !server->focused &&
+                !server->seat->keyboard_state.focused_surface && !server->grabbed && !exclusiveKeyboardLayer(server)) {
+                pid_t owner;
+                struct Layer *desktop = findDesktopLayer(server, &owner);
+                if (desktop && desktop->surface->current.keyboard_interactive !=
+                                   ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_NONE) {
+                    focus(server, NULL, desktop->surface->surface);
                 }
             }
             input->consumedKeys[event->keycode] = false;

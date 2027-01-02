@@ -321,20 +321,11 @@ namespace etabli {
         subscriptions.subscribe(OPEN_DATE_TIME_SETTINGS, [this](const auto &) { openDateTimeSettings(); });
         subscriptions.subscribe(KeyEvent::GLOBAL_SHORTCUT, [this](const auto &signal) {
             const auto &input = signal.payload;
-            const bool barInput = barWindow && input.windowId == barWindow->id;
-            if (barInput && logoutDialog && !input.handled && input.key.code == KeyCode::escape) {
-                ctx().events.push(CANCEL_LOGOUT);
-                input.handled = true;
-                return;
-            }
-            auto *source = barInput                      ? barWindow.get()
-                           : input.windowId == window.id ? &window
-                                                         : sessionWindows.find(input.windowId);
+            auto *source = input.windowId == window.id ? &window : sessionWindows.find(input.windowId);
             if (!source || input.handled) {
                 return;
             }
-            if (!barInput &&
-                (capturedKeys.contains(input.key.code) || (keymapSettings && keymapSettings->capture(input.key)))) {
+            if (capturedKeys.contains(input.key.code) || (keymapSettings && keymapSettings->capture(input.key))) {
                 capturedKeys.insert(input.key.code);
                 input.handled = true;
                 return;
@@ -349,12 +340,10 @@ namespace etabli {
             }
 
             const auto focused = source->getUiFocusedWindow();
-            if ((source == &window || barInput) && input.key.code == KeyCode::f4 && input.key.modifiers.alt &&
+            if (source == &window && input.key.code == KeyCode::f4 && input.key.modifiers.alt &&
                 !input.key.modifiers.ctrl && !input.key.modifiers.super && !input.key.modifiers.shift &&
-                (!focused || focused == desktop || barInput) && window.getUiCycleWindows(*desktop).empty()) {
-                if (!logoutDialog) {
-                    ctx().events.push(OPEN_LOGOUT, desktopBar->getScreenRect());
-                }
+                (!focused || focused == desktop) && window.getUiCycleWindows(*desktop).empty()) {
+                openLogoutDialog(std::nullopt);
                 input.handled = true;
                 return;
             }
@@ -398,8 +387,7 @@ namespace etabli {
             }
         });
         subscriptions.subscribe(KeyEvent::KEY_RELEASED, [this](const auto &event) {
-            if (event.windowId == window.id || (barWindow && event.windowId == barWindow->id) ||
-                sessionWindows.find(event.windowId)) {
+            if (event.windowId == window.id || sessionWindows.find(event.windowId)) {
                 capturedKeys.erase(event.payload.code);
             }
         });
@@ -540,34 +528,54 @@ namespace etabli {
     }
 #endif
 
-    void EtabliWindow::openLogoutDialog(const Rect &anchor) {
+    void EtabliWindow::openLogoutDialog(const std::optional<Rect> &anchor) {
         if (logoutDialog || sessionActionResult.valid()) {
             return;
         }
 
-        const auto previousFocus = window.getUiFocusedWindow();
-        const auto dialog = std::make_shared<LogoutDialog>(appearance);
-        if (barWindow) {
-            const auto size = appearance.getLogoutDialogSize();
-            auto *popup = barWindow->showLayerPopup(
-                dialog,
-                anchor,
-                {static_cast<int>(std::clamp(std::ceil(size.width), 1.0f, 65535.0f)),
-                 static_cast<int>(std::clamp(std::ceil(size.height), 1.0f, 65535.0f))});
-            if (!popup) {
-                return;
-            }
-            popup->setCloseRequestHandler([this] { closeLogoutDialog(); });
-        } else {
-            dialog->add(*desktop);
-        }
-        logoutPreviousFocus = previousFocus;
-        logoutDialog = dialog;
-        logoutDialog->show();
+        logoutPreviousFocus = window.getUiFocusedWindow();
+        logoutPopupAnchor = barWindow ? anchor : std::nullopt;
+        logoutDialog = std::make_shared<LogoutDialog>(appearance, logoutPopupAnchor ? std::nullopt : anchor);
+        logoutDialog->add(*desktop);
         sessionActions = runSessionTask([mode = sessionMode] { return getAvailableSessionActions(mode); });
     }
 
+    void EtabliWindow::showLogoutPopup(
+        const std::vector<SessionAction> &actions,
+        theme::Size size) {
+        const auto anchor = *std::exchange(logoutPopupAnchor, std::nullopt);
+        const auto clientSize = window.getClientSize();
+        const auto &renderer = desktop->getRenderer();
+        const Point2D canvasUnitsPerPixel{
+            renderer.getCanvasWidth() / clientSize.width,
+            renderer.getCanvasHeight() / clientSize.height};
+        const auto dialog = std::make_shared<LogoutDialog>(appearance, std::nullopt);
+        dialog->setActions(actions);
+        try {
+            auto *popup = barWindow->showLayerPopup(
+                dialog,
+                anchor,
+                {static_cast<int>(std::clamp(std::ceil(size.width / canvasUnitsPerPixel.x), 1.0f, 65535.0f)),
+                 static_cast<int>(std::clamp(std::ceil(size.height / canvasUnitsPerPixel.y), 1.0f, 65535.0f))},
+                canvasUnitsPerPixel);
+            if (!popup) {
+                closeLogoutDialog();
+                return;
+            }
+            popup->setCloseRequestHandler([this] { closeLogoutDialog(); });
+        } catch (const std::exception &error) {
+            closeLogoutDialog();
+            showErrorDialog(_T("etabli_logout"), error.what());
+            return;
+        }
+
+        const auto measuringDialog = std::exchange(logoutDialog, dialog);
+        measuringDialog->close();
+        dialog->showActions();
+    }
+
     void EtabliWindow::closeLogoutDialog() {
+        logoutPopupAnchor.reset();
         if (logoutDialog) {
             const auto dialog = std::exchange(logoutDialog, {});
             dialog->close();
@@ -623,12 +631,12 @@ namespace etabli {
                 desktopBar->setAvailableSessionActions(available);
             }
             if (logoutDialog) {
-                if (actions.empty()) {
-                    closeLogoutDialog();
-                    showErrorDialog(_T("etabli_logout"), _T("etabli_logout_unavailable"));
-                } else if (const auto height = logoutDialog->setActions(std::move(actions), barWindow != nullptr)) {
-                    const auto size = logoutDialog->getNativeWindow().getClientSize();
-                    barWindow->resizeLayerPopup({size.width, *height});
+                logoutDialog->setActions(actions);
+                const auto layout = logoutDialog->measureActions();
+                if (logoutPopupAnchor) {
+                    showLogoutPopup(actions, layout);
+                } else {
+                    logoutDialog->placeActions(layout);
                 }
             }
         }

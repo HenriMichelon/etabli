@@ -125,28 +125,28 @@ Run these commands from the **x64 Native Tools Command Prompt for VS 2022**.
 ```bat
 git clone --recurse-submodules https://codeberg.org/HenriMichelon/etabli.git
 cd etabli
-cmake -S . -B build-debug -G "Visual Studio 17 2022" -A x64
+cmake -S . -B build-debug -G "Visual Studio 17 2022"
 cmake --build build-debug --config Debug --parallel 4
 .\build-debug\Debug\bin\etabli.exe
 ```
 
 #### Install
 
-Install Établi as your Windows sign-in shell :
+Install Établi as your Windows desktop shell :
 
 Open PowerShell in the repository root under the Windows account that will use Établi. 
 Run the following to launch the setup script with administrator privileges. 
 Approve the UAC prompt using the same account, since the script configures the Windows account that runs it.
 
 ```powershell
-cmake -S . -B build-release -G "Visual Studio 17 2022" -A x64
+cmake -S . -B build-release -G "Visual Studio 17 2022"
 cmake --build build-release --config Release --parallel 4
 $script = (Resolve-Path '.\src\etabli\scripts\Set-EtabliShell.ps1').Path
 $etabli = (Resolve-Path '.\build-release\Release\bin\etabli.exe').Path
 Start-Process powershell.exe -Verb RunAs -Wait -ArgumentList "-NoProfile -File `"$script`" -Shell Etabli -EtabliPath `"$etabli`""
 ```
 
-Sign out and sign back in to start the Établi desktop session.
+Log out and Log back in to start the Établi desktop session.
 
 To restore Explorer :
 

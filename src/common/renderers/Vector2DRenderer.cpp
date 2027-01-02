@@ -113,15 +113,19 @@ namespace etabli {
 
     void Vector2DRenderer::resize(
         const vireo::Extent &size,
-        const float canvasHeight) {
+        const float canvasHeight,
+        const float canvasWidth) {
         if (canvasHeight > 0.0f) {
             this->canvasHeight = canvasHeight;
+        }
+        if (canvasWidth > 0.0f) {
+            this->canvasWidth = canvasWidth;
         }
         extent = size;
         pixelSize = {};
         aspectRatio = 1;
         if (size.width && size.height) {
-            pixelSize = {VECTOR_2D_SCREEN_SIZE / size.width, this->canvasHeight / size.height};
+            pixelSize = {this->canvasWidth / size.width, this->canvasHeight / size.height};
             aspectRatio = pixelSize.y / pixelSize.x;
         }
     }
@@ -216,6 +220,7 @@ namespace etabli {
         bool textureResourcesRetained = false;
         bool solidResourcesRetained = false;
         const TextureBinding *boundTexture = nullptr;
+        const auto scaleX = VECTOR_2D_SCREEN_SIZE / canvasWidth;
         const auto scaleY = VECTOR_2D_SCREEN_SIZE / canvasHeight;
         const auto drawPrimitives = [&](const std::vector<Draw> &items) {
             for (const auto &draw : items) {
@@ -231,10 +236,13 @@ namespace etabli {
                         solidResourcesRetained = true;
                     }
                     auto primitive = *solid;
+                    primitive.origin.x *= scaleX;
+                    primitive.axisX.x *= scaleX;
+                    primitive.axisY.x *= scaleX;
                     primitive.origin.y *= scaleY;
                     primitive.axisX.y *= scaleY;
                     primitive.axisY.y *= scaleY;
-                    primitive.pixelSize = {pixelSize.x, pixelSize.y * scaleY};
+                    primitive.pixelSize = {pixelSize.x * scaleX, pixelSize.y * scaleY};
                     commands.pushConstants(resources, constants, &primitive);
                 } else {
                     const auto &quad = std::get<TexturedQuad>(draw);
@@ -257,6 +265,8 @@ namespace etabli {
                         boundTexture = quad.texture.get();
                     }
                     auto texture = quad.constants;
+                    texture.origin.x *= scaleX;
+                    texture.size.x *= scaleX;
                     texture.origin.y *= scaleY;
                     texture.size.y *= scaleY;
                     commands.pushConstants(textureResources, textureConstants, &texture);
@@ -319,14 +329,7 @@ namespace etabli {
         float x,
         float y,
         TextDirection direction) {
-        drawText(
-            text,
-            font,
-            scale,
-            x,
-            y,
-            {-translation.x, -translation.y, VECTOR_2D_SCREEN_SIZE, canvasHeight},
-            direction);
+        drawText(text, font, scale, x, y, {-translation.x, -translation.y, canvasWidth, canvasHeight}, direction);
     }
 
     void Vector2DRenderer::drawText(
@@ -404,7 +407,7 @@ namespace etabli {
         }
 
         Rect area;
-        area.intersect(rect, {-translation.x, -translation.y, VECTOR_2D_SCREEN_SIZE, canvasHeight});
+        area.intersect(rect, {-translation.x, -translation.y, canvasWidth, canvasHeight});
         std::vector<std::pair<float, int>> crossings;
         for (float row = area.y; row < area.y + area.height; row += pixelSize.y) {
             const auto height = std::min(pixelSize.y, area.y + area.height - row);

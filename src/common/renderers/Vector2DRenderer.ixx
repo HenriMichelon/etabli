@@ -23,8 +23,10 @@ export namespace etabli {
 
         void resize(
             const vireo::Extent &extent,
-            float canvasHeight = 0.0f);
+            float canvasHeight = 0.0f,
+            float canvasWidth = 0.0f);
         float getCanvasHeight() const { return canvasHeight; }
+        float getCanvasWidth() const { return canvasWidth; }
         float getAspectRatio() const { return aspectRatio; }
         Point2D getPixelSize() const { return pixelSize; }
 
@@ -141,6 +143,7 @@ export namespace etabli {
         Point2D translation{};
         Color penColor{};
         float canvasHeight;
+        float canvasWidth{VECTOR_2D_SCREEN_SIZE};
         float aspectRatio{1};
         float transparency{};
         std::map<EventId, Session> sessions;

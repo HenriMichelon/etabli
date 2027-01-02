@@ -14,6 +14,7 @@ import etabli.window_handles;
 namespace etabli {
     struct GlobalShortcuts::Backend {
         HWND window{};
+        HWND previousWindow{};
         Activations activated;
         std::array<std::string, Bindings{}.size()> encoded;
         Bindings fallback;
@@ -251,12 +252,25 @@ namespace etabli {
     }
 
     void GlobalShortcuts::showDesktop(WindowHandles target) {
-        const auto window = static_cast<HWND>(target.window);
-        if (window) {
-            if (IsIconic(window)) {
-                ShowWindow(window, SW_RESTORE);
-            }
-            SetForegroundWindow(window);
+        const auto desktop = static_cast<HWND>(target.window);
+        if (!backend || !desktop) {
+            return;
         }
+
+        const auto foreground = GetForegroundWindow();
+        auto window = desktop;
+        if (foreground == desktop) {
+            window = std::exchange(backend->previousWindow, nullptr);
+            if (!window || !IsWindow(window)) {
+                return;
+            }
+        } else {
+            backend->previousWindow = foreground;
+        }
+
+        if (IsIconic(window)) {
+            ShowWindow(window, SW_RESTORE);
+        }
+        SetForegroundWindow(window);
     }
 }

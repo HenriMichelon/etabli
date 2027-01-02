@@ -126,6 +126,7 @@ export namespace etabli {
         std::chrono::steady_clock::time_point nextDisplayPoll;
         std::shared_ptr<SessionActionsSettingsWindow> sessionActionsSettings;
         std::shared_ptr<LogoutDialog> logoutDialog;
+        std::optional<Rect> logoutPopupAnchor;
         std::weak_ptr<ui::Window> logoutPreviousFocus;
         std::future<std::vector<SessionAction>> sessionActions;
         std::future<std::optional<std::string>> sessionActionResult;
@@ -140,8 +141,11 @@ export namespace etabli {
         void pollAuthentication();
 #endif
 
-        void openLogoutDialog(const Rect &anchor);
+        void openLogoutDialog(const std::optional<Rect> &anchor);
         void closeLogoutDialog();
+        void showLogoutPopup(
+            const std::vector<SessionAction> &actions,
+            theme::Size size);
         void requestSessionAction(SessionAction action);
         void updateLogoutDialog();
         void showErrorDialog(

@@ -866,7 +866,8 @@ export namespace etabli {
             zwlr_layer_surface_v1_set_exclusive_zone(layerSurface.get(), bar ? height : 0);
             zwlr_layer_surface_v1_set_keyboard_interactivity(
                 layerSurface.get(),
-                ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_ON_DEMAND);
+                bar ? ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_NONE
+                    : ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_ON_DEMAND);
         }
 
         static void onLayerConfigure(

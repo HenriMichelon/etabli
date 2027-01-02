@@ -54,7 +54,7 @@
     "etabli_session_lock": "Lock",
     "etabli_logout_cancel": "Cancel",
     "etabli_logout_loading": "Checking available actions…",
-    "etabli_logout_unavailable": "No session actions are available.",
+    "etabli_logout_configure": "Configure",
     "etabli_logout_pending": "Requesting the session action…",
     "etabli_logout_failed": "The session action failed.",
     "etabli_logout_close": "Close",

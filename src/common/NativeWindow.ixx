@@ -26,6 +26,7 @@ export namespace etabli {
         std::array<float, 4> clearColor{0.032f, 0.036f, 0.045f, 1.0f};
         float canvasHeight = VECTOR_2D_SCREEN_SIZE;
         float canvasUnitsPerPixel = 0.0f;
+        float canvasWidthUnitsPerPixel = 0.0f;
     };
 
     struct SwapChainConfiguration {
@@ -87,7 +88,10 @@ export namespace etabli {
         NativeWindow *showLayerPopup(
             const std::shared_ptr<ui::Window> &content,
             const Rect &anchor,
-            WindowSize size);
+            WindowSize size,
+            Point2D canvasUnitsPerPixel = {
+                0.0f,
+                1.0f});
         NativeWindow *getLayerPopup();
         void resizeLayerPopup(WindowSize size) {
             if (layerPopup && layerPopup->backend) {

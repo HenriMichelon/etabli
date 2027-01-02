@@ -83,8 +83,16 @@ namespace etabli::ui {
         }
         const auto &rect = widget.getRect();
         auto visibleRect = rect;
+        const auto fitsAxis = [](float start, float length, float childStart, float childLength) {
+            const auto end = start + length;
+            const auto magnitude = std::max({1.0f, std::abs(start), std::abs(end)});
+            const auto tolerance = 4 * std::numeric_limits<float>::epsilon() * magnitude;
+            return start - childStart <= tolerance && childStart + childLength - end <= tolerance;
+        };
         for (const auto *p = widget.getParent(); p != nullptr; p = p->getParent()) {
-            if (!p->getRect().contains(visibleRect)) {
+            const auto &bounds = p->getRect();
+            if (!fitsAxis(bounds.x, bounds.width, visibleRect.x, visibleRect.width) ||
+                !fitsAxis(bounds.y, bounds.height, visibleRect.y, visibleRect.height)) {
                 return;
             }
             if ((p->getType() == Widget::GRIDCELL) || (p->getType() == Widget::TEXTEDIT) ||

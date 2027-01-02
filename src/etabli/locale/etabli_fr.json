@@ -54,7 +54,7 @@
     "etabli_session_lock": "Verrouiller",
     "etabli_logout_cancel": "Annuler",
     "etabli_logout_loading": "Recherche des actions disponibles…",
-    "etabli_logout_unavailable": "Aucune action de session disponible.",
+    "etabli_logout_configure": "Configurer",
     "etabli_logout_pending": "Action de session en cours…",
     "etabli_logout_failed": "L’action de session a échoué.",
     "etabli_logout_close": "Fermer",

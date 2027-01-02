@@ -14,6 +14,7 @@ namespace etabli {
         struct X11Shortcuts {
             std::unique_ptr<xcb_connection_t, decltype(&xcb_disconnect)> connection{nullptr, xcb_disconnect};
             xcb_window_t root{};
+            xcb_window_t previousWindow{};
             std::array<std::pair<xcb_keycode_t, std::uint16_t>, GlobalShortcuts::desktopSlot + 1> grabs{};
             xcb_timestamp_t activationTime{};
 
@@ -163,10 +164,43 @@ namespace etabli {
         if (!atom) {
             return;
         }
+        const auto activeWindowCookie = xcb_get_property(
+            x11.connection.get(),
+            false,
+            x11.root,
+            atom->atom,
+            XCB_ATOM_WINDOW,
+            0,
+            1);
+        const std::unique_ptr<xcb_get_property_reply_t, decltype(&std::free)> activeWindow{
+            xcb_get_property_reply(x11.connection.get(), activeWindowCookie, nullptr),
+            std::free};
+        xcb_window_t foreground{};
+        if (activeWindow && activeWindow->format == 32 && activeWindow->value_len == 1) {
+            foreground = *static_cast<const xcb_window_t *>(xcb_get_property_value(activeWindow.get()));
+        }
+
+        xcb_window_t window = target.x11Window;
+        if (foreground == window) {
+            window = std::exchange(x11.previousWindow, XCB_WINDOW_NONE);
+            if (!window) {
+                return;
+            }
+            const auto attributesCookie = xcb_get_window_attributes(x11.connection.get(), window);
+            const std::unique_ptr<xcb_get_window_attributes_reply_t, decltype(&std::free)> attributes{
+                xcb_get_window_attributes_reply(x11.connection.get(), attributesCookie, nullptr),
+                std::free};
+            if (!attributes) {
+                return;
+            }
+        } else {
+            x11.previousWindow = foreground;
+        }
+
         xcb_client_message_event_t event{};
         event.response_type = XCB_CLIENT_MESSAGE;
         event.format = 32;
-        event.window = target.x11Window;
+        event.window = window;
         event.type = atom->atom;
         event.data.data32[0] = 2;
         event.data.data32[1] = x11.activationTime;

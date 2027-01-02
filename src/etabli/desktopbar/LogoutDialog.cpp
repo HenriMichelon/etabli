@@ -8,6 +8,8 @@ import etabli.context;
 import etabli.event_manager;
 import etabli.geometry_2d;
 import etabli.locale;
+import etabli.native_window;
+import etabli.renderers.vector_2d;
 import etabli.ui.alignment;
 import etabli.ui.core;
 import etabli.ui.desktop_icon;
@@ -19,13 +21,16 @@ import etabli.utils;
 import etabli.window_event;
 
 namespace etabli {
-    LogoutDialog::LogoutDialog(const theme::Theme &appearance)
+    LogoutDialog::LogoutDialog(
+        const theme::Theme &appearance,
+        std::optional<Rect> anchor)
         : ui::ModalDialog{
               _T("etabli_logout"),
               {},
               appearance.getLogoutDialogSize().width,
               appearance.getLogoutDialogSize().height},
-          appearance{appearance} {
+          appearance{appearance},
+          anchor{anchor} {
         setCloseButtonVisible(true);
     }
 
@@ -35,6 +40,13 @@ namespace etabli {
         dialog.setCloseAction([this] { requestClose(); });
         dialog.setTitleSeparatorVisible(false);
         dialog.setButtonBarVisible(false);
+        if (anchor) {
+            subscribe(ui::UIEvent::OnMouseDown, getNativeWindow().id, [this](const auto &event) {
+                if (isVisible() && !getRect().contains(event.payload.x, event.payload.y)) {
+                    requestClose();
+                }
+            });
+        }
     }
 
     bool LogoutDialog::onKeyDown(KeyCode key) {
@@ -51,87 +63,116 @@ namespace etabli {
         }
     }
 
-    std::optional<int> LogoutDialog::setActions(
-        std::vector<SessionAction> actions,
-        bool nativePopup) {
-        std::vector<SessionActionAppearance> orderedActions;
+    float LogoutDialog::getActionRowWidth(
+        std::size_t count,
+        float aspect) const {
+        const auto side = appearance.getLogoutActionSide();
+        const auto padding = appearance.getLogoutActionSpacing() / aspect;
+        return count * (side / aspect + padding + 1) + padding;
+    }
+
+    float LogoutDialog::getActionRowHeight(float aspect) const {
+        return appearance.getLogoutActionSide() + 2 * appearance.getLogoutActionSpacing() / aspect;
+    }
+
+    float LogoutDialog::getActionGridHeight(float aspect) const {
+        const auto rows = (entries.size() + columnCount - 1) / columnCount;
+        return rows * (getActionRowHeight(aspect) + 1);
+    }
+
+    void LogoutDialog::setActions(const std::vector<SessionAction> &actions) {
+        entries.clear();
         for (const auto &entry : sessionActionAppearance) {
             if (std::ranges::find(actions, entry.action) != actions.end()) {
-                orderedActions.push_back(entry);
+                entries.push_back({entry.action, entry.label, entry.icon});
             }
+        }
+        entries.push_back({std::nullopt, "etabli_logout_configure", appearance.getSettingsIcon()});
+    }
+
+    theme::Size LogoutDialog::measureActions() const {
+        const auto &content = getDialog().getContent();
+        const auto bounds = getRect();
+        const auto aspect = getAspectRatio();
+        const auto columns = std::min(columnCount, entries.size());
+        const auto gridWidth = getActionRowWidth(columns, aspect);
+        const auto chromeWidth = bounds.width - content.getWidth() + 2 * (content.getHBorder() + content.getPadding());
+        const auto chromeHeight = bounds.height - content.getHeight() + 2 * content.getVBorder() +
+                                  4 * content.getPadding();
+        return {
+            gridWidth + chromeWidth,
+            getActionGridHeight(aspect) + chromeHeight + appearance.getLogoutActionSpacing()};
+    }
+
+    void LogoutDialog::placeActions(theme::Size size) {
+        const auto &renderer = getRenderer();
+        const auto x = anchor ? anchor->x : (renderer.getCanvasWidth() - size.width) / 2;
+        const auto y = anchor ? anchor->y - size.height : (renderer.getCanvasHeight() - size.height) / 2;
+        setRect(
+            {std::clamp(x, 0.0f, std::max(0.0f, renderer.getCanvasWidth() - size.width)),
+             std::clamp(y, 0.0f, std::max(0.0f, renderer.getCanvasHeight() - size.height)),
+             size.width,
+             size.height});
+        showActions();
+    }
+
+    void LogoutDialog::showActions() {
+        if (entries.empty()) {
+            return;
         }
 
         auto &content = getDialog().getContent();
+        const auto bounds = getRect();
+        content.getParent()->setSize(bounds.width, bounds.height);
         const auto aspect = getAspectRatio();
         const auto side = appearance.getLogoutActionSide();
-        const auto width = side / aspect;
         const auto spacing = appearance.getLogoutActionSpacing();
         const auto padding = spacing / aspect;
         const auto iconSize = appearance.getLogoutActionIconSize();
-        const auto columnCount = static_cast<std::size_t>(
-            std::clamp(std::floor((content.getWidth() - padding) / (width + padding + 1)), 1.0f, 3.0f));
-        const auto rowCount = (orderedActions.size() + columnCount - 1) / columnCount;
-        const auto rowHeight = side + 2 * padding;
-        const auto rowWidth = [width, padding](std::size_t count) { return count * (width + padding + 1) + padding; };
-        const auto gridWidth = rowWidth(std::min(columnCount, orderedActions.size()));
-        const auto gridHeight = rowCount * (rowHeight + 1);
-        const auto bounds = getRect();
-        const auto chromeWidth = bounds.width - content.getWidth();
-        const auto chromeHeight = bounds.height - content.getHeight();
-        const auto margins = 2 * content.getPadding();
-        const auto dialogWidth = nativePopup ? bounds.width : gridWidth + chromeWidth + margins;
-        const auto dialogHeight = gridHeight + chromeHeight + 2 * margins + spacing;
-        content.getParent()->setSize(dialogWidth, dialogHeight);
-        const auto popupHeight = nativePopup ? std::optional{static_cast<int>(
-                                                   std::clamp(std::ceil(dialogHeight), 1.0f, 65535.0f))}
-                                             : std::nullopt;
-        if (!nativePopup) {
-            setRect(
-                {bounds.x + (bounds.width - dialogWidth) / 2,
-                 bounds.y + (bounds.height - dialogHeight) / 2,
-                 dialogWidth,
-                 dialogHeight});
-        }
-
-        if (orderedActions.empty()) {
-            return popupHeight;
-        }
 
         const auto grid = content.create<ui::Panel>(ui::Alignment::CENTER);
         grid->setDrawBackground(false);
-        grid->setSize(gridWidth, gridHeight);
-        const auto buttonResource = std::format("width={};height={}", width, side);
+        grid->setSize(getActionRowWidth(std::min(columnCount, entries.size()), aspect), getActionGridHeight(aspect));
+        const auto buttonResource = std::format("width={};height={}", side / aspect, side);
         const auto iconResource = std::format("width={};height={}", iconSize / aspect, iconSize);
         const auto icons = getResourceDirectory() / "icons";
 
-        for (std::size_t first = 0; first < orderedActions.size(); first += columnCount) {
-            const auto count = std::min(columnCount, orderedActions.size() - first);
+        for (std::size_t first = 0; first < entries.size(); first += columnCount) {
+            const auto count = std::min(columnCount, entries.size() - first);
             const auto row = grid->create<ui::Panel>(ui::Alignment::TOPCENTER);
             row->setDrawBackground(false);
             row->setPadding(padding);
-            row->setSize(rowWidth(count), rowHeight);
+            row->setSize(getActionRowWidth(count, aspect), getActionRowHeight(aspect));
 
-            for (const auto &style : std::span{orderedActions}.subspan(first, count)) {
+            for (const auto &entry : std::span{entries}.subspan(first, count)) {
                 const auto button = row->create<ui::DesktopIcon>(
                     buttonResource,
                     ui::Alignment::LEFTCENTER,
                     std::nullopt,
                     ui::DesktopIcon::Presentation::BUTTON);
                 button->setContent(
-                    _T(style.label),
-                    (icons / style.icon).string(),
+                    _T(entry.label),
+                    (icons / entry.icon).string(),
                     iconResource,
                     appearance.getLogoutActionLabelScale(),
                     spacing);
                 buttons.push_back(button);
-                subscribe(ui::DesktopIcon::ACTIVATED, button->id, [this, action = style.action](const auto &) {
-                    if (!busy) {
-                        ctx().events.push(REQUEST_SESSION_ACTION, action);
+                subscribe(ui::DesktopIcon::ACTIVATED, button->id, [this, action = entry.action](const auto &) {
+                    if (busy) {
+                        return;
+                    }
+                    if (action) {
+                        ctx().events.push(REQUEST_SESSION_ACTION, *action);
+                    } else {
+                        requestClose();
+                        ctx().events.push(OPEN_SESSION_ACTIONS_SETTINGS);
                     }
                 });
             }
         }
-        return popupHeight;
+        grid->resizeChildren();
+        entries.clear();
+        show();
     }
 
     void LogoutDialog::setBusy() {
