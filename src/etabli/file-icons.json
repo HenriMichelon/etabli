@@ -60,6 +60,11 @@
         "extensions": [".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp", ".avif", ".bmp", ".ico", ".tif", ".tiff", ".heic", ".psd", ".xcf", ".mpo", ".crw", ".nef", ".jp2", ".dng", ".tga"]
     },
     {
+        "icon": "etabli-file-key.svg",
+        "names": ["id_ed25519", "id_ed25519_sk", "id_rsa", "id_ecdsa", "id_ecdsa_sk", "id_dsa"],
+        "extensions": [".pem", ".key", ".pub", ".ppk", ".crt", ".cer", ".der", ".p12", ".pfx", ".jks"]
+    },
+    {
         "icon": "etabli-file-library.svg",
         "names": [],
         "extensions": [".o", ".a", ".so", ".dll", ".class", ".jar", ".spv"]
